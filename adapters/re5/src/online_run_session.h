@@ -861,6 +861,11 @@ public:
     int ChampionGuardsLeft() const { return active() ? run_->ChampionGuardsLeft() : -1; }
     // "Go for him alone" past the game's health: the share his hits take on the host's PC (RunController::ChampionDamageScale).
     double ChampionDamageScale() const { return active() ? run_->ChampionDamageScale() : 1.0; }
+    // The Quartermaster's Bet online (2026-12-22, card E): the team's rounds kept, both PCs' bags (online_bet::TeamRounds), as
+    // the adapter counted them; the clear pays the last count (RunController::NoteRoundsKept).
+    void NoteRoundsKept(int rounds) {
+        if (active()) run_->NoteRoundsKept(rounds);
+    }
 
     // Real bosses online (SetBosses): the arena's own boss while it runs and is no champion fight (BossFellBack), nullptr
     // otherwise; its health as the host reads it, for both players' boss bar (CombatHud).
@@ -1004,7 +1009,16 @@ public:
             st.contract = S::kGuards;
             st.contractTarget = static_cast<std::uint16_t>(std::clamp(run_->ChampionGuards(), 1, 500));
             st.contractCount = static_cast<std::uint16_t>(std::clamp(men, 0, static_cast<int>(st.contractTarget)));
+        } else if (stop.round_pay > 0) {
+            // The Quartermaster's Bet (2026-12-22, card E): the Naira a round and the team's rounds at the last count, for both
+            // PCs' card.
+            st.contract = S::kRounds;
+            st.contractTarget = static_cast<std::uint16_t>(std::clamp<std::int64_t>(stop.round_pay, 1, 500));
+            st.contractCount = static_cast<std::uint16_t>(std::clamp(arena.rounds_kept, 0, 1000));
         }
+        // ... its drops off, which each PC keeps out of its own ground items.
+        st.noAmmo = stop.no_ammo_drops;
+        st.noHerbs = stop.no_herb_drops;
         st.hunterIn = hunterIn_;
         st.gift = giftArena_;
         for (int seat = 0; seat < 2; ++seat)

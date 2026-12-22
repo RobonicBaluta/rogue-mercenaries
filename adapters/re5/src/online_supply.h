@@ -53,6 +53,9 @@ struct Message {
     std::uint8_t guestTakePercent = 0;  // the guest's take, percent of take_seconds (Scavenger: 50); 1..255
     std::array<std::uint32_t, 2> curses{};  // each seat's curses (cursecard::Pack of a Wire; seat 0 the host's, 1 the guest's)
     std::uint16_t guestToll = 0;            // the health the guest's guns cost it this arena so far (cursetoll::ToWire)
+    // The guest's only (2026-12-22, card E): its player's rounds kept under the Quartermaster's Bet (round_bet.h Rounds), which
+    // the host's run pays with its own; -1 not counted.
+    std::int32_t rounds = -1;
     bool operator==(const Message&) const = default;
 };
 
@@ -67,12 +70,12 @@ inline bool Valid(const Crate& c) {
 inline bool Valid(const Message& m) {
     if (!m.epoch || !m.sequence || !Valid(m.crate)) return false;
     if (m.fromHost) {
-        return m.guestTakePercent != 0 && std::all_of(m.curses.begin(), m.curses.end(), [](std::uint32_t c) {
+        return m.rounds == -1 && m.guestTakePercent != 0 && std::all_of(m.curses.begin(), m.curses.end(), [](std::uint32_t c) {
                    return c < (1u << 31) && cursecard::Valid(cursecard::Unpack(c));
                });
     }
     return !m.fightArena && !m.guestSupplyLine && !m.noAmmoDrops && m.guestTakePercent == 0 && m.curses == std::array<std::uint32_t, 2>{} &&
-           m.guestToll == 0;
+           m.guestToll == 0 && m.rounds >= -1 && m.rounds <= 0xFFFF;
 }
 
 namespace detail {
@@ -91,7 +94,8 @@ inline float Float(std::uint32_t b) {
 /// The wire: 15, the slot, protocol 23, 0, "RMU1", the two challenges, the arena's epoch, the sequence; the direction (1 the
 /// host's, 2 the guest's), the crate's state, spot and progress, its position; the host's flags (1 a fight, 2 the guest's Supply
 /// Line, 4 the Bet), the guest's take percent, each seat's curses in four bytes (54-57 the host's, 58-61 the guest's), and
-/// what the guest's guns cost it in two (62-63).
+/// what the guest's guns cost it in two (62-63). The guest's message: its flags (1 its rounds counted) and its rounds kept in
+/// 62-63 (the Quartermaster's Bet, 2026-12-22).
 /// Every other byte is 0 (Decode encodes again and compares).
 inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     using namespace online_inventory;
@@ -108,6 +112,14 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     p[38] = m.crate.spot;
     p[39] = m.crate.progress;
     for (std::size_t i = 0; i < 3; ++i) Write32(p.data() + 40 + i * 4, detail::Bits(m.crate.at[i]));
+    if (!m.fromHost) {
+        if (m.rounds >= 0) {
+            p[52] = 1;
+            p[62] = static_cast<std::uint8_t>(m.rounds & 0xFF);
+            p[63] = static_cast<std::uint8_t>((m.rounds >> 8) & 0xFF);
+        }
+        return true;
+    }
     p[52] = static_cast<std::uint8_t>((m.fightArena ? 1 : 0) | (m.guestSupplyLine ? 2 : 0) | (m.noAmmoDrops ? 4 : 0));
     p[53] = m.guestTakePercent;
     for (std::size_t s = 0; s < 2; ++s) {
@@ -131,15 +143,19 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
     m.crate.spot = p[38];
     m.crate.progress = p[39];
     for (std::size_t i = 0; i < 3; ++i) m.crate.at[i] = detail::Float(Read32(p.data() + 40 + i * 4));
-    m.fightArena = (p[52] & 1) != 0;
-    m.guestSupplyLine = (p[52] & 2) != 0;
-    m.noAmmoDrops = (p[52] & 4) != 0;
-    m.guestTakePercent = p[53];
-    for (std::size_t s = 0; s < 2; ++s) {
-        m.curses[s] = static_cast<std::uint32_t>(p[54 + s * 4]) | (static_cast<std::uint32_t>(p[55 + s * 4]) << 8) |
-                      (static_cast<std::uint32_t>(p[56 + s * 4]) << 16) | (static_cast<std::uint32_t>(p[57 + s * 4]) << 24);
+    if (!m.fromHost) {  // the guest's: its rounds kept, if counted (every other byte 0, as Encode checks)
+        m.rounds = p[52] == 1 ? static_cast<std::int32_t>(p[62] | (p[63] << 8)) : -1;
+    } else {
+        m.fightArena = (p[52] & 1) != 0;
+        m.guestSupplyLine = (p[52] & 2) != 0;
+        m.noAmmoDrops = (p[52] & 4) != 0;
+        m.guestTakePercent = p[53];
+        for (std::size_t s = 0; s < 2; ++s) {
+            m.curses[s] = static_cast<std::uint32_t>(p[54 + s * 4]) | (static_cast<std::uint32_t>(p[55 + s * 4]) << 8) |
+                          (static_cast<std::uint32_t>(p[56 + s * 4]) << 16) | (static_cast<std::uint32_t>(p[57 + s * 4]) << 24);
+        }
+        m.guestToll = static_cast<std::uint16_t>(p[62] | (p[63] << 8));
     }
-    m.guestToll = static_cast<std::uint16_t>(p[62] | (p[63] << 8));
     Packet expected{};
     const Binding peer{b.peerSlot, b.localSlot, b.peerChallenge, b.localChallenge, b.epoch};
     if (!Encode(peer, m, expected) || p != expected) return false;

@@ -69,6 +69,22 @@ TEST_CASE("online supply: each PC's crate message goes across as it was sent", "
     CHECK_FALSE(got.fightArena);
     CHECK_FALSE(got.guestSupplyLine);
     CHECK(got.guestTakePercent == 100);
+    // The guest's rounds kept under the Quartermaster's Bet (2026-12-22, card E): sent with its crate, for the host's run to pay
+    // with its own; none counted (-1) sends nothing.
+    supply::Message counted = GuestMessage();
+    counted.rounds = 437;
+    REQUIRE(supply::Encode(kGuest, counted, p));
+    CHECK(p[52] == 1);
+    REQUIRE(supply::Decode(kHost, p, got));
+    CHECK(got.rounds == 437);
+    counted.rounds = 0;  // none kept is a count
+    REQUIRE(supply::Encode(kGuest, counted, p));
+    REQUIRE(supply::Decode(kHost, p, got));
+    CHECK(got.rounds == 0);
+    REQUIRE(supply::Encode(kGuest, GuestMessage(), p));
+    CHECK(p[52] == 0);
+    REQUIRE(supply::Decode(kHost, p, got));
+    CHECK(got.rounds == -1);
     // A crate gone: state None, nothing else.
     supply::Message none = GuestMessage();
     none.crate = {};
@@ -102,6 +118,16 @@ TEST_CASE("online supply: a message that is not one whole is refused", "[online-
     CHECK_FALSE(supply::Encode(kGuest, guest, p));
     REQUIRE(supply::Encode(kGuest, GuestMessage(), p));
     p[52] = 2;
+    CHECK_FALSE(supply::Decode(kHost, p, out));
+    // The guest's rounds: the guest's alone, within two bytes; a count's bytes without its flag are refused.
+    supply::Message hostCounted = HostMessage();
+    hostCounted.rounds = 12;
+    CHECK_FALSE(supply::Encode(kHost, hostCounted, p));
+    supply::Message tooMany = GuestMessage();
+    tooMany.rounds = 0x10000;
+    CHECK_FALSE(supply::Encode(kGuest, tooMany, p));
+    REQUIRE(supply::Encode(kGuest, GuestMessage(), p));
+    p[62] = 5;
     CHECK_FALSE(supply::Decode(kHost, p, out));
     // The host's message always says the guest's take.
     supply::Message host = HostMessage();

@@ -30,6 +30,10 @@ struct OnlineSupply {
     // guest's of what it heard of it.
     double guestOwes = 0.0;
     cursetoll::Heard toll;
+    // The Quartermaster's Bet (2026-12-22, card E; online_round_bet.h): this PC's player's rounds kept as DriveRoundBet last
+    // counted them (the guest sends them with its crate), and the host's of the guest's as its newest message said (-1: none).
+    int ownRounds = -1;
+    int guestRounds = -1;
     int toldHere = -1;  // the "crates on/off" line logged (0/1)
     // This PC's own crate.
     online_supply::Crate mine;
@@ -111,7 +115,10 @@ struct OnlineSupply {
         const auto m = netprobe::LatestSupply(epoch);
         if (!m || m->fromHost == host) return;
         partner = m->crate;
-        if (host) return;
+        if (host) {
+            guestRounds = m->rounds;
+            return;
+        }
         heard = true;
         fight = fight || m->fightArena;
         line = m->guestSupplyLine;
@@ -322,6 +329,8 @@ struct OnlineSupply {
             m.guestTakePercent = guestTake ? guestTake : 100;
             m.curses = curses;
             m.guestToll = cursetoll::ToWire(guestOwes);  // with the next message: three times a second, not one a shot
+        } else {
+            m.rounds = std::clamp(ownRounds, -1, 0xFFFF);  // with the next message too: a shot changes it
         }
         const bool changed = !sent.sequence || m.crate.state != sent.crate.state || m.crate.spot != sent.crate.spot ||
                              m.fightArena != sent.fightArena || m.guestSupplyLine != sent.guestSupplyLine ||
@@ -402,6 +411,10 @@ struct OnlineSupply {
 OnlineSupply g_onlineSupply;
 // The Quartermaster's Bet keeps ammo out of this arena (the host's run says, the guest hears it in the crates' message).
 bool OnlineAmmoKeptOut() { return g_onlineSupply.noAmmo; }
+// The Quartermaster's Bet online (2026-12-22, card E): this PC's player's rounds kept, for the guest's crates' message; the
+// host's of the guest's, from its newest one (-1: none heard this arena).
+void OnlineOwnRounds(int rounds) { g_onlineSupply.ownRounds = rounds; }
+int OnlineGuestRounds() { return g_onlineSupply.host ? g_onlineSupply.guestRounds : -1; }
 
 void DriveOnlineSupply(OnlineExperimentalStartup& startup, bool active, double now) { g_onlineSupply.Tick(startup, active, now); }
 bool OnlineSupplyBroken(std::uintptr_t unit, double now) { return g_onlineSupply.Broken(unit, now); }

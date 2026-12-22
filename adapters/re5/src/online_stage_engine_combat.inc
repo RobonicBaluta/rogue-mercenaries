@@ -494,6 +494,14 @@ struct OnlineStageCombat {
                     detail.contractDeposit = paid(r.contract_deposit);
                     if (const auto tier = rm::ParseRarity(r.contract_reward))
                         detail.contractReward = static_cast<std::uint8_t>(rm::RarityIndex(*tier) + 1);
+                } else if (r.round_pay > 0) {  // the Quartermaster's Bet (2026-12-22, card E): THE BET line on both screens
+                    detail.contract = netprobe::kBetDetail;
+                    detail.contractTarget = u16(std::max(0, r.rounds_kept));
+                    detail.contractDeposit = paid(r.round_pay);
+                    detail.contractNaira = r.rounds_naira > 0 ? static_cast<std::uint32_t>(detail.contractTarget) * detail.contractDeposit : 0;
+                    RM_LOGI("bet: online host: arena %d's clear: %d rounds kept by both, %lld Naira a round: %lld Naira%s", r.arena,
+                            r.rounds_kept, static_cast<long long>(r.round_pay), static_cast<long long>(r.rounds_naira),
+                            r.rounds_naira > 0 ? "" : " (ended early or none kept)");
                 }
                 // Each player's kills by kind and whether they were hit (the workshop's L): their CAREER's counts and the run's
                 // end's feats on their own PC.

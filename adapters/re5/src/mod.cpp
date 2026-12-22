@@ -104,6 +104,7 @@
 #include "curse_toll.h"
 #include "guards_card.h"
 #include "round_bet.h"
+#include "online_round_bet.h"
 #include "weapons_rule.h"
 #include "bag_reload.h"
 #include "twin_boss.h"
@@ -19081,6 +19082,9 @@ netprobe::ArenaTraits OnlineTraitsForHeartbeat(online_run::HostSession& session,
 #include "online_arena_runtime.inc"
 #include "online_stage_engine_startup.inc"
 #include "online_stage_engine_combat.inc"
+// The Quartermaster's Bet online (online_round_bet.h): armed by the stop's choice on this PC (ApplyLocalStop), then the host's
+// heartbeat while its arena runs (DriveRoundBet).
+online_bet::Watch g_onlineBetWatch;
 #include "online_stage_intermission.inc"
 // Supply crates online (online_supply_drive.inc, below with solo's crates): the arena's tick, a statue broken, the arena gone.
 void DriveOnlineSupply(OnlineExperimentalStartup& startup, bool active, double now);
@@ -20549,11 +20553,66 @@ void WatchCoopFall(double now) {
     LogCoopState(tag);
 }
 
+void OnlineOwnRounds(int rounds);  // online_supply_drive.inc: this PC's count, for the guest's crates' message
+int OnlineGuestRounds();           // ... the host's of the guest's (-1: none heard)
+
+// The Quartermaster's Bet online (2026-12-22, card E, "Online: the rest of the run"; online_round_bet.h): each PC keeps its own
+// drops out, armed by the stop's choice and then as the host's heartbeat says; while its arena runs each PC counts its own
+// player's rounds twice a second (the guest sends them with its crate) and the host's session notes both together, the
+// count its clear pays. Logged at the arena's start and each new drop block.
+void DriveOnlineRoundBet(double now) {
+    static roundbet::DropBlock told{};
+    static bool toldAny = false;
+    const auto& wave = g->onlineWave;
+    const auto hud = OnlineCombatHud();  // an arena runs and its heartbeat came (this PC's own on the host)
+    const bool fighting = hud.has_value() && g_onlineStageStartup != nullptr;
+    const std::uint64_t epoch = fighting ? g_onlineStageStartup->epoch : 0;
+    const netprobe::ArenaStop* st = hud && hud->stop ? &*hud->stop : nullptr;
+    const roundbet::DropBlock block =
+        g->disabled.load() ? roundbet::DropBlock{} : g_onlineBetWatch.Now(fighting, epoch, fighting, st && st->noAmmo, st && st->noHerbs);
+    world::SetDropBlock(block.ammo, block.healing);
+    if (!toldAny || block.ammo != told.ammo || block.healing != told.healing) {
+        if (toldAny || block.ammo || block.healing)
+            RM_LOGI("bet: online %s: drops %s (%s)", wave.isHost ? "host" : "guest",
+                    block.ammo || block.healing ? (block.ammo && block.healing ? "of ammo and herbs off" : block.ammo ? "of ammo off" : "of herbs off")
+                                                : "on again",
+                    g_onlineBetWatch.armed ? "the stop's choice, before its arena's heartbeat" : "the host's heartbeat");
+        told = block;
+        toldAny = true;
+    }
+    const bool bet = st && st->contract == netprobe::ArenaStop::kRounds;
+    if (!fighting || !bet) {
+        OnlineOwnRounds(-1);
+        return;
+    }
+    static double countedAt = -10.0;
+    static std::uint64_t loggedEpoch = 0;
+    if (now >= countedAt && now - countedAt < 0.5) return;
+    countedAt = now;
+    const int own = RoundsHeldBy(engine::LocalPlayer());
+    OnlineOwnRounds(own);
+    auto* session = wave.isHost ? OnlineHostSpecialsSession() : nullptr;
+    const online_bet::Team team = online_bet::TeamRounds(own, session ? OnlineGuestRounds() : -1);
+    if (session) session->NoteRoundsKept(team.rounds);
+    if (loggedEpoch != epoch) {
+        loggedEpoch = epoch;
+        RM_LOGI("bet: online %s: arena epoch=%llu: %s, %u Naira a round kept; %d rounds here at the start%s",
+                wave.isHost ? "host" : "guest", static_cast<unsigned long long>(epoch),
+                LowerAscii(roundbet::DropsOff(roundbet::Terms{st->contractTarget, st->noAmmo, st->noHerbs})).c_str(),
+                static_cast<unsigned>(st->contractTarget), own,
+                session ? (team.guestHeard ? Fmt(", %d with the guest's", team.rounds).c_str() : ", the guest's not heard yet") : "");
+    }
+}
+
 // The Quartermaster's Bet (round_bet.h): its drops are off from the stop's choice until its arena ends (the stage's own items
 // are made as it loads, before the arena begins), and while its arena runs the team's rounds are counted twice a second
-// (the HUD's card; CompleteArena pays the count DriveArena takes at the clear). Never online: the bet is left out of online
-// runs (rm::StopOnlineGap).
+// (the HUD's card; CompleteArena pays the count DriveArena takes at the clear). Online: DriveOnlineRoundBet.
 void DriveRoundBet(double now) {
+    if (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) {  // an online run, its map changes between arenas too
+        DriveOnlineRoundBet(now);
+        return;
+    }
+    g_onlineBetWatch.Reset();
     rm::RunController& run = *g->run;
     const rm::StopArenaMods* on = run.ArenaStopMods();
     const roundbet::DropBlock block = roundbet::BlockNow(run.HasActiveRun() && !OnlineArenaOwnsMatch() && !g->disabled.load(), on,
@@ -22822,7 +22881,7 @@ struct PanelReading {
     std::optional<contract::Terms> contract;
     int contractMelee = 0, contractHits = 0;
     // The Quartermaster's Bet on this arena (round_bet.h): its terms and the team's rounds at the last count. Solo and split
-    // screen (left out of online runs).
+    // screen; online from the host's heartbeat (2026-12-22).
     std::optional<roundbet::Terms> bet;
     int betRounds = 0;
     // A stop's weapons rule on this arena (Wesker's Test, weapons_rule.h): each player's card (its flash clock is theirs).
@@ -22957,6 +23016,15 @@ std::optional<PanelReading> ReadPanel(double now) {
             guards::Terms own = terms;
             if (state->guestSupplies) own.naira /= 2;
             data.ruleCards[0] = guards::Live(own, st.contractCount, st.contractTarget);
+        }
+        // The Quartermaster's Bet online (2026-12-22, card E): solo's card, its terms and the team's rounds at the host's last count
+        // (both bags) from the heartbeat; own wallets: this player's half of the pay, as the run splits it (CreditTeam).
+        if (state->stop && state->stop->contract == netprobe::ArenaStop::kRounds) {
+            const auto& st = *state->stop;
+            roundbet::Terms t{st.contractTarget, st.noAmmo, st.noHerbs};
+            if (state->guestSupplies) t.pay /= 2;
+            data.bet = t;
+            data.betRounds = st.contractCount;
         }
         // Both players' curses, as the host's run has them (its supply message on the guest's PC).
         if (std::array<std::uint32_t, 2> wire{}; OnlineSeatCurses(wire)) {
@@ -36959,6 +37027,8 @@ void UpdateMatchStatus() {
                     contract = st.contractLost ? "NO HIT CONTRACT LOST" : "NO HIT CONTRACT";
                 else if (st.contract == netprobe::ArenaStop::kGuards)  // The Executioner's Promise (2026-12-22, card E)
                     contract = st.contractCount > 0 ? "MEN LEFT " + std::to_string(st.contractCount) + "   HE CANT BE HURT" : "ONE HIT LEFT";
+                else if (st.contract == netprobe::ArenaStop::kRounds)  // The Quartermaster's Bet (2026-12-22, card E)
+                    contract = "ROUNDS KEPT " + std::to_string(st.contractCount);
                 // Solo's CONTRACT card says it when the fight HUD draws it (2026-12-20, desk next-online-work's fixes).
                 if (!contract.empty() && (!CombatIntelEnabled() || !g_hudLayout.contract.on)) hud.right += (hud.right.empty() ? "" : "   ") + contract;
             }

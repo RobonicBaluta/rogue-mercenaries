@@ -16,6 +16,7 @@
 
 #include "../adapters/re5/src/guards_card.h"
 #include "../adapters/re5/src/online_arena_codec.h"
+#include "../adapters/re5/src/online_round_bet.h"
 #include "../adapters/re5/src/online_run_session.h"
 #include "rm/content.h"
 #include "rm/stops.h"
@@ -237,7 +238,7 @@ TEST_CASE("Online stop fights: a fight's swarm and map keep to what the online r
     const OnlineLimits both{{"uEm10", "uEm34"}, {0, 1}};
     CHECK(StopOnlineGap(*shipped.content, *chela, &both).empty());
     // Not wired online: Wesker's Test's guns, the Signal Flare's hold.
-    for (const char* id : {"wesker", "flare", "irving", "quartermaster"}) {
+    for (const char* id : {"wesker", "flare", "irving"}) {
         INFO(id);
         CHECK_FALSE(StopOnlineGap(*shipped.content, *shipped.content->stops().Find(id)).empty());
     }
@@ -341,8 +342,39 @@ TEST_CASE("Online stop fights: the stop block crosses in the heartbeat", "[onlin
         CHECK(bad([](ArenaStop& s) { s.contractLost = true; }));                 // a no-hit's flag
         CHECK(bad([](ArenaStop& s) { s.contract = ArenaStop::kNoHit; }));        // a no-hit contract with a count
     }
+    // The Quartermaster's Bet (2026-12-22, card E): the Naira a round and the team's rounds kept, its drops off.
+    {
+        ArenaStop bet;
+        bet.contract = ArenaStop::kRounds;
+        bet.contractTarget = 100;
+        bet.contractCount = 64;
+        bet.noAmmo = true;
+        bet.noHerbs = true;
+        CHECK(rmre5::netprobe::ValidStop(bet));
+        auto sent = m;
+        sent.snapshot.hud->stop = bet;
+        aw::Packet out{};
+        REQUIRE(aw::Encode(sent, out));
+        CHECK(out[aw::kStopAt + 3] == 24);
+        aw::Message back;
+        REQUIRE(aw::Decode(out.data(), out.size(), back));
+        REQUIRE(back.snapshot.hud->stop);
+        CHECK(*back.snapshot.hud->stop == bet);
+        bet.noHerbs = false;  // Take the bet: ammo alone
+        sent.snapshot.hud->stop = bet;
+        REQUIRE(aw::Encode(sent, out));
+        REQUIRE(aw::Decode(out.data(), out.size(), back));
+        CHECK(back.snapshot.hud->stop->noAmmo);
+        CHECK_FALSE(back.snapshot.hud->stop->noHerbs);
+        ArenaStop noPay = bet;
+        noPay.contractTarget = 0;  // a bet that pays nothing a round
+        CHECK_FALSE(rmre5::netprobe::ValidStop(noPay));
+        ArenaStop tooMany = bet;
+        tooMany.contractCount = 1001;
+        CHECK_FALSE(rmre5::netprobe::ValidStop(tooMany));
+    }
     auto stray = packet;
-    stray[aw::kStopAt + 3] = 8;  // an unknown flag (4 is the soldier's gift since 2026-12-22)
+    stray[aw::kStopAt + 3] = 32;  // an unknown flag (4 the soldier's gift, 8 and 16 the Quartermaster's Bet since 2026-12-22)
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
     stray = packet;
     stray[aw::kStopAt + 1] = 9;  // an unknown fight
@@ -851,4 +883,95 @@ TEST_CASE("Online stop fights: The Executioner alone at double health, and one o
     CHECK(host.ArenaStop()->break_in_start);
     CHECK(host.ArenaStop()->break_in_class.empty());  // not him: the arena map's own heavyweight, as Hunted's
     CHECK(host.Champion() == nullptr);
+}
+
+// The Quartermaster's Bet online (2026-12-22, card E): the stop's choice puts the next arena's drops off and its pay on, the
+// heartbeat says both to the guest's PC, each PC counts its own player's rounds and the host's run pays both together at the
+// clear (online_bet::TeamRounds), the stage's end line on both screens from the clear's detail.
+TEST_CASE("Online stop fights: the Quartermaster's Bet, both bags counted, the clear pays them", "[online-stops][online-stop-fights][bet]") {
+    for (const std::size_t choice : {std::size_t{0}, std::size_t{1}}) {
+        INFO("choice " << choice);
+        OnlineStopRun run(OnlyStop("quartermaster"));
+        auto& host = *run.host;
+        run.Choose(choice);
+        run.NextArena();
+        const StopArenaMods* stop = host.ArenaStop();
+        REQUIRE(stop);
+        CHECK(stop->no_ammo_drops);
+        CHECK(stop->no_herb_drops == (choice == 1));
+        const std::int64_t pay = choice == 1 ? 100 : 40;
+        CHECK(stop->round_pay == pay);
+        auto hud = host.CombatHud(run.now);
+        REQUIRE(hud);
+        REQUIRE(hud->stop);
+        CHECK(hud->stop->contract == ArenaStop::kRounds);
+        CHECK(hud->stop->contractTarget == pay);
+        CHECK(hud->stop->contractCount == 0);  // not counted yet
+        CHECK(hud->stop->noAmmo);
+        CHECK(hud->stop->noHerbs == (choice == 1));
+        CHECK(rmre5::netprobe::ValidStop(*hud->stop));
+        // The host's 60 and the guest's 40 (its crates' message): the team's 100.
+        const auto team = rmre5::online_bet::TeamRounds(60, 40);
+        CHECK(team.guestHeard);
+        host.NoteRoundsKept(team.rounds);
+        hud = host.CombatHud(run.now + 0.5);
+        CHECK(hud->stop->contractCount == 100);
+        // A count this PC could not read leaves the last one.
+        host.NoteRoundsKept(rmre5::online_bet::TeamRounds(-1, 40).rounds);
+        CHECK(host.CombatHud(run.now + 0.6)->stop->contractCount == 100);
+        const std::int64_t before = host.controller()->state().supplies.balance();
+        run.ClearAll();
+        const auto done = host.FinishArena(run.now);
+        REQUIRE(done.ok());
+        CHECK(done->round_pay == pay);
+        CHECK(done->rounds_kept == 100);
+        CHECK(done->rounds_naira == 100 * pay);
+        CHECK(host.controller()->state().supplies.balance() >= before + 100 * pay);
+    }
+}
+
+TEST_CASE("Online stop fights: the Quartermaster's Bet's drops on each PC: armed by the choice, then the heartbeat's",
+          "[online-stops][online-stop-fights][bet]") {
+    using rmre5::online_bet::Watch;
+    Watch w;
+    // Before the stop: nothing off.
+    auto b = w.Now(false, 0, false, false, false);
+    CHECK_FALSE(b.ammo);
+    CHECK_FALSE(b.healing);
+    // Double or nothing chosen after the arena of epoch 7: off from now on, through the map change (its own items load).
+    w.Arm(true, true, 7);
+    b = w.Now(false, 0, false, false, false);
+    CHECK(b.ammo);
+    CHECK(b.healing);
+    // Its arena (epoch 8) runs but no heartbeat yet: still armed.
+    b = w.Now(true, 8, false, false, false);
+    CHECK(b.ammo);
+    // Its heartbeat came: it says the bet now; the arming is spent.
+    b = w.Now(true, 8, true, true, true);
+    CHECK(b.ammo);
+    CHECK(b.healing);
+    CHECK_FALSE(w.armed);
+    // The arena over (no heartbeat): drops on again.
+    b = w.Now(false, 0, false, false, false);
+    CHECK_FALSE(b.ammo);
+    CHECK_FALSE(b.healing);
+    // The arena before the stop still running when it is armed (epoch 7 itself): the arming holds.
+    w.Arm(true, false, 7);
+    b = w.Now(true, 7, true, false, false);
+    CHECK(b.ammo);
+    CHECK_FALSE(b.healing);
+    CHECK(w.armed);
+    // An arena whose heartbeat says no bet spends it too.
+    b = w.Now(true, 9, true, false, false);
+    CHECK_FALSE(b.ammo);
+    CHECK_FALSE(w.armed);
+    // Nothing to keep out arms nothing.
+    w.Arm(false, false, 9);
+    CHECK_FALSE(w.armed);
+    // The team's rounds: the guest's unheard, the host's alone; the host's unread, none.
+    CHECK(rmre5::online_bet::TeamRounds(30, -1).rounds == 30);
+    CHECK_FALSE(rmre5::online_bet::TeamRounds(30, -1).guestHeard);
+    CHECK(rmre5::online_bet::TeamRounds(-1, 30).rounds == -1);
+    CHECK(rmre5::online_bet::TeamRounds(0, 0).rounds == 0);
+    CHECK(rmre5::online_bet::TeamRounds(0, 0).guestHeard);
 }

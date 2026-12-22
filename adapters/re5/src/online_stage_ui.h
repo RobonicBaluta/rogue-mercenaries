@@ -27,6 +27,7 @@
 
 #include "contract_card.h"
 #include "native_menu.h"
+#include "round_bet.h"
 #include "online_arena_codec.h"
 #include "intermission_item_icons.h"
 #include "rm/economy.h"
@@ -311,7 +312,10 @@ public:
             }
             const auto id = static_cast<std::uint32_t>(((epoch ^ (epoch >> 32)) * 2654435761u + static_cast<std::uint64_t>(arena_)) | 1u);
             stageClear_ = stageclear::Arena(in, id);
-            if (result.detail && result.detail->contract) stageClear_.did.push_back(ContractLine(*result.detail, result.cut));
+            if (result.detail && result.detail->contract == netprobe::kBetDetail)  // the Quartermaster's Bet (2026-12-22)
+                stageClear_.did.push_back(roundbet::ClearLine(roundbet::Settle(result.detail->contractDeposit, result.detail->contractTarget,
+                                                                               result.detail->contractNaira, result.cut)));
+            else if (result.detail && result.detail->contract) stageClear_.did.push_back(ContractLine(*result.detail, result.cut));
         }
         return true;
     }

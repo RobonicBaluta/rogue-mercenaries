@@ -9,8 +9,8 @@
 //
 // What a round is, which ground items the bet leaves out, and what the player sees: the arena's card ("Rounds kept 64 =
 // 2,560 Naira", the workshop's HUD) and the stage's end line. The run pays (rm::RunController::CompleteArena, from the count
-// NoteRoundsKept gets); world.cpp leaves the drops out. Solo and split screen: the bet is left out of online runs
-// (rm::StopOnlineGap). No engine or drawing here (hud_modules.inc draws the card).
+// NoteRoundsKept gets); world.cpp leaves the drops out. Online too since 2026-12-22 (online_round_bet.h: each PC its own drops
+// and its own player's rounds, the host's run pays both). No engine or drawing here (hud_modules.inc draws the card).
 
 #include <algorithm>
 #include <cstdint>
@@ -61,8 +61,8 @@ inline int Rounds(const std::vector<Held>& held) {
 }
 
 // Which drops are off this tick: while an arena runs, its own stop's (`arena`, null outside one); between arenas the next
-// arena's (`next`: its stage's items are made as it loads, before the arena begins); nothing outside a run, online (the bet
-// is never in an online run) or once the mod is disabled.
+// arena's (`next`: its stage's items are made as it loads, before the arena begins); nothing outside a run or once the mod
+// is disabled. Online: online_bet::Watch.
 struct DropBlock {
     bool ammo = false;
     bool healing = false;

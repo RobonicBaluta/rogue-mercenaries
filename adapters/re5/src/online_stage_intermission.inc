@@ -495,6 +495,13 @@ private:
             RM_LOGI("online stop: %04X %s handed over (%d)", static_cast<unsigned>(s.takeItem), GridItemName(s.takeItem).c_str(), taken);
         }
         const char* who = session_ ? "host" : "guest";
+        // The Quartermaster's Bet online (2026-12-22, card E; online_round_bet.h): its drops off on this PC from now on, for the
+        // arena after the stop (its stage's own items are made as it loads, before the host's heartbeat says anything).
+        if (outcome && (outcome->next.no_ammo_drops || outcome->next.no_herb_drops)) {
+            g_onlineBetWatch.Arm(outcome->next.no_ammo_drops, outcome->next.no_herb_drops, epoch_);
+            RM_LOGI("bet: online %s: no %s drops in the next arena, from now on (its own items too)", who,
+                    outcome->next.no_herb_drops ? (outcome->next.no_ammo_drops ? "ammo or herb" : "herb") : "ammo");
+        }
         RM_LOGI("online stop: %s settled on choice %u \"%s\" (P1 %u, P2 %u: %s; %s)", who,
                 static_cast<unsigned>(s.chosen), choice ? choice->label.c_str() : "?", static_cast<unsigned>(s.votes[0]),
                 static_cast<unsigned>(s.votes[1]), (s.flags & online_intermission::kStopDrawn) ? "split, drawn at random" : "agreed",

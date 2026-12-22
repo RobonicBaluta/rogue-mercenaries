@@ -2,8 +2,7 @@
 // arena. Every round you keep pays 40." and "Double or nothing: No ammo and no herbs. Every round pays 100."): its choices put
 // the drops off and the pay on the next arena, the arena takes them, the clear pays the rounds the adapter counted (never an
 // arena cut short), the save keeps the bet and its result; what a round is and which ground items it leaves out, the HUD's
-// card and the stage's end line (round_bet.h). Solo and split screen: the bet is left out of online runs
-// (test_online_stops.cpp).
+// card and the stage's end line (round_bet.h). Online since 2026-12-22 (test_online_stop_fights.cpp, online_round_bet.h).
 #include <algorithm>
 #include <cstdint>
 #include <string>

@@ -1697,8 +1697,10 @@ void DriveOnlineStage(double now) {
             if (const auto& d = exchange.snapshot.result->detail) {
                 RM_LOGI("online stage clear: %s: arena %d, best chain %u, hits %u, deaths %u, contract %s%s, %zu achievement lines",
                         wave.isHost ? "host" : "guest", wave.arenaNumber, d->bestChain, d->hits, d->deaths,
-                        d->contract == 1 ? "melee" : d->contract == 2 ? "no hit" : "none",
-                        d->contract ? (d->contractDone ? " (met)" : " (failed)") : "", mine.did.size());
+                        d->contract == 1 ? "melee" : d->contract == 2 ? "no hit" : d->contract == netprobe::kBetDetail ? "none, the bet" : "none",
+                        d->contract == netprobe::kBetDetail ? Fmt(" (%u rounds kept, %u Naira)", d->contractTarget, d->contractNaira).c_str()
+                        : d->contract ? (d->contractDone ? " (met)" : " (failed)") : "",
+                        mine.did.size());
             } else {
                 RM_LOGW("online stage clear: %s: arena %d: the host's clear has no details (an older build?)",
                         wave.isHost ? "host" : "guest", wave.arenaNumber);

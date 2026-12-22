@@ -351,7 +351,9 @@ TEST_CASE("Online stage clear: the host's best chain, hits, deaths and contract 
     CHECK(*back.snapshot.result->detail == detail);
     // A contract's numbers without a contract, or a kind it does not know, refused.
     auto odd = m;
-    odd.snapshot.result->detail->contract = 3;
+    odd.snapshot.result->detail->contract = 4;
+    CHECK_FALSE(netprobe::arena_wire::Encode(odd, packet));
+    odd.snapshot.result->detail->contract = netprobe::kBetDetail;  // the bet's has no "done", no pick
     CHECK_FALSE(netprobe::arena_wire::Encode(odd, packet));
     REQUIRE(netprobe::arena_wire::Encode(m, packet));
     packet[netprobe::arena_wire::kClearDetailAt + 2] = 0;  // no contract, but its pay still there
@@ -403,4 +405,45 @@ TEST_CASE("Online stage clear: the host's best chain, hits, deaths and contract 
     REQUIRE(f != lost.did.end());
     CHECK(f->sub.find("deposit is lost") != std::string::npos);
     CHECK(lost.note == "A death keeps the rank at C");
+
+    // The Quartermaster's Bet (2026-12-22, card E): THE BET line on both screens, its rounds kept by both and their pay; with own
+    // wallets this player's half of each (ClearFor); an arena ended early, NO PAY.
+    auto bet = clear;
+    bet.detail = netprobe::ArenaClearDetail{};
+    bet.detail->contract = netprobe::kBetDetail;
+    bet.detail->contractTarget = 64;
+    bet.detail->contractDeposit = 100;
+    bet.detail->contractNaira = 6400;
+    auto sentBet = m;
+    sentBet.snapshot.result = bet;
+    REQUIRE(netprobe::arena_wire::Encode(sentBet, packet));
+    REQUIRE(netprobe::arena_wire::Decode(packet.data(), packet.size(), back));
+    CHECK(*back.snapshot.result->detail == *bet.detail);
+    const auto paidRows = rows(bet);
+    const auto b = std::find_if(paidRows.did.begin(), paidRows.did.end(), [](const auto& l) { return l.label == "THE BET"; });
+    REQUIRE(b != paidRows.did.end());
+    CHECK(b->number == 6400);
+    CHECK(b->sub == "64 rounds kept, 100 Naira each.");
+    CHECK(std::none_of(paidRows.did.begin(), paidRows.did.end(), [](const auto& l) { return l.label.rfind("CONTRACT", 0) == 0; }));
+    auto own = bet;
+    own.own = std::array<std::uint32_t, 2>{3200, 3200};
+    const auto half = netprobe::ClearFor(own, false);
+    CHECK(half.detail->contractNaira == 3200);
+    CHECK(half.detail->contractDeposit == 50);
+    auto cutBet = bet;
+    cutBet.cut = true;
+    cutBet.rating = Rating::C;
+    cutBet.detail->contractNaira = 0;
+    const auto cutRows = rows(cutBet);
+    const auto c = std::find_if(cutRows.did.begin(), cutRows.did.end(), [](const auto& l) { return l.label == "THE BET"; });
+    REQUIRE(c != cutRows.did.end());
+    CHECK(c->value == "NO PAY");
+    // Its pay must be its rounds times their Naira (or none), and a Naira a round is always said.
+    auto wrongPay = sentBet;
+    wrongPay.snapshot.result->detail->contractNaira = 6401;
+    CHECK_FALSE(netprobe::arena_wire::Encode(wrongPay, packet));
+    auto noRate = sentBet;
+    noRate.snapshot.result->detail->contractDeposit = 0;
+    noRate.snapshot.result->detail->contractNaira = 0;
+    CHECK_FALSE(netprobe::arena_wire::Encode(noRate, packet));
 }

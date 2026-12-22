@@ -168,8 +168,8 @@ std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, 
     if (!o.next.supply_drop.empty()) return "the next arena's supply drop is not delivered online";
     if (!o.next.break_in_class.empty()) return "a named hunter comes from another stage, and an online run loads none";
     if (o.loan.Any()) return "a loan's collectors break in when it goes unpaid, and big ones never break in online";
-    if (o.next.no_ammo_drops || o.next.no_herb_drops || o.next.round_pay > 0)
-        return "the host makes an online arena's drops and each PC its own rounds: the bet's drops and its count are not wired online";
+    // The Quartermaster's Bet comes online since 2026-12-22 (card E): each PC keeps its own drops out and counts its own
+    // player's rounds, the guest's reach the host with its crate, the host's run pays both (adapters/re5 online_round_bet.h).
     if (!o.next.weapons.empty()) return "the guns held for an arena are the solo adapter's (" + o.next.weapons + " only)";
     if (o.next.crate || o.crate) return "the Signal Flare's crate is the solo adapter's (its statue, its elite, its pick after the reward)";
     if (o.next.blind_seconds > 0.0) return "the blinding at an arena's start is the solo adapter's (each PC flashes its own enemies)";

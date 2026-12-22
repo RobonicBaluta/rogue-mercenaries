@@ -1058,9 +1058,9 @@ TEST_CASE("The soldier's gift online: each player's spray and grenades at the bo
     CHECK(copy.snapshot.hud->stop->gift);
     CHECK_FALSE(copy.snapshot.hud->stop->hunterIn);
     CHECK_FALSE(copy.snapshot.hud->stop->contractLost);
-    CHECK(packet[aw::kStopAt + 3] == 4);  // the flags byte: 1 a lost contract, 2 the hunter in, 4 the gift
+    CHECK(packet[aw::kStopAt + 3] == 4);  // the flags byte: 1 a lost contract, 2 the hunter in, 4 the gift (8, 16 the bet's)
     aw::Packet past = packet;
-    past[aw::kStopAt + 3] |= 8;
+    past[aw::kStopAt + 3] |= 32;
     aw::Message refused;
     CHECK_FALSE(aw::Decode(past.data(), past.size(), refused));
 }
