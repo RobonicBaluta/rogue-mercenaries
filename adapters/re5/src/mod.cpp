@@ -5977,6 +5977,31 @@ int SelectedPortrait(rm::RunController& run) {
     return skin != nullptr ? PortraitOf(skin->id, costume) : costume;
 }
 
+// A character's face in a list of characters: the costume it would wear and, for a character with mod skins (Leon, Ada,
+// Chris's RE6 outfit...), the mod's own picture for the skin it would wear, or with nothing to wear yet its first mod skin
+// that has one. readyOnly (CHARACTERS): only a mod the last scan found, so the picture tells the player the mod is recognized
+// (the user, 2026-11-23); otherwise (the SHOP's faces) the picture shipped in configs\portraits too, as a mod character's
+// face is never another character's costume (MrPatriot, Discord "Little Portrait Bug", 2026-12-19: the SHOP's PERKS showed
+// Leon with the costume his mod is worn over).
+int CharacterFace(const std::vector<rm::CharacterAvailability>& characters, std::size_t index, bool readyOnly) {
+    const auto& c = characters[index];
+    const int costume = CostumeOf(characters, index);
+    const rm::CharacterDef* def = g->content->FindCharacter(c.id);
+    if (def == nullptr || std::none_of(def->skins.begin(), def->skins.end(), [](const rm::SkinDef& s) { return s.mod.has_value(); }))
+        return costume;
+    const auto pictured = [&](const std::string& skinId) { return (!readyOnly || ModReady(skinId)) && g_modPortraits.count(skinId) > 0; };
+    const rm::SkinAvailability* worn = static_cast<int>(index) == g->selectedCharacter ? SelectedSkin(c) : nullptr;
+    for (const auto& s : c.skins) {
+        if (worn == nullptr && s.gate == rm::CharacterGate::Selectable) worn = &s;
+    }
+    // Locked (no skin to wear yet): its first skin with a picture (the user, 2026-11-23: "make so the images load when the
+    // mods are loaded? so people can be sure? ... someone has this issue with ADA too"; a locked Ada showed Sheva's costume).
+    for (const auto& s : c.skins) {
+        if (worn == nullptr && pictured(s.id)) worn = &s;
+    }
+    return worn != nullptr && pictured(worn->id) ? g_modPortraits.at(worn->id) : costume;
+}
+
 // The selected character's costume slot (-1 = none selected).
 int SelectedCostume(rm::RunController& run) {
     const auto characters = run.Characters();
@@ -6107,6 +6132,7 @@ struct ShopVisit {
     std::vector<std::string> shown;             // the screen's keys as last built (what the player sees)
     std::string goal;                           // the Credits goal: a square's key ("" none; shop_goal.txt)
     bool goalLoaded = false;
+    bool facesLogged = false;                   // the characters' faces written to the log on this visit
 };
 ShopVisit g_shop;
 
@@ -6277,6 +6303,7 @@ void StartShopVisit(const rm::RunController& run, const std::string& tab, bool m
     const auto perks = g_shop.filter.find(shopshelf::kPerks);
     g_shop.mine = mine || (perks != g_shop.filter.end() && perks->second.rfind(shopshelf::kCharFilter, 0) == 0);
     g_shop.inspect = false;
+    g_shop.facesLogged = false;
     g_shop.view.clear();
     g_shop.order.clear();
     g_shop.fresh.clear();
@@ -6532,15 +6559,28 @@ ShopNow ShopShelfNow(rm::RunController& run) {
         in.tabs.push_back(shopshelf::kSeason);
         in.tabs.push_back(shopshelf::kWardrobe);
     }
-    for (const rm::CharacterAvailability& c : characters) {
+    for (std::size_t i = 0; i < characters.size(); ++i) {
+        const rm::CharacterAvailability& c = characters[i];
         const rm::CharacterDef* def = content.FindCharacter(c.id);
         shopshelf::Character ch;
         ch.id = c.id;
         ch.name = Upper(Plain(c.name));
         std::string chip = def != nullptr && !def->short_name.empty() ? def->short_name : c.name.substr(0, c.name.find(' '));
         ch.chip = Upper(Plain(chip));
-        ch.portrait = c.id == in.me ? SelectedPortrait(run) : BoardPortrait(c.id, std::string());
+        // The face (the filter row's, each section's, a gun's): a mod character's own picture, never the costume its mod
+        // is worn over (Discord "Little Portrait Bug").
+        ch.portrait = c.id == in.me ? SelectedPortrait(run) : CharacterFace(characters, i, false);
         in.characters.push_back(std::move(ch));
+    }
+    if (!g_shop.facesLogged) {  // once a visit: whose face is its mod's own picture (Discord "Little Portrait Bug")
+        g_shop.facesLogged = true;
+        std::string mods, costumes;
+        for (const shopshelf::Character& ch : in.characters) {
+            std::string& list = ch.portrait >= portraits::kModPortraitBase ? mods : costumes;
+            list += " " + ch.id;
+        }
+        RM_LOGI("shop: faces, the mods' own pictures:%s; costumes:%s", mods.empty() ? " none" : mods.c_str(),
+                costumes.empty() ? " none" : costumes.c_str());
     }
     if (g_shop.mine) {
         g_shop.mine = false;
@@ -10155,28 +10195,14 @@ private:
                     Item item;
                     item.label = Upper(Plain(c.id));  // the short name: CHRIS, WESKER
                     item.key = c.id;
-                    item.portrait = CostumeOf(characters, i);
-                    // A mod character (Leon): its mod's picture; without its mod, where to get it.
+                    // A mod character (Leon): its mod's picture once its mod is found; without its mod, where to get it.
+                    item.portrait = CharacterFace(characters, i, true);
                     const rm::CharacterDef* def = run.content().FindCharacter(c.id);
                     const rm::SkinDef* firstMod = nullptr;
                     if (def != nullptr) {
                         for (const rm::SkinDef& s : def->skins) {
                             if (s.mod && firstMod == nullptr) firstMod = &s;
                         }
-                    }
-                    if (firstMod != nullptr) {
-                        const rm::SkinAvailability* worn = static_cast<int>(i) == g->selectedCharacter ? SelectedSkin(c) : nullptr;
-                        for (const auto& s : c.skins) {
-                            if (worn == nullptr && s.gate == rm::CharacterGate::Selectable) worn = &s;
-                        }
-                        // Locked (no skin to wear yet): its first skin whose mod is found, so the player sees the mod is
-                        // recognized (the user, 2026-11-23: "make so the images load when the mods are loaded? so people
-                        // can be sure? ... someone has this issue with ADA too"; a locked Ada showed Sheva's costume).
-                        for (const auto& s : c.skins) {
-                            if (worn == nullptr && ModReady(s.id) && g_modPortraits.count(s.id)) worn = &s;
-                        }
-                        const auto pic = worn != nullptr && ModReady(worn->id) ? g_modPortraits.find(worn->id) : g_modPortraits.end();
-                        if (pic != g_modPortraits.end()) item.portrait = pic->second;
                     }
                     // A character of a mod's (every skin a mod's: Leon, Ada, HUNK...) carries the MOD chip in every state (the
                     // user, 2026-11-30: "there's a couple of them with a "mod" mini banner but not all mod skins and characters
