@@ -118,6 +118,7 @@
 #include "own_hud_perks.h"
 #include "cockpit_hud.h"
 #include "skill_keys.h"
+#include "taunt_key.h"
 #include "stage_map_guard.h"
 #include "online_combat_stats.h"
 #include "gun_looks.h"
@@ -22734,6 +22735,8 @@ struct PanelReading {
     // Its missions (rm/missions.h): each player's, as RunController::Mission gives it. A normal arena: its Bonus Time card
     // in the first (`bonusCard`, both players', `bonusNaira` what it pays), the clock's last change and its serial.
     std::array<std::optional<rm::RunController::MissionView>, 2> missions;
+    // A mission that asks for a taunt: its buttons for the card ("TAUNT  T / L3+R3": taunt_key.h), "" for any other.
+    std::array<std::string, 2> tauntHint;
     bool bonusCard = false;
     int bonusOwner = 0;  // the player who picked it up (split screen's label, and online's)
     std::string bonusNext;  // the card that waits after it (two players), "" none
@@ -22797,6 +22800,7 @@ bool TeamNeedsKeys(rm::RunController& run) {
     return false;
 }
 
+std::string TauntKeyName();  // below, with the taunt key (DriveTauntKey)
 std::optional<PanelReading> ReadPanel(double now) {
     PanelReading data;
     data.online = OnlineArenaOwnsMatch();
@@ -22996,6 +23000,16 @@ std::optional<PanelReading> ReadPanel(double now) {
         }
         data.cursesKnown = true;
         data.curseRun = run.state().run_id;
+    }
+    // A card that asks for a taunt names its buttons: the keyboard's is the mod's taunt key (taunt_key.h), the keyboard's
+    // player's alone (split screen's Bonus Time card, the same card on both halves, names T on that player's half).
+    for (std::size_t i = 0; i < data.missions.size(); ++i) {
+        const auto& view = data.bonusCard ? data.missions[0] : data.missions[i];
+        if (!view) continue;
+        const rm::MissionDef* def = g->content->missions().Find(view->state.id);
+        if (!def || !rm::AsksTaunt(def->kind)) continue;
+        const bool keyboard = static_cast<int>(i) == KeyboardSeat() && tauntkey::KeyOn(g->settings.tauntKey);
+        data.tauntHint[i] = tauntkey::Hint(keyboard ? TauntKeyName() : std::string());
     }
     return data;
 }
@@ -35098,6 +35112,61 @@ std::array<SkillButtons, 4> g_skillButtons{};
 std::vector<OwnedInput> g_keyboardSeatKeys;
 double g_keyboardSeatKeysAt = -100.0;
 
+// The keyboard's taunt key (taunt_key.h): each seat's press and the taunt it started.
+std::array<tauntkey::Seat, 4> g_tauntKeys{};
+
+std::string TauntKeyName() {
+    static int named = -1;
+    static std::string name;
+    if (named != g->settings.tauntKey) {
+        named = g->settings.tauntKey;
+        char key[32] = {};
+        if (GetKeyNameTextA(named << 16, key, sizeof(key)) <= 0) std::snprintf(key, sizeof(key), "KEY %02X", named);
+        name = Upper(key);
+    }
+    return name;
+}
+
+// The keyboard player's taunt key in a run's arena (Discord "Taunt botton not present for a timer", 2026-12-18): the game's
+// own taunt started by id, as the stage clear's pose starts it (DriveClearPose). The missions watch the player's action and
+// count it as any taunt. `why`: SpecialBlocked's reason ("" in control, no screen open).
+void DriveTauntKey(double now, int seat, bool arena, const std::string& why) {
+    tauntkey::Seat& s = g_tauntKeys[static_cast<std::size_t>(std::clamp(seat, 0, 3))];
+    const int key = g->settings.tauntKey;
+    if (!arena || !tauntkey::KeyOn(key) || seat != KeyboardSeat()) {
+        tauntkey::Idle(s, tauntkey::KeyOn(key) && RawKeyDown(key));  // T held as the arena starts is no press
+        return;
+    }
+    static bool told = false;
+    if (!told) {
+        told = true;
+        RM_LOGI("taunt key: %s (scan code %d) taunts for the keyboard's player in an arena (the game's own is a pad's R3 + L3)",
+                TauntKeyName().c_str(), key);
+    }
+    const std::uintptr_t player = engine::LocalPlayer();
+    const std::string action = player ? engine::CurrentActionName(player) : std::string();
+    static int taunts = 0, unseen = 0, waits = 0;  // each kind of line its own count (the why-not lines past many taunts)
+    if (tauntkey::Seen(s, action, now) == tauntkey::Shown::No && unseen++ < 40) {
+        RM_LOGI("taunt key: player %d's taunt never showed (%s %.1f s after it was started)", seat + 1, action.c_str(), tauntkey::kTakeSeconds);
+    }
+    const bool may = player != 0 && why.empty() && g_busy.slot < 0 && !MovePlaying() && g_uro.player != player && !g_clearPose.beat.on;
+    const bool down = RawKeyDown(key), pressed = down && !s.was;
+    if (!tauntkey::Step(s, down, action, may, now)) {
+        if (pressed && waits++ < 40) {
+            RM_LOGI("taunt key: player %d pressed it while %s: kept %.1f s for the player to stand", seat + 1,
+                    !why.empty() ? why.c_str() : !may ? "in a move of the mod's or a form" : action.c_str(), tauntkey::kKeepSeconds);
+        }
+        return;
+    }
+    const std::vector<int> ids = engine::ActionIdsOf(player, tauntkey::kTauntClass);
+    const bool ok = !ids.empty() && engine::StartAction(player, ids.front(), tauntkey::kTauntClass);
+    if (ok) tauntkey::Started(s, now);
+    if (taunts++ < 200) {
+        const std::string what = ok ? "taunts (action " + std::to_string(ids.front()) + ")" : ids.empty() ? "has no taunt among its actions" : "taunt refused";
+        RM_LOGI("taunt key: player %d (%s) %s from %s", seat + 1, engine::ClassName(player).c_str(), what.c_str(), action.c_str());
+    }
+}
+
 // Game tick: each special's combo starts it during an arena; the move runs its course. While a
 // build with specials fights, their bindings are the mod's (hidden from the game), except while the player's own state rules
 // the skills out: dying, down, held or hit, they are the game's (skill_keys.h; Discord "Jill Battlesuit's Stream Ability").
@@ -35132,8 +35201,16 @@ void DriveSpecial(double now) {
         for (int slot = 0; slot < rm::kFormSlots && !gameHas; ++slot) {
             if (SpecialButtonLive(run, now, slot)) skills.push_back(OwnedFor(slot));
         }
+        // The keyboard's taunt key (taunt_key.h): the mod's while the skills' are, the keyboard's player's alone.
+        if (!gameHas && seat == KeyboardSeat() && tauntkey::KeyOn(g->settings.tauntKey)) {
+            OwnedInput taunt;
+            taunt.key = g->settings.tauntKey;
+            skills.push_back(taunt);
+        }
+        DriveTauntKey(now, seat, true, why);
     } else {
         buttons = {};
+        DriveTauntKey(now, seat, false, std::string());
     }
     // The keyboard is KeyboardSeat()'s (SpecialComboDown reads it for that seat alone): its keys follow that player's state
     // and build. Player 2's are kept in their turn and set with player 1's bindings at player 1's (a tick later at most).

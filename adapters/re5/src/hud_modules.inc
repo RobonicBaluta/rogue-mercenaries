@@ -219,7 +219,9 @@ bool MissionCardUp(const rm::MissionState& ms, double now) {
 
 // A mission card in `m`: `seat`'s order on a style stage, or a normal arena's Bonus Time card (in the first; `label` its
 // title). Split screen draws the Bonus Time card in each player's half (DrawSplitBonusCard), the same pulse for both.
-void DrawMissionCard(const HudCanvas& c, const hudlayout::Mission& m, const PanelReading& s, int seat, const char* label, double now) {
+// `hint`: whose taunt buttons it names (s.tauntHint; split screen's Bonus Time card draws seat 0's card on each half), -1 `seat`'s.
+void DrawMissionCard(const HudCanvas& c, const hudlayout::Mission& m, const PanelReading& s, int seat, const char* label, double now,
+                     int hint = -1) {
     const auto& view = s.missions[static_cast<std::size_t>(seat)];
     if (!view || view->state.id.empty()) return;
     const rm::MissionState& ms = view->state;
@@ -265,6 +267,15 @@ void DrawMissionCard(const HudCanvas& c, const hudlayout::Mission& m, const Pane
             p.Text(p.value, 11.0f, w - 10.0f - sw, slide + 6.0f, kHudAccent, streak, 1.0f, false);
         }
         p.Text(p.display, 20.0f, 10.0f, slide + 18.0f, kHudWhite, ms.name.c_str());
+        // A card that asks for a taunt names its buttons at the name's right (taunt_key.h: the keyboard's is the mod's T), where
+        // it fits beside the name.
+        if (const std::string& taunt = s.tauntHint[static_cast<std::size_t>(std::clamp(hint >= 0 ? hint : seat, 0, 1))];
+            open && !taunt.empty()) {
+            const float tw = HudPen::W(p.value, 11.0f, taunt.c_str());
+            if (10.0f + HudPen::W(p.display, 20.0f, ms.name.c_str()) + 12.0f + tw <= w - 10.0f) {
+                p.Text(p.value, 11.0f, w - 10.0f - tw, slide + 24.0f, kHudGold, taunt.c_str(), 1.0f, false);
+            }
+        }
         if (showDone || showMissed) {
             char result[40];
             if (showDone && s.bonusCard && s.bonusNaira > 0) std::snprintf(result, sizeof(result), "DONE  +%s  BETTER REWARD", rm::NairaText(s.bonusNaira).c_str());
@@ -317,7 +328,7 @@ void DrawSplitBonusCard(const PanelReading& s, double now) {
         m.anchor = hudlayout::Anchor::TopLeft;
         m.x = 24.0f;
         m.y = half == 0 ? 18.0f : 378.0f;
-        DrawMissionCard(c, m, s, 0, label, now);
+        DrawMissionCard(c, m, s, 0, label, now, half);
     }
 }
 

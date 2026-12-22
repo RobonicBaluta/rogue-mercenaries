@@ -590,6 +590,11 @@ has four moves: the third special is C or LB with L3, the fourth V or LB with B 
 `"special4_pad": ["LB", "B"]`); its bullets leave the barrels of her two SMGs (online the moves hit as a cone), and
 a move's end reloads her gun from the rounds she carries. Its kills count as yours.
 
+**Taunt on the keyboard.** RE5's taunt is a pad's L3 + R3 only. In a run's arena, T taunts for the keyboard's player
+(standing still; pressed while moving, it waits a second for you to stop), so the cards that ask for a taunt (Show Off, Showboat, Full Combo, High Five) work on a
+keyboard too; those cards show the buttons beside their name. `"taunt_key_scancode": 20` in adapter.json moves it (0 turns
+it off); it is not checked against the game's own keys.
+
 **Weapons.** Switching guns during an arena shows a card at the bottom right for a few seconds: the gun, its rarity
 and level, its damage factor, what its level adds, and its traits.
 

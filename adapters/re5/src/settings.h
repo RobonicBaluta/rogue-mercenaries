@@ -105,6 +105,10 @@ struct Settings {
     // not checked against the game's own keys either; adapter.json "special4_key_scancode" and "special4_pad" move it.
     int special4Key = 0x2F;
     std::vector<std::string> special4Pad = {"LB", "B"};
+    // The keyboard's taunt (taunt_key.h; Discord "Taunt botton not present for a timer", 2026-12-18): RE5's own is a pad's R3 + L3
+    // alone, so this key (DirectInput scancode, default T) starts the game's taunt for the keyboard's player in an arena. 0: off.
+    // Not checked against the game's own keys; adapter.json "taunt_key_scancode" moves it.
+    int tauntKey = 0x14;
     // While transformed, four buttons more (his Uroboros attacks, slots 3..6): 1, 2, 3, 4 and LB with A, X, B, Y.
     std::vector<int> formKeys = {0x02, 0x03, 0x04, 0x05};
     std::vector<std::vector<std::string>> formPads = {{"LB", "A"}, {"LB", "X"}, {"LB", "B"}, {"LB", "Y"}};

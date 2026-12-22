@@ -266,6 +266,7 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
                 if (b.is_string()) settings.special3Pad.push_back(b.get<std::string>());
             }
         }
+        settings.tauntKey = json.value("taunt_key_scancode", settings.tauntKey);
         settings.special4Key = json.value("special4_key_scancode", settings.special4Key);
         if (json.contains("special4_pad") && json["special4_pad"].is_array()) {
             settings.special4Pad.clear();

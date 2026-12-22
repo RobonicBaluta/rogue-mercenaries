@@ -267,6 +267,7 @@ if(RM_BUILD_TESTS)
         tests/test_bag_reload.cpp
         tests/test_twin_boss.cpp
         tests/test_clear_pose.cpp
+        tests/test_taunt_key.cpp
         tests/test_u8_grenade.cpp
         tests/test_online_character_pick.cpp
         tests/test_incoming_profile.cpp

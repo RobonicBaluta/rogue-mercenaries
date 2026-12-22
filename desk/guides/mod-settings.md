@@ -70,6 +70,7 @@ The log has the same in lines that start with `enhanced movement:`.
 - **LEADERBOARDS** and **NAME** are locked when the leaderboards did not load. On the unlocked package, **LEADERBOARDS** is locked: it never sends runs.
 - Where each part of the HUD sits is in `configs/hud.json` (the HUD Builder page's layout). Its `quiet` (true) keeps the time, the score and the details away until something happens; the RUN card's **THIS ARENA** has them all. `health`, `partner_health`, `counter` and `perks` are the mod's own fight HUD: `health` or `counter` switched off there brings the game's own back.
 - The scope key is Z by default. `scope_key_scancode` in adapter.json moves it.
+- The keyboard's taunt key is T (RE5's own taunt is a pad's L3 + R3 alone). `taunt_key_scancode` in adapter.json moves it; 0 turns it off.
 - If the file cannot be written, the log says `menu settings: could not save ...`.
 - Enhanced Movement goes into `RogueMercenaries\mods\Enhanced Movement` as it comes. The mod starts it from there at the next game start.
 

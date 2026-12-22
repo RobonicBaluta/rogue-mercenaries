@@ -53,6 +53,10 @@ constexpr bool IsBossKind(MissionKind k) {
     return k == MissionKind::BossBurst || k == MissionKind::BossUntouched || k == MissionKind::BossMixed || k == MissionKind::BossTaunt ||
            k == MissionKind::PairBoss;
 }
+/// The ones a taunt finishes (their card names the taunt's buttons: the keyboard's is the mod's, adapter taunt_key.h).
+constexpr bool AsksTaunt(MissionKind k) {
+    return k == MissionKind::Showboat || k == MissionKind::Combo || k == MissionKind::BossTaunt || k == MissionKind::PairTaunt;
+}
 /// The five for two players.
 constexpr bool IsPairKind(MissionKind k) {
     return k == MissionKind::PairTag || k == MissionKind::PairStep || k == MissionKind::PairShare || k == MissionKind::PairTaunt ||
