@@ -22843,6 +22843,13 @@
    "date": "2026-12-02",
    "state": "gone",
    "about": "Your tests, answers, publishing and accounts. The link no longer opens (2026-12-02)."
+  },
+  {
+   "url": "https://claude.ai/artifact/5KtvUaeGT1MtWtcUx1tLd7",
+   "title": "Sound and keys in MOD SETTINGS",
+   "date": "2026-12-22",
+   "state": "open",
+   "about": "8 questions + 10 quick picks: which volumes the SOUND tab gets (the game's five sound kinds split, STYLE VOICE), how a row steps, cue sounds; a KEYS tab (rows or a keyboard picture), which keys, controller combos, what a clash does, which game keys it checks (RE5 keeps its keyboard keys in the game, not config.ini)"
   }
  ],
  "milestones": [
