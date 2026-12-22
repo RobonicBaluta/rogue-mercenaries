@@ -134,38 +134,64 @@ void Note(std::uintptr_t cockpit, int ring) {
 }
 
 // What stays lit while the game's rings do not: the clock's digits (its own hook's business) and what the first ring's
-// popup lit. The draw runs both rings of a cockpit one after the other, on the game's thread.
+// popup lit. The draw (0x009F8CF0) runs both rings of a cockpit one after the other in one call, so on one thread; but the
+// game moves its units on a pool of worker threads, and split screen's two cockpits are drawn at the same time on two of
+// them (TarantulaFudge's 0.3.9k report, 2026-12-22: "the default health bars constantly flash" in split screen). One shared
+// list let one cockpit's walk put out the other's sprites and keep its own lit for that frame: each thread has its own.
+// Constant-initialized, so no TLS callback (autopilot.cpp's thread_local runs on the same worker threads).
 struct KeepSet {
     std::uintptr_t cockpit = 0;
     std::array<bool, kSprites> on{};
 };
-KeepSet g_keep;
+thread_local KeepSet t_keep;
+thread_local SpriteList t_sprites;  // the cockpit's sprite pointers as its draw started; not on the game's stack
+
+// The developer's proof that two cockpits' draws overlap: the cockpit whose ring 0 went last, any thread.
+std::atomic<std::uintptr_t> g_lastRing0{0};
+std::atomic<bool> g_interleaveLogged{false};
+std::atomic<int> g_cockpitsLogged{0};
+std::array<std::atomic<std::uintptr_t>, 8> g_cockpitsSeen{};  // the first ones hidden this session, for their log line
+
+void LogHidden(std::uintptr_t cockpit) {
+    for (const auto& seen : g_cockpitsSeen) {
+        if (seen.load(std::memory_order_relaxed) == cockpit) return;
+    }
+    const int n = g_cockpitsLogged.fetch_add(1);
+    if (n >= static_cast<int>(g_cockpitsSeen.size())) return;
+    g_cockpitsSeen[static_cast<std::size_t>(n)] = cockpit;
+    RM_LOGI("hud: the game's health rings are off the screen; the mod draws its own (cockpit %08X, thread %lu)", static_cast<unsigned>(cockpit),
+            GetCurrentThreadId());
+}
 
 void __fastcall GivenItemDetour(std::uintptr_t cockpit, void*, std::uint32_t ringArg) {
     const int ring = static_cast<int>(ringArg & 0xFF);
     if (ring > 1) return g_orig(cockpit, ringArg);
     Note(cockpit, ring);
+    if (ring == 0) {
+        g_lastRing0 = cockpit;
+    } else if (const std::uintptr_t other = g_lastRing0.load(); other != cockpit && other != 0 && !g_interleaveLogged.exchange(true)) {
+        RM_LOGI("hud: cockpit %08X's rings were drawn with cockpit %08X's in between (thread %lu): two cockpits draw at once; each thread "
+                "keeps its own sprite list",
+                static_cast<unsigned>(cockpit), static_cast<unsigned>(other), GetCurrentThreadId());
+    }
     const DWORD asked = g_hiddenAt.load();
-    static SpriteList sprites;  // the game's thread only; not on its stack
+    SpriteList& sprites = t_sprites;
+    KeepSet& keep = t_keep;
     if (asked == 0 || Since(asked, GetTickCount()) >= kHideMs ||
          !SafeCopy(sprites.data(), cockpit + addr::kCockpitSprites, sizeof(sprites))) {
-        g_keep.cockpit = 0;
+        keep.cockpit = 0;
         return g_orig(cockpit, ringArg);
     }
-    if (ring == 0 || g_keep.cockpit != cockpit) {
-        g_keep.cockpit = cockpit;
-        g_keep.on.fill(false);
-        for (int i = addr::kCockpitClockFirst; i <= addr::kCockpitClockLast; ++i) g_keep.on[static_cast<std::size_t>(i)] = true;
+    if (ring == 0 || keep.cockpit != cockpit) {
+        keep.cockpit = cockpit;
+        keep.on.fill(false);
+        for (int i = addr::kCockpitClockFirst; i <= addr::kCockpitClockLast; ++i) keep.on[static_cast<std::size_t>(i)] = true;
     }
-    WalkSprites(sprites.data(), g_keep.on.data(), true, nullptr);
+    WalkSprites(sprites.data(), keep.on.data(), true, nullptr);
     g_orig(cockpit, ringArg);
-    if (ring == 0) WalkSprites(sprites.data(), g_keep.on.data(), false, g_keep.on.data());
+    if (ring == 0) WalkSprites(sprites.data(), keep.on.data(), false, keep.on.data());
     else SafeStore<std::uint8_t>(cockpit + addr::kCockpitFlash, 0);  // the ring's flash, drawn after this call
-    static bool logged = false;
-    if (!logged) {
-        logged = true;
-        RM_LOGI("hud: the game's health rings are off the screen; the mod draws its own (cockpit %08X)", static_cast<unsigned>(cockpit));
-    }
+    LogHidden(cockpit);
 }
 
 std::atomic<bool> g_installed{false};
