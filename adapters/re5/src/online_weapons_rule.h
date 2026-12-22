@@ -89,6 +89,11 @@ struct Arena {
     }
 };
 
+// Whether the flash grenades in the hands take one more on their own record (`count` now, `most` its stack's size): the
+// online grant never changes the record in the hands, so a player who keeps a flash grenade ready would get none (as solo's
+// GiveItem tops that stack up).
+inline bool HeldTakesOne(int count, int most) { return count >= 0 && count < most; }
+
 // The grant's revision for this arena's `n`th flash grenade: past the chests' (their sites, 1..64) and the crates' (0x100 on).
 inline std::uint32_t FlashRevision(int n) { return 0x400u + static_cast<std::uint32_t>(n < 0 ? 0 : n); }
 

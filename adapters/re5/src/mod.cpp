@@ -20726,9 +20726,20 @@ void DriveOnlineWeaponsRule(double now) {
             }
         }
     }
-    // The knife's flash grenades, on solo's clock.
+    // The knife's flash grenades, on solo's clock: onto the stack in the hands when they hold one with room (the grant never
+    // changes a held record), else through the crates' grant.
     if (terms.flash_every > 0.0 && terms.flash_most > 0 &&
         s.FlashNow(now, dt, FlashGrenadesHeld(), terms.flash_every, terms.flash_most)) {
+        if (const std::uintptr_t hands = EquippedGunSlot(); hands && SlotItemId(hands) == RecordItemId(weaponsrule::kFlashGrenade)) {
+            const int count = ReadOr<std::int32_t>(hands + re5::off::kSlotCount, -1);
+            const int size = ReadOr<std::int32_t>(hands + re5::off::kSlotMax, 0);
+            const int most = size > 0 ? size : ItemStackMax(weaponsrule::kFlashGrenade);
+            if (online_rule::HeldTakesOne(count, most) && SafeStore<std::int32_t>(hands + re5::off::kSlotCount, count + 1)) {
+                RM_LOGI("rule: online %s: a flash grenade: onto the %d in the hands (%d held before)", side, count, s.flashes);
+                s.Given(1);
+                return;
+            }
+        }
         const auto got = g_onlineChests.Grant(online_rule::FlashRevision(s.granted), static_cast<std::uint16_t>(weaponsrule::kFlashGrenade), 1,
                                               g_onlineRuleGrants, "Wesker's Test");
         if (got) {

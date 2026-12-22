@@ -1093,6 +1093,13 @@ TEST_CASE("Online stop fights: Wesker's Test's flash grenades on each PC, on sol
     CHECK_FALSE(rmre5::online_rule::Arena{}.FlashNow(1.0, 1.0, 0, 0.0, 0));  // the handguns' rule: no flash grenades
     CHECK(rmre5::online_rule::FlashRevision(0) == 0x400u);
     CHECK(rmre5::online_rule::FlashRevision(3) == 0x403u);
+    // The flash grenades in the hands take one more on their own record while their stack has room.
+    CHECK(rmre5::online_rule::HeldTakesOne(1, 5));
+    CHECK(rmre5::online_rule::HeldTakesOne(0, 5));
+    CHECK(rmre5::online_rule::HeldTakesOne(4, 5));
+    CHECK_FALSE(rmre5::online_rule::HeldTakesOne(5, 5));
+    CHECK_FALSE(rmre5::online_rule::HeldTakesOne(-1, 5));
+    CHECK_FALSE(rmre5::online_rule::HeldTakesOne(1, 0));
 }
 
 // A game whose item maker's hook is missing cannot keep drops out: the host's online run then offers no stop that turns them
