@@ -79,6 +79,33 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                 settings.hourglassSigns = hgsigns::FromKey(json.value("hourglass_signs", std::string()), settings.hourglassSigns);
                 // MOD SETTINGS' GUNS GO TO; not there (a file from 0.3.9i or before): AUTO, the default.
                 settings.gunsGoTo = guncells::FromKey(json.value("guns_go_to", std::string()), settings.gunsGoTo);
+                // MOD SETTINGS' SOUND rows (rm/sound_mix.h); not there (a file from 0.3.9l or before): the defaults.
+                for (const rm::soundmix::Field& f : rm::soundmix::kFields) {
+                    int& level = settings.sound.*(f.level);
+                    const auto it = json.find(std::string(f.key));
+                    if (it != json.end() && it->is_number_integer()) level = rm::soundmix::Clamp(it->get<int>());
+                }
+                // MOD SETTINGS' KEYS (rm/key_binds.h): the keys and combos changed there, over adapter.json's.
+                rm::keybinds::Keys keys = KeysOf(settings);
+                if (const auto k = json.find("keys"); k != json.end() && k->is_object()) {
+                    for (const auto& [id, code] : k->items()) {
+                        const auto bind = rm::keybinds::FromId(id);
+                        if (!bind || !code.is_number_integer() || !rm::keybinds::Pickable(code.get<int>())) continue;
+                        keys.key[static_cast<std::size_t>(*bind)] = code.get<int>();
+                        settings.keysFromMenu |= 1u << static_cast<unsigned>(*bind);
+                    }
+                }
+                if (const auto p = json.find("pads"); p != json.end() && p->is_object()) {
+                    for (const auto& [id, button] : p->items()) {
+                        const auto bind = rm::keybinds::FromId(id);
+                        if (!bind || rm::keybinds::PadFixed(*bind) || !button.is_string()) continue;
+                        const std::string b = button.get<std::string>();
+                        if (std::find(rm::keybinds::kPadButtons.begin(), rm::keybinds::kPadButtons.end(), b) == rm::keybinds::kPadButtons.end()) continue;
+                        keys.pad[static_cast<std::size_t>(*bind)] = b;
+                        settings.padsFromMenu |= 1u << static_cast<unsigned>(*bind);
+                    }
+                }
+                SetKeys(settings, keys);
             } catch (const std::exception&) {
                 // A broken per-user file leaves adapter.json's values and defaults in place.
             }
@@ -154,8 +181,92 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
     };
     if (settings.musicOnSaved) json["music_on"] = settings.musicOn;  // the MUSIC screen's tiles on
     if (!settings.musicOffered.empty()) json["music_offered"] = settings.musicOffered;  // the new tiles switched on once
+    for (const rm::soundmix::Field& f : rm::soundmix::kFields) json[std::string(f.key)] = rm::soundmix::Clamp(settings.sound.*(f.level));
+    // The keys changed in the KEYS tab alone: the others stay adapter.json's.
+    const rm::keybinds::Keys keys = KeysOf(settings);
+    for (int i = 0; i < rm::keybinds::kBindCount; ++i) {
+        const auto bind = static_cast<rm::keybinds::Bind>(i);
+        const std::string id(rm::keybinds::Id(bind));
+        if (settings.keysFromMenu & (1u << i)) json["keys"][id] = keys.key[static_cast<std::size_t>(i)];
+        if ((settings.padsFromMenu & (1u << i)) && !rm::keybinds::PadFixed(bind)) json["pads"][id] = keys.pad[static_cast<std::size_t>(i)];
+    }
     out << json.dump(2) << "\n";
     return static_cast<bool>(out);
+}
+
+int VirtualKeyOf(int code) {
+    if (code == rm::keybinds::kMouseMiddle) return VK_MBUTTON;
+    if (code == rm::keybinds::kMouse4) return VK_XBUTTON1;
+    if (code == rm::keybinds::kMouse5) return VK_XBUTTON2;
+    if (code <= 0 || code > 0xFF) return 0;
+    // DirectInput's 0x80 and up are the E0-prefixed scan codes (the arrows, the right Ctrl, the keypad's Enter).
+    const UINT scan = static_cast<UINT>((code & 0x7F) | ((code & 0x80) ? 0xE000 : 0));
+    return static_cast<int>(MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX));
+}
+
+int CodeOfVirtualKey(int vk) {
+    if (vk == VK_MBUTTON) return rm::keybinds::kMouseMiddle;
+    if (vk == VK_XBUTTON1) return rm::keybinds::kMouse4;
+    if (vk == VK_XBUTTON2) return rm::keybinds::kMouse5;
+    const UINT scan = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC_EX);
+    if (scan == 0) return 0;
+    return static_cast<int>((scan & 0x7F) | ((scan & 0xFF00) == 0xE000 ? 0x80 : 0));
+}
+
+namespace {
+using rm::keybinds::Bind;
+// A combo's second button as the KEYS tab keeps it: LB + one button; anything else (an adapter.json combo of its own) "".
+std::string PadButton(const std::vector<std::string>& names) {
+    return names.size() == 2 && names[0] == "LB" ? names[1] : std::string();
+}
+void SetPad(std::vector<std::string>& names, const std::string& button) {
+    if (button.empty()) return;  // one of adapter.json's own: as it is
+    names = {"LB", button};
+}
+}  // namespace
+
+rm::keybinds::Keys KeysOf(const Settings& s) {
+    rm::keybinds::Keys k;
+    const auto set = [&](Bind b, int key, const std::vector<std::string>* pad) {
+        k.key[static_cast<std::size_t>(b)] = key;
+        if (pad != nullptr) k.pad[static_cast<std::size_t>(b)] = PadButton(*pad);
+    };
+    set(Bind::Skill, s.specialKey, &s.specialPad);
+    set(Bind::Second, s.special2Key, &s.special2Pad);
+    set(Bind::Third, s.special3Key, &s.special3Pad);
+    set(Bind::Fourth, s.special4Key, &s.special4Pad);
+    for (int i = 0; i < rm::keybinds::kFormCount; ++i) {
+        const auto b = static_cast<Bind>(static_cast<int>(Bind::Form1) + i);
+        set(b, i < static_cast<int>(s.formKeys.size()) ? s.formKeys[static_cast<std::size_t>(i)] : 0,
+            i < static_cast<int>(s.formPads.size()) ? &s.formPads[static_cast<std::size_t>(i)] : nullptr);
+    }
+    set(Bind::Taunt, s.tauntKey, nullptr);
+    set(Bind::Scope, s.scopeKey, nullptr);
+    set(Bind::RunCard, CodeOfVirtualKey(s.overlayKey), nullptr);
+    return k;
+}
+
+void SetKeys(Settings& s, const rm::keybinds::Keys& k) {
+    const auto key = [&](Bind b) { return k.key[static_cast<std::size_t>(b)]; };
+    const auto pad = [&](Bind b) -> const std::string& { return k.pad[static_cast<std::size_t>(b)]; };
+    s.specialKey = key(Bind::Skill);
+    s.special2Key = key(Bind::Second);
+    s.special3Key = key(Bind::Third);
+    s.special4Key = key(Bind::Fourth);
+    SetPad(s.specialPad, pad(Bind::Skill));
+    SetPad(s.special2Pad, pad(Bind::Second));
+    SetPad(s.special3Pad, pad(Bind::Third));
+    SetPad(s.special4Pad, pad(Bind::Fourth));
+    if (s.formKeys.size() < static_cast<std::size_t>(rm::keybinds::kFormCount)) s.formKeys.resize(rm::keybinds::kFormCount, 0);
+    if (s.formPads.size() < static_cast<std::size_t>(rm::keybinds::kFormCount)) s.formPads.resize(rm::keybinds::kFormCount);
+    for (int i = 0; i < rm::keybinds::kFormCount; ++i) {
+        const auto b = static_cast<Bind>(static_cast<int>(Bind::Form1) + i);
+        s.formKeys[static_cast<std::size_t>(i)] = key(b);
+        SetPad(s.formPads[static_cast<std::size_t>(i)], pad(b));
+    }
+    s.tauntKey = key(Bind::Taunt);
+    s.scopeKey = key(Bind::Scope);
+    if (const int vk = VirtualKeyOf(key(Bind::RunCard)); vk != 0) s.overlayKey = vk;
 }
 
 Paths ResolvePaths(void* module) {

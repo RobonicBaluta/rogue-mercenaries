@@ -75,6 +75,8 @@ add_library(rm_core STATIC
     core/common/music.cpp
     core/common/albums.cpp
     core/common/voices.cpp
+    core/common/sound_mix.cpp
+    core/common/key_binds.cpp
     core/common/screen_fx.cpp
     core/common/dxt.cpp
     core/launcher/launcher.cpp
@@ -246,6 +248,7 @@ if(RM_BUILD_TESTS)
         tests/test_music.cpp
         tests/test_albums.cpp
         tests/test_voices.cpp
+        tests/test_sound_keys.cpp
         tests/test_builds.cpp
         tests/test_skills.cpp
         tests/test_twin_fury.cpp

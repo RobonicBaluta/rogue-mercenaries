@@ -538,6 +538,7 @@ void DrawCurseCard(const HudCanvas& c, const hudlayout::Curse& m, const PanelRea
                 card ? "the card" : "the tag", CurseNames(own).c_str(), s.online ? "; your partner's: " : "",
                 s.online ? CurseNames(partner).c_str() : "");
         mo.decided = true;
+        if (card && !mo.card) PlayCueOnce(rm::soundmix::Cue::Curse, Now());  // CUES: a curse lands (its card opens)
         mo.card = card;
         mo.since = now;
         g_curseRunSeen[mine] = s.curseRun;

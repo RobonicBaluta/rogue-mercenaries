@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "gun_cells.h"
+#include "rm/key_binds.h"
+#include "rm/sound_mix.h"
 #include "hourglass_signs.h"
 #include "top_right_text.h"
 
@@ -236,6 +238,14 @@ struct Settings {
     std::string voiceAnnouncer;
     int voiceMerchantVolume = 7;
     int voiceAnnouncerVolume = 7;
+    // MOD SETTINGS > SOUND (rm/sound_mix.h; the Sound and keys workshop, 2026-12-22): MASTER, MUSIC VOLUME, the game's other
+    // four kinds, STYLE VOICE and CUES, 0 (off) to 10, each on top of RE5's OPTIONS.
+    rm::soundmix::Levels sound;
+    // MOD SETTINGS > KEYS (rm/key_binds.h): the keys changed there, by rm::keybinds::Bind (bit i), saved in menu_settings.json;
+    // the rest stay adapter.json's (the workshop: "adapter.json's keys count until changed in the menu"). Their keys and
+    // combos are the fields above (specialKey ... overlayKey), read through KeysOf / SetKeys.
+    unsigned keysFromMenu = 0;
+    unsigned padsFromMenu = 0;
     // MOD SETTINGS > TOP RIGHT TEXT (top_right_text.h): toprighttext::kAlways, kMenusOnly (the default) or kHidden.
     int topRightText = toprighttext::kDefault;
     // MOD SETTINGS > HIT SHAKE (the Uroboros Wesker Oomph workshop, 2026-12-10, "an off switch in MOD SETTINGS"): his Uroboros
@@ -283,5 +293,14 @@ bool SaveElementLook(const Paths& paths, const std::vector<std::string>& kinds, 
                      const std::string& path);
 /// Save player-facing mod menu settings (sniper aim, menu text, music, top right text) in <data>\menu_settings.json.
 bool SaveMenuSettings(const Paths& paths, const Settings& settings);
+
+/// The KEYS tab's keys as the settings have them (overlayKey's virtual key as its scan code, the combos' second button).
+rm::keybinds::Keys KeysOf(const Settings& settings);
+/// The KEYS tab's keys into the settings (the scan code back to RUN CARD's virtual key; each combo LB + its button).
+void SetKeys(Settings& settings, const rm::keybinds::Keys& keys);
+/// A key's virtual key for the window's messages (RUN CARD's): a scan code's, or the mouse button's; 0 for none.
+int VirtualKeyOf(int code);
+/// A virtual key's code as the KEYS tab keeps it (the inverse of VirtualKeyOf).
+int CodeOfVirtualKey(int vk);
 
 }  // namespace rmre5

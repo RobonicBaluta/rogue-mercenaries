@@ -171,7 +171,10 @@ LRESULT CALLBACK WndProc(HWND window, UINT msg, WPARAM wParam, LPARAM lParam) {
 }
 
 int ToggleScancode() {
-    return static_cast<int>(MapVirtualKeyW(static_cast<UINT>(g_toggleKey.load()), MAPVK_VK_TO_VSC));
+    // An extended key (the arrows, Right Ctrl: E0 xx) as DirectInput numbers it (0x80 | xx); a mouse button none (0).
+    const UINT scan = MapVirtualKeyW(static_cast<UINT>(g_toggleKey.load()), MAPVK_VK_TO_VSC_EX);
+    if ((scan & 0xFF00u) == 0xE000u) return static_cast<int>((scan & 0x7Fu) | 0x80u);
+    return static_cast<int>(scan & 0xFFu);
 }
 
 // DirectInput scancodes (DIK_*) to ImGui keys used for menu navigation.
@@ -340,6 +343,7 @@ bool Initialize(IDirect3DDevice9* device) {
 void SetDrawCallback(DrawCallback callback) { g_draw = callback; }
 unsigned TakeHotkeys() { return g_hotkeys.exchange(0); }
 void SetToggleKey(int virtualKey) { g_toggleKey = virtualKey; }
+void PressToggle() { Toggle(); }
 void SetToggleHandler(ToggleHandler handler) { g_toggleHandler = handler; }
 void SetEditorKey(int virtualKey) { g_editorKey = virtualKey; }
 unsigned TakeEditorPresses() { return g_editorPresses.exchange(0); }

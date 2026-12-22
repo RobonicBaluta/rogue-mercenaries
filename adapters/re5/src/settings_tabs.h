@@ -18,6 +18,7 @@ namespace rmre5::settingstabs {
 
 inline constexpr const char* kHudTab = "HUD";        // what the fight and the menus show, and how large
 inline constexpr const char* kGameTab = "GAME";      // how it plays
+inline constexpr const char* kKeysTab = "KEYS";      // the mod's keys and combos (rm/key_binds.h; the Sound and keys workshop)
 inline constexpr const char* kSoundTab = "SOUND";
 inline constexpr const char* kOnlineTab = "ONLINE";
 inline constexpr const char* kModsTab = "MODS";      // the lines of the other mods that are there: they only tell
@@ -35,6 +36,31 @@ inline constexpr const char* kGunCells = "set/gun-cells";
 inline constexpr const char* kMusic = "set/music";
 inline constexpr const char* kMerchant = "set/merchant";
 inline constexpr const char* kAnnouncer = "set/announcer";
+// The SOUND tab's volumes (rm/sound_mix.h; the Sound and keys workshop, 2026-12-22): "MASTER on top, then MUSIC, MUSIC VOLUME,
+// EFFECTS, CHARACTER VOICES, AMBIENCE, MENU SOUNDS, MERCHANT VOICE, ANNOUNCER, STYLE VOICE", CUES, and RESET SOUND last.
+inline constexpr const char* kMaster = "set/sound-master";
+inline constexpr const char* kMusicVolume = "set/sound-music";
+inline constexpr const char* kEffects = "set/sound-effects";
+inline constexpr const char* kVoices = "set/sound-voices";
+inline constexpr const char* kAmbience = "set/sound-ambience";
+inline constexpr const char* kMenuSounds = "set/sound-menu";
+inline constexpr const char* kStyleVoice = "set/sound-style";
+inline constexpr const char* kCues = "set/sound-cues";
+inline constexpr const char* kResetSound = "set/sound-reset";
+// The KEYS tab: one row per key ("key/" + rm::keybinds::Id), RESET KEYS last.
+inline constexpr const char* kKeySkill = "key/skill";
+inline constexpr const char* kKeySecond = "key/second";
+inline constexpr const char* kKeyThird = "key/third";
+inline constexpr const char* kKeyFourth = "key/fourth";
+inline constexpr const char* kKeyForm1 = "key/form1";
+inline constexpr const char* kKeyForm2 = "key/form2";
+inline constexpr const char* kKeyForm3 = "key/form3";
+inline constexpr const char* kKeyForm4 = "key/form4";
+inline constexpr const char* kKeyTaunt = "key/taunt";
+inline constexpr const char* kKeyScope = "key/scope";
+inline constexpr const char* kKeyRunCard = "key/run_card";
+inline constexpr const char* kResetKeys = "key/reset";
+inline constexpr std::string_view kKeyPrefix = "key/";
 inline constexpr const char* kBoards = "set/boards";
 inline constexpr const char* kName = "set/name";
 inline constexpr const char* kLobbies = "set/lobbies";
@@ -53,7 +79,12 @@ struct Place {
 inline constexpr Place kPlaces[] = {
     {kHud, kHudTab},          {kHudSize, kHudTab},       {kMenuText, kHudTab},     {kTopRight, kHudTab},
     {kGunCells, kGameTab},    {kSniper, kGameTab},       {kHitShake, kGameTab},    {kHourglass, kGameTab},
-    {kMusic, kSoundTab},      {kMerchant, kSoundTab},    {kAnnouncer, kSoundTab},
+    {kKeySkill, kKeysTab},    {kKeySecond, kKeysTab},    {kKeyThird, kKeysTab},    {kKeyFourth, kKeysTab},
+    {kKeyForm1, kKeysTab},    {kKeyForm2, kKeysTab},     {kKeyForm3, kKeysTab},    {kKeyForm4, kKeysTab},
+    {kKeyTaunt, kKeysTab},    {kKeyScope, kKeysTab},     {kKeyRunCard, kKeysTab},  {kResetKeys, kKeysTab},
+    {kMaster, kSoundTab},     {kMusic, kSoundTab},       {kMusicVolume, kSoundTab}, {kEffects, kSoundTab},
+    {kVoices, kSoundTab},     {kAmbience, kSoundTab},    {kMenuSounds, kSoundTab}, {kMerchant, kSoundTab},
+    {kAnnouncer, kSoundTab},  {kStyleVoice, kSoundTab},  {kCues, kSoundTab},       {kResetSound, kSoundTab},
     {kName, kOnlineTab},      {kBoards, kOnlineTab},     {kLobbies, kOnlineTab},   {kSeasonTag, kOnlineTab}, {kSteamLink, kOnlineTab},
     {kMovement, kModsTab},    {kBingo, kModsTab},        {kEnemyMods, kModsTab},   {kFanMaps, kModsTab},
     {kReport, kHelpTab},

@@ -232,7 +232,13 @@ PLAY
                    (from the start: gone while you play) or HIDDEN.
                    GAME: sniper aim, hit shake, the hourglass signs, and GUNS GO TO: where
                    new guns go in the bag (the D-pad's or the keys' first four).
-                   SOUND: MUSIC opens the MUSIC screen (below); the two voices.
+                   KEYS: the mod's keys and combos. A, then the new key or mouse button;
+                   X picks the controller's combo (LB with one more). A key RE5 also has
+                   says which of its actions, and asks KEEP IT or PICK ANOTHER.
+                   SOUND: MASTER, MUSIC VOLUME, EFFECTS, CHARACTER VOICES, AMBIENCE and
+                   MENU SOUNDS (on top of RE5's OPTIONS), the two voices, STYLE VOICE and
+                   CUES (short sounds: your skill is ready, the last enemy, an hourglass,
+                   a curse). MUSIC opens the MUSIC screen (below).
                    ONLINE: NAME (yours on the leaderboards, picked a letter at a time),
                    LEADERBOARDS ON or OFF, and the rest of online play.
                    MODS: what the mod says of the other mods it found.

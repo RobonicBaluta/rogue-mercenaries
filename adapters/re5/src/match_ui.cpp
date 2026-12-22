@@ -712,6 +712,19 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
         Model* by = ModelFor(id);
         const Decision d = seat >= 0 ? by->DecideFor(id, index, seat) : by->Decide(id, index);
         if (!ApplyDecision(self, h, d, id)) return false;
+    } else if (const int side = id == ScreenId::SoundSettings && level->cursor >= 0 && level->cursor < n &&
+                                        host.screen.items[static_cast<std::size_t>(level->cursor)].stepper && ModelFor(id)
+                                    ? MenuLeftRight(g_dual ? MenuButtons{buttons.trigger, buttons.repeat} : PrimaryMenuButtons())
+                                    : 0;
+               side != 0) {
+        // The RUN card's SOUND (the Sound and keys workshop): a value row's left and right change it, as on MOD SETTINGS.
+        const Decision d = ModelFor(id)->Press(id, side < 0 ? "LEFT" : "RIGHT", level->cursor);
+        if (d.outcome == Outcome::Refresh) {
+            nativemenu::Sound(nativemenu::SoundKind::Move, self);
+            Rebuild(h);
+        } else if (d.outcome == Outcome::Denied) {
+            nativemenu::Sound(nativemenu::SoundKind::Deny, self);
+        }
     } else if (n > 1) {
         const int before = level->cursor;
         int after = before;

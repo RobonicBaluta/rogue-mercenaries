@@ -1004,7 +1004,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
     if (readInput) {
         // The mouse: the row under a moving pointer takes the cursor, the wheel steps through the
         // list, a click on a row chooses it and the right button goes back.
-        const menumouse::Input mouse = menumouse::Take(menumouse::Host::PlayMenu, true);
+        menumouse::Input mouse = menumouse::Take(menumouse::Host::PlayMenu, true);
         int over = -1;
         if (showPanel) {
             std::lock_guard lock(g_titleViewMutex);
@@ -1012,6 +1012,14 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         } else {
             const int row = ModRowUnderPointer(mouse, std::min(n, kMaxRows));
             if (row >= 0) over = level->offset + row;
+        }
+        // A KEYS row waiting for its key (Screen::keyCapture): the pointer, the wheel, the left button and the tabs' names leave
+        // the cursor be (the right button still asks to keep the old key).
+        const bool capturing = showPanel && g_screen.keyCapture;
+        if (capturing) {
+            over = -1;
+            mouse.wheelSteps = 0;
+            mouse.leftPresses = 0;
         }
         // The SHOP's shelf: a click on a tab or a filter opens it (Model::Press "TAB:<n>", "FILTER:<n>"); the wheel goes a line
         // of squares at a time.
@@ -1084,7 +1092,9 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                 if (RawXInputRightTriggerOf(user) > 128) raw |= 0x20000u;
             }
             if (!typing) raw |= matchui::KeyboardShortcutBits() & (shelf ? 0x3C320u : 0xC320u);
-            const unsigned pressed = raw & ~g_lastTabButtons;
+            // Capturing: Q, E, R, F and M are keys to pick there, the pad's LB, RB, X and Y wait; what is held then stays held after
+            // (no press as the capture ends: M picked would open MUSIC over the card that asks about it).
+            const unsigned pressed = capturing ? 0u : raw & ~g_lastTabButtons;
             g_lastTabButtons = raw;
             if (shelf) {
                 // The shelf's LB and RB change its tab, LT and RT its filter (the model's: its tabs are not the items').
@@ -1160,6 +1170,21 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
         const bool cancel = keyCancel || mouse.rightPresses > 0;
         // One action per press, whichever device: the latch opens once nothing is held.
         if (!decide && !cancel && !mouse.leftHeld && !mouse.rightHeld) g_buttonLatch = false;
+        if (capturing && !screenChanged) {
+            // The key the player presses is the model's: each frame it looks (Model::Press "CAPTURE": the new key taken, or
+            // RE5's own asked about first). A chooses nothing; B, Esc or the right button ask to keep the old key.
+            Decision d;
+            if (Model* model = g_model.load()) {
+                const bool fresh = (decide || cancel) && !g_buttonLatch;
+                if (fresh) g_buttonLatch = true;
+                d = model->Press(level->id, fresh && cancel ? "CANCEL-CAPTURE" : "CAPTURE", level->cursor);
+            }
+            if (d.outcome != Outcome::Stay) {
+                if (ApplyPress(self, d)) return true;  // the menu closed
+                level = &g_stack.back();
+            }
+            screenChanged = true;  // the cursor's moves, steps and choices wait for the key
+        }
         // The run's end still playing (2026-12-02): A or a click ends it; the next press goes on (X and Y go on at once).
         // The one the panel draws now: the run's end, the stage's end, a refine's card (A or B) or a stop's reveal.
         const std::uint32_t playing = intermissionnav::PressTarget(g_screen, matchui::PlayingNow(0));

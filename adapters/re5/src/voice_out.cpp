@@ -4,6 +4,7 @@
 #include <mmsystem.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -100,6 +101,9 @@ struct Command {
     double at = 0.0;
     std::string preview;  // a pack's closer look
     int previewVolume = -1;  // its loudness (-1: the kind's, at least the default)
+    int cue = -1;            // a cue (rm::soundmix::Cue) on the cues' stream, not a voice's line
+    std::string sample;      // or a SOUND row's sample: a file under the mod's folder ("sounds/cues/sample_effects")
+    double sampleGain = 0.0;
 };
 
 struct Line {
@@ -133,7 +137,14 @@ rm::voices::Caller g_caller;
 std::map<std::string, std::optional<Clip>> g_clips;           // "pack/moment/stem": loaded, or nullopt when unusable
 std::map<std::string, std::vector<std::string>> g_takes;      // "pack/moment": its take stems, in order
 std::set<std::string> g_missing;                              // logged once
-Channel g_channels[2];
+Channel g_channels[3];  // the Merchant, the announcer, the cues
+// MOD SETTINGS' SOUND tab (SetMix): MASTER's share on every line, the cues' gain, the game in front; and whether the Merchant
+// or the announcer is speaking (the worker's, for the music's dip).
+std::atomic<double> g_master{1.0}, g_cueGain{0.0};
+std::atomic<bool> g_front{true}, g_speaking{false};
+std::filesystem::path g_cues;
+std::filesystem::path g_modDir;
+std::map<std::string, std::optional<Clip>> g_soundClips;  // the worker's, by path: loaded, or nullopt when missing or unusable
 // The announcer's line on the HUD: its words, when it started, its timing. Its own lock: the HUD reads it each
 // frame and never waits on a file or a device.
 std::mutex g_stampMutex;
@@ -208,6 +219,37 @@ void Close(Channel& ch) {
 
 bool Busy(const Channel& ch) { return ch.prepared && (ch.header.dwFlags & WHDR_DONE) == 0; }
 
+// A clip under the mod's folder (`stem` + .ogg, else .wav), loaded once: a cue's (sounds\cues\<id>) or a SOUND row's
+// sample. Worker thread.
+const Clip* SoundClip(const std::filesystem::path& stem, const std::string& id) {
+    const std::string key = stem.string();
+    auto it = g_soundClips.find(key);
+    if (it != g_soundClips.end()) return it->second ? &*it->second : nullptr;
+    std::optional<Clip> loaded;
+    try {
+        for (const wchar_t* ext : {L".ogg", L".wav"}) {
+            std::ifstream in(stem.wstring() + ext, std::ios::binary);
+            if (!in) continue;
+            std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            Clip c;
+            const bool ogg = ext[1] == L'o';
+            if (ogg ? ParseOgg(bytes, c) : ParseWav(bytes, c)) loaded = std::move(c);
+            else RM_LOGW("cues: %s is not %s; it plays nothing", id.c_str(), ogg ? "an Ogg Vorbis file" : "a 16-bit PCM WAV");
+            break;
+        }
+    } catch (const std::exception& e) {
+        loaded.reset();
+        RM_LOGW("cues: %s did not load (%s); it plays nothing", id.c_str(), e.what());
+    }
+    if (!loaded) RM_LOGW("cues: no sound for %s (%ls)", id.c_str(), stem.c_str());
+    it = g_soundClips.emplace(key, std::move(loaded)).first;
+    return it->second ? &*it->second : nullptr;
+}
+const Clip* CueClip(int cue) {
+    const std::string id(rm::soundmix::CueId(static_cast<rm::soundmix::Cue>(cue)));
+    return SoundClip(g_cues / std::filesystem::path(id), id);
+}
+
 // Plays `line` on `ch` now, cutting what it plays. Worker thread.
 void Start(Channel& ch, const Line& line, bool announcer) {
     const Clip& c = *line.clip;
@@ -227,7 +269,7 @@ void Start(Channel& ch, const Line& line, bool announcer) {
         f.nAvgBytesPerSec = f.nSamplesPerSec * f.nBlockAlign;
         if (waveOutOpen(&ch.out, WAVE_MAPPER, &f, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
             ch.out = nullptr;
-            RM_LOGW("voices: no sound output for the %s", announcer ? "announcer" : "Merchant");
+            RM_LOGW("voices: no sound output for the %s", &ch == &g_channels[2] ? "cues" : announcer ? "announcer" : "Merchant");
             return;
         }
         ch.rate = c.rate;
@@ -256,6 +298,19 @@ void Start(Channel& ch, const Line& line, bool announcer) {
 
 // One command: who says it, whether it speaks, which take. Worker thread, with the setup as it was queued.
 void Handle(const Command& cmd, const Setup& setup, std::mt19937& rng) {
+    if (!g_front.load()) return;  // queued as the game went behind other windows: not said
+    if (!cmd.sample.empty()) {
+        const Clip* clip = SoundClip(g_modDir / std::filesystem::path(cmd.sample), cmd.sample);
+        if (clip != nullptr && cmd.sampleGain > 0.0) Start(g_channels[2], Line{clip, cmd.sampleGain, {}}, false);
+        return;
+    }
+    if (cmd.cue >= 0) {
+        const Clip* clip = CueClip(cmd.cue);
+        const double gain = g_cueGain.load();
+        if (clip == nullptr || gain <= 0.0) return;
+        Start(g_channels[2], Line{clip, gain, {}}, false);
+        return;
+    }
     const bool preview = !cmd.preview.empty();
     const rm::voices::Pack* pack = nullptr;
     Moment m = cmd.m;
@@ -316,7 +371,7 @@ void Handle(const Command& cmd, const Setup& setup, std::mt19937& rng) {
         return;
     }
     const int heard = !preview ? volume : cmd.previewVolume >= 0 ? cmd.previewVolume : std::max(volume, rm::voices::kVolumeDefault);
-    Line line{clip, rm::voices::VolumeGain(heard),
+    Line line{clip, rm::voices::VolumeGain(heard) * g_master.load(),
               kind == Kind::Announcer && !preview ? rm::voices::StampWords(m, number, cmd.plus) : std::string()};
     Channel& ch = g_channels[kind == Kind::Merchant ? 0 : 1];
     if (cmd.after && Busy(ch)) {
@@ -351,15 +406,27 @@ void Worker() {
                 RM_LOGW("voices: a line failed");
             }
         }
+        // Behind other windows the lines playing pause, and go on where they were once the game is back (the workshop's
+        // quick pick: "the mod's sounds quiet when alt-tabbed").
+        static bool paused = false;
+        const bool front = g_front.load();
+        if (front == paused) {
+            paused = !front;
+            for (Channel& ch : g_channels) {
+                if (ch.out == nullptr) continue;
+                if (paused) waveOutPause(ch.out);
+                else waveOutRestart(ch.out);
+            }
+        }
         // A line waiting for the one before it starts once that ends.
         try {
-            for (int k = 0; k < 2; ++k) {
+            for (int k = 0; k < 3; ++k) {
                 Channel& ch = g_channels[k];
                 if (ch.prepared && (ch.header.dwFlags & WHDR_DONE) != 0) {
                     waveOutUnprepareHeader(ch.out, &ch.header, sizeof(ch.header));
                     ch.prepared = false;
                 }
-                if (!ch.prepared && ch.next) {
+                if (!ch.prepared && ch.next && !paused) {
                     const Line line = std::move(*ch.next);
                     ch.next.reset();
                     Start(ch, line, k == 1);
@@ -370,6 +437,7 @@ void Worker() {
         } catch (...) {
             RM_LOGW("voices: a waiting line failed");
         }
+        g_speaking = !paused && (Busy(g_channels[0]) || Busy(g_channels[1]));
     }
 }
 
@@ -380,6 +448,8 @@ void Init(const std::filesystem::path& modDir) {
     if (g_started) return;
     g_started = true;
     g_sounds = modDir / L"sounds" / L"voices";
+    g_cues = modDir / L"sounds" / L"cues";
+    g_modDir = modDir;
     std::ifstream in(modDir / L"configs" / L"voices.json");
     if (in) {
         try {
@@ -412,7 +482,7 @@ void Configure(const Setup& s) {
 bool Say(rm::voices::Moment m, int number, bool plus, bool after, long long visit) {
     {
         std::lock_guard lock(g_mutex);
-        if (!g_started) return false;
+        if (!g_started || !g_front.load()) return false;
         const int volume = rm::voices::KindOf(m) == Kind::Merchant ? g_setup.merchantVolume : g_setup.announcerVolume;
         if (!rm::voices::Speaks(m, g_setup.styleRun, volume)) return false;
         g_queue.push_back(Command{m, number, plus, after, visit, Seconds(), {}});
@@ -428,6 +498,39 @@ void Preview(const std::string& pack, int volume) {
         Command c;
         c.preview = pack;
         c.previewVolume = volume;
+        c.at = Seconds();
+        g_queue.push_back(std::move(c));
+    }
+    g_wake.notify_one();
+}
+
+void SetMix(double master, double cueGain, bool front) {
+    g_master = std::clamp(master, 0.0, 1.0);
+    g_cueGain = std::max(0.0, cueGain);
+    g_front = front;
+}
+
+bool Speaking() { return g_speaking.load(); }
+
+void PlayCue(rm::soundmix::Cue cue) {
+    {
+        std::lock_guard lock(g_mutex);
+        if (!g_started || !g_front.load() || g_cueGain.load() <= 0.0) return;
+        Command c;
+        c.cue = static_cast<int>(cue);
+        c.at = Seconds();
+        g_queue.push_back(std::move(c));
+    }
+    g_wake.notify_one();
+}
+
+void PlaySample(const std::string& file, double gain) {
+    {
+        std::lock_guard lock(g_mutex);
+        if (!g_started || !g_front.load() || gain <= 0.0) return;
+        Command c;
+        c.sample = file;
+        c.sampleGain = gain;
         c.at = Seconds();
         g_queue.push_back(std::move(c));
     }

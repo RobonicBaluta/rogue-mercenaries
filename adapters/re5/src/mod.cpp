@@ -5598,6 +5598,8 @@ std::string VoiceRowHelp(rm::voices::Kind kind) {
     return help;
 }
 
+#include "sound_keys.inc"  // MOD SETTINGS' SOUND and KEYS tabs (the Sound and keys workshop, 2026-12-22)
+
 // The Merchant's word on a buy in his places: a gun refined or upgraded is Refine's, the rest Buy's.
 void SayBought(std::string_view kind) {
     voiceout::Say(kind == "refine" || kind == "upgrade" ? rm::voices::Moment::Refine : rm::voices::Moment::Buy);
@@ -5776,8 +5778,8 @@ void DriveGameMusic(double now, bool down) {
     if (target < 1.0f || scale < 1.0f) {
         const float step = static_cast<float>(dt / kGameMusicFade);
         scale = target < scale ? std::max(target, scale - step) : std::min(target, scale + step);
-        if (!engine::SetMusicScale(scale)) scale = 1.0f;
     }
+    g_shopFade = scale;  // DriveSoundMix writes it, times MUSIC VOLUME and MASTER (sound_keys.inc)
 }
 
 // The run's players on this PC, for their character songs (split screen: both; online: this PC's own).
@@ -7716,10 +7718,7 @@ constexpr int kFourthBinding = 7;
 // place, so its move is listed only while it is there).
 std::vector<nativemenu::MoveLine> SkinMoves(const rm::Content& content, const rm::SkinDef& skin, const std::vector<std::string>& equipped) {
     std::vector<nativemenu::MoveLine> out;
-    const auto keyName = [](int slot) {
-        char key[32] = {};
-        return GetKeyNameTextA(SpecialKey(slot) << 16, key, sizeof(key)) > 0 ? Upper(key) : std::string();
-    };
+    const auto keyName = [](int slot) { return KeyName(SpecialKey(slot)); };
     const auto add = [&](const rm::SkinSpecial& sp, int slot) {
         if (!sp.Any() || sp.text.empty()) return;
         out.push_back({sp.icon, Upper(Plain(sp.name)), sp.text, SpecialPad(slot), keyName(slot)});
@@ -8802,6 +8801,17 @@ private:
                 const voiceout::Setup s = VoiceSetup();
                 voiceout::Preview(merchant ? s.merchant : s.announcer, volume);
             }
+        } else if (const SoundRowInfo* r = SoundRowOf(key)) {
+            // The SOUND tab's rows (sound_keys.inc): OFF, 1 .. 10, heard at once, with a sample of its kind on each step.
+            if (SoundRowLocked(*r)) {
+                d.outcome = Outcome::Denied;
+                return d;
+            }
+            int& level = g->settings.sound.*(r->level);
+            level = valuerows::Step(rm::soundmix::Clamp(level), step, rm::soundmix::kLevelMax + 1);
+            RM_LOGI("sound: %s at %d (MOD SETTINGS)", r->name, level);
+            DriveSoundMix(Now(), true);
+            SoundSample(*r);
         } else if (key == st::kHud) {
             g->settings.hudLook = valuerows::Step(ownhud::ClampLook(g->settings.hudLook), step, 2);
             RM_LOGI("hud: %s (MOD SETTINGS)", ownhud::LookKey(g->settings.hudLook));
@@ -8818,10 +8828,40 @@ private:
         return d;
     }
 
+    // MOD SETTINGS' KEYS rows and RESET rows, the RUN card's SOUND and the combo picker (the Sound and keys workshop; sound_keys.inc).
+    // Out of DecideLocked, whose frame is near the game thread's stack budget (scripts/stack_frames.py). False: not one of them.
+    __declspec(noinline) bool DecideSoundKeysRow(const std::string& key, nativemenu::Decision& d) {
+        namespace st = settingstabs;
+        if (const auto bind = BindOfRow(key)) {
+            // A KEYS row: the next key pressed is its own; the menu stays still meanwhile.
+            ArmKeyCapture(*bind, Now());
+            d.outcome = Outcome::Refresh;
+            d.focus = key;
+        } else if (key == st::kResetKeys) {
+            d = AskFirst(ConfirmKind::ResetKeys);
+        } else if (key == st::kResetSound) {
+            d = AskFirst(ConfirmKind::ResetSound);
+        } else {
+            return false;
+        }
+        return true;
+    }
+    __declspec(noinline) void DecideSoundKeysScreen(ScreenId id, int index, nativemenu::Decision& d) {
+        if (id == ScreenId::SoundSettings) {
+            // The RUN card's SOUND: A steps a row on, BACK and B go back.
+            const std::string key = SoundSettingsKey(index);
+            if (key.empty()) d.outcome = Outcome::Back;
+            else d = StepModSetting(key, 1);
+            return;
+        }
+        // The combo picker: A takes one (the one that had it swaps); B keeps the old one.
+        d.outcome = index >= 0 && !TakePad(index) ? Outcome::Denied : Outcome::Back;
+    }
+
     // The confirm card (ScreenId::Confirm; the user's pick in the Smaller Improvements workshop, 2026-12-09, U5: "a card
     // for the big ones", A to go on, B to keep): a new run over the saved one, today's DAILY, abandoning the saved online
     // run. What it goes on to, set as it opens.
-    enum class ConfirmKind { None, NewRun, NewRunLength, Daily, Style, AbandonOnline, DiscordLobby };
+    enum class ConfirmKind { None, NewRun, NewRunLength, Daily, Style, AbandonOnline, DiscordLobby, ResetSound, ResetKeys, KeyClash };
     ConfirmKind confirmKind_ = ConfirmKind::None;
     std::string confirmLength_;
     // RANDOM's reveal (ScreenId::RandomDraw): what it shows, when it goes on by itself, and the start it goes on with.
@@ -8919,6 +8959,26 @@ private:
                                             false, 0, ""});
                 return screen;
             }
+            case ConfirmKind::ResetSound:
+                // MOD SETTINGS' RESET SOUND and RESET KEYS (the Sound and keys workshop's quick pick "a RESET row on each").
+                screen.header = "RESET SOUND?";
+                text = "Every SOUND row back to how the mod came: all at 10,\nSTYLE VOICE at 8, CUES at 7, the two voices at " +
+                       std::to_string(rm::voices::kVolumeDefault) + ".";
+                go = "RESET";
+                break;
+            case ConfirmKind::ResetKeys:
+                screen.header = "RESET KEYS?";
+                text = "Every key and combo back to how the mod came:\nQ X C V, 1 to 4, T, Z, F7; LB + RB, R3, L3, B and A X B Y.";
+                go = "RESET";
+                break;
+            case ConfirmKind::KeyClash:
+                // A key RE5 also has (the workshop's k-clash answer: "ask: KEEP IT or PICK ANOTHER"). B keeps the old key.
+                screen.header = KeyName(g_keyCapture.asking) + " IS RE5'S " + g_keyCapture.askAction;
+                text = "On " + KeyName(g_keyCapture.asking) + " both would happen: RE5's " + g_keyCapture.askAction + " and the mod's " +
+                       std::string(rm::keybinds::Name(g_keyCapture.bind)) + ".\nKEEP IT if you don't use RE5's there.";
+                go = "KEEP IT";
+                keep = "PICK ANOTHER";
+                break;
             case ConfirmKind::None:
                 screen.header = "NOTHING TO CONFIRM";
                 text = "Press B to go back.";
@@ -9043,6 +9103,13 @@ private:
             g_discordAskedThisStart = true;
             return OnlinePublicRow(confirmLength_);
         }
+        if (kind == ConfirmKind::KeyClash) {
+            // KEEP IT takes the key, PICK ANOTHER waits for another, B keeps the old one (sound_keys.inc).
+            confirmKind_ = ConfirmKind::None;
+            AnswerKeyClash(index, Now());
+            d.outcome = Outcome::Back;
+            return d;
+        }
         if (index != 0 || kind == ConfirmKind::None) {
             RM_LOGI("menu: the confirm card kept things as they are (kind %d)", static_cast<int>(kind));
             confirmKind_ = ConfirmKind::None;
@@ -9060,6 +9127,18 @@ private:
                 AbandonOnlineSaved(run);
                 d.outcome = Outcome::Back;
                 return d;
+            case ConfirmKind::ResetSound:
+                ResetSound();
+                if (!SaveMenuSettings(g->paths, g->settings))
+                    RM_LOGW("menu settings: could not save %s", rm::PathText(g->paths.dataDir / L"menu_settings.json").c_str());
+                d.outcome = Outcome::Back;
+                return d;
+            case ConfirmKind::ResetKeys:
+                ResetKeys();
+                d.outcome = Outcome::Back;
+                return d;
+            case ConfirmKind::KeyClash:
+            case ConfirmKind::DiscordLobby:
             case ConfirmKind::None: break;
         }
         d.outcome = Outcome::Back;
@@ -9069,7 +9148,7 @@ private:
     // The RUN card (ScreenId::RunCard; the user's pick in the Smaller Improvements workshop, 2026-12-09, S1 "On the game's
     // pause screen"): in an arena, the ways out of a stuck one and the run's own. Offline runs (an online run's arena is the
     // host's: F7 there says so).
-    enum RunCardRow { kMoveMe, kEndArena, kSaveLeave, kAbandon, kBugReport, kThisArena, kBuild, kRunCardBack };
+    enum RunCardRow { kMoveMe, kEndArena, kSaveLeave, kAbandon, kBugReport, kThisArena, kBuild, kRunCardSound, kRunCardBack };
     static constexpr float kAbandonHold = 1.0f;
 
     // Seconds until END THIS ARENA opens (0 open): a minute with no kill (from the arena's start before the first); in the
@@ -9135,6 +9214,7 @@ private:
         build.help = std::to_string(snap.weapons.size()) + " guns, " + std::to_string(bonusCount) + " bonuses" +
                      (curses.empty() ? std::string(".") : ", " + std::to_string(curses.size()) + (curses.size() == 1 ? " curse." : " curses."));
         screen.items.push_back(std::move(build));
+        screen.items.push_back(SoundCardRow());  // the SOUND rows in the fight (sound_keys.inc)
         screen.items.push_back(Item{"BACK", "Back to the fight.", false, 0, ""});
         return screen;
     }
@@ -9150,6 +9230,11 @@ private:
         if (index == kBuild || index == kThisArena) return d;  // they only show
         if (index == kBugReport) {
             g->toasts.Push(ExportBugReport(false));
+            return d;
+        }
+        if (index == kRunCardSound) {
+            d.outcome = Outcome::Push;
+            d.next = ScreenId::SoundSettings;
             return d;
         }
         if (!active) {
@@ -9335,8 +9420,37 @@ private:
                 break;
             }
             case ScreenId::ModSettings:
+                // A KEYS row waiting for its key (native_menu's Screen::keyCapture): each frame, and B (sound_keys.inc).
+                if (button == "CAPTURE" || button == "CANCEL-CAPTURE") {
+                    switch (KeyCaptureFrame(button == "CANCEL-CAPTURE", Now())) {
+                        case CaptureStep::Waiting: break;
+                        case CaptureStep::Changed:
+                        case CaptureStep::Cancelled: d.outcome = Outcome::Refresh; break;
+                        case CaptureStep::Ask: d = AskFirst(ConfirmKind::KeyClash); break;
+                    }
+                    break;
+                }
+                // X on a KEYS row: its controller combo (the workshop's k-pad answer: "X picks it from LB + one").
+                if (button == "X") {
+                    const auto bind = BindOfRow(SettingKey(index));
+                    if (!bind) break;
+                    if (rm::keybinds::PadFixed(*bind)) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    g_padPick = *bind;
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::PadPick;
+                    break;
+                }
                 // Left and right on a value row (value_rows.h, the user's pick of 2026-12-09).
                 if (button == "LEFT" || button == "RIGHT") d = StepModSetting(SettingKey(index), button == "LEFT" ? -1 : 1);
+                break;
+            case ScreenId::SoundSettings:
+                // The RUN card's SOUND: left and right on its rows, as on MOD SETTINGS.
+                if (button == "LEFT" || button == "RIGHT") {
+                    if (const std::string key = SoundSettingsKey(index); !key.empty()) d = StepModSetting(key, button == "LEFT" ? -1 : 1);
+                }
                 break;
             case ScreenId::Achievements: {
                 // Y wears every look the cursor's tile gave, one a slot (the user's pick: one WARDROBE, and Y here still wears
@@ -9886,11 +10000,15 @@ private:
                                                         false, 0, "flag"});
                             break;
                         case MainRow::Settings: {
-                            Item item{"MOD SETTINGS", "Change sniper scope behavior and the size\nof Rogue menus and combat HUDs.", false, 0, "badge"};
+                            Item item{"MOD SETTINGS", "Sound, keys, the HUD, the menus' text size\nand the mod's other settings.", false, 0, "badge"};
                             // Enhanced Movement needs something (plugin_mods.h): said here too, its line in there.
                             if (const pluginmods::Status em = EmStatus(); em.show && em.problem) {
                                 item.detail = "!";
                                 item.help = "Enhanced Movement: " + em.value + ".\nIts line in MOD SETTINGS says what to do.";
+                            } else if (KeysClash()) {
+                                // A key picked on the KEYS tab that RE5 also has, kept (the workshop's quick pick "a ! while keys clash").
+                                item.detail = "!";
+                                item.help = "A key you picked is also one of RE5's:\nMOD SETTINGS > KEYS shows which.";
                             }
                             screen.items.push_back(std::move(item));
                             break;
@@ -9924,6 +10042,8 @@ private:
             }); break;
             case ScreenId::Confirm: screen = ConfirmScreen(run); break;
             case ScreenId::RunCard: screen = RunCardScreen(run); break;
+            case ScreenId::SoundSettings: screen = SoundSettingsScreen(); break;  // the RUN card's SOUND (sound_keys.inc)
+            case ScreenId::PadPick: screen = PadPickScreen(); break;              // a KEYS row's combo (X)
             case ScreenId::ModSettings: OwnFrame([&] {
                 // In tabs (the user, 2026-12-20: "make different tabs for settings, they are starting to be many options"): each
                 // row has a key, which says its tab and its place there (settings_tabs.h Arrange, after them all).
@@ -9946,7 +10066,7 @@ private:
                 };
                 add(st::kSniper, valueRow(
                     "SNIPER AIM",
-                    g->settings.sniperNormalAim ? "Snipers aim over the shoulder. Press Z (P1) or\nclick RS while aiming to scope."
+                    g->settings.sniperNormalAim ? "Snipers aim over the shoulder. Press " + KeyName(g->settings.scopeKey) + " (P1) or\nclick RS while aiming to scope."
                                                 : "The game's own sniper scope.",
                     {"SHOULDER", "VANILLA SCOPE"}, g->settings.sniperNormalAim ? 0 : 1, "crosshair", false));
                 add(st::kMenuText, valueRow("MENU TEXT", "The text size for all Rogue menus on this device.\nThe fight has its own: HUD SIZE.",
@@ -9992,6 +10112,10 @@ private:
                                             std::clamp(g->settings.voiceMerchantVolume, 0, rm::voices::kVolumeMax), "person", false));
                 add(st::kAnnouncer, valueRow("ANNOUNCER", VoiceRowHelp(rm::voices::Kind::Announcer), VoiceVolumeValues(),
                                              std::clamp(g->settings.voiceAnnouncerVolume, 0, rm::voices::kVolumeMax), "radio", false));
+                // The SOUND tab's own rows and the KEYS tab (the Sound and keys workshop, 2026-12-22; sound_keys.inc).
+                for (const SoundRowInfo& r : SoundRowInfos()) screen.items.push_back(SoundLevelRow(r));
+                add(st::kResetSound, Item{"RESET SOUND", "Every SOUND row back to how the mod came.\nIt asks first.", false, 0, "radio"});
+                AddKeyRows(screen);
                 // The fight's HUD (the Custom UI workshop, 2026-12-20: "a HUD row: ROGUE or RE5", "a HUD SIZE row of its own").
                 // Without our ring (the game's code is not the known one) the game's own shows, and the row says so.
                 const int hudLook = cockpithud::Installed() ? ownhud::ClampLook(g->settings.hudLook) : ownhud::kGame;
@@ -11991,6 +12115,8 @@ private:
                 } else if (key == st::kMusic) {
                     d.outcome = Outcome::Push;  // the MUSIC screen
                     d.next = ScreenId::Music;
+                } else if (DecideSoundKeysRow(key, d)) {
+                    // A KEYS row, RESET KEYS or RESET SOUND (DecideSoundKeysRow).
                 } else {
                     d = StepModSetting(key, 1);  // a value row: A steps on (value_rows.h)
                 }
@@ -12079,6 +12205,10 @@ private:
                 break;
             case ScreenId::RunCard:
                 d = RunCardDecide(run, index);
+                break;
+            case ScreenId::SoundSettings:
+            case ScreenId::PadPick:
+                DecideSoundKeysScreen(id, index, d);
                 break;
             case ScreenId::Characters: OwnFrame([&] {  // a frame of its own: scripts/stack_frames.py
                 if (index == 0) {  // RANDOM (rm/random_pick.h)
@@ -17063,7 +17193,7 @@ bool HandleToggleKey() {
     }
     if (nativemenu::MenuAtInput()) return false;  // the Rogue menu is up
     nativemenu::OpenOnPlayMenu(nativemenu::ScreenId::Main);
-    g->toasts.Push("F7: the Rogue menu opens on the Play menu");
+    g->toasts.Push(RunCardKeyName() + ": the Rogue menu opens on the Play menu");
     RM_LOGI("F7: the Rogue menu on the Play menu");
     return false;
 }
@@ -22601,8 +22731,7 @@ OwnedInput OwnedFor(int slot) {
 }
 
 std::string SpecialBindingText(int slot) {
-    char key[32] = {};
-    if (GetKeyNameTextA(SpecialKey(slot) << 16, key, sizeof(key)) <= 0) std::snprintf(key, sizeof(key), "KEY %02X", SpecialKey(slot));
+    const std::string key = KeyName(SpecialKey(slot));
     std::string pad;
     for (const std::string& name : SpecialPad(slot)) pad += (pad.empty() ? "" : "+") + wesker::ShownButton(name);
     if (g->run->ActiveSeat() > 0) return pad;  // M10: player 2 has only their pad
@@ -36130,9 +36259,7 @@ std::string TauntKeyName() {
     static std::string name;
     if (named != g->settings.tauntKey) {
         named = g->settings.tauntKey;
-        char key[32] = {};
-        if (GetKeyNameTextA(named << 16, key, sizeof(key)) <= 0) std::snprintf(key, sizeof(key), "KEY %02X", named);
-        name = Upper(key);
+        name = KeyName(named);
     }
     return name;
 }
@@ -36180,6 +36307,37 @@ void DriveTauntKey(double now, int seat, bool arena, const std::string& why) {
 // Game tick: each special's combo starts it during an arena; the move runs its course. While a
 // build with specials fights, their bindings are the mod's (hidden from the game), except while the player's own state rules
 // the skills out: dying, down, held or hit, they are the game's (skill_keys.h; Discord "Jill Battlesuit's Stream Ability").
+// CUES (the Sound and keys workshop, 2026-12-22, s-cues "four"): a skill of this PC's player ready again after its recharge,
+// and the arena's very last enemy (the one the arena waits for: not a boss, not a champion's men). Each tick; an hourglass's
+// sign (DrawHourglassSigns) and a curse's card (DrawCurseCard) cue where they show.
+void DriveCues(double now) {
+    rm::RunController& run = SpecialsRun();
+    const bool arena = run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive && g->match.inMatch && !GamePaused();
+    static std::array<std::array<bool, 4>, 4> recharging{};  // by seat, then slot: waited for a recharge since it was last ready
+    auto& mine = recharging[static_cast<std::size_t>(std::clamp(run.ActiveSeat(), 0, 3))];
+    for (int slot = 0; slot < 4; ++slot) {
+        bool& was = mine[static_cast<std::size_t>(slot)];
+        const rm::SpecialState st = arena ? run.Special(now, slot) : rm::SpecialState{};
+        if (st.kind.empty() || (!st.skill && slot != 0)) {
+            was = false;
+            continue;
+        }
+        if (st.ready) {
+            if (was) PlayCueOnce(rm::soundmix::Cue::SkillReady, now);
+            was = false;
+        } else if (!st.active && (st.cooldown_left > 0.0 || (st.charges_max > 0 && st.charges < st.cost) ||
+                                  (st.stacks_needed > 0 && st.stacks < st.stacks_needed))) {
+            was = true;
+        }
+    }
+    // The very last enemy: the count down to one (a boss arena counts its boss alone from the start: no cue there).
+    static int before = 0;
+    const int men = arena ? g->run->ChampionGuardsLeft() : 0;
+    const int remaining = !arena || !g->run->HasActiveRun() ? 0 : men > 0 ? men : g->run->RemainingEnemies();
+    if (remaining == 1 && before > 1 && men == 0 && g->boss.unit == 0) PlayCueOnce(rm::soundmix::Cue::LastEnemy, now);
+    before = remaining;
+}
+
 void DriveSpecial(double now) {
     rm::RunController& run = SpecialsRun();
     const bool arena = run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive && g->match.inMatch;
@@ -37270,9 +37428,7 @@ void DrawFormHud(double now) {
     // keyboard is (M10); a key the system cannot name is left out.
     const auto keyCap = [&](int slot, ImVec2 centre, float size) {
         if (seat != 0) return;
-        char name[32] = {};
-        if (GetKeyNameTextA(SpecialKey(slot) << 16, name, sizeof(name)) <= 0) return;
-        const std::string key = Upper(name);
+        const std::string key = KeyName(SpecialKey(slot));
         const ImVec2 sz = arenalook::Body(size)->CalcTextSizeA(size, FLT_MAX, 0.0f, key.c_str());
         const float w = std::max(sz.x + 8.0f * k, sz.y + 4.0f * k), h = sz.y + 4.0f * k;
         const ImVec2 a(centre.x - w * 0.5f, centre.y - h * 0.5f), b(centre.x + w * 0.5f, centre.y + h * 0.5f);
@@ -37496,9 +37652,7 @@ void DrawMovesCard() {
         const float glyph = 21.0f * s;
         if (!button.empty()) DrawPadButton(list, body, {x, mid - glyph * 0.5f}, glyph, button);
         x += glyph + 6.0f * s;
-        char key[32] = {};
-        if (GetKeyNameTextA(SpecialKey(r.slot) << 16, key, sizeof(key)) > 0) {
-            const std::string cap = Upper(key);
+        if (const std::string cap = KeyName(SpecialKey(r.slot)); !cap.empty()) {
             const float kw = std::max(arenalook::Width(body, smallPx, cap.c_str()) + 8.0f * s, smallPx + 6.0f * s);
             const arenatags::Box chip{x, mid - smallPx * 0.5f - 3.0f * s, x + kw, mid + smallPx * 0.5f + 3.0f * s};
             list->AddRectFilled({chip.left, chip.top}, {chip.right, chip.bottom}, arenalook::Fade(arenalook::kCell, fade));
@@ -41682,7 +41836,7 @@ private:
                 // Opening Explorer from the game's thread immediately after export was followed
                 // by repeated C++ exceptions and termination on the user's PC. Keep the report
                 // path in the Online test panel and let the player open it outside the game.
-                g->toasts.Push("Online test complete: diagnostic ZIP saved. See F7 for its path.");
+                g->toasts.Push("Online test complete: diagnostic ZIP saved. See " + RunCardKeyName() + " for its path.");
             } else if (g->onlineTestAutoExportAttempts < 3) {
                 g->onlineTestAutoExported = false;
                 g->onlineTestAutoRetryAt = Now() + 5.0;
@@ -41691,7 +41845,7 @@ private:
             } else {
                 g->onlineTestAutoExported = false;
                 g->onlineTestAutoExportExhausted = true;
-                g->toasts.Push("Online test finished, but log export failed. Press F7 to retry.");
+                g->toasts.Push("Online test finished, but log export failed. Press " + RunCardKeyName() + " to retry.");
             }
         }
         if (g_matchUiCloseRequested) {
@@ -42051,6 +42205,9 @@ private:
             music::Tick(mc);
             DriveMusicPlayer(now);
             DriveVoices(now);
+            DriveSoundMix(now);  // the SOUND tab's levels, the music's dip under the voices, quiet behind other windows
+            DriveCues(now);      // CUES: a skill ready, the arena's last enemy
+            DriveMouseToggle();  // the RUN card's key on a mouse button (the KEYS tab)
             // The first native Duo launch begins after the partner is ready. A map
             // replay queues its own track while the previous match is still playing.
             static bool launching = false;
@@ -42397,7 +42554,7 @@ void DrawHud(const rm::RunSnapshot& s) {
         tag.line = autopilot::Armed() ? "STARTING: SOLO, RANDOM STAGE, YOUR CHARACTER" : "SOLO, ANY STAGE: THE RUN STARTS WITH THE MATCH";
     } else if (line) {
         tag.title = "ROGUE MERCENARIES";
-        tag.line = g->settings.everythingUnlocked ? "EVERYTHING UNLOCKED   PLAY MENU OR F7" : "PLAY MENU OR F7";
+        tag.line = (g->settings.everythingUnlocked ? "EVERYTHING UNLOCKED   PLAY MENU OR " : "PLAY MENU OR ") + RunCardKeyName();
     }
     for (const auto& toast : g->toasts.Active()) tag.messages.push_back(toast.text);
     if (g->onlineWave.displayPhase == 1 && g_onlineStageStartup && g_onlineStageStartup->wonStart) {
@@ -43979,8 +44136,11 @@ void DrawHourglassSigns() {
             const float dx = at[0] - from[0], dy = at[1] - from[1], dz = at[2] - from[2];
             if (dx * dx + dy * dy + dz * dz <= reach * reach) inReach.push_back(at);
         }
+        static std::array<bool, 4> cued{};  // CUES' hourglass: once each time one comes in reach and its sign shows
+        bool& signCued = cued[static_cast<std::size_t>(seat)];
         if (inReach.empty()) {
             hgsigns::Fade(v, false, rules, dt);  // none near: the next one fades in afresh
+            signCued = false;
             return;
         }
         if (me) {
@@ -44004,6 +44164,8 @@ void DrawHourglassSigns() {
             }
         }
         log.wanted = wanted ? 1 : 0;
+        if (wanted && !signCued && !paused) PlayCueOnce(rm::soundmix::Cue::Hourglass, now);
+        signCued = wanted;
         const double alpha = hgsigns::Alpha(mode, v, wanted, rules, dt);
         if (alpha <= 0.01) return;
         list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);

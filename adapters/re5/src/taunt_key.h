@@ -29,7 +29,7 @@ inline constexpr double kTakeSeconds = 0.5;   // a start is a request the next a
 inline bool From(std::string_view action) { return action == "cPlAction_pl_act_wait" || action == "cPlAction_pl_act_relax"; }
 
 // A key from adapter.json: a scan code the keyboard has (1..255), else none.
-inline bool KeyOn(int scancode) { return scancode > 0 && scancode < 256; }
+inline bool KeyOn(int scancode) { return (scancode > 0 && scancode < 256) || (scancode >= 0x102 && scancode < 0x108); }  // or the mouse's middle and side buttons
 
 // One player's key, tick by tick.
 struct Seat {

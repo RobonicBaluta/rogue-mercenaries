@@ -229,6 +229,10 @@ foreach ($line in 'transform', 'end') {
     }
     Copy-Item -LiteralPath $clip -Destination (Join-Path (Join-Path $modFiles 'sounds\uroboros') "$line.wav")
 }
+# The four cue sounds and the SOUND tab's two samples (voice_out.cpp CueClip; the Sound and keys workshop, 2026-12-22): ours,
+# synthesized by scripts\cues\make_cues.py straight into sounds\cues (the player may swap them for their own).
+& python (Join-Path $repoRoot 'scripts\cues\make_cues.py') (Join-Path $modFiles 'sounds\cues')
+if ($LASTEXITCODE -ne 0) { throw 'scripts\cues\make_cues.py failed' }
 # The Merchant's and the announcer's voices (configs\voices.json, voice_out.cpp; the Merchant and announcer workshop,
 # 2026-12-20): every pack's lines, made offline by scripts\voices\make_voices.py into build\voices\<pack>\<moment>\<take>.ogg
 # (synthesized voices, no actor's; the .ogg beside each .wav master, a tenth of its size) or from sound files added on Rogue

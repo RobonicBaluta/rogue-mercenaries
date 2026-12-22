@@ -119,6 +119,7 @@ struct OwnedInput {
 /// The bindings owned now (none: an empty list); set from the game thread. They are player 1's:
 /// the keyboard, the DirectInput pad and the XInput pad of the primary user (SetPrimaryPadUser).
 void SetOwnedInputs(const std::vector<OwnedInput>& inputs);
+/// A key held now: a DirectInput scan code, or 0x100 + a mouse button (the KEYS tab's mouse keys, rm/key_binds.h).
 bool RawKeyDown(int scancode);
 bool RawJoyButton(int index);
 bool RawJoySeen();  // the game has polled a DirectInput pad

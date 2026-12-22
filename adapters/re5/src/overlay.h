@@ -14,6 +14,9 @@ using DrawCallback = void (*)();
 
 void SetDrawCallback(DrawCallback callback);
 void SetToggleKey(int virtualKey);
+/// The toggle key pressed another way (the mod's tick: a mouse button as the RUN card's key, which the window's key messages
+/// don't carry). As the key: the handler first.
+void PressToggle();
 /// The toggle key's press goes here first (the user's pick in the Smaller Improvements workshop, 2026-12-09, U3: "F7 opens
 /// the Rogue menu"); true takes it (no focus change), false lets it toggle the old window (developer mode). Called on the
 /// window and input threads: it must only note the press.

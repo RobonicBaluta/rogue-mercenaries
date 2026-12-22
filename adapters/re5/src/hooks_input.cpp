@@ -55,6 +55,7 @@ DeviceHook g_stateHooks[2];
 DeviceHook g_dataHooks[2];
 // The raw input of the last polls (RawKeyDown and friends); written on the game thread.
 unsigned char g_rawKeys[256] = {};
+unsigned char g_rawMouse[8] = {};  // the mouse's buttons as the game's last poll had them (the KEYS tab's mouse keys)
 unsigned char g_rawJoy[32] = {};
 bool g_rawJoySeen = false;
 unsigned short g_rawXButtons = 0;
@@ -236,6 +237,13 @@ void FilterMouse(void* data, DWORD size, bool blocking) {
     auto* mouse = static_cast<DIMOUSESTATE*>(data);
     const int buttons = size == sizeof(DIMOUSESTATE2) ? 8 : 4;
     BYTE* rgb = mouse->rgbButtons;
+    std::memcpy(g_rawMouse, rgb, static_cast<std::size_t>(buttons));
+    if (!blocking) {
+        // A mouse button the KEYS tab gave one of the mod's keys (0x100 + its button, rm/key_binds.h): the mod's.
+        for (int i = 0; i < buttons; ++i) {
+            if ((rgb[i] & 0x80) && KeyOwned(0x100 + i)) rgb[i] = 0;
+        }
+    }
     if (blocking) {
         for (int i = 0; i < buttons; ++i) g_heldButtons[i] = g_heldButtons[i] || (rgb[i] & 0x80);
         std::memset(data, 0, size);
@@ -340,6 +348,7 @@ void FilterBuffered(Kind kind, DWORD objectSize, LPDIDEVICEOBJECTDATA data, LPDW
             else if (ofs >= DIMOFS_BUTTON0 && ofs <= DIMOFS_BUTTON7) {
                 const DWORD button = ofs - DIMOFS_BUTTON0;
                 g_bufferedButtons[button] = pressed;
+                if (KeyOwned(0x100 + static_cast<int>(button))) drop = true;  // the mod's key (FilterMouse)
                 if (blocking && pressed) g_heldButtons[button] = true;
                 if (!blocking && g_heldButtons[button]) {
                     drop = true;
@@ -620,7 +629,13 @@ void SetOwnedInputs(const std::vector<OwnedInput>& inputs) {
     g_joyHolds = std::move(joyHolds);
 }
 
-bool RawKeyDown(int scancode) { return scancode >= 0 && scancode < 256 && (g_rawKeys[scancode] & 0x80) != 0; }
+bool RawKeyDown(int scancode) {
+    if (scancode >= 0x100 && scancode < 0x108) {
+        const int button = scancode - 0x100;  // a mouse button (rm/key_binds.h kMouseMiddle ...): polled or buffered
+        return (g_rawMouse[button] & 0x80) != 0 || g_bufferedButtons[button];
+    }
+    return scancode >= 0 && scancode < 256 && (g_rawKeys[scancode] & 0x80) != 0;
+}
 bool RawJoyButton(int index) { return index >= 0 && index < 32 && (g_rawJoy[index] & 0x80) != 0; }
 bool RawJoySeen() { return g_rawJoySeen; }
 unsigned short RawXInputButtons() { return g_rawXButtons; }

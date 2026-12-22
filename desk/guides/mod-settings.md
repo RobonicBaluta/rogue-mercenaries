@@ -1,6 +1,6 @@
 ---
 title: MOD SETTINGS
-summary: The Rogue menu's settings page, in tabs (HUD, GAME, SOUND, ONLINE, MODS, HELP) - the HUD and its size, menu text, sniper aim, music, voices, leaderboards, a bug report - and the ENHANCED MOVEMENT line that says whether that mod runs.
+summary: The Rogue menu's settings page, in tabs (HUD, GAME, KEYS, SOUND, ONLINE, MODS, HELP) - the HUD and its size, menu text, sniper aim, the mod's keys and combos, every sound's volume, music, voices, leaderboards, a bug report - and the ENHANCED MOVEMENT line that says whether that mod runs.
 order: 3
 group: In-game dev tools
 ---
@@ -11,7 +11,7 @@ group: In-game dev tools
 
 ## When to use it
 
-- A player asks how to change sniper aim, the menu text size, the music or their leaderboard name.
+- A player asks how to change sniper aim, the menu text size, a key, a sound's volume, the music or their leaderboard name.
 - A player reports a bug: ask them for **MAKE A BUG REPORT**'s ZIP.
 - A player has trouble with Enhanced Movement: ask what its line here says before you suggest anything.
 - You want to check your own settings after an install.
@@ -29,8 +29,16 @@ Open the Rogue menu and pick **MOD SETTINGS**. Its rows are in tabs (since 2026-
 | **GAME** | **SNIPER AIM** | SHOULDER / VANILLA SCOPE | Shoulder: snipers aim over the shoulder; Z (player 1) or a click of RS while aiming opens the scope. Vanilla: the game's own scope |
 | | **HIT SHAKE** | ON / OFF | Uroboros Wesker's big hits shake the camera and flash where they land |
 | | **HOURGLASS SIGNS** | AFTER FIGHTS / ALWAYS / OFF | When the sign over a Bonus Time hourglass shows |
-| **SOUND** | **MUSIC** | how many are on | Opens the **MUSIC** screen: the battle themes, the Mercenaries theme and the albums, each on or off |
+| **KEYS** | **SKILL**, **SECOND SPECIAL**, **THIRD SPECIAL**, **FOURTH SPECIAL**, **FORM ATTACK 1** to **4**, **TAUNT**, **SNIPER SCOPE**, **RUN CARD** | a key, and a combo | A, then the new key or mouse button (wheel click, mouse 4, mouse 5) takes it; B or Esc keeps the old one. X picks the controller's combo: LB with RB, R3, L3, A, B, X or Y (TAUNT's L3 + R3, the scope's R3 and the RUN card's START are fixed). Another of the mod's keys there swaps; one of RE5's asks KEEP IT or PICK ANOTHER. Esc, Enter, Alt, the Windows keys and Print Screen can't be picked |
+| | **RESET KEYS** | | Every key and combo as the mod came (Q X C V, 1 to 4, T, Z, F7; LB + RB, R3, L3, B and A X B Y). It asks first |
+| **SOUND** | **MASTER** | OFF, 1 to 10 | Every sound of the game and the mod, on top of each row below |
+| | **MUSIC** | how many are on | Opens the **MUSIC** screen: the battle themes, the Mercenaries theme and the albums, each on or off |
+| | **MUSIC VOLUME** | OFF, 1 to 10 | The game's music and the mod's songs, on top of RE5's music volume in OPTIONS |
+| | **EFFECTS**, **CHARACTER VOICES**, **AMBIENCE**, **MENU SOUNDS** | OFF, 1 to 10 | Each of RE5's other sound kinds alone, on top of its sound effects volume in OPTIONS. A step plays a sample of it (the menus' own click for MENU SOUNDS) |
 | | **MERCHANT VOICE**, **ANNOUNCER** | OFF, 1 to 10 | How loud the two voices are; a step lets the voice say a line |
+| | **STYLE VOICE** | OFF, 1 to 10 | Wesker's D-to-S calls in Style Run |
+| | **CUES** | OFF, 1 to 10 | Four short sounds (`sounds\cues`): your skill is ready, the arena's last enemy, an hourglass's sign shows, a curse lands |
+| | **RESET SOUND** | | Every SOUND row as the mod came. It asks first |
 | **ONLINE** | **NAME** | your name | Opens **YOUR NAME ON THE BOARDS**, an on-screen keyboard; a real keyboard types into it too |
 | | **LEADERBOARDS** | ON / OFF | Whether your finished runs go to the online leaderboards |
 | | **DISCORD LOBBIES** | WITH MY NAME / WITHOUT MY NAME / OFF / ASK ME | Whether the public lobbies you host are posted on the mod's Discord |
@@ -58,9 +66,16 @@ When it needs something, the main menu's MOD SETTINGS row shows a "!" too.
 
 The log has the same in lines that start with `enhanced movement:`.
 
+### The KEYS tab's checks
+
+Each key is checked against the player's own RE5 keys (OPTIONS > KEYBOARD/MOUSE SETTINGS, read from the game; RE5's defaults when they can't be read, and the row says so) and against the mod's other keys. A row whose key RE5 also has shows a "!" and says which of RE5's actions has it. The mod's defaults already share keys with RE5's defaults: **Q** (RE5's LOCATE PARTNER), **X** (TAUNT), **C** (QUICK TURN), **V** (PARTNER ACTION) and **T** (QUICK SLASH); those show on the tab but not as a "!" on the Rogue menu's MOD SETTINGS row, which shows one only for a key picked on the tab and kept. The form's 1 to 4 are SHARED with RE5's equipment slots on purpose (the bag's keys while transformed).
+
+The RUN card (the game's pause screen, **ROGUE: RUN**, or the RUN CARD key in an arena) has a **SOUND** row too: the SOUND tab's levels in the fight, online and offline (each PC's own).
+
 ## What it makes and where
 
 - **SNIPER AIM**, **MENU TEXT**, **MUSIC**, **HUD** and **HUD SIZE** save at once to `%LOCALAPPDATA%\RogueMercenaries\menu_settings.json` (`sniper_normal_aim`, `split_menu_text_size`, `music_rotation`, `hud`: `rogue` or `re5`, `hud_size`: 0 to 2).
+- The SOUND rows save there too (`sound_master`, `sound_music`, `sound_effects`, `sound_voices`, `sound_ambience`, `sound_menu`, `sound_style`, `sound_cues`: 0 to 10), and the KEYS tab's keys and combos changed there (`keys`: DirectInput scan codes, 0x102 to 0x104 the mouse's wheel click, 4 and 5; `pads`: the button with LB). The others stay adapter.json's.
 - **LEADERBOARDS** and **NAME** save to the leaderboard player file, `%LOCALAPPDATA%\RogueMercenaries\leaderboard.json`.
 - **MAKE A BUG REPORT** writes `%LOCALAPPDATA%\RogueMercenariesogue-mercenaries-bug-report.zip` (the logs, the mod's configs, `menu_settings.json` and the profile with its saved run, plus the mod and adapter versions) and opens Explorer on it. A new report replaces the last one. The RUN card (the game's pause screen, **ROGUE: RUN**, or F7 in an arena) has the same row; there the folder does not open, and the message says where the ZIP is.
 
@@ -69,8 +84,10 @@ The log has the same in lines that start with `enhanced movement:`.
 - `menu_settings.json` wins over the same keys in `adapter.json`. A broken `menu_settings.json` is ignored, and adapter.json's values and the defaults stay.
 - **LEADERBOARDS** and **NAME** are locked when the leaderboards did not load. On the unlocked package, **LEADERBOARDS** is locked: it never sends runs.
 - Where each part of the HUD sits is in `configs/hud.json` (the HUD Builder page's layout). Its `quiet` (true) keeps the time, the score and the details away until something happens; the RUN card's **THIS ARENA** has them all. `health`, `partner_health`, `counter` and `perks` are the mod's own fight HUD: `health` or `counter` switched off there brings the game's own back.
-- The scope key is Z by default. `scope_key_scancode` in adapter.json moves it.
-- The keyboard's taunt key is T (RE5's own taunt is a pad's L3 + R3 alone). `taunt_key_scancode` in adapter.json moves it; 0 turns it off.
+- The scope key is Z by default. The KEYS tab moves it (`scope_key_scancode` in adapter.json too).
+- The keyboard's taunt key is T by default. RE5's own keyboard taunt is **X** and its QUICK SLASH is **T** (OPTIONS > KEYBOARD/MOUSE SETTINGS), so T does both until one of them moves: the KEYS tab says so on the row.
+- The SOUND tab's EFFECTS, CHARACTER VOICES, AMBIENCE and MENU SOUNDS need the known game (Steam's): on another copy they are locked and stay as OPTIONS has them.
+- While the game is behind other windows the mod's songs, voices and cues go quiet, as the game's own sounds do.
 - If the file cannot be written, the log says `menu settings: could not save ...`.
 - Enhanced Movement goes into `RogueMercenaries\mods\Enhanced Movement` as it comes. The mod starts it from there at the next game start.
 

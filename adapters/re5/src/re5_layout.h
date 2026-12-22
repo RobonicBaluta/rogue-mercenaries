@@ -872,6 +872,29 @@ constexpr std::uintptr_t kSSound = 0x01249C60;
 constexpr std::uintptr_t kFnSoundVolumes = 0x007A2F90;
 constexpr std::uintptr_t kFnSoundManagerCtor = 0x007A4170;
 constexpr std::uintptr_t kFnSSoundSetBgmMaster = 0x00494BB0;
+// The other four categories (desk add-options-for-sound-in-game-in-the-rog, the SOUND tab, 2026-12-22): 0x007A2F90 sets each
+// the same way as BGM, one block of 0x5E bytes each (SE at +0x471, BGM +0x4CF, env +0x52D, voice +0x58B, system +0x5E9), each
+// = (int)(the option * 0.01 * scale * fade * 127) through its setter: SE (the effects: shots, hits, steps), env (the
+// ambience), voice (the characters' voices) and system (the menus' sounds) read the Options effects volume (off::
+// kSaveEffectsVolume); their scales are 1.0 from the constructor and written by nothing else in the game, like BGM's. While
+// the game is in the background (`[0x012337DC]+0x20` zero) the same function moves every fade toward 0, so a level the mod
+// sets from scale * fade is 0 there too. verified-static (disassembly, 2026-12-22)
+constexpr std::uintptr_t kFnSSoundSetSeMaster = 0x00494B90;
+constexpr std::uintptr_t kFnSSoundSetEnvMaster = 0x00494BD0;
+constexpr std::uintptr_t kFnSSoundSetVoiceMaster = 0x00494BF0;
+constexpr std::uintptr_t kFnSSoundSetSystemMaster = 0x00494C10;
+// RE5's keyboard and mouse keys (OPTIONS > KEYBOARD/MOUSE SETTINGS, uIdOption05; the Sound and keys workshop's KEYS tab,
+// 2026-12-22, "checked against the player's own RE5 keys"): 40 int32 in the save's option block (off::kSaveKeys), each the
+// game's own key index 0..102 (0 none). kKeyIndexCodes turns an index into a Windows VK code (1..97) or a mouse code (98..102:
+// 0 left, 1 right, 2 middle, 8 wheel up, 9 wheel down); the game reads its keyboard through a fixed DirectInput scan code ->
+// VK table it builds at boot from the 113 (VK, scan code) byte pairs at kKeyboardVkPairs (sKeyboard 0x006647F0), so a scan
+// code presses an action when its VK is the action's. The getter 0x007B6E10 reads slot s at `[0x011B2158] + [+0x20] * 0x8C74
+// + 0xA8 + 4 * s` (a jump table of 40); the defaults are 0x00CEDE60's (W S A D, Left Shift, C, Q, mouse right, Space, mouse
+// left, F, V, R, the wheel, M, E, 1..9, the arrows, Taunt X, Quick Slash T). The save's load copies them unchecked: an index
+// past 102 is none. verified-static (disassembly and data, 2026-12-22)
+constexpr std::uintptr_t kFnSaveKeySlotGet = 0x007B6E10;
+constexpr std::uintptr_t kKeyIndexCodes = 0x010E5EF0;
+constexpr std::uintptr_t kKeyboardVkPairs = 0x010A2C28;
 constexpr std::uintptr_t kFnMenuSoundDecide = 0x009E4A70;
 constexpr std::uintptr_t kFnMenuSoundCancel = 0x009E4A50;
 // M10: the pieces of Navigate and of the menu input query, for one player's own pad. The pad object
@@ -1655,6 +1678,25 @@ constexpr std::size_t kSoundBgmScale = 0x564;
 constexpr std::size_t kSoundBgmFade = 0x54C;
 constexpr std::size_t kSoundBgmLevel = 0x520;
 constexpr std::size_t kSSoundBgmMaster = 0x3FDD4;
+constexpr std::size_t kSaveEffectsVolume = 0x78;  // Options' effects slider (0..100): SE, env, voice and system
+// The other categories' scale, fade and sSound master, as BGM's (addr::kFnSSoundSetSeMaster and on).
+constexpr std::size_t kSoundSeScale = 0x560;
+constexpr std::size_t kSoundSeFade = 0x548;
+constexpr std::size_t kSSoundSeMaster = 0x3FDD0;
+constexpr std::size_t kSoundEnvScale = 0x568;
+constexpr std::size_t kSoundEnvFade = 0x550;
+constexpr std::size_t kSSoundEnvMaster = 0x3FDD8;
+constexpr std::size_t kSoundVoiceScale = 0x56C;
+constexpr std::size_t kSoundVoiceFade = 0x554;
+constexpr std::size_t kSSoundVoiceMaster = 0x3FDDC;
+constexpr std::size_t kSoundSystemScale = 0x570;
+constexpr std::size_t kSoundSystemFade = 0x558;
+constexpr std::size_t kSSoundSystemMaster = 0x3FDE0;
+// The same option block's 40 key slots (addr::kFnSaveKeySlotGet): slot 0 move forward ... 38 taunt, 39 quick slash.
+constexpr std::size_t kSaveKeys = 0xA8;
+constexpr int kSaveKeyCount = 40;
+constexpr int kKeyIndexCount = 103;        // addr::kKeyIndexCodes' entries, 0..102
+constexpr int kKeyboardVkPairCount = 113;  // addr::kKeyboardVkPairs' (VK, scan code) pairs
 constexpr std::size_t kRMessagePath = 0x04;    // char[] resource path
 constexpr std::size_t kRMessageTypeCrc = 0x5C; // 0x10C460E6 for rMessage
 constexpr std::size_t kRMessageTable = 0x60;   // const uint16_t** per-message pointers
@@ -1933,6 +1975,26 @@ inline constexpr Signature kSignatures[] = {
     {"sound_bgm_volume", addr::kFnSoundVolumes + 0x4CF,
      "A1 58 21 1B 01 8B 48 20 69 C9 74 8C 00 00 D9 7C 24 06 DB 44 01 74 0F B7 44 24 06 0D 00 0C 00 00 89 44 24 08 D8 0D 04 9C F5 00 D8 8E 64 05 00 00 D8 8E 4C 05 00 00 D8 0D 50 CB 0B 01 D9 6C 24 08 DF 7C 24 08 8B 44 24 08 89 86 20 05 00 00 8B 0D 60 9C 24 01"},
     {"ssound_set_bgm_master", addr::kFnSSoundSetBgmMaster, "8B 44 24 04 83 F8 7F 76 05 B8 7F 00 00 00 89 81 D4 FD 03 00 C2 04 00"},
+    // The other four categories' blocks in 0x007A2F90 (SE, env, voice, system: the option at +0x78, `fmul [esi+scale]; fmul
+    // [esi+fade]`, `mov [esi+level], eax`) and their sSound setters (clamp to 127, `mov [ecx+master], eax`).
+    {"sound_se_volume", addr::kFnSoundVolumes + 0x471,
+     "A1 58 21 1B 01 D9 7C 24 06 8B 50 20 69 D2 74 8C 00 00 DB 44 02 78 0F B7 44 24 06 0D 00 0C 00 00 89 44 24 08 D8 0D 04 9C F5 00 D8 8E 60 05 00 00 D8 8E 48 05 00 00 D8 0D 50 CB 0B 01 D9 6C 24 08 DF 7C 24 08 8B 44 24 08 89 86 1C 05 00 00 8B 0D 60 9C 24 01"},
+    {"sound_env_volume", addr::kFnSoundVolumes + 0x52D,
+     "A1 58 21 1B 01 8B 50 20 69 D2 74 8C 00 00 D9 7C 24 06 DB 44 02 78 0F B7 44 24 06 0D 00 0C 00 00 89 44 24 08 D8 0D 04 9C F5 00 D8 8E 68 05 00 00 D8 8E 50 05 00 00 D8 0D 50 CB 0B 01 D9 6C 24 08 DF 7C 24 08 8B 44 24 08 89 86 28 05 00 00 8B 0D 60 9C 24 01"},
+    {"sound_voice_volume", addr::kFnSoundVolumes + 0x58B,
+     "A1 58 21 1B 01 8B 48 20 69 C9 74 8C 00 00 D9 7C 24 06 DB 44 01 78 0F B7 44 24 06 0D 00 0C 00 00 89 44 24 08 D8 0D 04 9C F5 00 D8 8E 6C 05 00 00 D8 8E 54 05 00 00 D8 0D 50 CB 0B 01 D9 6C 24 08 DF 7C 24 08 8B 44 24 08 89 86 2C 05 00 00 8B 0D 60 9C 24 01"},
+    {"sound_system_volume", addr::kFnSoundVolumes + 0x5E9,
+     "A1 58 21 1B 01 8B 50 20 D9 7C 24 06 69 D2 74 8C 00 00 DB 44 02 78 0F B7 44 24 06 0D 00 0C 00 00 89 44 24 08 D8 0D 04 9C F5 00 D8 8E 70 05 00 00 D8 8E 58 05 00 00 D8 0D 50 CB 0B 01 D9 6C 24 08 DF 7C 24 08 8B 44 24 08 89 86 30 05 00 00 8B 0D 60 9C 24 01"},
+    {"ssound_set_se_master", addr::kFnSSoundSetSeMaster, "8B 44 24 04 83 F8 7F 76 05 B8 7F 00 00 00 89 81 D0 FD 03 00 C2 04 00"},
+    {"ssound_set_env_master", addr::kFnSSoundSetEnvMaster, "8B 44 24 04 83 F8 7F 76 05 B8 7F 00 00 00 89 81 D8 FD 03 00 C2 04 00"},
+    {"ssound_set_voice_master", addr::kFnSSoundSetVoiceMaster, "8B 44 24 04 83 F8 7F 76 05 B8 7F 00 00 00 89 81 DC FD 03 00 C2 04 00"},
+    {"ssound_set_system_master", addr::kFnSSoundSetSystemMaster, "8B 44 24 04 83 F8 7F 76 05 B8 7F 00 00 00 89 81 E0 FD 03 00 C2 04 00"},
+    // RE5's keys: the slot getter (`cmp edx, 0x27` .. `mov eax, [ecx+0x20]; imul eax, eax, 0x8C74; mov eax, [eax+ecx+0xA8]`), the
+    // key index table's first entries (none, Backspace, Tab, Enter, Enter, Left Shift) and the scan code pairs' (Esc, 1, 2).
+    {"save_key_slot_get", addr::kFnSaveKeySlotGet,
+     "8B 54 24 04 33 C0 83 FA 27 0F 87 FC 02 00 00 FF 24 95 20 71 7B 00 8B 41 20 69 C0 74 8C 00 00 8B 84 08 A8 00 00 00 C2 04 00"},
+    {"key_index_codes", addr::kKeyIndexCodes, "00 00 00 00 08 00 00 00 09 00 00 00 0D 00 00 00 0D 00 00 00 A0 00 00 00"},
+    {"keyboard_vk_pairs", addr::kKeyboardVkPairs, "1B 01 31 02 32 03 33 04 34 05 35 06"},
     {"menu_sound_cancel", addr::kFnMenuSoundCancel, "51 8B 0D 0C 1D 1B 01 6A 4E E8"},
     {"menu_sound_deny", addr::kFnMenuSoundDeny, "51 8B 0D 0C 1D 1B 01 6A 47 E8"},
     {"menu_sound_move", addr::kFnMenuSoundMove, "51 8B 0D 0C 1D 1B 01 6A 42 E8"},

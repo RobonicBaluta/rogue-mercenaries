@@ -161,6 +161,11 @@ bool VerifySignatures(unsigned timeoutMs) {
                       SignatureOk("playmenu_cancel_mask");
     g_caps.menuMoveSound = g_caps.playMenu && SignatureOk("menu_sound_move");
     g_caps.musicVolume = SignatureOk("sound_manager_ctor") && SignatureOk("sound_bgm_volume") && SignatureOk("ssound_set_bgm_master");
+    g_caps.soundKinds = SignatureOk("sound_manager_ctor") && SignatureOk("sound_se_volume") && SignatureOk("sound_env_volume") &&
+                        SignatureOk("sound_voice_volume") && SignatureOk("sound_system_volume") && SignatureOk("ssound_set_se_master") &&
+                        SignatureOk("ssound_set_env_master") && SignatureOk("ssound_set_voice_master") &&
+                        SignatureOk("ssound_set_system_master");
+    g_caps.gameKeys = SignatureOk("save_key_slot_get") && SignatureOk("key_index_codes") && SignatureOk("keyboard_vk_pairs");
     g_caps.setupScreens = g_caps.gameWork && SignatureOk("menu_input") && SignatureOk("startup20_move") &&
                           SignatureOk("startup21_move") && SignatureOk("startup22_move") &&
                           SignatureOk("startup21_stage_write") && SignatureOk("startup22_character_write");
@@ -2226,25 +2231,81 @@ int OptionsMusicVolume() {
     return v >= 0 && v <= 100 ? v : -1;
 }
 
-bool SetMusicScale(float scale) {
-    if (!g_caps.musicVolume) return false;
+int OptionsEffectsVolume() {
+    const std::uintptr_t options = SaveOptions();
+    if (!options) return -1;
+    const auto v = ReadOr<std::int32_t>(options + re5::off::kSaveEffectsVolume, -1);
+    return v >= 0 && v <= 100 ? v : -1;
+}
+
+namespace {
+// Each kind's place in the sound manager and sSound (re5_layout.h), by SoundKind.
+struct SoundKindPlace {
+    const char* name;
+    std::size_t scale, fade, master;
+    bool music;  // the music option (else the effects option)
+};
+constexpr SoundKindPlace kSoundKindPlaces[] = {
+    {"effects", re5::off::kSoundSeScale, re5::off::kSoundSeFade, re5::off::kSSoundSeMaster, false},
+    {"music", re5::off::kSoundBgmScale, re5::off::kSoundBgmFade, re5::off::kSSoundBgmMaster, true},
+    {"ambience", re5::off::kSoundEnvScale, re5::off::kSoundEnvFade, re5::off::kSSoundEnvMaster, false},
+    {"voices", re5::off::kSoundVoiceScale, re5::off::kSoundVoiceFade, re5::off::kSSoundVoiceMaster, false},
+    {"menu sounds", re5::off::kSoundSystemScale, re5::off::kSoundSystemFade, re5::off::kSSoundSystemMaster, false},
+};
+}  // namespace
+
+bool SetSoundScale(SoundKind kind, float scale, bool now) {
+    const auto k = static_cast<std::size_t>(kind);
+    if (k >= std::size(kSoundKindPlaces)) return false;
+    const SoundKindPlace& place = kSoundKindPlaces[k];
+    bool& cap = place.music ? g_caps.musicVolume : g_caps.soundKinds;
+    if (!cap) return false;
     const auto manager = ReadOr<std::uintptr_t>(re5::addr::kSoundManager, 0);
     if (!manager || ReadOr<std::uintptr_t>(manager, 0) != 0x00F602A0) return false;  // not made yet (its vtable, re5_layout.h)
     scale = std::clamp(scale, 0.0f, 1.0f);
-    if (!SafeStore<float>(manager + re5::off::kSoundBgmScale, scale)) {
-        RM_LOGW("music volume: the sound manager's scale could not be written; the shop songs turn the whole game down");
-        g_caps.musicVolume = false;
+    if (ReadOr<float>(manager + place.scale, -1.0f) == scale && !now) return true;
+    if (!SafeStore<float>(manager + place.scale, scale)) {
+        RM_LOGW("sound volume: the sound manager's %s scale could not be written; the SOUND tab leaves the game's sounds as they are",
+                place.name);
+        cap = false;
         return false;
     }
-    // sSound's BGM master at once, as the manager's next update sets it (0x007A2F90): a frame of the game's own music at
-    // its old level at most, and the same level if that update is not running under a screen.
-    const int option = OptionsMusicVolume();
-    const auto fade = ReadOr<float>(manager + re5::off::kSoundBgmFade, -1.0f);
+    if (!now) return true;
+    // sSound's master at once, as the manager's next update sets it (0x007A2F90): a frame of the old level at most, and the
+    // same level if that update is not running under a screen. The fade is the game's (0 in the background, re5_layout.h).
+    const int option = place.music ? OptionsMusicVolume() : OptionsEffectsVolume();
+    const auto fade = ReadOr<float>(manager + place.fade, -1.0f);
     const auto sound = ReadOr<std::uintptr_t>(re5::addr::kSSound, 0);
     if (option >= 0 && fade >= 0.0f && fade <= 1.0f && sound) {
         const float level = static_cast<float>(option) * 0.01f * scale * fade * 127.0f;
         const auto master = static_cast<std::int32_t>(std::clamp(level, 0.0f, 127.0f));  // truncated, as the game's
-        SafeStore<std::int32_t>(sound + re5::off::kSSoundBgmMaster, master);
+        SafeStore<std::int32_t>(sound + place.master, master);
+    }
+    return true;
+}
+
+bool SetMusicScale(float scale) { return SetSoundScale(SoundKind::Music, scale, true); }
+
+bool ReadGameKeys(std::array<std::vector<int>, 40>& out) {
+    for (auto& codes : out) codes.clear();
+    if (!g_caps.gameKeys) return false;
+    const std::uintptr_t options = SaveOptions();
+    if (!options) return false;
+    static_assert(re5::off::kSaveKeyCount == 40, "40 key slots");
+    for (int s = 0; s < re5::off::kSaveKeyCount; ++s) {
+        const auto index = ReadOr<std::int32_t>(options + re5::off::kSaveKeys + 4u * static_cast<std::size_t>(s), 0);
+        if (index <= 0 || index >= re5::off::kKeyIndexCount) continue;  // none, or a value the save's load let through
+        const auto code = ReadOr<std::uint32_t>(re5::addr::kKeyIndexCodes + 4u * static_cast<std::size_t>(index), 0);
+        auto& codes = out[static_cast<std::size_t>(s)];
+        if (index >= 98) {
+            if (code <= 2) codes.push_back(0x100 + static_cast<int>(code));  // left, right, middle (the wheel's turns: none of the mod's)
+            continue;
+        }
+        for (int p = 0; p < re5::off::kKeyboardVkPairCount; ++p) {
+            const auto vk = ReadOr<std::uint8_t>(re5::addr::kKeyboardVkPairs + 2u * static_cast<std::size_t>(p), 0);
+            const auto dik = ReadOr<std::uint8_t>(re5::addr::kKeyboardVkPairs + 2u * static_cast<std::size_t>(p) + 1u, 0);
+            if (vk != 0 && vk == code && dik != 0) codes.push_back(dik);
+        }
     }
     return true;
 }

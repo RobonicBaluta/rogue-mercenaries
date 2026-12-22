@@ -817,7 +817,7 @@ void DrawOnlineRunCards(double now) {
 
 // ---- The RUN card's rows online ------------------------------------------------------------------------------------------
 
-enum OnlineRunCardRow { kOrcMove, kOrcEnd, kOrcSave, kOrcAbandon, kOrcBug, kOrcArena, kOrcBuild, kOrcBack };
+enum OnlineRunCardRow { kOrcMove, kOrcEnd, kOrcSave, kOrcAbandon, kOrcBug, kOrcArena, kOrcBuild, kOrcSound, kOrcBack };
 
 nativemenu::Screen OnlineRunCardScreen() {
     using Item = nativemenu::Item;
@@ -949,6 +949,7 @@ nativemenu::Screen OnlineRunCardScreen() {
     build.help = std::to_string(gunCount) + " guns" + (session ? ", " + std::to_string(perkCount) + " bonuses" : std::string()) +
                  (curseCount ? ", " + std::to_string(curseCount) + (curseCount == 1 ? " curse." : " curses.") : std::string("."));
     screen.items.push_back(std::move(build));
+    screen.items.push_back(SoundCardRow());  // this PC's own sound (sound_keys.inc): nothing goes to the partner
     Item back{"BACK", "Back to the fight (it never stopped: online has no pause).", false, 0, ""};
     back.key = "back";
     screen.items.push_back(std::move(back));
@@ -963,6 +964,11 @@ nativemenu::Decision OnlineRunCardDecide(int index) {
         return d;
     }
     if (index == kOrcBuild || index == kOrcArena) return d;  // they only show
+    if (index == kOrcSound) {
+        d.outcome = Outcome::Push;
+        d.next = nativemenu::ScreenId::SoundSettings;
+        return d;
+    }
     if (index == kOrcBug) {
         g->toasts.Push(ExportBugReport(false));
         return d;

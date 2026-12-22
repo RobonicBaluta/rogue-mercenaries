@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <string>
 
+#include "rm/sound_mix.h"
 #include "rm/voices.h"
 #include "style_call.h"
 
@@ -35,6 +36,18 @@ bool Say(rm::voices::Moment m, int number = 0, bool plus = false, bool after = f
 /// The SHOP's closer look (Y): the pack's greeting (a Merchant) or its arena 1 (an announcer), even with its voice off (at
 /// its kind's loudness, at least the default). `volume` 0..10: at that loudness (MOD SETTINGS' step).
 void Preview(const std::string& pack, int volume = -1);
+
+/// MOD SETTINGS' SOUND tab on the voices (set each tick): MASTER's share (0..1) on every line as it starts, the cues' gain
+/// (rm::soundmix::CueGain), and `front` false while the game is behind other windows: the lines playing pause and go on once
+/// it is back, and none is said meanwhile.
+void SetMix(double master, double cueGain, bool front);
+/// The Merchant or the announcer is speaking now (the music dips under them, rm::soundmix::StepDip).
+bool Speaking();
+/// One of the four cues (sounds\cues\<id>.ogg or .wav) on a stream of its own, cutting the cue playing; nothing at CUES OFF.
+void PlayCue(rm::soundmix::Cue cue);
+/// A SOUND row's sample at `gain` on the cues' stream: `file` under the mod's folder without its extension ("sounds/cues/
+/// sample_effects"; .ogg, else .wav).
+void PlaySample(const std::string& file, double gain);
 
 /// The announcer's words on the HUD: as its voice starts they land (the Stamp of Style's letters), hold to the line's
 /// end and a moment more, then fade.

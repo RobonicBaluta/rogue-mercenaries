@@ -2223,6 +2223,11 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected, bool s
         if (row.button == "X" && f.x.empty()) f.x = word(row.label);
         if (row.button == "Y" && f.y.empty()) f.y = word(row.label);
     }
+    // MOD SETTINGS' KEYS rows (the Sound and keys workshop): A takes a new key, X picks the controller's combo (the fixed ones none).
+    if (open && selected->key.rfind("key/", 0) == 0 && selected->key != "key/reset") {
+        f.choose = "New key";
+        if (selected->key != "key/taunt" && selected->key != "key/scope" && selected->key != "key/run_card") f.x = "Combo";
+    }
     // The screen's own words (TESTS: A worked, X didn't, Y not tried).
     if (open && !v.chooseWord.empty()) f.choose = v.chooseWord;
     if (open && f.x.empty()) f.x = v.xWord;

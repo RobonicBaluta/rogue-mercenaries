@@ -17,6 +17,10 @@ void Call(int letter);
 /// cuts what plays): sounds\uroboros\transform.wav as he transforms, end.wav as it ends. False when its file is missing
 /// or not a 16-bit PCM WAV (nothing plays).
 bool UroborosLine(bool ending);
+/// MOD SETTINGS' SOUND tab: the letters' gain on their clips (STYLE VOICE times MASTER, rm::soundmix::StyleGain), the
+/// Uroboros lines' (0.85 times CHARACTER VOICES times MASTER); `front` false (the game behind other windows): what plays
+/// stops and nothing plays until it is back. Set each tick; a new gain scales a clip anew at its next play. Any thread.
+void SetMix(double letterGain, double lineGain, bool front);
 /// Its timing for the slab (a default when its file is missing).
 stylecall::Clip ClipFor(int letter);
 

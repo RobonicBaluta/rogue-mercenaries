@@ -64,6 +64,8 @@ struct Verified {
     bool playMenu = false;  // native "Rogue Mercenaries" entry in the Play menu
     bool menuMoveSound = false;  // the menus' cursor-move tick (the mod's lists, mouse or keys)
     bool musicVolume = false;    // the game's music alone turned down (the sound manager's BGM scale: the shop songs)
+    bool soundKinds = false;     // the game's other four sound kinds turned down each alone (effects, voices, ambience, menus)
+    bool gameKeys = false;       // RE5's keyboard and mouse keys read (OPTIONS > KEYBOARD/MOUSE SETTINGS), for the KEYS tab
     bool setupScreens = false;  // Mercenaries setup screens (direct start)
     bool onlineSetupScreen = false;  // native Mercenaries Host/Join picker (O0 menu handoff)
     bool onlineBrowserScreen = false; // native Steam host list, wrapped by Rogue's lobby browser
@@ -518,6 +520,21 @@ std::string SteamPersonaName();
 bool SetMusicScale(float scale);
 /// The Options music volume, 0..100 (the save's option block); -1 when it cannot be read.
 int OptionsMusicVolume();
+/// The Options effects volume, 0..100 (the save's option block: effects, voices, ambience and the menus' sounds); -1 unread.
+int OptionsEffectsVolume();
+
+/// The game's five sound kinds, each its own category in the sound manager (re5_layout.h addr::kFnSSoundSetSeMaster).
+enum class SoundKind { Effects, Music, Ambience, Voices, Menu };
+/// One kind at `scale` (0..1) of what Options gives it, as SetMusicScale does for the music (which it is for Music); sSound's
+/// master for the kind set to match at once when `now` (a MOD SETTINGS step: heard before the next frame). False (nothing
+/// written) without the kind's capability or the manager; a fault turns the capability off. Any thread.
+bool SetSoundScale(SoundKind kind, float scale, bool now);
+
+/// RE5's keyboard and mouse keys as its OPTIONS have them now (re5_layout.h addr::kFnSaveKeySlotGet): for each of its 40
+/// actions, the mod's codes that press it: DirectInput scan codes (through the game's own scan code -> VK table, so every
+/// key the game takes as it), 0x100 + the mouse's button for its left, right and middle (rm/key_binds.h kMouseMiddle). An
+/// action with none: empty. False (nothing read) without Caps().gameKeys or the save. Any thread (aligned reads).
+bool ReadGameKeys(std::array<std::vector<int>, 40>& out);
 
 // Character id used by the core for a uPlayer subclass ("chris", "sheva", ...).
 std::string CharacterIdForClass(const std::string& className);

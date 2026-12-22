@@ -95,7 +95,11 @@ enum class ScreenId {
     OnlineRunAsk,
     // RANDOM's reveal (the Random Character and Skin workshop, 2026-12-22, "reel"): START RUN with RANDOM as the pick draws who
     // plays and shows it here (Screen::randomDraw); A, or the screen by itself once the reel rests (Screen::goAt), starts the run.
-    RandomDraw
+    RandomDraw,
+    // The Sound and keys workshop (2026-12-22, sound_keys.inc): the RUN card's SOUND (MOD SETTINGS' SOUND rows in the fight),
+    // and a KEYS row's controller combo (X: LB with RB, R3, L3, A, B, X or Y).
+    SoundSettings,
+    PadPick
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -873,6 +877,9 @@ struct Screen {
     // Its items are in tabs (Item::category, each tab's items together) and only the cursor's tab shows: up and down go round it,
     // LB and RB open the next one, a click on a tab's name opens it (MOD SETTINGS, settings_tabs.h).
     bool oneTab = false;
+    // A KEYS row waits for its new key (MOD SETTINGS, sound_keys.inc): the menu's own keys don't move the cursor, change the tab
+    // or choose; B, Esc or the mouse's right button ask the model (Model::Press "CANCEL-CAPTURE"), which keeps the old key.
+    bool keyCapture = false;
     // The footer's words for A, X and Y on a screen whose buttons do their own thing (TESTS: "Worked", "Didn't", "Not tried";
     // Model::Press takes X and Y); empty: the usual ones.
     std::string chooseWord, xWord, yWord;

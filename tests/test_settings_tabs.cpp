@@ -54,7 +54,7 @@ TEST_CASE("MOD SETTINGS: HUD and its size open the screen, every row has one tab
         CHECK(keys.insert(item.key).second);
         if (tabs.empty() || tabs.back() != item.category) tabs.push_back(item.category);
     }
-    CHECK(tabs == std::vector<std::string>{"HUD", "GAME", "SOUND", "ONLINE", "MODS", "HELP"});
+    CHECK(tabs == std::vector<std::string>{"HUD", "GAME", "KEYS", "SOUND", "ONLINE", "MODS", "HELP"});  // KEYS after GAME (the Sound and keys workshop)
     // The season's rows keep the keys the Season Shop gives them.
     CHECK(seasonmenus::TagRow(nullptr, "").key == st::kSeasonTag);
     CHECK(seasonmenus::SteamLinkRow(nullptr).key == st::kSteamLink);
@@ -120,9 +120,9 @@ TEST_CASE("MOD SETTINGS: only the cursor's tab shows, LB and RB go round them, t
             cursor = next;
             ++opened;
         } while (cursor != 0 && opened < 20);
-        CHECK(opened == 6);
+        CHECK(opened == 7);  // HUD, GAME, KEYS, SOUND, ONLINE, MODS, HELP
     }
-    CHECK(intermissionnav::CategoryFirst(screen, 6) == -1);
+    CHECK(intermissionnav::CategoryFirst(screen, 7) == -1);
     CHECK(intermissionnav::CategoryFirst(screen, -1) == -1);
 }
 

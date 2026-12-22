@@ -49,6 +49,11 @@ std::string TakeFinished();
 /// song waits before it tries again (it tried each tick otherwise: menu-music, 2026-12-12).
 std::string TakeFailed();
 
+/// Every track's level on top of its own, 0..1: MOD SETTINGS' SOUND tab (MUSIC VOLUME times MASTER), the dip while the
+/// Merchant or the announcer speaks, 0 while the game is behind other windows. Followed within kMixRamp, no click; set
+/// each tick (mod.cpp's DriveSoundMix). Any thread.
+void SetMix(float mix);
+
 /// The window is closing: stop now and give the game its volume back.
 void Shutdown();
 

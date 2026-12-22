@@ -58,6 +58,8 @@ std::filesystem::path g_marker;
 std::mutex g_duckMutex;
 bool g_ducked = false;
 float g_gameVolume = 1.0f;  // the game's session volume before the duck
+std::atomic<float> g_mix{1.0f};  // SetMix's: the SOUND tab, the dip under a voice, the game behind other windows
+constexpr double kMixRamp = 0.08;  // seconds from 0 to 1 (or back) when the mix moves: no click
 
 template <class T>
 void Release(T*& p) {
@@ -254,6 +256,8 @@ bool PlayOne(const Request& r) {
         }
         const float gain = std::clamp(gameVolume, 0.05f, 1.0f) * std::clamp(r.o.gain, 0.0f, 1.0f);
         const double fadeIn = std::max(0.01, r.o.fadeIn);
+        float songMix = std::clamp(g_mix.load(), 0.0f, 1.0f);
+        const float mixStep = static_cast<float>(1.0 / (kMixRamp * out.rate));
         const auto frame = [&](std::size_t i, int c) -> float {
             if (i < srcBase) i = srcBase;
             const std::size_t k = i - srcBase;
@@ -281,7 +285,9 @@ bool PlayOne(const Request& r) {
             BYTE* data = nullptr;
             if (FAILED(render->GetBuffer(room, &data))) break;
             bool done = false;
+            const float mixTo = std::clamp(g_mix.load(), 0.0f, 1.0f);
             for (UINT32 n = 0; n < room; ++n) {
+                songMix += std::clamp(mixTo - songMix, -mixStep, mixStep);
                 // Decode ahead to cover t's neighbours.
                 const std::size_t need = static_cast<std::size_t>(t) + 3;
                 while (!srcEnd && srcBase + src.size() / 2 < need) {
@@ -319,7 +325,7 @@ bool PlayOne(const Request& r) {
                 for (int c = 0; c < 2; ++c) {
                     const float p0 = frame(i == 0 ? 0 : i - 1, c), p1 = frame(i, c), p2 = frame(i + 1, c), p3 = frame(i + 2, c);
                     const float s = p1 + 0.5f * f * (p2 - p0 + f * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3 + f * (3.0f * (p1 - p2) + p3 - p0)));
-                    lr[c] = std::clamp(s * env * gain, -1.0f, 1.0f);
+                    lr[c] = std::clamp(s * env * gain * songMix, -1.0f, 1.0f);
                 }
                 for (int c = 0; c < out.channels; ++c) {
                     const float s = out.channels == 1 ? 0.5f * (lr[0] + lr[1]) : c < 2 ? lr[c] : 0.0f;
@@ -488,6 +494,8 @@ ShopLine CurrentShopLine() {
     std::lock_guard lock(g_lineMutex);
     return g_line;
 }
+
+void SetMix(float mix) { g_mix = std::clamp(mix, 0.0f, 1.0f); }
 
 void Shutdown() {
     {
