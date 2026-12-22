@@ -1,6 +1,6 @@
 {
-  "version": "0.3.9k",
-  "made": "2026-12-21T22:14:56+01:00",
+  "version": "0.3.9l",
+  "made": "2026-12-22T17:44:03+01:00",
   "checks": [
     {
       "id": "online-shop-and-refine-as-solo-shows-the#1",
@@ -718,6 +718,118 @@
       "label": "ONLINE YOUR OWN NAIRA #5",
       "text": "SAVE AND LEAVE, then CONTINUE ONLINE RUN: the storage and each player's Naira are as they were",
       "since": "0.3.9k"
+    },
+    {
+      "id": "bosses-in-every-online-run#1",
+      "card": "bosses-in-every-online-run",
+      "label": "BOSSES IN EVERY ONLINE #1",
+      "text": "Online with bosses on: from arena 2 on, some forks offer 'Champion fight, the <heavyweight>, rewards x...' (never two arenas in a row, never at 4, 8 or 12). Take one: both boss bars name its title (THE BRUTE, ...), from arena 6 an affix after it; after each chunk of its health it stands still and unhurt for 4 s (INVULNERABLE on both screens); under a third IS ENRAGED.",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "bosses-in-every-online-run#2",
+      "card": "bosses-in-every-online-run",
+      "label": "BOSSES IN EVERY ONLINE #2",
+      "text": "Any online champion fight at arena 4 (bosses off, or a boss that falls back to the Big Man) has its title on both bars and its pauses, as a route champion.",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "bosses-in-every-online-run#3",
+      "card": "bosses-in-every-online-run",
+      "label": "BOSSES IN EVERY ONLINE #3",
+      "text": "Wesker's finale online (START AT 13 or a Marathon): in his second phase Uroboros Mkono comes among the adds. Hurt him down: he dives into the floor and is gone on both PCs, no death scene, your camera stays yours; Wesker's fall still ends the arena.",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "bosses-in-every-online-run#4",
+      "card": "bosses-in-every-online-run",
+      "label": "BOSSES IN EVERY ONLINE #4",
+      "text": "Uroboros Aheri online (START AT 8 or a Long): each slime or tentacle killed near you gives you rounds ('+N ...' on your screen, the nearer player gets them), and each break of her cores gives both players some.",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "bosses-in-every-online-run#5",
+      "card": "bosses-in-every-online-run",
+      "label": "BOSSES IN EVERY ONLINE #5",
+      "text": "Safety net, only if it happens: an add stuck after its champion's fall no longer holds the arena: it ends within about 10 s (log: rescue: stuck_enemy: online ...).",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "online-the-rest-of-the-run#1",
+      "card": "online-the-rest-of-the-run",
+      "label": "ONLINE THE REST #1",
+      "text": "Empty Pockets online: each of your shots that hits takes some of your own Naira (not the partner's); your curse tag blinks on your own screen",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "online-the-rest-of-the-run#2",
+      "card": "online-the-rest-of-the-run",
+      "label": "ONLINE THE REST #2",
+      "text": "The soldier's gift online: help the soldier at A Wounded Soldier, then at the boss arena each player gets his items once; CONTINUE there does not give them again",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "online-the-rest-of-the-run#3",
+      "card": "online-the-rest-of-the-run",
+      "label": "ONLINE THE REST #3",
+      "text": "Ascension 13+ online: regular enemies, swift elites and champions are faster, the same speed on both PCs",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "online-the-rest-of-the-run#4",
+      "card": "online-the-rest-of-the-run",
+      "label": "ONLINE THE REST #4",
+      "text": "CONTINUE after a drop mid-fight: quit about 10 s into an arena, CONTINUE ONLINE RUN together: the arena plays again with the health and ammo each of you had when it dropped, no Untouched bonus",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "online-the-rest-of-the-run#5",
+      "card": "online-the-rest-of-the-run",
+      "label": "ONLINE THE REST #5",
+      "text": "The Executioner's Promise online: Take the bet: he can't be hurt while his 18 men stand (MEN LEFT n on both PCs); the last one down, one hit kills him",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "online-the-rest-of-the-run#6",
+      "card": "online-the-rest-of-the-run",
+      "label": "ONLINE THE REST #6",
+      "text": "The Quartermaster's Bet online: no ammo drops in the next arena on either PC; THE BET pays the rounds left at the clear",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "online-the-rest-of-the-run#7",
+      "card": "online-the-rest-of-the-run",
+      "label": "ONLINE THE REST #7",
+      "text": "Wesker's Test online: knife and flash grenades only on both PCs (a picked gun goes back to the knife), a flash every 15 s; clear it for Wesker's Approval",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "online-the-rest-of-the-run#8",
+      "card": "online-the-rest-of-the-run",
+      "label": "ONLINE THE REST #8",
+      "text": "The Signal Flare, hold the ring: the ring at the same spot on both PCs, its clock runs while either of you stands in it; held to the end, each player picks from the chopper's crate after the clear; nobody in it for a minute opens END THIS ARENA",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "online-the-rest-of-the-run#9",
+      "card": "online-the-rest-of-the-run",
+      "label": "ONLINE THE REST #9",
+      "text": "The Signal Flare, crate and blinding: THE CRATE IS DOWN at the same place on both PCs, either can break it, then each gets one more pick on the shop screen; the blinding stuns the first Majini (say if they look stunned on the guest too)",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "online-the-rest-of-the-run#10",
+      "card": "online-the-rest-of-the-run",
+      "label": "ONLINE THE REST #10",
+      "text": "The Field Medkit online: 25 more health; its full heal waits until you have been hurt for a second in an arena, then fills you up once (try it as Midnight Wesker too)",
+      "since": "0.3.9l"
+    },
+    {
+      "id": "online-the-rest-of-the-run#11",
+      "card": "online-the-rest-of-the-run",
+      "label": "ONLINE THE REST #11",
+      "text": "The Striker and the Chicago Typewriter online: the Striker's magazine holds 8 more than a plain Jail Breaker (after a reload, the rest from your bag) and a kill with it puts a round back; the Typewriter never runs out, on either player's PC",
+      "since": "0.3.9l"
     },
     {
       "id": "online-moves-and-effects#1",

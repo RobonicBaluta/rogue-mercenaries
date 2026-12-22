@@ -250,11 +250,12 @@ PLAY
   nothing happens for 90 seconds with enemies left, a STUCK? card offers the same way
   out: hold Y (F) to be moved, hold X (R) to end the arena.
   The MUSIC screen: the View button (M on the keyboard) opens it from any Rogue screen,
-  the run's SHOP and map too. A cover for MERCENARIES THEME, BATTLE THEMES and each
-  album: A switches a cover on or off (several on take turns at random) or buys a locked
-  album with Credits; X plays a taste of each song; Y lists an album's songs to play,
-  start to end. An album plays in the arenas, the boss fights and the menus, its shop
-  songs in every shop and on the run's map, with the game's music faded out.
+  the run's SHOP and map too. A cover for MERCENARIES THEME, BATTLE THEMES, MERCENARIES
+  REUNION and each album: A switches a cover on or off (several on take turns at random)
+  or buys a locked album with Credits; X plays a taste of each song; Y lists an album's
+  songs to play, start to end. An album plays in the arenas, the boss fights and the
+  menus, its shop songs in every shop and on the run's map, with the game's music faded
+  out.
 
 ONLINE LEADERBOARDS
   Your finished runs go to the online leaderboards, from the menus, never in a fight.
@@ -1487,6 +1488,46 @@ ONLINE LEADERBOARDS
       Resident Evil Village, and The Merchant (RE4R), from the Resident Evil 4 remake.
       The Back-Room Courier, The Stranger and The Arena Announcer are out for now. Goin'
       Rogue has a twelfth song, The Run MUST DIE, in the arenas.
+    - New in 0.3.9l: online, the rest of the run plays as solo's. Empty Pockets takes
+      each player's own Naira; the wounded soldier's gift is each player's at the boss
+      arena; Ascension's Swift enemies are as fast on both PCs. CONTINUE ONLINE RUN
+      after a connection lost mid-fight plays that arena again with the health and ammo
+      you each had then (no Untouched bonus). The Field Medkit's full heal waits until
+      you are hurt, and the Striker and the Chicago Typewriter keep their bigger
+      magazine and endless rounds online.
+    - New in 0.3.9l: four more "?" stops come up online: The Executioner's Promise (his
+      men guard him on both PCs, then one hit), The Quartermaster's Bet (no ammo drops,
+      the rounds left pay at the clear), Wesker's Test (knife and flash grenades) and
+      The Signal Flare (hold the ring together, then each of you picks from the crate).
+    - New in 0.3.9l: online bosses as solo's (tester builds have them on). From arena 2
+      some forks of the run map offer a champion fight: the champion's title on both
+      screens, its affixes from arena 6, its pauses where it can't be hurt and its rage
+      under a third of its health. Uroboros Mkono joins Wesker's adds in the finale,
+      Uroboros Aheri's slimes, tentacles and cores give rounds to the nearer player, and
+      an add left stuck after its boss falls is taken away. Village, Ancient Ruins and
+      the Experimental Facility join the online routes, and HOST ARENA lists every map
+      of them.
+    - New in 0.3.9l: MUSIC has a third game tile, MERCENARIES REUNION (with the Gold
+      Edition's files): the Reunion theme in the arenas and boss fights, Colors -Reunion
+      Mix- in the menus and Dreamy Loops -Reunion Mix- in the shops, looping without a
+      break. It is on after the update beside what you had on, and stays off once you
+      switch it off. The three game tiles show pictures made from your own game's art.
+    - New in 0.3.9l: fixes from #bug-reports. Online, a kill at full health no longer
+      saves up its heal for your next hit (hits that seemed to do nothing), and The
+      Sewers no longer drop both players under the floor. The SHOP's little faces show a
+      modded character's own picture. A rocket launcher fired empty as an arena ends
+      comes back at the clear, and a Striker kept in storage comes back a Striker. A hit
+      while an enemy holds you takes at most a quarter of your health. T taunts on the
+      keyboard, and the taunt cards show the button.
+    - New in 0.3.9l: more fixes from #bug-reports. With the 4GB Patch the mod's item
+      pictures stay after the first arena (the Grapple Gun's); the Ship Decks no longer
+      put Majini on decks they can't leave; no crash at an arena's end when the music
+      changes (Nightmare Popokarimu's); split screen no longer flashes the game's old
+      health rings behind the mod's.
+    - New in 0.3.9l: online, the enemies still standing when an arena is won fall
+      instead of fighting on under the screens, a new gun's rounds fit its magazine, and
+      the results screen says what it waits for. The Duke and The Merchant (RE4R) have a
+      new set of lines.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
