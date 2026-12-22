@@ -263,7 +263,7 @@ struct MusicScreenParts {
     nativemenu::MusicShelf shelf;
 };
 
-/// The MUSIC screen's tiles: the game's two, then the catalogue's albums. `on`: the tiles that play
+/// The MUSIC screen's tiles: the game's (MERCENARIES REUNION only with Catalog::reunion), then the catalogue's albums. `on`: the tiles that play
 /// (rm::music::EffectiveSelection); `balance`: the player's Credits; `tasting`: the taste the mod's player plays
 /// ("@battle#2", "album:<album>/<track>"; empty none); `characterName`, `mapName`: a character's and a map's name by id.
 inline MusicScreenParts MusicScreen(const rm::music::Catalog& catalog, const rm::StringSet& owned, const rm::music::Selection& on,
@@ -288,7 +288,8 @@ inline MusicScreenParts MusicScreen(const rm::music::Catalog& catalog, const rm:
     };
     const bool alone = on.size() == 1;
 
-    // The game's two tiles ("Two tiles of the game's").
+    // The game's tiles ("Two tiles of the game's"; the Reunion Music answers, 2026-12-22: MERCENARIES REUNION "its own tile, the
+    // third of the game's", its three tracks "each in its place").
     struct GameTile {
         const char* id;
         const char* title;
@@ -302,8 +303,13 @@ inline MusicScreenParts MusicScreen(const rm::music::Catalog& catalog, const rm:
         {rm::music::kBattleTile, "BATTLE THEMES",
          {{"THE GAME'S BATTLE THEMES", {"BATTLE"}, false}, {"A BOSS'S CAMPAIGN TRACK", {"BOSS"}, false}, {"THE GAME'S MENU MUSIC", {"MENU"}, false}},
          "The game's battle themes in the arenas, a boss its\ncampaign track."},
+        {rm::music::kReunionTile, "MERCENARIES REUNION",
+         {{"THE MERCENARIES REUNION", {"BATTLE", "BOSS"}, false}, {"COLORS -REUNION MIX-", {"MENU"}, false},
+          {"DREAMY LOOPS -REUNION MIX-", {"SHOP"}, false}},
+         "The Mercenaries Reunion's theme in the arenas and the\nboss fights, its two mixes in the menus and the shops."},
     };
     for (const GameTile& g : game) {
+        if (g.id == std::string_view(rm::music::kReunionTile) && !catalog.reunion) continue;
         MusicShelf::Tile t;
         t.id = g.id;
         t.title = g.title;

@@ -16,6 +16,7 @@
 #include "overlay.h"
 #include "portraits.h"
 #include "rm/achievements.h"
+#include "rm/albums.h"
 #include "rm/economy.h"
 #include "rm/leaderboard.h"
 #include "run_map_layout.h"
@@ -4055,10 +4056,70 @@ void DrawAchievements(const Canvas& c, const Layout& layout, const View& v, cons
 
 // A tile's cover in `r`: the album's picture, else its colour with its name; the game's two tiles rust with RE5 over theirs.
 // Off: greyed; locked: dark.
+// The game tiles' pictures (the Reunion Music answers, 2026-12-22: MERCENARIES REUNION's "art", and the user's idea "add icons
+// for the other two default albums too"), from the player's own game art as the screen draws them (portraits::ArchivePicture:
+// nothing of the game is shipped): a square of the art filling the cover, darker towards the bottom, and over that the game's
+// own logo (the Gold edition's: "THE MERCENARIES", "THE MERCENARIES REUNION") or the tile's name (BATTLE THEMES).
+struct CoverPart {
+    const char* archive = nullptr;  // nativePC_MT\Image\Archive\<archive>
+    const char* entry = nullptr;
+    int texture[2] = {};            // its size
+    int rect[4] = {};               // x0, y0, x1, y1 on it
+};
+struct GameCoverArt {
+    const char* tile;
+    CoverPart art;
+    CoverPart logo;    // none: the tile's name in its place
+    float logoTop;     // share of the cover's height
+};
+const GameCoverArt kGameCovers[] = {
+    // The Mercenaries' menu art (the cast in silhouette), its middle.
+    {rm::music::kThemeTile,
+     {"MerceResource.arc", "id\\jpn\\merce\\merce_09_360_NOMIP_BM", {1024, 512}, {256, 0, 768, 512}},
+     {"Merce2Resource.arc", "id\\jpn\\merce_dc\\mdc_11_NOMIP_BM", {1024, 1024}, {44, 88, 973, 172}}, 0.82f},
+    // Chris and Sheva at the end of chapter 1-2.
+    {rm::music::kBattleTile, {"ChapterEnd12.arc", "id\\jpn\\chapter\\cap_end03_360_NOMIP_BM", {1024, 576}, {230, 0, 806, 576}}, {}, 0.8f},
+    // The Reunion's menu art (Chris and Sheva in its costumes), its left square.
+    {rm::music::kReunionTile,
+     {"Merce2Resource.arc", "id\\jpn\\merce_dc\\mdc_10_NOMIP_BM", {1280, 720}, {0, 0, 720, 720}},
+     {"Merce2Resource.arc", "id\\jpn\\merce_dc\\mdc_11_NOMIP_BM", {1024, 1024}, {44, 90, 973, 228}}, 0.8f},
+};
+
+portraits::StagePicture CoverPicture(const CoverPart& p) {
+    if (p.archive == nullptr) return {};
+    return portraits::ArchivePicture(overlay::FrameDevice(), p.archive, p.entry, p.rect, p.texture[0], p.texture[1]);
+}
+
+// False when the tile has no picture or its art cannot be read (the drawn tile then).
+bool DrawGameCover(const Canvas& c, const nativemenu::MusicShelf::Tile& t, Rect r, float nameSize) {
+    const GameCoverArt* art = nullptr;
+    for (const GameCoverArt& a : kGameCovers) {
+        if (t.id == a.tile) art = &a;
+    }
+    if (art == nullptr || overlay::FrameDevice() == nullptr) return false;
+    const portraits::StagePicture back = CoverPicture(art->art);
+    if (!back.texture) return false;
+    const float w = r.Width(), h = r.Height();
+    c.draw->AddImage(static_cast<ImTextureID>(back.texture), c.At(r.left, r.top), c.At(r.right, r.bottom), {back.u0, back.v0}, {back.u1, back.v1});
+    const ImU32 clear = IM_COL32(0, 0, 0, 0), dark = IM_COL32(0, 0, 0, 230);
+    c.draw->AddRectFilledMultiColor(c.At(r.left, r.top + h * 0.5f), c.At(r.right, r.bottom), clear, clear, dark, dark);
+    const portraits::StagePicture logo = CoverPicture(art->logo);
+    if (logo.texture) {
+        const float lw = w * 0.9f;
+        const float lh = lw * static_cast<float>(art->logo.rect[3] - art->logo.rect[1]) / static_cast<float>(art->logo.rect[2] - art->logo.rect[0]);
+        const float left = r.left + (w - lw) * 0.5f, top = r.top + h * art->logoTop;
+        c.draw->AddImage(static_cast<ImTextureID>(logo.texture), c.At(left, top), c.At(left + lw, top + lh), {logo.u0, logo.v0}, {logo.u1, logo.v1});
+    } else {
+        c.CentredLines(t.title, {r.left + 4.0f, r.top + h * art->logoTop, r.right - 4.0f, r.bottom - 4.0f}, nameSize, kPaper, 2);
+    }
+    return true;
+}
+
 void DrawMusicCover(const Canvas& c, const nativemenu::MusicShelf::Tile& t, Rect r, float nameSize) {
     c.Fill(r, kCell);
     // (an album without a cover has the star for its rows' icon: its colour and name here)
-    const bool pictured = !t.game && t.cover.rfind("music/", 0) == 0 && c.Icon(t.cover, r.left, r.top, r.Width(), IM_COL32(255, 255, 255, 255));
+    const bool pictured = t.game ? DrawGameCover(c, t, r, nameSize)
+                                 : t.cover.rfind("music/", 0) == 0 && c.Icon(t.cover, r.left, r.top, r.Width(), IM_COL32(255, 255, 255, 255));
     if (!pictured) {
         c.Fill(r, FromArgb(t.argb, kRule));
         c.Stripes({r.left, r.top, r.right, r.top + std::max(4.0f, r.Height() * 0.07f)}, Fade(kInk, 0.45f));

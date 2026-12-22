@@ -23,6 +23,9 @@ struct PlayOptions {
     bool duckGame = true;  // the game's whole sound turned down under it (the jukebox, a taste); false: left as it is
     double fadeIn = 0.15;  // seconds
     float gain = 1.0f;     // times the game's own volume (a shop song: the Options music volume)
+    // Loop points (seconds; loopEnd past loopStart): from loopEnd straight back to loopStart with no break, for as long as
+    // `max` lasts (needed: > 0); Position stays within the file. None: to the file's end.
+    double loopStart = 0.0, loopEnd = 0.0;
 };
 
 /// Plays `file` (an Ogg Vorbis stream) as `o` says; `id` names it (Current). Replaces whatever plays. A start within two

@@ -421,11 +421,11 @@ struct MusicShelf {
         bool playing = false;             // its taste plays now
     };
     struct Tile {
-        std::string id;          // rm::music::kThemeTile, kBattleTile or an album's id
+        std::string id;          // rm::music::kThemeTile, kBattleTile, kReunionTile or an album's id
         std::string title, by;   // "GOIN' ROGUE", "Chelas"
         std::string cover;       // icons' name of its cover (empty: none, drawn)
         std::uint32_t argb = 0;  // its colour when it has no cover
-        bool game = false;       // the game's own music: drawn, no cover
+        bool game = false;       // the game's own music: its picture from the game's art by its id, else drawn
         State state = State::Off;
         std::string price;       // not owned: "150 CREDITS"
         bool afford = true;

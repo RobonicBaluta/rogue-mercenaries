@@ -74,13 +74,26 @@ GameMusic LastGameTrack();
 /// menus the game passes through on the way are no stretch of menus.
 bool ArenaOnItsWay(double now);
 
-/// A game tile's tracks (rm::music::kThemeTile: the theme; kBattleTile: the battle themes), for the MUSIC screen's taste:
-/// each one's file and where its loop starts (seconds; 0 none). Empty when the game's lists are not read yet or have none.
+/// A game tile's tracks (rm::music::kThemeTile: the theme; kBattleTile: the battle themes; kReunionTile: the Reunion theme
+/// and its two mixes), for the MUSIC screen's taste: each one's file and where its loop starts (seconds; 0 none). Empty when
+/// the game's lists are not read yet or have none.
 struct GameTrackFile {
     std::filesystem::path file;
     double loopStart = 0.0;
 };
 std::vector<GameTrackFile> GameTileTracks(const std::string& tile);
+
+/// A game tile's menu or shop song (rm::music::IsGameSong: the Reunion's two mixes), which the mod's player plays from the
+/// game's own file: its file, its loop (seconds) and its name. None when it is in no list or its file is missing.
+struct GameSong {
+    std::filesystem::path file;
+    double loopStart = 0.0, loopEnd = 0.0;
+    std::string title;
+};
+std::optional<GameSong> GameSongOf(const std::string& key);
+/// The Mercenaries Reunion's three tracks are in the game's lists with their files (the Gold edition's): its MUSIC tile
+/// is there (the user's answer: none where the files are missing).
+bool ReunionThere();
 
 /// An album track's converted file.
 std::filesystem::path TrackFile(const std::filesystem::path& musicDir, const rm::music::Album& album, const rm::music::AlbumTrack& track);

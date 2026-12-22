@@ -193,9 +193,20 @@ bool PlayOne(const Request& r) {
         stb_vorbis_close(v);
         return true;
     }
-    const double from = std::clamp(r.o.from, 0.0, std::max(0.0, total - 1.0));
+    // A loop (a game song's loop points): round it for all of `max`; at or past its end, from its start.
+    const bool looping = r.o.max > 0.0 && r.o.loopEnd > r.o.loopStart + 1.0 && r.o.loopStart >= 0.0 && r.o.loopEnd <= total + 0.05;
+    const double from = looping && r.o.from >= r.o.loopEnd ? r.o.loopStart : std::clamp(r.o.from, 0.0, std::max(0.0, total - 1.0));
     if (from > 0.0) stb_vorbis_seek(v, static_cast<unsigned>(from * srcRate));
-    const double span = r.o.max > 0.0 ? std::min(r.o.max, total - from) : total - from;
+    const double span = r.o.max > 0.0 ? (looping ? r.o.max : std::min(r.o.max, total - from)) : total - from;
+    const std::size_t loopStartFrame = looping ? static_cast<std::size_t>(r.o.loopStart * srcRate) : 0;
+    const std::size_t loopEndFrame = looping ? static_cast<std::size_t>(r.o.loopEnd * srcRate) : 0;
+    std::size_t fileAt = static_cast<std::size_t>(from * srcRate);  // the file's frame the next decoded one is
+    // Seconds into the file for `played` seconds of the play (round the loop).
+    const auto inFile = [&](double played) {
+        const double at = from + played;
+        if (!looping || at < r.o.loopEnd) return at;
+        return r.o.loopStart + std::fmod(at - r.o.loopStart, r.o.loopEnd - r.o.loopStart);
+    };
     g_position = from;
 
     IMMDeviceEnumerator* enumerator = nullptr;
@@ -220,7 +231,9 @@ bool PlayOne(const Request& r) {
     }
     bool ended = false;
     if (ready) {
-        RM_LOGI("music player: %s from %.1f s (%.1f s of %.1f; %d Hz %d ch out)", r.id.c_str(), from, span, total, out.rate, out.channels);
+        RM_LOGI("music player: %s from %.1f s (%.1f s of %.1f%s; %d Hz %d ch out)", r.id.c_str(), from, span, total,
+                looping ? (", round its loop " + std::to_string(static_cast<int>(r.o.loopStart)) + "-" + std::to_string(static_cast<int>(r.o.loopEnd)) + " s").c_str() : "",
+                out.rate, out.channels);
         // The source, decoded ahead in stereo floats; `t` the next output frame's place in it (Catmull-Rom between frames).
         std::vector<float> src;
         std::size_t srcBase = 0;  // the first kept frame's index
@@ -272,12 +285,24 @@ bool PlayOne(const Request& r) {
                 // Decode ahead to cover t's neighbours.
                 const std::size_t need = static_cast<std::size_t>(t) + 3;
                 while (!srcEnd && srcBase + src.size() / 2 < need) {
+                    if (looping && fileAt >= loopEndFrame) {
+                        // The loop's end: on from its start, no break between.
+                        stb_vorbis_seek(v, static_cast<unsigned>(loopStartFrame));
+                        fileAt = loopStartFrame;
+                    }
                     const int got = stb_vorbis_get_samples_float_interleaved(v, 2, chunk.data(), static_cast<int>(chunk.size()));
                     if (got <= 0) {
+                        if (looping && fileAt > loopStartFrame) {
+                            fileAt = loopEndFrame;  // the file ended before its loop's end: round again
+                            continue;
+                        }
                         srcEnd = true;
                         break;
                     }
-                    src.insert(src.end(), chunk.begin(), chunk.begin() + got * 2);
+                    std::size_t take = static_cast<std::size_t>(got);
+                    if (looping && fileAt + take > loopEndFrame) take = loopEndFrame - fileAt;
+                    src.insert(src.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(take * 2));
+                    fileAt += take;
                 }
                 const std::size_t i = static_cast<std::size_t>(t);
                 const bool past = srcEnd && i >= srcBase + src.size() / 2;
@@ -309,7 +334,7 @@ bool PlayOne(const Request& r) {
                 }
             }
             render->ReleaseBuffer(room, 0);
-            g_position = from + t / srcRate;
+            g_position = inFile(t / srcRate);
             // Drop what is behind.
             const std::size_t keep = static_cast<std::size_t>(t) > 4 ? static_cast<std::size_t>(t) - 4 : 0;
             if (keep > srcBase + 16384) {

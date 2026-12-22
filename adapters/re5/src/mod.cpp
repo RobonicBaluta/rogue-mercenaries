@@ -5067,6 +5067,8 @@ std::filesystem::path MusicDir() { return g->paths.modDir / L"music"; }
 
 // configs\music.json, at the start: the albums whose every song is in this install (the others are not sold).
 void LoadAlbums(const Paths& paths) {
+    // The game's own MERCENARIES REUNION tile: there with the Gold edition's three tracks (the Reunion Music answers, 2026-12-22).
+    g->albums.reunion = music::ReunionThere();
     rm::music::Catalog all;
     std::ifstream in(paths.configDir / L"music.json", std::ios::binary);
     if (!in) {
@@ -5155,6 +5157,7 @@ nativemenu::Item MusicSettingsRow() {
     for (const std::string& id : on) {
         if (id == rm::music::kThemeTile) names.push_back("the Mercenaries theme");
         else if (id == rm::music::kBattleTile) names.push_back("the battle themes");
+        else if (id == rm::music::kReunionTile) names.push_back("the Mercenaries Reunion");
         else if (const rm::music::Album* a = g->albums.Find(id)) names.push_back(Plain(a->title));
     }
     std::string help = "Playing: " + metamenus::Join(names) + ".\nPress for the MUSIC screen: albums on and off, a taste,\ntheir songs. View (the keyboard's M) opens it anywhere.";
@@ -5184,6 +5187,43 @@ std::pair<const rm::music::Album*, const rm::music::AlbumTrack*> AlbumTrackOf(co
     if (!rm::music::SplitTrackKey(key, albumId, trackId)) return {nullptr, nullptr};
     const rm::music::Album* a = g->albums.Find(albumId);
     return {a, a != nullptr ? a->FindTrack(trackId) : nullptr};
+}
+
+// A menu or shop song's file, loop (seconds) and names: an album's track (rm::music::TrackKey), or a game tile's own
+// (rm::music::IsGameSong: the Reunion's two mixes, from the game's files).
+struct PlaceSong {
+    std::filesystem::path file;
+    double loopStart = 0.0, loopEnd = 0.0;
+    std::string title, by;
+};
+std::optional<PlaceSong> PlaceSongOf(const std::string& key) {
+    if (rm::music::IsGameSong(key)) {
+        const auto song = music::GameSongOf(key);
+        if (!song) return std::nullopt;
+        return PlaceSong{song->file, song->loopStart, song->loopEnd, song->title, "Resident Evil 5  /  The Mercenaries Reunion"};
+    }
+    const auto [a, t] = AlbumTrackOf(key);
+    if (a == nullptr || t == nullptr) return std::nullopt;
+    return PlaceSong{music::TrackFile(MusicDir(), *a, *t), t->loop_start, t->loop_end, t->title,
+                     a->composer.empty() ? a->title : a->composer + "  /  " + a->title};
+}
+// A menu or shop song's play: with loop points, round its loop without a break for a turn (rm::music::LoopedTurn, kLoopedTurn
+// at least, to the loop's end); else to its end.
+constexpr double kLoopedTurn = 150.0;
+void SetSongLoop(const PlaceSong& song, double from, musicplayer::PlayOptions& o) {
+    if (const double turn = rm::music::LoopedTurn(from, song.loopStart, song.loopEnd, kLoopedTurn); turn > 0.0) {
+        o.max = turn;
+        o.loopStart = song.loopStart;
+        o.loopEnd = song.loopEnd;
+    } else {
+        o.max = 0.0;
+    }
+}
+
+// Where a song's loop starts (seconds; -1 none known), for its next turn.
+double PlaceSongLoopStart(const std::string& key) {
+    const auto song = PlaceSongOf(key);
+    return song ? song->loopStart : -1.0;
 }
 
 // The jukebox plays a song, start to end.
@@ -5319,16 +5359,16 @@ constexpr double kShopSongLeave = 0.6;     // seconds off every shop before it g
 constexpr double kGameMusicFade = 0.6;     // the game's music out and back in
 
 void PlayShopSong(const rm::music::ShopSongPick& pick, const std::string& run, const char* why) {
-    const auto [a, t] = AlbumTrackOf(pick.key);
-    if (a == nullptr || t == nullptr) return;
+    const auto song = PlaceSongOf(pick.key);
+    if (!song) return;
     musicplayer::PlayOptions o;
     o.from = pick.from;
-    o.max = t->loop_end > pick.from + 2.0 ? t->loop_end - pick.from : 0.0;  // its loop's end is its end here
+    SetSongLoop(*song, pick.from, o);
     o.duckGame = !engine::Caps().musicVolume;
     o.fadeIn = kShopSongFadeIn;
     const int option = engine::OptionsMusicVolume();
     o.gain = option >= 0 ? static_cast<float>(option) / 100.0f : 1.0f;  // the Options music slider, as the game's music
-    musicplayer::Play(music::TrackFile(MusicDir(), *a, *t), "shop:" + pick.key, o);
+    musicplayer::Play(song->file, "shop:" + pick.key, o);
     g_shopSongs.memory = rm::music::ShopSongMemory{run, pick.key, pick.from};
     g_shopSongs.stopping = false;
     RM_LOGI("shop song: %s from %.1f s in %s (%s; Options music %d)", pick.key.c_str(), pick.from, why,
@@ -5373,8 +5413,7 @@ bool DriveShopSongs(double now, const std::string& finished) {
         // On the way to the next arena the song playing carries on; none starts there (the next match opens on it too).
         if (finished.rfind("shop:", 0) == 0 && ShopSongStarts(place)) {
             const std::string key = finished.substr(5);
-            const auto [a, t] = AlbumTrackOf(key);
-            PlayShopSong(rm::music::GroupedSongEnded(key, groups, t != nullptr ? t->loop_start : -1.0, s.random()), run, "its turn");
+            PlayShopSong(rm::music::GroupedSongEnded(key, groups, PlaceSongLoopStart(key), s.random()), run, "its turn");
         } else if (!ours && !tasting && ShopSongStarts(place)) {
             PlayShopSong(rm::music::GroupedVisit(s.memory, groups, run, s.random()), run, ShopPlaceName(place));
         }
@@ -5400,9 +5439,9 @@ bool DriveShopSongs(double now, const std::string& finished) {
     if (lineKey != s.lineKey) {
         s.lineKey = lineKey;
         musicplayer::ShopLine line;
-        if (const auto [a, t] = AlbumTrackOf(lineKey); a != nullptr && t != nullptr) {
-            line.title = metamenus::Caps(Plain(t->title));
-            line.by = Plain(a->composer.empty() ? a->title : a->composer + "  /  " + a->title);
+        if (const auto song = lineKey.empty() ? std::nullopt : PlaceSongOf(lineKey)) {
+            line.title = metamenus::Caps(Plain(song->title));
+            line.by = Plain(song->by);
         }
         musicplayer::SetShopLine(std::move(line));
     }
@@ -5584,16 +5623,16 @@ void PlayMenuSong(const rm::music::ShopSongPick& pick, const std::string& stretc
         RM_LOGI("menu song: the game's own menu music (%s)", why);
         return;
     }
-    const auto [a, t] = AlbumTrackOf(pick.key);
-    if (a == nullptr || t == nullptr) return;
+    const auto song = PlaceSongOf(pick.key);
+    if (!song) return;
     musicplayer::PlayOptions o;
     o.from = pick.from;
-    o.max = t->loop_end > pick.from + 2.0 ? t->loop_end - pick.from : 0.0;  // its loop's end is its end here
+    SetSongLoop(*song, pick.from, o);
     o.duckGame = !engine::Caps().musicVolume;
     o.fadeIn = pick.from > 0.0 ? kMenuSongResume : kMenuSongFadeIn;
     const int option = engine::OptionsMusicVolume();
     o.gain = option >= 0 ? static_cast<float>(option) / 100.0f : 1.0f;  // the Options music slider, as the game's music
-    musicplayer::Play(music::TrackFile(MusicDir(), *a, *t), "menu:" + pick.key, o);
+    musicplayer::Play(song->file, "menu:" + pick.key, o);
     RM_LOGI("menu song: %s from %.1f s (%s; %s; Options music %d)", pick.key.c_str(), pick.from, why,
             o.duckGame ? "the whole game turned down" : "the game's music faded out", option);
 }
@@ -5649,8 +5688,7 @@ bool DriveMenuSongs(double now, const std::string& finished, const std::string& 
         const bool inPool = ours && std::find(pool.begin(), pool.end(), current.substr(5)) != pool.end();
         if (finished.rfind("menu:", 0) == 0) {
             const std::string key = finished.substr(5);
-            const auto [a, t] = AlbumTrackOf(key);
-            PlayMenuSong(rm::music::GroupedSongEnded(key, groups, t != nullptr ? t->loop_start : -1.0, m.random()), stretch, "its turn");
+            PlayMenuSong(rm::music::GroupedSongEnded(key, groups, PlaceSongLoopStart(key), m.random()), stretch, "its turn");
         } else if (ours && !inPool && !m.stopping) {
             RM_LOGI("menu song: %s is no longer a menu song (MUSIC changed)", current.c_str());
             musicplayer::Stop(kMenuSongFadeOut);
@@ -42842,6 +42880,13 @@ void ModInit(const Paths& paths, const Settings& settings) {
     portraits::LoadStagePictures(paths.configDir / L"map_pictures.json");
     LoadHudLayout(paths.configDir / L"hud.json");
     LoadAlbums(paths);
+    // MERCENARIES REUNION comes on once beside a MUSIC selection saved before it (the Reunion Music answers, 2026-12-22: "on,
+    // taking turns"); with none saved, the old MUSIC value's tiles have it already (rm::music::SelectionFromSetting), and the
+    // offer is saved with the first selection.
+    if (rm::music::OfferNewTiles(g->settings.musicOn, g->settings.musicOnSaved, g->settings.musicOffered, g->albums) && g->settings.musicOnSaved) {
+        RM_LOGI("music: MERCENARIES REUNION offered once: on beside the saved selection (%zu tiles on)", g->settings.musicOn.size());
+        if (!SaveMenuSettings(paths, g->settings)) RM_LOGW("menu settings: could not save %s", rm::PathText(paths.dataDir / L"menu_settings.json").c_str());
+    }
     voiceout::Init(paths.modDir);  // the Merchant's and the announcer's packs (configs\voices.json, sounds\voices)
     icons::SetMusicDirectory(paths.modDir / L"music");
     musicplayer::Configure(paths.dataDir);

@@ -338,29 +338,38 @@ std::vector<std::string> MenuPool(const Pools& pools) {
 
 // ---- the MUSIC screen ------------------------------------------------------------------------------------------------
 
-bool IsGameTile(std::string_view id) { return id == kThemeTile || id == kBattleTile; }
+namespace {
+// The game's tiles, in the screen's order.
+constexpr const char* kGameTiles[] = {kThemeTile, kBattleTile, kReunionTile};
+// The ones an update added, switched on once (OfferNewTiles).
+constexpr const char* kNewTiles[] = {kReunionTile};
+}  // namespace
+
+bool IsGameTile(std::string_view id) { return id == kThemeTile || id == kBattleTile || id == kReunionTile; }
+
+bool IsGameSong(std::string_view key) { return key == kReunionMenuSong || key == kReunionShopSong; }
 
 bool IsOn(const Selection& on, std::string_view id) { return std::find(on.begin(), on.end(), id) != on.end(); }
 
 Selection SelectionFromSetting(const Setting& s, const Catalog& catalog, const StringSet& owned) {
     switch (s.choice) {
-        case Choice::Mercenaries: return {kThemeTile};
-        case Choice::Album: return {s.album};
+        case Choice::Mercenaries: return {kThemeTile, kReunionTile};
+        case Choice::Album: return {s.album, kReunionTile};
         case Choice::Everything: {
-            Selection out = {kThemeTile, kBattleTile};
+            Selection out = {kThemeTile, kBattleTile, kReunionTile};
             for (const Album& a : catalog.albums) {
                 if (owned.count(a.id) > 0) out.push_back(a.id);
             }
             return out;
         }
-        default: return {kThemeTile, kBattleTile};
+        default: return {kThemeTile, kBattleTile, kReunionTile};
     }
 }
 
 Selection EffectiveSelection(const Selection& on, const Catalog& catalog, const StringSet& owned) {
     Selection out;
-    for (const char* tile : {kThemeTile, kBattleTile}) {
-        if (IsOn(on, tile)) out.emplace_back(tile);
+    for (const char* tile : kGameTiles) {
+        if (IsOn(on, tile) && (tile != std::string_view(kReunionTile) || catalog.reunion)) out.emplace_back(tile);
     }
     for (const Album& a : catalog.albums) {
         if (owned.count(a.id) > 0 && IsOn(on, a.id)) out.push_back(a.id);
@@ -369,8 +378,21 @@ Selection EffectiveSelection(const Selection& on, const Catalog& catalog, const 
     return out;
 }
 
+bool OfferNewTiles(Selection& on, bool saved, std::vector<std::string>& offered, const Catalog& catalog) {
+    bool changed = false;
+    for (const char* tile : kNewTiles) {
+        if (std::find(offered.begin(), offered.end(), tile) != offered.end()) continue;
+        if (tile == std::string_view(kReunionTile) && !catalog.reunion) continue;
+        offered.emplace_back(tile);
+        changed = true;
+        if (saved && !IsOn(on, tile)) on.emplace_back(tile);
+    }
+    return changed;
+}
+
 bool Toggle(Selection& on, std::string_view id, const Catalog& catalog, const StringSet& owned) {
     if (!IsGameTile(id) && (catalog.Find(id) == nullptr || owned.count(id) == 0)) return false;
+    if (id == kReunionTile && !catalog.reunion) return false;
     Selection now = EffectiveSelection(on, catalog, owned);
     if (IsOn(now, id)) {
         if (now.size() <= 1) return false;
@@ -419,13 +441,17 @@ PlacePools PoolsForSelection(const Selection& effective, const Catalog& catalog,
         }
         return out;
     };
-    for (const char* tile : {kThemeTile, kBattleTile}) {
+    for (const char* tile : kGameTiles) {
         if (!IsOn(effective, tile)) continue;
         p.arena.push_back({tile, {}});
         p.boss.push_back({tile, {}});
         p.boss_fallback.push_back({tile, {}});
     }
     if (IsOn(effective, kThemeTile) || IsOn(effective, kBattleTile)) p.menu.push_back({kGameMenuGroup, {kGameMenuMusic}});
+    if (IsOn(effective, kReunionTile)) {
+        p.menu.push_back({kReunionTile, {kReunionMenuSong}});
+        p.shop.push_back({kReunionTile, {kReunionShopSong}});
+    }
     std::vector<SongGroup> menuFallback;
     for (const std::string& id : effective) {
         if (IsGameTile(id)) continue;
@@ -525,6 +551,15 @@ ShopSongPick GroupedSongEnded(std::string_view ended, const std::vector<SongGrou
     ShopSongPick next{NextGroupedSong(groups, ended, random), 0.0};
     if (!next.key.empty() && next.key == ended && loop_start > 0.0) next.from = loop_start;
     return next;
+}
+
+double LoopedTurn(double from, double loop_start, double loop_end, double turn) {
+    const double loop = loop_end - loop_start;
+    if (loop < 1.0) return 0.0;
+    // To the loop's first end (from its start when `from` is at or past it), then whole rounds.
+    double played = from < loop_end ? loop_end - std::max(0.0, from) : loop;
+    while (played < turn) played += loop;
+    return played;
 }
 
 Envelope PlayEnvelope(double played, double fade_in, double limit, double fade_out, double stop_at, double stop_fade) {

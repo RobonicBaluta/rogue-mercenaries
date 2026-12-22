@@ -642,15 +642,20 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
 
 TEST_CASE("albums: MUSIC's value of before carries over as tiles", "[music]") {
     // The workshop's "decided without asking": MERCENARIES the theme alone, BATTLE THEMES the theme with the game's battle
-    // themes, an album that album alone, EVERYTHING every album on.
+    // themes, an album that album alone, EVERYTHING every album on; the Reunion beside each (its workshop, 2026-12-22: "on,
+    // taking turns").
     const Catalog c = TwoAlbums();
     const rm::StringSet owned = {"full"};
-    CHECK(SelectionFromSetting(Setting{Choice::Mercenaries, {}}, c, owned) == Selection{kThemeTile});
-    CHECK(SelectionFromSetting(Setting{Choice::BattleThemes, {}}, c, owned) == Selection{kThemeTile, kBattleTile});
-    CHECK(SelectionFromSetting(Setting{Choice::Album, "full"}, c, owned) == Selection{"full"});
-    CHECK(SelectionFromSetting(Setting{Choice::Everything, {}}, c, owned) == Selection{kThemeTile, kBattleTile, "full"});
-    CHECK(SelectionFromSetting(Setting{Choice::Everything, {}}, c, {"full", "test"}) == Selection{kThemeTile, kBattleTile, "test", "full"});
-    // And back, for an older build reading the same file.
+    CHECK(SelectionFromSetting(Setting{Choice::Mercenaries, {}}, c, owned) == Selection{kThemeTile, kReunionTile});
+    CHECK(SelectionFromSetting(Setting{Choice::BattleThemes, {}}, c, owned) == Selection{kThemeTile, kBattleTile, kReunionTile});
+    CHECK(SelectionFromSetting(Setting{Choice::Album, "full"}, c, owned) == Selection{"full", kReunionTile});
+    CHECK(SelectionFromSetting(Setting{Choice::Everything, {}}, c, owned) == Selection{kThemeTile, kBattleTile, kReunionTile, "full"});
+    CHECK(SelectionFromSetting(Setting{Choice::Everything, {}}, c, {"full", "test"}) ==
+          Selection{kThemeTile, kBattleTile, kReunionTile, "test", "full"});
+    // And back, for an older build reading the same file (it has no Reunion tile: what is left of the selection).
+    CHECK(SettingForOlderBuilds({kThemeTile, kReunionTile}) == Setting{Choice::Mercenaries, {}});
+    CHECK(SettingForOlderBuilds({kReunionTile}) == Setting{Choice::Mercenaries, {}});
+    CHECK(SettingForOlderBuilds({kReunionTile, "full"}) == Setting{Choice::Album, "full"});
     CHECK(SettingForOlderBuilds({kThemeTile}) == Setting{Choice::Mercenaries, {}});
     CHECK(SettingForOlderBuilds({kThemeTile, kBattleTile}) == Setting{Choice::BattleThemes, {}});
     CHECK(SettingForOlderBuilds({kBattleTile}) == Setting{Choice::BattleThemes, {}});
@@ -688,6 +693,107 @@ TEST_CASE("albums: the tiles that play, and the last one stays on", "[music]") {
     CHECK(WithAlbum({kThemeTile}, "full", c, owned) == Selection{kThemeTile, "full"});
     CHECK(WithAlbum({}, "test", c, owned) == Selection{kThemeTile, kBattleTile, "test"});
     CHECK(WithAlbum({"test"}, "test", c, owned) == Selection{"test"});
+}
+
+TEST_CASE("albums: MERCENARIES REUNION, the game's third tile", "[music]") {
+    // The Reunion Music answers (2026-12-22): its own tile after BATTLE THEMES, switched on and off by itself; the Reunion theme
+    // in the arenas and the boss arenas, Colors -Reunion Mix- the menus' song, Dreamy Loops -Reunion Mix- the shops'; free.
+    const Catalog c = TwoAlbums();
+    const rm::StringSet owned = {"test", "full"};
+    CHECK(IsGameTile(kReunionTile));
+    CHECK(IsGameSong(kReunionMenuSong));
+    CHECK(IsGameSong(kReunionShopSong));
+    CHECK_FALSE(IsGameSong(kReunionTile));
+    CHECK_FALSE(IsTrackKey(kReunionMenuSong));
+    CHECK_FALSE(IsGameSong("album:full/menu"));
+    // After BATTLE THEMES, before the albums, whatever the saved order.
+    CHECK(EffectiveSelection({"full", kReunionTile, kThemeTile}, c, owned) == Selection{kThemeTile, kReunionTile, "full"});
+
+    PlacePools p = PoolsForSelection({kReunionTile}, c, owned);
+    CHECK(p.arena == std::vector<SongGroup>{{kReunionTile, {}}});
+    CHECK(p.boss == std::vector<SongGroup>{{kReunionTile, {}}});
+    CHECK(p.boss_fallback == std::vector<SongGroup>{{kReunionTile, {}}});
+    CHECK(p.menu == std::vector<SongGroup>{{kReunionTile, {kReunionMenuSong}}});
+    CHECK(p.shop == std::vector<SongGroup>{{kReunionTile, {kReunionShopSong}}});
+    // Beside the theme and an album: a turn each in every place (the game's own menu music with the theme on).
+    p = PoolsForSelection({kThemeTile, kReunionTile, "full"}, c, owned);
+    REQUIRE(p.arena.size() == 3);
+    CHECK(p.arena[1] == SongGroup{kReunionTile, {}});
+    CHECK(p.boss == std::vector<SongGroup>{{kThemeTile, {}}, {kReunionTile, {}}, {"full", {"album:full/boss"}}});
+    CHECK(p.menu == std::vector<SongGroup>{{kGameMenuGroup, {kGameMenuMusic}}, {kReunionTile, {kReunionMenuSong}}, {"full", {"album:full/menu"}}});
+    REQUIRE_FALSE(p.shop.empty());
+    CHECK(p.shop.front() == SongGroup{kReunionTile, {kReunionShopSong}});
+
+    // Switched on and off by itself, free; the last one on stays on.
+    Selection on = {kReunionTile};
+    CHECK_FALSE(Toggle(on, kReunionTile, c, owned));
+    CHECK(Toggle(on, kBattleTile, c, owned));
+    CHECK(on == Selection{kBattleTile, kReunionTile});
+    CHECK(Toggle(on, kReunionTile, c, owned));
+    CHECK(on == Selection{kBattleTile});
+
+    // An install without the Gold edition's files: no tile, nothing of it plays, and it can't be switched on.
+    Catalog without = c;
+    without.reunion = false;
+    CHECK(EffectiveSelection({kReunionTile, "full"}, without, owned) == Selection{"full"});
+    CHECK(EffectiveSelection({kReunionTile}, without, owned) == Selection{kThemeTile, kBattleTile});
+    on = {kThemeTile};
+    CHECK_FALSE(Toggle(on, kReunionTile, without, owned));
+    CHECK(on == Selection{kThemeTile});
+}
+
+TEST_CASE("albums: a new game tile comes on once beside a saved selection", "[music]") {
+    // "On, taking turns": it comes on beside what they have, even an album alone; once offered, a player who switched it off
+    // keeps it off.
+    const Catalog c = TwoAlbums();
+    Selection on = {"full"};
+    std::vector<std::string> offered;
+    CHECK(OfferNewTiles(on, true, offered, c));
+    CHECK(on == Selection{"full", kReunionTile});
+    CHECK(offered == std::vector<std::string>{kReunionTile});
+    CHECK_FALSE(OfferNewTiles(on, true, offered, c));
+    CHECK(on == Selection{"full", kReunionTile});
+    on = {kThemeTile};  // switched off since
+    CHECK_FALSE(OfferNewTiles(on, true, offered, c));
+    CHECK(on == Selection{kThemeTile});
+    // Already on: only marked offered.
+    on = {kReunionTile, kBattleTile};
+    offered.clear();
+    CHECK(OfferNewTiles(on, true, offered, c));
+    CHECK(on == Selection{kReunionTile, kBattleTile});
+    // No selection saved (the old MUSIC value's tiles, which have it): only marked offered.
+    Selection none;
+    offered.clear();
+    CHECK(OfferNewTiles(none, false, offered, c));
+    CHECK(none.empty());
+    CHECK(offered == std::vector<std::string>{kReunionTile});
+    // An install without the Reunion's files: nothing offered yet, so it still comes on once they are there (the second
+    // read: offered and dropped unseen, it stayed off for good).
+    Catalog without = c;
+    without.reunion = false;
+    on = {"full"};
+    offered.clear();
+    CHECK_FALSE(OfferNewTiles(on, true, offered, without));
+    CHECK(on == Selection{"full"});
+    CHECK(offered.empty());
+    CHECK(OfferNewTiles(on, true, offered, c));
+    CHECK(on == Selection{"full", kReunionTile});
+}
+
+TEST_CASE("albums: a song with loop points goes round its loop for a turn", "[music]") {
+    // The Reunion's mixes (the game's loop points): Dreamy Loops 10.27 to 34.27 s, Colors 3.49 to 67.50 s. Played to their loop's
+    // end and back in from its start, the shops' song dipped every 24 s (the build's second read, 2026-12-22): now one turn
+    // goes round the loop without a break for at least the turn's length, ending at the loop's end.
+    CHECK(LoopedTurn(0.0, 10.27, 34.27, 150.0) == Catch::Approx(34.27 + 5 * 24.0));   // 154.27 s: to the loop's end, five more rounds
+    CHECK(LoopedTurn(10.27, 10.27, 34.27, 150.0) == Catch::Approx(24.0 * 7));         // from the loop's start: seven rounds
+    CHECK(LoopedTurn(30.0, 10.27, 34.27, 150.0) == Catch::Approx(4.27 + 7 * 24.0));   // left mid-loop: to its end, then rounds
+    CHECK(LoopedTurn(40.0, 10.27, 34.27, 150.0) == Catch::Approx(24.0 * 7));          // past the loop's end: from its start
+    CHECK(LoopedTurn(0.0, 3.49, 67.50, 150.0) == Catch::Approx(67.50 + 2 * 64.01));
+    CHECK(LoopedTurn(0.0, 0.0, 200.0, 150.0) == Catch::Approx(200.0));                // a long song: to its loop's end once
+    // No loop: none.
+    CHECK(LoopedTurn(0.0, 0.0, 0.0, 150.0) == 0.0);
+    CHECK(LoopedTurn(5.0, 10.0, 10.5, 150.0) == 0.0);
+    CHECK(LoopedTurn(5.0, 30.0, 20.0, 150.0) == 0.0);
 }
 
 TEST_CASE("albums: one album on sounds as picking it did", "[music]") {

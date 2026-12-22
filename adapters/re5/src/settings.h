@@ -226,6 +226,10 @@ struct Settings {
     // (rm::music::SelectionFromSetting); `music` is still saved beside it for older builds.
     std::vector<std::string> musicOn;
     bool musicOnSaved = false;
+    // The game tiles an update added that were switched on once beside a saved selection (rm::music::OfferNewTiles; the
+    // Reunion Music answers, 2026-12-22: MERCENARIES REUNION "on, taking turns"), so one switched off stays off. A build from
+    // before it rewrites menu_settings.json without it: a Reunion switched off comes on once more after such a build saved.
+    std::vector<std::string> musicOffered;
     // Voices (rm/voices.h; the Merchant and announcer workshop, 2026-12-20): the packs picked in the SHOP's VOICES tab
     // ("" the kind's starter) and MOD SETTINGS' VOICES rows, 0 (off) to 10.
     std::string voiceMerchant;

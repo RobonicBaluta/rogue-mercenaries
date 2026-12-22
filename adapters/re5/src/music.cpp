@@ -57,6 +57,12 @@ std::string g_ownFolder;                // <game>\RogueMercenaries (Context::mod
 constexpr const char* kTitleMenuTrack = "sound\\bgm\\oto\\bgm\\bgm\\bgm003";
 constexpr const char* kStageScreenTrack = "sound\\bgm\\oto\\bgm\\bgm\\bgm007";
 constexpr const char* kResultsTrack = "sound\\bgm\\oto\\bgm\\bgm\\bgm008";
+// The Mercenaries Reunion's (the Gold edition's list, st_bgm_dc.stq; the Reunion Music workshop, 2026-12-22, the user: "yes,
+// these three", told apart from the CD's track list by their pitch against the tracks they remix): its theme, Colors
+// -Reunion Mix- (the stage screen's bgm007 remixed) and Dreamy Loops -Reunion Mix- (the results screen's bgm008).
+constexpr const char* kReunionTheme = "sound\\bgm_dc\\oto\\bgm\\s_bgm\\s_bgm025";
+constexpr const char* kReunionColors = "sound\\bgm_dc\\oto\\bgm\\bgm\\bgm015";
+constexpr const char* kReunionDreamy = "sound\\bgm_dc\\oto\\bgm\\bgm\\bgm016";
 
 // The next arena's track waits until the track in the theme's place no longer plays (the user's crashes,
 // 2026-11-22 21:16 and 21:32: swapped as the match was ending, and again 2 s after its end, the playing
@@ -693,6 +699,18 @@ void NextArena(double now, const std::string& bossTrack) {
             rm::music::SongGroup group{g.id, {}};
             if (g.id == rm::music::kThemeTile) {
                 group.keys.push_back(g_theme);
+            } else if (g.id == rm::music::kReunionTile) {
+                // The Reunion theme in the theme's place, in the arenas and the boss arenas alike (the Reunion Music answers,
+                // 2026-12-22: "all three, each in its place").
+                const auto entry = FindEntry(kReunionTheme);
+                if (!entry || !FileExists(g_game / (entry->entry().path + ".sngw"))) {
+                    RM_LOGW("music: the Reunion theme %s is in no list or has no file", kReunionTheme);
+                } else if (!rm::music::FitsThemeSlot(themeEntry, entry->entry())) {
+                    RM_LOGI("music: the Reunion theme has %u channels, the theme %u: it cannot play in the theme's place",
+                            static_cast<unsigned>(entry->entry().channels), static_cast<unsigned>(themeEntry.channels));
+                } else {
+                    group.keys.push_back(kReunionTheme);
+                }
             } else if (g.id == rm::music::kBattleTile && boss) {
                 // A boss's arena: the campaign's track for it (Content Roadmap round 3, 2026-12-01).
                 std::vector<std::string> known;
@@ -746,7 +764,8 @@ void NextArena(double now, const std::string& bossTrack) {
     } else {
         pick = g_turns.Next(arena);
         RM_LOGI("music: the next arena plays %s, %s's turn (%zu tiles, %zu tracks; swapped once no track plays)",
-                pick == g_theme ? "the Mercenaries theme" : pick.c_str(), g_turns.LastGroup().c_str(), arena.size(), count(arena));
+                pick == g_theme ? "the Mercenaries theme" : pick == kReunionTheme ? "the Reunion theme" : pick.c_str(), g_turns.LastGroup().c_str(),
+                arena.size(), count(arena));
     }
     g_pending = {true, pick, false};
     if (!g_inMatch) {
@@ -805,8 +824,47 @@ std::vector<GameTrackFile> GameTileTracks(const std::string& tile) {
         for (const std::string& path : BattleTracks(Own(theme))) {
             if (const auto f = FindEntry(path)) add(f->entry());
         }
+    } else if (tile == rm::music::kReunionTile) {
+        for (const char* path : {kReunionTheme, kReunionColors, kReunionDreamy}) {
+            if (const auto f = FindEntry(path)) add(f->entry());
+        }
     }
     return out;
+}
+
+std::optional<GameSong> GameSongOf(const std::string& key) {
+    const char* path = key == rm::music::kReunionMenuSong ? kReunionColors : key == rm::music::kReunionShopSong ? kReunionDreamy : nullptr;
+    if (path == nullptr) return std::nullopt;
+    LoadLists();
+    const auto f = FindEntry(path);
+    if (!f) return std::nullopt;
+    const rm::music::StreamEntry& e = f->entry();
+    GameSong song;
+    song.file = g_game / (e.path + ".sngw");
+    if (!FileExists(song.file)) return std::nullopt;
+    if (e.Loops()) {
+        song.loopStart = e.loop_start / 48000.0;
+        song.loopEnd = e.loop_end / 48000.0;
+    }
+    song.title = path == kReunionColors ? "Colors -Reunion Mix-" : "Dreamy Loops -Reunion Mix-";
+    return song;
+}
+
+bool ReunionThere() {
+    // Asked each tick (the songs' pools): looked up once, logged once.
+    static const bool there = [] {
+        LoadLists();
+        for (const char* path : {kReunionTheme, kReunionColors, kReunionDreamy}) {
+            const auto f = FindEntry(path);
+            if (!f || !FileExists(g_game / (f->entry().path + ".sngw"))) {
+                RM_LOGW("music: %s is in no list or has no file: no MERCENARIES REUNION tile", path);
+                return false;
+            }
+        }
+        RM_LOGI("music: the Mercenaries Reunion's three tracks are there (its MUSIC tile)");
+        return true;
+    }();
+    return there;
 }
 
 bool ArenaOnItsWay(double now) { return g_armedAt > g_matchStartedAt && now - g_armedAt < 90.0; }

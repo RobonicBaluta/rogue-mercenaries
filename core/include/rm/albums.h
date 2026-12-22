@@ -70,6 +70,9 @@ struct Album {
 
 struct Catalog {
     std::vector<Album> albums;
+    /// The game's Mercenaries Reunion tracks are in this install (the adapter sets it from the game's files; kReunionTile):
+    /// without them its tile is not there.
+    bool reunion = true;
     [[nodiscard]] const Album* Find(std::string_view album_id) const;
 };
 
@@ -156,31 +159,49 @@ std::vector<std::string> MenuPool(const Pools& pools);
 
 inline constexpr const char* kThemeTile = "@mercenaries";  // the Mercenaries theme
 inline constexpr const char* kBattleTile = "@battle";      // the game's battle themes (a boss arena: its campaign track)
+/// The Mercenaries Reunion's music (the Reunion Music workshop, 2026-12-22, the user's answers: "its own tile, the third of
+/// the game's", "all three, each in its place", free, on for everyone after the update): the Reunion theme in the arenas
+/// and boss arenas, Colors -Reunion Mix- the menu song, Dreamy Loops -Reunion Mix- the shops' song. The game's own Gold
+/// edition files; the adapter leaves the tile out where they are missing.
+inline constexpr const char* kReunionTile = "@reunion";
+/// The Reunion tile's menu and shop songs (game songs: the adapter plays the game's own files through the mod's player).
+inline constexpr const char* kReunionMenuSong = "@reunion#colors";
+inline constexpr const char* kReunionShopSong = "@reunion#dreamy";
 /// The game's own menu music in the menus' turns while a game tile is on (its group's id; kGameMenuMusic its one key).
 inline constexpr const char* kGameMenuGroup = "@game";
 
-/// The tiles switched on: kThemeTile, kBattleTile and album ids.
+/// The tiles switched on: kThemeTile, kBattleTile, kReunionTile and album ids.
 using Selection = std::vector<std::string>;
 
 bool IsGameTile(std::string_view id);
+/// A game tile's own song for the menus or the shops (kReunionMenuSong, kReunionShopSong): not an album's TrackKey.
+bool IsGameSong(std::string_view key);
 bool IsOn(const Selection& on, std::string_view id);
 /// Today's MUSIC value as tiles (the workshop's "decided without asking"): MERCENARIES the theme alone, BATTLE THEMES the
-/// theme and the battle themes, an album that album alone, EVERYTHING every tile and every album owned.
+/// theme and the battle themes, an album that album alone, EVERYTHING every tile and every album owned; the Reunion beside
+/// each (its workshop's "on, taking turns").
 Selection SelectionFromSetting(const Setting& s, const Catalog& catalog, const StringSet& owned);
-/// What plays: the tiles on that still exist (the game's two, albums listed and owned), in the screen's order (the game's
-/// tiles, then the catalogue's); none left (an album no longer owned was the only one): the theme and the battle themes.
+/// What plays: the tiles on that still exist (the game's three, the Reunion's only with Catalog::reunion; albums listed and
+/// owned), in the screen's order (the game's tiles, then the catalogue's); none left (an album no longer owned was the only
+/// one): the theme and the battle themes.
 Selection EffectiveSelection(const Selection& on, const Catalog& catalog, const StringSet& owned);
+/// The game tiles an update added, switched on once beside a selection saved before them (kReunionTile, 2026-12-22: "it
+/// comes on beside what they have"). `offered`: the ones already offered (menu_settings.json), each added to it; `saved`
+/// false (no selection saved: SelectionFromSetting has them) leaves `on` as it is. A tile this install lacks (the Reunion
+/// without Catalog::reunion) waits, offered once its files are there. True when `on` or `offered` changed.
+bool OfferNewTiles(Selection& on, bool saved, std::vector<std::string>& offered, const Catalog& catalog);
 /// Tile `id` switched (on what plays now, EffectiveSelection's). False, `on` as it was, when it is the last one on ("At least
 /// one stays on") or no tile that plays (an album not owned).
 bool Toggle(Selection& on, std::string_view id, const Catalog& catalog, const StringSet& owned);
 /// An album just bought comes on, beside the ones on ("An album you buy comes on straight away").
 Selection WithAlbum(const Selection& on, std::string_view album_id, const Catalog& catalog, const StringSet& owned);
 /// The value MOD SETTINGS' MUSIC of an older build reads for a selection (saved beside it): the theme alone MERCENARIES, the
-/// game's tiles BATTLE THEMES, one album alone that album, anything else EVERYTHING.
+/// game's tiles BATTLE THEMES, one album alone that album, anything else EVERYTHING (the Reunion, unknown there, aside).
 Setting SettingForOlderBuilds(const Selection& effective);
 
-/// A tile's songs for a place: its id (kThemeTile, kBattleTile, kGameMenuGroup or an album's) and its tracks (TrackKey; a
-/// game tile's are the adapter's own, so empty here, kGameMenuGroup's kGameMenuMusic).
+/// A tile's songs for a place: its id (kThemeTile, kBattleTile, kReunionTile, kGameMenuGroup or an album's) and its tracks
+/// (TrackKey; a game tile's arena tracks are the adapter's own, so empty here; kGameMenuGroup's kGameMenuMusic; the Reunion's
+/// menu and shop songs kReunionMenuSong, kReunionShopSong).
 struct SongGroup {
     std::string id;
     std::vector<std::string> keys;
@@ -190,14 +211,14 @@ struct SongGroup {
 /// Where each tile on plays (EffectiveSelection's), a group per tile and place ("Each place plays the songs set for it from
 /// the albums that are on. If none of them has a song for a place, it falls back as it does today"; with one album on,
 /// everything sounds as picking that album did):
-/// - arena: the theme's tile, the battle themes' tile, each album's battle songs (else its unmarked songs, else all), with
-///   the players' character songs (`characters`) in their album's group;
-/// - boss: the theme's tile, the battle themes' (the boss's campaign track), each album's boss songs; none: `boss_fallback`,
+/// - arena: the theme's tile, the battle themes' tile, the Reunion's, each album's battle songs (else its unmarked songs,
+///   else all), with the players' character songs (`characters`) in their album's group;
+/// - boss: the theme's tile, the battle themes' (the boss's campaign track), the Reunion's, each album's boss songs; none: `boss_fallback`,
 ///   `arena`'s groups without the character songs ("with no boss songs, the battle songs play"), which a boss arena also
 ///   plays when the adapter finds none of `boss` (a battle themes' tile alone and no campaign track for the boss);
-/// - menu: the game's menu music (kGameMenuGroup) while a game tile is on, each album's menu songs; none: each album's
-///   unmarked songs, else all of them;
-/// - shop: each album's shop songs; none: the shops keep the game's music.
+/// - menu: the game's menu music (kGameMenuGroup) while the theme's or the battle themes' tile is on, the Reunion's menu song
+///   (kReunionMenuSong), each album's menu songs; none: each album's unmarked songs, else all of them;
+/// - shop: the Reunion's shop song (kReunionShopSong), each album's shop songs; none: the shops keep the game's music.
 /// On a map with songs of its own (`map`: its id, AlbumTrack::maps; the albums on and owned) those alone are `arena`, `boss` and
 /// `boss_fallback`.
 struct PlacePools {
@@ -239,6 +260,11 @@ struct Envelope {
 /// `limit` (<= 0: no limit); down over `stop_fade` from a stop asked at `stop_at` (< 0: none). A fade-in's silent start is
 /// never the end (the 20:42 log of 2026-12-07: every play from 0 s ended at once, the shop song restarted 152 times).
 Envelope PlayEnvelope(double played, double fade_in, double limit, double fade_out, double stop_at, double stop_fade);
+/// How long a song with loop points (seconds) plays in one turn from `from`: round its loop without a break until at least
+/// `turn` seconds have played, to its loop's end (the Reunion's mixes loop every 24 and 64 seconds: played to their loop's
+/// end and faded back in, the shops' song dipped every 24 s; the Reunion Music build's second read, 2026-12-22). 0: no loop
+/// (`loop_end` not past `loop_start` by a second).
+double LoopedTurn(double from, double loop_start, double loop_end, double turn);
 
 // ---- the shops' song (the user's Shop Songs answers, 2026-12-07) --------------------------------------------------------
 // "Where it left off": a song carries on from where the last shop visit left it; at its end the next shop song starts

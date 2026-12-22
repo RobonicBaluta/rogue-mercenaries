@@ -50,6 +50,11 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                     }
                     settings.musicOnSaved = true;
                 }
+                if (const auto offered = json.find("music_offered"); offered != json.end() && offered->is_array()) {
+                    for (const auto& id : *offered) {
+                        if (id.is_string() && !id.get<std::string>().empty()) settings.musicOffered.push_back(id.get<std::string>());
+                    }
+                }
                 settings.splitMenuTextSize = std::clamp(json.value("split_menu_text_size", settings.splitMenuTextSize), 0, 2);
                 settings.hudLook = ownhud::LookFromKey(json.value("hud", std::string()), settings.hudLook);
                 // Not there (a file from 0.3.9h or before): what MENU TEXT was, which sized the fight too.
@@ -148,6 +153,7 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
         {"voice_announcer_volume", std::clamp(settings.voiceAnnouncerVolume, 0, 10)},
     };
     if (settings.musicOnSaved) json["music_on"] = settings.musicOn;  // the MUSIC screen's tiles on
+    if (!settings.musicOffered.empty()) json["music_offered"] = settings.musicOffered;  // the new tiles switched on once
     out << json.dump(2) << "\n";
     return static_cast<bool>(out);
 }

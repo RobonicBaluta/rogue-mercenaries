@@ -433,44 +433,64 @@ TEST_CASE("The MUSIC screen: covers switched on and off, locked ones with their 
     const rm::music::Selection on{rm::music::kBattleTile, "a"};
     const auto names = [](const std::string& id) { return id == "chris" ? std::string("Chris Redfield") : id; };
     const auto parts = metamenus::MusicScreen(catalog, owned, on, 200, "album:a/lobby", metamenus::Same, names);
-    REQUIRE(parts.items.size() == 4);
-    REQUIRE(parts.shelf.tiles.size() == 4);
+    REQUIRE(parts.items.size() == 5);
+    REQUIRE(parts.shelf.tiles.size() == 5);
     CHECK(parts.items[0].key == "music/@mercenaries");
     CHECK(parts.items[1].key == "music/@battle");
-    CHECK(parts.items[2].key == "music/a");
-    CHECK(parts.items[3].key == "music/b");
+    CHECK(parts.items[2].key == "music/@reunion");
+    CHECK(parts.items[3].key == "music/a");
+    CHECK(parts.items[4].key == "music/b");
     using State = nativemenu::MusicShelf::State;
     CHECK(parts.shelf.tiles[0].state == State::Off);
     CHECK(parts.shelf.tiles[0].game);
     CHECK(parts.shelf.tiles[1].state == State::On);
-    CHECK(parts.shelf.tiles[2].state == State::On);
-    CHECK_FALSE(parts.shelf.tiles[2].last);
-    CHECK(parts.shelf.tiles[2].tasting);
-    CHECK(parts.shelf.tiles[2].cover == "music/a/a");
-    CHECK(parts.shelf.tiles[3].state == State::Locked);
-    CHECK(parts.items[3].locked);
-    CHECK(parts.shelf.tiles[3].price == "300 CREDITS");
-    CHECK_FALSE(parts.shelf.tiles[3].afford);  // 200 Credits
-    CHECK(parts.shelf.tiles[3].line.find("Short by") != std::string::npos);
-    CHECK(parts.shelf.count == "2 OF 3 ON");  // the game's two and the album owned
+    // MERCENARIES REUNION (the Reunion Music answers, 2026-12-22): the game's third tile, free, its three tracks each in its place.
+    const auto& reunion = parts.shelf.tiles[2];
+    CHECK(reunion.title == "MERCENARIES REUNION");
+    CHECK(reunion.game);
+    CHECK(reunion.state == State::Off);
+    REQUIRE(reunion.songs.size() == 3);
+    CHECK(reunion.songs[0].places == std::vector<std::string>{"BATTLE", "BOSS"});
+    CHECK(reunion.songs[1].title == "COLORS -REUNION MIX-");
+    CHECK(reunion.songs[1].places == std::vector<std::string>{"MENU"});
+    CHECK(reunion.songs[2].title == "DREAMY LOOPS -REUNION MIX-");
+    CHECK(reunion.songs[2].places == std::vector<std::string>{"SHOP"});
+    CHECK(parts.shelf.tiles[3].state == State::On);
+    CHECK_FALSE(parts.shelf.tiles[3].last);
+    CHECK(parts.shelf.tiles[3].tasting);
+    CHECK(parts.shelf.tiles[3].cover == "music/a/a");
+    CHECK(parts.shelf.tiles[4].state == State::Locked);
+    CHECK(parts.items[4].locked);
+    CHECK(parts.shelf.tiles[4].price == "300 CREDITS");
+    CHECK_FALSE(parts.shelf.tiles[4].afford);  // 200 Credits
+    CHECK(parts.shelf.tiles[4].line.find("Short by") != std::string::npos);
+    CHECK(parts.shelf.count == "2 OF 4 ON");  // the game's three and the album owned
 
     // Where each song plays: its places, and a character's runs by name; the taste's song marked.
-    const auto& songs = parts.shelf.tiles[2].songs;
+    const auto& songs = parts.shelf.tiles[3].songs;
     REQUIRE(songs.size() == 3);
     CHECK(songs[0].places == std::vector<std::string>{"BATTLE"});
     CHECK(songs[1].places == std::vector<std::string>{"MENU", "SHOP"});
     CHECK(songs[1].playing);
     CHECK(songs[2].places == std::vector<std::string>{"CHRIS REDFIELD"});
     // A locked album's songs say where they would play once bought: a song marked for nothing fills its album's places.
-    const auto& locked = parts.shelf.tiles[3].songs;
+    const auto& locked = parts.shelf.tiles[4].songs;
     REQUIRE(locked.size() == 1);
     CHECK(std::find(locked[0].places.begin(), locked[0].places.end(), "BATTLE") != locked[0].places.end());
 
     // One on: it says it is the last.
     const auto alone = metamenus::MusicScreen(catalog, owned, rm::music::Selection{"a"}, 500);
-    CHECK(alone.shelf.tiles[2].last);
-    CHECK(alone.shelf.tiles[3].afford);
-    CHECK(alone.shelf.count == "1 OF 3 ON");
+    CHECK(alone.shelf.tiles[3].last);
+    CHECK(alone.shelf.tiles[4].afford);
+    CHECK(alone.shelf.count == "1 OF 4 ON");
+
+    // Without the Gold edition's Reunion files the tile is not there.
+    auto without = catalog;
+    without.reunion = false;
+    const auto plain = metamenus::MusicScreen(without, owned, on, 200);
+    REQUIRE(plain.shelf.tiles.size() == 4);
+    CHECK(plain.items[2].key == "music/a");
+    CHECK(plain.shelf.count == "2 OF 3 ON");
 }
 
 TEST_CASE("B leaves the MUSIC screen and an album's songs, also over the SHOP between arenas", "[menu]") {
