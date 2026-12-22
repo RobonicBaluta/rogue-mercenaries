@@ -11,6 +11,7 @@
 #include <optional>
 #include "rm/economy.h"
 #include "rm/rarity.h"
+#include "online_champion.h"
 #include "online_elites.h"
 #include "online_maps.h"
 #include "skill_cues.h"
@@ -84,7 +85,11 @@ inline constexpr std::uint8_t kBossChampionKind = 0xFF;
 inline constexpr std::uint8_t kRealBossKind = 0xFE;
 struct ArenaChampion {
     std::uint8_t kind = 0, phase = 0, phases = 0;
-    std::uint32_t hp = 0, max = 0;
+    std::uint32_t hp = 0, max = 0;  // at most 65535 on the wire (the game's health is 16-bit)
+    // Since 2026-12-21 (the Online: the next steps workshop's B, online_champion.h): its affixes (online_champion::kAffixes'
+    // bits), its state (kTitled, kEnraged, kPaused), its armor left in 255ths and its network id (0: not known).
+    std::uint8_t affixes = 0, state = 0, armor = 0;
+    std::uint16_t enemy = 0;
     bool operator==(const ArenaChampion&) const = default;
 };
 // M11b B6 (2026-11-30): the enemies the host's elements hold, for the guest's tints (the host applies the elements): each
@@ -373,7 +378,8 @@ constexpr std::size_t kScoreSize = 28;  // flags, marks, chain, S+ 4; three numb
 constexpr std::size_t kSpecialsAt = kScoreAt + kScoreSize;  // 224 until 2026-11-29; then the specials' block (M11b B6):
 constexpr std::size_t kSpecialsSize = 8;                    // flag, two seats' stacks, the backup partner's slot (0 until 2026-12-20); the guest's applied use 4
 constexpr std::size_t kChampionAt = kSpecialsAt + kSpecialsSize;  // 232 until 2026-11-29; then a champion fight's block:
-constexpr std::size_t kChampionSize = 12;                         // flag, kind, phase, phases; health 4, its most 4
+constexpr std::size_t kChampionSize = 12;  // flag, kind, phase and phases (a nibble each), armor; health 2, its most 2; affixes, state, id 2
+                                           // (until 2026-12-21: flag, kind, phase, phases; health 4, its most 4)
 constexpr std::size_t kStatusAt = kChampionAt + kChampionSize;  // 244 until 2026-11-30; then the elements' statuses:
 constexpr std::size_t kStatusSize = 4 + ArenaStatuses::kMax * 4;  // flag, count, 0, 0; each enemy 2, kind, tenths
 constexpr std::size_t kLookAt = kStatusAt + kStatusSize;  // 308 until 2026-11-30; then the host player's look:
@@ -521,8 +527,9 @@ inline bool Valid(const Message& m) {
                 (stats.chain == 0) != (stats.chainLeftMs == 0)) return false;
         }
         if (h.score && (h.score->marks > 5 || (h.score->marks == 5) != (h.score->next == 0 && h.score->par > 0))) return false;
-        if (h.champion && (!h.champion->max || h.champion->hp > h.champion->max || !h.champion->phase ||
-                           h.champion->phase > h.champion->phases || h.champion->phases > 8)) return false;
+        if (h.champion && (!h.champion->max || h.champion->hp > h.champion->max || h.champion->max > 0xFFFF || !h.champion->phase ||
+                           h.champion->phase > h.champion->phases || h.champion->phases > 8 ||
+                           (h.champion->affixes & ~online_champion::kAllAffixes) || (h.champion->state & ~online_champion::kAllStates))) return false;
         if (h.statuses && !ValidStatuses(*h.statuses)) return false;
         if (h.elites && !ValidElites(*h.elites)) return false;
         if (h.skills && !ValidSkills(*h.skills)) return false;
@@ -637,10 +644,13 @@ inline bool Encode(const Message& m, Packet& out) {
             auto* p = out.data() + kChampionAt;
             p[0] = 1;
             p[1] = h.champion->kind;
-            p[2] = h.champion->phase;
-            p[3] = h.champion->phases;
-            Write32(p + 4, h.champion->hp);
-            Write32(p + 8, h.champion->max);
+            p[2] = static_cast<std::uint8_t>((h.champion->phase << 4) | h.champion->phases);
+            p[3] = h.champion->armor;
+            Write16(p + 4, static_cast<std::uint16_t>(h.champion->hp));
+            Write16(p + 6, static_cast<std::uint16_t>(h.champion->max));
+            p[8] = h.champion->affixes;
+            p[9] = h.champion->state;
+            Write16(p + 10, h.champion->enemy);
         }
         if (h.guestArrows) {
             auto* p = out.data() + kArrowsAt;
@@ -891,7 +901,8 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             return false;
         }
         if (const auto* cp = bytes + kChampionAt; cp[0] == 1) {
-            h.champion = ArenaChampion{cp[1], cp[2], cp[3], Read32(cp + 4), Read32(cp + 8)};
+            h.champion = ArenaChampion{cp[1], static_cast<std::uint8_t>(cp[2] >> 4), static_cast<std::uint8_t>(cp[2] & 0x0F), Read16(cp + 4),
+                                       Read16(cp + 6), cp[8], cp[9], cp[3], Read16(cp + 10)};
         } else if (std::any_of(cp, cp + kChampionSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }

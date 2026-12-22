@@ -17657,6 +17657,7 @@ constexpr std::int16_t kEm40HeadLife = 375;  // HEAD_LIFE 175 + 200
 std::uintptr_t g_fallDone = 0;
 std::uintptr_t OnlineBossUnit();  // the host's online boss (online_boss_runtime.inc, 2026-12-09): solo's rules act on it too
 std::uintptr_t OnlineBossCopy();  // the guest's copy of it (the same file): only its own PC's input is given back by it
+std::vector<std::uintptr_t> OnlineBossAddUnits();  // a boss's adds that are bosses themselves online (below the online combat)
 
 bool ReleaseHold(std::uintptr_t grabber, const BossHold& h) {
     const auto ids = engine::ActionIdsOf(grabber, h.escape);
@@ -17723,8 +17724,11 @@ void ReleaseBossHolds(double now) {
     if (g->run->HasActiveRun()) {
         if (g->boss.unit) units.push_back(g->boss.unit);
         units.insert(units.end(), g_bossAddUnits.begin(), g_bossAddUnits.end());
-    } else if (const std::uintptr_t online = OnlineBossUnit()) {
-        units.push_back(online);
+    } else {
+        if (const std::uintptr_t online = OnlineBossUnit()) units.push_back(online);
+        // The host's boss's adds that are bosses themselves (2026-12-22, Uroboros Mkono's holds as solo's add's).
+        if (g->onlineWave.isHost)
+            for (const std::uintptr_t unit : OnlineBossAddUnits()) units.push_back(unit);
     }
     if (letGoOf != 0 && !HeldKillEvent(engine::CurrentActionName(letGoOf))) letGoOf = 0;
     for (const std::uintptr_t unit : units) FreeHeldKillInput(unit);
@@ -18318,7 +18322,17 @@ unsigned g_devMortalSeats = 0;
 void RegisterElite(std::uintptr_t unit, const std::string& element, double now, int health, bool remote = false);  // with the elites, below
 // The New Enemies workshop's (2026-12-12), below DriveElites: a variant's, a mod enemy's or a champion boss's numbers on its unit.
 void RegisterTraits(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health);
-void RegisterChampionTraits(std::uintptr_t unit, double now, int health);
+// A champion's: its run's champion fight (offline g->run's, online the host session's; 2026-12-21, the workshop's B).
+void RegisterChampionTraits(std::uintptr_t unit, double now, int health, const rm::RunController& run);
+// Online champions (2026-12-21, the Online: the next steps workshop's B; online_champion.h): the host's heartbeat block gets its
+// champion's enrage, armor and network id (HostChampionBlock); the guest's copy of it (DriveGuestChampion, its unit here while
+// the host's bar shows it), paused while the host's is.
+void HostChampionBlock(netprobe::ArenaChampion& block, std::uintptr_t unit, std::uint16_t id);
+std::uintptr_t g_guestChampion = 0;
+int g_guestChampionGeneration = -1;
+bool g_guestChampionPaused = false;
+std::uintptr_t GuestChampionCopy() { return g->match.inMatch && g_guestChampionGeneration == g->matchGeneration ? g_guestChampion : 0; }
+std::uintptr_t OnlineChampionUnit();  // the arena's champion online: the host's own or the guest's copy (below the online combat)
 const char* PlagaClass(int type);  // below
 bool PlagaFormLoaded(int type);    // below
 void HoldStill(std::uintptr_t unit, double until, const char* why);  // below (the champion boss's pauses)
@@ -19242,6 +19256,113 @@ online_run::HostSession* OnlineHostSpecialsSession() {
     return session && session->active() ? session : nullptr;
 }
 
+// The arena's champion online (2026-12-21, the workshop's B): the host's own unit while its arena runs, the guest's copy of it
+// (DriveGuestChampion); 0: none. The rules that leave a boss out ask it too (IsArenaBoss), as solo's champion is its boss.
+std::uintptr_t OnlineChampionUnit() {
+    if (!g->match.inMatch || !OnlineArenaOwnsMatch()) return 0;
+    if (g->onlineWave.isHost) return g_onlineStageCombat.started && !g_onlineStageCombat.cleared ? g_onlineStageCombat.championUnit : 0;
+    return GuestChampionCopy();
+}
+// ... while it pauses after a chunk of its health (a champion boss): its hits refused on this PC (hooks_combat SetGuardedUnit).
+std::uintptr_t OnlineGuardedChampion() {
+    const std::uintptr_t unit = OnlineChampionUnit();
+    if (!unit) return 0;
+    return (g->onlineWave.isHost ? g_onlineStageCombat.championPaused : g_guestChampionPaused) ? unit : 0;
+}
+
+// A boss's adds that are bosses themselves online (2026-12-22, the workshop's B: Uroboros Mkono in Wesker's finale,
+// online_bosses::BossAdd): the host's own while they stand (OnlineStageCombat::bossAdds; once beaten g_deadBossAdds', their dive
+// and removal), the guest's copies of them, standing and beaten (WatchOnlineBossAddCopies). The hooks lift their full-health
+// refill and keep their last point (SetBossAddUnits), as solo's g_bossAddUnits.
+std::set<std::uintptr_t> g_onlineBossAddCopies;
+struct BeatenAddCopy {
+    double since = 0.0;
+    bool told = false;
+};
+std::map<std::uintptr_t, BeatenAddCopy> g_onlineBeatenAddCopies;
+int g_onlineBossAddCopiesGeneration = -1;
+std::vector<std::uintptr_t> OnlineBossAddUnits() {
+    std::vector<std::uintptr_t> out;
+    if (!g->match.inMatch || !OnlineArenaOwnsMatch()) return out;
+    if (g->onlineWave.isHost) {
+        const auto& c = g_onlineStageCombat;
+        if (c.started && c.context.generation == g->matchGeneration)
+            for (const auto& [unit, add] : c.bossAdds) out.push_back(unit);
+        return out;
+    }
+    if (g_onlineBossAddCopiesGeneration == g->matchGeneration) {
+        out.assign(g_onlineBossAddCopies.begin(), g_onlineBossAddCopies.end());
+        for (const auto& [unit, beaten] : g_onlineBeatenAddCopies) out.push_back(unit);
+    }
+    return out;
+}
+
+// The guest's copies of them: seen standing first (more than its last point), then at its last point here, or still there
+// when the host's arena is over, each dives into the floor as the host's does, never the game's own death (the Uroboros' story
+// scene): its last point stays kept. The copy is the host's network unit, so this PC never deletes it (the second read,
+// 2026-12-22: a delete here could free what the host's messages still name); the log says whether the host's removal reaches
+// it. Only on a boss arena whose phases call one.
+void WatchOnlineBossAddCopies(double now) {
+    auto& copies = g_onlineBossAddCopies;
+    auto& beaten = g_onlineBeatenAddCopies;
+    if (g_onlineBossAddCopiesGeneration != g->matchGeneration) {
+        copies.clear();
+        beaten.clear();
+        g_onlineBossAddCopiesGeneration = g->matchGeneration;
+    }
+    const rm::MapDef* map = !g->onlineWave.isHost && g->match.inMatch && OnlineArenaOwnsMatch() ? OnlineBossMap() : nullptr;
+    bool calls = false;
+    if (map)
+        for (const rm::BossPhase& phase : map->boss->phases)
+            for (const rm::BossAdd& add : phase.adds) calls = calls || online_bosses::BossAdd(add.unit_class);
+    if (!calls) {
+        copies.clear();
+        beaten.clear();
+        return;
+    }
+    // A beaten copy: gone when the game no longer lists it as one (the host's removal reached this PC), else kept as it is.
+    std::set<std::uintptr_t> listed;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) listed.insert(e.object);
+    for (auto it = beaten.begin(); it != beaten.end();) {
+        if (!listed.count(it->first) || !online_bosses::BossAdd(engine::ClassName(it->first))) {
+            RM_LOGI("online boss: guest: the beaten add's copy %08X is gone from this PC %.1f s after its dive (the host's removal reached it)",
+                    static_cast<unsigned>(it->first), now - it->second.since);
+            it = beaten.erase(it);
+            continue;
+        }
+        if (!it->second.told && now - it->second.since >= 6.0) {
+            it->second.told = true;
+            RM_LOGI("online boss: guest: the beaten add's copy %08X is still here 6 s after its dive (%s): the host's removal did not reach "
+                    "this PC; kept at its last point", static_cast<unsigned>(it->first), engine::CurrentActionName(it->first).c_str());
+        }
+        ++it;
+    }
+    const bool over = g->onlineWave.displayPhase == 2;
+    std::set<std::uintptr_t> standing;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (g_onlineRoomUnits.Own(e.object) || beaten.count(e.object)) continue;
+        const std::string cls = engine::ClassName(e.object);
+        if (!online_bosses::BossAdd(cls) || cls == map->boss->unit_class) continue;
+        const auto hp = engine::ReadHp(e.object);
+        if (!hp) continue;
+        const bool seen = copies.count(e.object) != 0;
+        if (seen && (over || online_bosses::BossAddCopyGoes(hp->hp, hp->max))) {
+            beaten[e.object] = BeatenAddCopy{now, false};
+            const bool dove = StartActionSpec(e.object, "cEm40ActDive");
+            RM_LOGI("online boss: guest: the host's %s's add %s %s (%d of %d here): it dives into the floor (%s)", map->boss->name.c_str(),
+                    cls.c_str(), over ? "is still here as the arena ends" : "is at its last point", hp->hp, hp->max,
+                    dove ? "started" : "refused");
+            continue;
+        }
+        if (seen || hp->hp > 1) {
+            if (!seen) RM_LOGI("online boss: guest: the host's %s's add %s is here (unit %08X, %d of %d): its refill lifted and its last point "
+                               "kept on this PC", map->boss->name.c_str(), cls.c_str(), static_cast<unsigned>(e.object), hp->hp, hp->max);
+            standing.insert(e.object);
+        }
+    }
+    copies = std::move(standing);
+}
+
 // The online start still checks this machine's own grid (online_startup::HoldsOwnGrid): the guest's shadow run is made at
 // GuestWaiting, before the host's Active, so whatever it drives that writes the grid waits for this.
 bool OnlineStartHoldsOwnGrid() {
@@ -19864,7 +19985,7 @@ void DriveDirector(double now) {
             StartBossWatch(r.unit_class);
             SayBoss();  // the announcer's warning, once an arena
             // A champion: its mod's numbers, a champion boss's title, affixes and enrage (q.cboss "route").
-            if (run.Champion() != nullptr) RegisterChampionTraits(unit, now, health);
+            if (run.Champion() != nullptr) RegisterChampionTraits(unit, now, health, run);
             if (run.Nightmare() != nullptr) RegisterNightmareUnit(unit, r, now, health);  // the Boss Alternative workshop
             RegisterBingo(unit, r, now, health);
             RM_LOGI("director: boss %s (%s) spawned, health %d%s", r.unit_class.c_str(),
@@ -26232,18 +26353,91 @@ void GiveAheriAmmo(double bundles, const char* why) {
         if (e.game_item == static_cast<std::int64_t>(item) && e.bundle > 0) bundle = e.bundle;
     }
     const int count = std::max(1, static_cast<int>(std::lround(bundle * bundles)));
+    if (OnlineArenaOwnsMatch()) {
+        // Online (2026-12-22, the workshop's B: "Aheri drops ammo"): into this PC's player's bag as it has room, through the
+        // online grant (OweOnlineItem: what has no room waits).
+        OweOnlineItem(item, count, why);
+        RM_LOGI("aheri: online: %s gives this player %d of %04X, one of %zu kinds carried", why, count, static_cast<unsigned>(item), kinds.size());
+        g->toasts.Push("+" + std::to_string(count) + " " + GridItemName(item));
+        return;
+    }
     const int placed = GiveOrStash(why, item, count);
     RM_LOGI("aheri: %s gives %d of %04X, one of %zu kinds carried (%d placed)", why, count, static_cast<unsigned>(item), kinds.size(), placed);
     if (placed > 0) g->toasts.Push("+" + std::to_string(placed) + " " + GridItemName(item));
 }
 
 void PaceAheri(std::uintptr_t boss, const rm::MapBoss& tune, double now, bool online);
+std::uintptr_t OnlineBossCopy();  // online_boss_runtime.inc: the guest's copy of the host's boss
+
+// Her rounds online (2026-12-22, the workshop's B: "Aheri drops ammo", from the user's 2026-12-04 "doesn't give enough ammo"):
+// each PC watches her slimes, tentacles and core breaks itself (the slimes are announced to the guest as any enemy, her
+// actions reach its copy by the game's own messages) and gives its own player solo's share: a slime's or a tentacle's when its
+// player is the nearer one, a metre to spare (online_bosses::OwnDrop); each break's to both. Every line begins "aheri:".
+struct OnlineAheriRounds {
+    int generation = -1;
+    std::set<std::uintptr_t> alive, dropped;
+    std::uintptr_t boss = 0;
+    std::string action;
+};
+OnlineAheriRounds g_onlineAheriRounds;
+
+void DriveOnlineAheriRounds(double now) {
+    (void)now;
+    auto& r = g_onlineAheriRounds;
+    const rm::MapDef* map = g->match.inMatch && g->onlineWave.displayPhase == 1 ? OnlineBossMap() : nullptr;
+    if (!map || map->boss->unit_class != "uEm42" || r.generation != g->matchGeneration) {
+        r = {};
+        r.generation = g->matchGeneration;
+        if (!map || map->boss->unit_class != "uEm42") return;
+    }
+    const rm::MapBoss& tune = *map->boss;
+    const std::uintptr_t own = engine::LocalPlayer();
+    if (!own) return;
+    const auto distanceTo = [](std::uintptr_t a, std::uintptr_t b) {
+        float p[3], q[3];
+        UnitPosition(a, p);
+        UnitPosition(b, q);
+        return std::sqrt((p[0] - q[0]) * (p[0] - q[0]) + (p[2] - q[2]) * (p[2] - q[2]));
+    };
+    const double slime = tune.Tuning("slime_ammo", 0.0), tentacle = tune.Tuning("tentacle_ammo", 0.0);
+    if (slime > 0.0 || tentacle > 0.0) {
+        for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+            const std::string cls = engine::ClassName(e.object);
+            const double share = cls == "uEm42Slime" ? slime : cls == "uEm42Tentacle" ? tentacle : 0.0;
+            if (share <= 0.0) continue;
+            if (e.hp > 0) {
+                r.alive.insert(e.object);
+                r.dropped.erase(e.object);
+                continue;
+            }
+            if (!r.alive.count(e.object) || !r.dropped.insert(e.object).second) continue;
+            r.alive.erase(e.object);
+            std::optional<float> partner;
+            const std::uintptr_t other = OnlinePartnerUnit();
+            if (const auto hp = other ? engine::ReadHp(other) : std::nullopt; hp && hp->hp > 0) partner = distanceTo(other, e.object);
+            const float mine = distanceTo(own, e.object);
+            if (!online_bosses::OwnDrop(mine, partner)) continue;
+            GiveAheriAmmo(share, cls == "uEm42Slime" ? "a slime's death" : "a tentacle's death");
+        }
+    }
+    // Each break of her cores (her death beat) on this PC's own unit of her: the host's, or the guest's copy.
+    const std::uintptr_t boss = g->onlineWave.isHost ? OnlineBossUnit() : OnlineBossCopy();
+    if (!boss) return;
+    const std::string action = engine::CurrentActionName(boss);
+    if (boss == r.boss && action != r.action && action == "cEm42ActDeathBeat") {
+        const double round = tune.Tuning("round_ammo", 0.0);
+        if (round > 0.0) GiveAheriAmmo(round, "the break of her cores");
+    }
+    r.boss = boss;
+    r.action = action;
+}
 
 void DriveAheri(double now) {
     if (OnlineArenaOwnsMatch()) {
         // Online (2026-12-20, the Online: Next Moves workshop's o-bosses): the host's Aheri keeps solo's pace (her cores out
         // after core_wait, core_break_damage at each break); her actions reach the guest's copy by the game's own messages.
-        // Her slimes', tentacles' and breaks' rounds stay solo's (the supply crates carry rounds online).
+        // Her slimes', tentacles' and breaks' rounds as solo's on each PC, for its own player (2026-12-22).
+        DriveOnlineAheriRounds(now);
         std::uintptr_t unit = 0;
         const rm::MapBoss* tune = g->onlineWave.isHost && g->match.inMatch ? OnlineTunedBoss(unit) : nullptr;
         if (!tune || !unit || tune->unit_class != "uEm42") {
@@ -27624,6 +27818,7 @@ struct TraitState {
     double speedAfter = 1.0;
     bool ruled = false;            // its rule has played
     bool champion = false;
+    bool remote = false;           // the guest's copy of the host's champion (DriveGuestChampion): its health is the host's
     bool nightmare = false;        // a Nightmare boss or its second (nightmare_drive.inc): no Ascension swift, as a boss
     double alone = 1.0;            // ... the one left once the other fell (EconomyConfig::Nightmare::Own::left_speed)
     double bornAt = 0.0;
@@ -28406,13 +28601,13 @@ void RegisterTraits(std::uintptr_t unit, const rm::SpawnRequest& r, double now, 
     g_traits[unit] = std::move(t);
 }
 
-void RegisterChampionTraits(std::uintptr_t unit, double now, int health) {
-    if (!unit || OnlineArenaOwnsMatch()) return;
-    const auto view = g->run->ChampionBoss();
+void RegisterChampionTraits(std::uintptr_t unit, double now, int health, const rm::RunController& run) {
+    if (!unit) return;
+    const auto view = run.ChampionBoss();
     if (!view) return;
     ResetTraitsFor(g->matchGeneration);
-    const auto* champion = g->run->Champion();
-    if (champion != nullptr) NoteNewEnemy(champion->unit_class);
+    const auto* champion = run.Champion();
+    if (champion != nullptr) NoteNewEnemy(champion->unit_class);  // this PC's profile, in a solo run (online none is active)
     TraitState t;
     t.champion = true;
     t.name = view->name;
@@ -28442,9 +28637,96 @@ void RegisterChampionTraits(std::uintptr_t unit, double now, int health) {
     g_traits[unit] = std::move(t);
 }
 
+// The host's heartbeat block of its champion (2026-12-21, the workshop's B): its network id, enraged as its traits say, its armor
+// left (online_champion.h). Its affixes, title and pause are the session's (HostSession::CombatHud).
+void HostChampionBlock(netprobe::ArenaChampion& block, std::uintptr_t unit, std::uint16_t id) {
+    block.enemy = id;
+    const auto it = g_traits.find(unit);
+    if (it == g_traits.end() || !it->second.champion || it->second.remote) return;
+    if (it->second.enraged) block.state = static_cast<std::uint8_t>(block.state | online_champion::kEnraged);
+    if (it->second.armorMax > 0.0) block.armor = online_elites::Share255(it->second.armorLeft, it->second.armorMax);
+}
+
+// The guest's copy of the host's champion (2026-12-21, the workshop's B): found by the network id the host's heartbeat names,
+// its traits as the host's (its speed, a swift one's, enraged's; vampiric hits on this PC's player heal the host's; a
+// volatile one's blast hurts this player), the notices solo shows (its title, IS ENRAGED, ARMOR BROKEN, INVULNERABLE), held
+// still in the host's pauses. Its health, regeneration and armor are the host's.
+void DriveGuestChampion(double now) {
+    static online_champion::GuestWatch watch;
+    if (g_guestChampionGeneration != g->matchGeneration) {
+        g_guestChampionGeneration = g->matchGeneration;
+        g_guestChampion = 0;
+        g_guestChampionPaused = false;
+        watch.Reset();
+    }
+    const auto hud = OnlineCombatHud();
+    const auto& classes = g->content->economy().champions.classes;
+    const netprobe::ArenaChampion* c = hud && hud->champion ? &*hud->champion : nullptr;
+    if (!c || c->kind >= classes.size() || !c->enemy || !c->hp) {  // none, a real boss, the probe's, not named yet, or dead
+        g_guestChampion = 0;
+        g_guestChampionPaused = false;
+        return;
+    }
+    std::uintptr_t unit = 0;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (e.hp > 0 && (ReadOr<std::uint32_t>(e.object + 0xD80, 0) & 0xFFFFu) == c->enemy) unit = e.object;
+    }
+    if (!unit) {  // not here yet, or dead on this PC: no unit kept or guarded by an old pointer (the second read, 2026-12-22)
+        g_guestChampion = 0;
+        g_guestChampionPaused = false;
+        return;
+    }
+    const auto& cls = classes[c->kind];
+    if (g_guestChampion != unit) {
+        g_guestChampion = unit;
+        ResetTraitsFor(g->matchGeneration);
+        TraitState t;
+        t.champion = true;
+        t.remote = true;
+        t.name = cls.name;
+        t.bornAt = t.lastHurt = now;
+        for (const std::string& a : online_champion::AffixNames(c->affixes)) t.affixes.insert(a);
+        t.enrageSpeed = g->content->economy().champions.boss.enrage_speed;  // enraged as the host's bar says (no share of its own)
+        ApplyTraitAffixes(t, unit, 0);
+        UnitPosition(unit, t.at);
+        RM_LOGI("champion: guest: the host's %s is enemy %u here (unit %08X)%s%s", cls.name.c_str(), static_cast<unsigned>(c->enemy),
+                static_cast<unsigned>(unit), t.affixes.empty() ? "" : (", " + AffixList(t.affixes)).c_str(),
+                c->state & online_champion::kTitled ? ", a champion boss" : "");
+        g_traits[unit] = std::move(t);
+    }
+    TraitState& t = g_traits[unit];
+    const online_champion::Said said = watch.Observe(c->enemy, c->affixes, c->state, c->armor);
+    if (said.title) {
+        const std::string title = cls.title.empty() ? Upper(Plain(cls.name)) : Upper(Plain(cls.title));
+        g->notice = title;
+        g->noticeUntil = now + 4.0;
+        g->toasts.Push(title + ": " + cls.name + (t.affixes.empty() ? std::string(".") : ". " + AffixList(t.affixes) + "."));
+    }
+    if (said.enraged) {
+        t.enraged = true;
+        g->notice = Upper(Plain(cls.name)) + " IS ENRAGED";
+        g->noticeUntil = now + 3.0;
+        RM_LOGI("champion: guest: the host's %s is enraged (x%.2f here)", cls.name.c_str(), t.enrageSpeed);
+    }
+    if (said.armorBroken) {
+        g->notice = "ARMOR BROKEN";
+        g->noticeUntil = now + 2.5;
+        PlayEliteLook("explosive", unit);
+        RM_LOGI("champion: guest: the host's %s lost its armor", cls.name.c_str());
+    }
+    if (said.paused) {
+        g->notice = "INVULNERABLE";
+        g->noticeUntil = now + std::max(1.0, g->content->economy().champions.boss.pause_seconds);
+        RM_LOGI("champion: guest: the host's %s pauses, unhurt", cls.name.c_str());
+    }
+    if (said.moving) RM_LOGI("champion: guest: the host's %s moves again", cls.name.c_str());
+    g_guestChampionPaused = (c->state & online_champion::kPaused) != 0;
+    if (g_guestChampionPaused) HoldStill(unit, now + 0.25, "the host's champion boss pause");
+}
+
 double TraitArmoredShare(std::uintptr_t enemy, double damage, double now) {
     const auto it = g_traits.find(enemy);
-    if (it == g_traits.end() || it->second.dead || it->second.armorLeft <= 0.0) return 1.0;
+    if (it == g_traits.end() || it->second.dead || it->second.remote || it->second.armorLeft <= 0.0) return 1.0;
     TraitState& t = it->second;
     t.armorLeft -= std::max(0.0, damage);
     if (t.armorLeft <= 0.0) {
@@ -28461,6 +28743,11 @@ double TraitArmoredShare(std::uintptr_t enemy, double damage, double now) {
 void TraitVampiricHit(std::uintptr_t attacker, double taken) {
     const auto it = g_traits.find(attacker);
     if (it == g_traits.end() || it->second.dead || it->second.vampiric <= 0.0 || taken <= 0.0) return;
+    if (it->second.remote) {  // the guest's copy of the host's champion: the host heals its own by the health this hit took
+        QueueOnlineVampiricHit(attacker, taken);
+        PlayEliteLook("incendiary", attacker);
+        return;
+    }
     const auto hp = engine::ReadHp(attacker);
     if (!hp || hp->hp <= 0 || hp->hp >= hp->max) return;
     const int heal = std::max(1, static_cast<int>(std::lround(taken * it->second.vampiric)));
@@ -28483,6 +28770,7 @@ void TraitBlast(const TraitState& t, std::uintptr_t unit, bool bodyThere, double
         double blastMult = 1.0;
     };
     std::vector<Standing> players;
+    const bool online = OnlineArenaOwnsMatch();  // online (a volatile champion, 2026-12-21): this PC's own player, its build's share
     ForEachSeatTurn([&] {
         const auto p = engine::LocalPlayer();
         const auto hp = p ? engine::ReadHp(p) : decltype(engine::ReadHp(p)){};
@@ -28491,7 +28779,7 @@ void TraitBlast(const TraitState& t, std::uintptr_t unit, bool bodyThere, double
         s.seat = g_adapterSeat;
         s.unit = p;
         UnitPosition(p, s.at);
-        s.blastMult = g->run->state().character.build.explosion_damage_mult;
+        s.blastMult = online ? OnlineLocalExplosionShare() : g->run->state().character.build.explosion_damage_mult;
         players.push_back(s);
     });
     int nearest = 0;
@@ -28511,14 +28799,15 @@ void TraitBlast(const TraitState& t, std::uintptr_t unit, bool bodyThere, double
         HurtPlayerBy(p.unit, p.seat, el.blast_fraction * share * p.blastMult, t.lightBlast ? "a Bomber's blast" : "a volatile enemy's blast");
         ++hurt;
     }
-    for (const auto& [enemy, d] : EnemiesNear(t.at, static_cast<float>(el.blast_radius), unit)) {
+    // The enemies around are the host's to hurt (a copy's blast hurts this PC's player alone), as the elites' (M11b B6).
+    for (const auto& [enemy, d] : t.remote ? std::vector<std::pair<std::uintptr_t, float>>{} : EnemiesNear(t.at, static_cast<float>(el.blast_radius), unit)) {
         (void)d;
         DotDamage(enemy, el.blast_enemy_damage * share, now, Reaction::Flyoff);
         const auto ehp = engine::ReadHp(enemy);
         if (ehp && ehp->hp > 0) React(enemy, Reaction::Flyoff, now, true);
         ++reached;
     }
-    if (bodyThere) React(unit, Reaction::HeadBurst, now, true, true);
+    if (bodyThere && !t.remote) React(unit, Reaction::HeadBurst, now, true, true);
     RM_LOGI("new enemies: the %s blew up (%d players, %d enemies within %.1f m)", t.name.c_str(), hurt, reached, el.blast_radius / 100.0);
 }
 
@@ -28527,11 +28816,19 @@ void DriveTraits(double now) {
         ResetTraitsFor(g->matchGeneration);
         return;
     }
+    // Online (2026-12-21, the workshop's B): the host plays its champion's traits as solo's, on its session's run; the guest its
+    // copy's looks, speed and threats to its own player, from the heartbeat (DriveGuestChampion).
+    auto* hostSession = OnlineHostSpecialsSession();
+    const bool onlineHost = hostSession != nullptr && g_onlineStageCombat.started && !g_onlineStageCombat.cleared;
+    const bool onlineGuest = !onlineHost && OnlineArenaOwnsMatch() && !g->onlineWave.isHost && OnlineCombatHud().has_value();
+    if (onlineGuest && g->match.inMatch) DriveGuestChampion(now);
     if (g_traits.empty()) return;
-    const bool offline = g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && !GamePaused() && !ItemScreenOpen();
-    if (!g->match.inMatch || !offline || OnlineArenaOwnsMatch()) return;
+    const bool offline = !OnlineArenaOwnsMatch() && g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && !GamePaused() &&
+                         !ItemScreenOpen();
+    if (!g->match.inMatch || !(offline || onlineHost || onlineGuest)) return;
+    const rm::RunController* run = onlineHost ? hostSession->controller() : offline ? &*g->run : nullptr;
     const auto& el = g->content->economy().elites;
-    const double swift = std::max(1.0, g->run->Ascension().enemy_speed);  // Ascension's Swift (DriveSwift leaves these here)
+    const double swift = offline ? std::max(1.0, g->run->Ascension().enemy_speed) : 1.0;  // Ascension's Swift (DriveSwift leaves these here)
     for (auto it = g_traits.begin(); it != g_traits.end();) {
         const std::uintptr_t unit = it->first;
         TraitState& t = it->second;
@@ -28541,7 +28838,7 @@ void DriveTraits(double now) {
             const double dt = t.lastTick < 0.0 ? 0.0 : std::clamp(now - t.lastTick, 0.0, 0.25);
             t.lastTick = now;
             const double share = hp->max > 0 ? static_cast<double>(hp->hp) / hp->max : 1.0;
-            if (t.enrageAt > 0.0 && !t.enraged && share <= t.enrageAt) {
+            if (t.enrageAt > 0.0 && !t.enraged && !t.remote && share <= t.enrageAt) {
                 t.enraged = true;
                 g->notice = Upper(Plain(t.name)) + " IS ENRAGED";
                 g->noticeUntil = now + 3.0;
@@ -28555,7 +28852,7 @@ void DriveTraits(double now) {
                 React(unit, Reaction::Yoroke, now, true);
                 RM_LOGI("new enemies: the %s %08X mutates at half health (x%.2f)", t.name.c_str(), static_cast<unsigned>(unit), t.speedAfter);
             }
-            if (t.rule == "call_two" && !t.ruled && (hp->hp < hp->max || now - t.bornAt >= 8.0)) {
+            if (t.rule == "call_two" && !t.ruled && offline && (hp->hp < hp->max || now - t.bornAt >= 8.0)) {
                 t.ruled = true;
                 const int came = g->run->CallReinforcements(2, now);
                 if (came > 0) g->toasts.Push("The " + t.name + " calls for help");
@@ -28568,9 +28865,9 @@ void DriveTraits(double now) {
             const double mult = t.speed * (t.enraged ? t.enrageSpeed : 1.0) * (t.rule == "mutate_half" && t.ruled ? t.speedAfter : 1.0) *
                                 t.alone * (t.champion || t.nightmare ? 1.0 : swift);
             if (!eliteSwift && std::fabs(mult - 1.0) > 1e-4 && !FrozenNow(unit, now)) ScaleMotions(unit, t.base, t.wrote, mult);
-            if (t.regenPerSecond > 0.0) {
+            if (t.regenPerSecond > 0.0 && !t.remote) {  // a copy's health is the host's
                 if (t.lastHp >= 0 && hp->hp < t.lastHp) t.lastHurt = now;
-                if (t.champion && g->run->ChampionPaused(now)) t.lastHurt = now;  // no healing while nothing can hurt it
+                if (t.champion && run && run->ChampionPaused(now)) t.lastHurt = now;  // no healing while nothing can hurt it
                 if (now - t.lastHurt >= t.regenAfter && hp->hp < hp->max && dt > 0.0) {
                     t.regenOwed += t.regenPerSecond * hp->max * dt;
                     const int add = static_cast<int>(t.regenOwed);
@@ -40404,6 +40701,7 @@ private:
         { ProfileScope p("tick:DriveOnlineMenuLock"); DriveOnlineMenuLock(); }  // the player still under online Rogue screens
         OnlineBossProbeWatch(now);  // M11b B8 probe (developer): both machines log the probe's boss
         WatchOnlineBoss(now);       // real bosses online (2026-12-09): the guest's PC looks at the arena's boss
+        WatchOnlineBossAddCopies(now);  // ... and at a boss's add that is a boss itself (2026-12-22, Uroboros Mkono)
         { ProfileScope playersScope("tick:players");
         ForEachSeatTurn([&] {
             ApplyHeals();
@@ -40572,7 +40870,9 @@ private:
         KeepStartAtWithHostArena();  // START AT ends when the HOST ARENA leaves its boss's stage some other way
         // The Executioner's Promise: while one of his men stands or is still to come, the champion takes no damage
         // (DriveGuardedChampion drops him to one hit once they are gone).
-        SetGuardedUnit(g->boss.unit && !g->boss.dead && (g->run->ChampionGuardsLeft() > 0 || g->run->ChampionPaused(Now())) ? g->boss.unit : 0);
+        // Online (2026-12-21, the workshop's B): the host's champion boss in its pause, and the guest's copy of it.
+        SetGuardedUnit(g->boss.unit && !g->boss.dead && (g->run->ChampionGuardsLeft() > 0 || g->run->ChampionPaused(Now())) ? g->boss.unit
+                                                                                                                       : OnlineGuardedChampion());
         // "Go for him alone: double health" past what the game's health holds: his hits take their share.
         SetToughUnit(g->boss.unit && !g->boss.dead && g->run->Champion() != nullptr ? g->boss.unit : 0,
                      static_cast<float>(g->run->ChampionDamageScale()));
@@ -40587,6 +40887,8 @@ private:
             for (const std::uintptr_t unit : g_bossAddUnits) {
                 if (bossLike(unit)) adds.push_back(unit);
             }
+            // Online (2026-12-22, Uroboros Mkono in Wesker's finale): the host's own and the guest's copies.
+            for (const std::uintptr_t unit : OnlineBossAddUnits()) adds.push_back(unit);
             for (const auto& [unit, at] : g_deadBossAdds) adds.push_back(unit);
             SetBossAddUnits(adds);
         }

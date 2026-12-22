@@ -635,7 +635,7 @@ public:
     /// The champion boss can't be hurt and stands still now (pause_seconds after each chunk of its health; the user's note:
     /// "give him also some invulnerability seconds (in which he's inactive) after each chunk").
     [[nodiscard]] bool ChampionPaused(double now) const { return Champion() != nullptr && now < champion_pause_until_; }
-    /// The arena now (or its reward after it) is a route champion boss's.
+    /// The arena now (or its reward after it) is a route champion boss's (offline, and online since 2026-12-21).
     [[nodiscard]] bool ChampionBossNow() const;
     /// The Nightmare boss fought now (rm/nightmare.h, EconomyConfig::Nightmare): what the adapter makes of its boss. nullopt
     /// in any other arena.
@@ -1831,9 +1831,17 @@ private:
     void PlanNewEnemiesBefore(std::uint64_t seed);
     void PlanNewEnemiesAfter(std::uint64_t seed);
     [[nodiscard]] NewEnemyContext NewEnemiesContext() const;
-    /// An offline champion (route, stop or break-in): the New Enemies workshop's numbers (q.balance "scale": the class's own
-    /// hp_mult, growth with the run, adds by threat). Online's champions keep the numbers they had.
+    /// An offline champion (route, stop or break-in), and an online route champion: the New Enemies workshop's numbers
+    /// (q.balance "scale": the class's own hp_mult, growth with the run, adds by threat). Online's other champions (where a
+    /// boss would be, a boss's fallback, a stop's) keep the numbers they had.
     [[nodiscard]] bool ChampionScales() const;
+    /// Whether this arena's champion fight is a champion boss (its title, affixes, enrage and pauses): offline a route
+    /// champion; online every champion fight (2026-12-21) but a stop's (`stop_champion`) and the boss probe's.
+    [[nodiscard]] bool ChampionViewBoss(bool stop_champion) const;
+    /// A champion fight's own (ChampionBoss) for `champion` (or `mod`'s heavyweight wearing it): with `boss`, its title, the
+    /// arena's affixes (ChampionBossAffixes), its enrage.
+    [[nodiscard]] ChampionBossView ChampionViewFor(const EconomyConfig::Champions::Class& champion, const EconomyConfig::EnemyMod* mod,
+                                                   bool boss) const;
     /// The run map node of the arena now (nullptr: none).
     [[nodiscard]] const RunMapNode* NodeNow() const;
     bool tester_characters_ = false;
@@ -1913,14 +1921,21 @@ private:
     /// boss arenas; endless every boss_every) and hold no boss (without bosses, or with none of boss_stages) are champion
     /// fights, where their map has one.
     void MarkChampions(std::size_t from_layer);
+    /// The arenas (1-based) where a boss would be: the ladder's boss arenas up to the run's length, endless every boss_every.
+    [[nodiscard]] std::vector<int> BossPlaceArenas() const;
+    /// With champions (online): arena `arena` (1-based) stands where a boss would be (BossPlaceArenas).
+    [[nodiscard]] bool BossPlace(int arena) const;
     /// A map's champion: the run's boss champion (RunControllerOptions::boss_champion) on any map, else its heavyweight.
     [[nodiscard]] const EconomyConfig::Champions::Class* ChampionFor(const MapDef& map) const;
-    /// Offline (bosses on) with Champions::route_chance: each fork layer from route_from_arena on that is no boss layer
-    /// and does not follow a layer that held one gets one champion node by that chance (two draws a layer from the
-    /// run's own stream, so a grown endless map keeps the earlier layers' marks).
+    /// With bosses (offline; online since 2026-12-21 with its real bosses, the boss places left to MarkChampions) and
+    /// Champions::route_chance: each fork layer from route_from_arena on that is no boss layer and does not follow a layer that
+    /// held one gets one champion node by that chance (two draws a layer from the run's own stream, so a grown endless map
+    /// keeps the earlier layers' marks). Online its champion is one the run may field (OnlineAllows).
     void MarkRouteChampions(std::uint64_t seed);
-    /// The arena now is an offline route champion's (its supplies and rewards Champions::route_reward_mult times).
+    /// The arena now is a route champion's (its supplies and rewards Champions::route_reward_mult times).
     [[nodiscard]] bool RouteChampionNow() const;
+    /// The node `node` of layer `layer` is a route champion's (not online's champion where a boss would be).
+    [[nodiscard]] bool RouteChampionAt(int layer, int node) const;
     /// A route's reward_mult for the arena now (a route champion's times route_reward_mult); 1 without a route.
     [[nodiscard]] double RewardMult(const RouteDef* route) const;
     /// A champion's health multiplier at the current arena: the boss's of its ladder arena (endless: of its depth).

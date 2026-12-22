@@ -212,6 +212,127 @@ TEST_CASE("An online short run fights a champion at arena 4: the map's heavyweig
     REQUIRE(host->FinishArena(now + 42.0).ok());
 }
 
+// The champion block's twelve bytes since 2026-12-21 (the Online: the next steps workshop's B): flag, kind, phase and phases a
+// nibble each, armor, health 2, its most 2, affixes, state, its network id 2.
+TEST_CASE("The champion block carries a champion boss's affixes, state, armor and network id in its twelve bytes",
+          "[online][online_champions][combat_hud]") {
+    namespace oc = rmre5::online_champion;
+    auto m = ActiveArena();
+    np::ArenaHud hud;
+    np::ArenaChampion champion{3, 2, 3, 40000, 65535};
+    champion.affixes = 0x15;  // armored, regenerating, volatile
+    champion.state = oc::kTitled | oc::kPaused;
+    champion.armor = 128;
+    champion.enemy = 0xBEEF;
+    hud.champion = champion;
+    m.snapshot.hud = hud;
+    aw::Packet packet{};
+    REQUIRE(aw::Encode(m, packet));
+    const auto* p = packet.data() + aw::kChampionAt;
+    CHECK(aw::kChampionSize == 12);
+    CHECK(p[0] == 1);
+    CHECK(p[1] == 3);
+    CHECK(p[2] == 0x23);
+    CHECK(p[3] == 128);
+    CHECK((p[4] | (p[5] << 8)) == 40000);
+    CHECK((p[6] | (p[7] << 8)) == 65535);
+    CHECK(p[8] == 0x15);
+    CHECK(p[9] == (oc::kTitled | oc::kPaused));
+    CHECK((p[10] | (p[11] << 8)) == 0xBEEF);
+    aw::Message copy;
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud);
+    REQUIRE(copy.snapshot.hud->champion);
+    CHECK(*copy.snapshot.hud->champion == champion);
+    // Past the 16-bit health, an affix or a state nobody knows: refused.
+    auto big = champion;
+    big.max = 70000;
+    big.hp = 100;
+    auto affix = champion;
+    affix.affixes = 0x20;
+    auto state = champion;
+    state.state = 8;
+    for (const auto& bad : {big, affix, state}) {
+        auto wrong = m;
+        wrong.snapshot.hud->champion = bad;
+        CHECK_FALSE(aw::Encode(wrong, packet));
+    }
+    // A packet with such a byte is refused too.
+    REQUIRE(aw::Encode(m, packet));
+    auto stray = packet;
+    stray[aw::kChampionAt + 8] = 0x40;
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    stray = packet;
+    stray[aw::kChampionAt + 9] = 0x10;
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+}
+
+TEST_CASE("A champion's affixes as bits on the wire and back, in economy.json's order", "[online][online_champions]") {
+    namespace oc = rmre5::online_champion;
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& affixes = loaded.content->economy().champions.boss.affixes;
+    REQUIRE(affixes.size() == std::size(oc::kAffixes));
+    for (std::size_t i = 0; i < affixes.size(); ++i) {
+        INFO(affixes[i]);
+        CHECK(affixes[i] == oc::kAffixes[i]);
+        CHECK(oc::AffixMask({affixes[i]}) == (1u << i));
+    }
+    CHECK(oc::AffixMask({"swift", "vampiric"}) == 0x0A);
+    CHECK(oc::AffixMask({"vampiric", "swift", "swift"}) == 0x0A);
+    CHECK(oc::AffixMask({"nonsense"}) == 0);
+    CHECK(oc::AffixMask(affixes) == oc::kAllAffixes);
+    CHECK(oc::AffixNames(0x0A) == std::vector<std::string>{"swift", "vampiric"});
+    CHECK(oc::AffixNames(0).empty());
+}
+
+TEST_CASE("The guest's PC says the champion's title once, IS ENRAGED once, ARMOR BROKEN once, INVULNERABLE as each pause starts",
+          "[online][online_champions]") {
+    namespace oc = rmre5::online_champion;
+    oc::GuestWatch watch;
+    // A champion boss: its title once, on first sight.
+    auto said = watch.Observe(7, 0x01, oc::kTitled, 255);
+    CHECK(said.title);
+    CHECK_FALSE(said.enraged);
+    CHECK_FALSE(said.armorBroken);
+    CHECK_FALSE(said.paused);
+    CHECK(watch.enemy() == 7);
+    CHECK_FALSE(watch.Observe(7, 0x01, oc::kTitled, 200).title);
+    // Its pause: said as it starts, its end once, not while it lasts.
+    said = watch.Observe(7, 0x01, oc::kTitled | oc::kPaused, 200);
+    CHECK(said.paused);
+    CHECK_FALSE(said.moving);
+    said = watch.Observe(7, 0x01, oc::kTitled | oc::kPaused, 200);
+    CHECK_FALSE(said.paused);
+    said = watch.Observe(7, 0x01, oc::kTitled, 200);
+    CHECK(said.moving);
+    CHECK_FALSE(watch.Observe(7, 0x01, oc::kTitled, 200).moving);
+    // Its armor gone: said once.
+    CHECK(watch.Observe(7, 0x01, oc::kTitled, 0).armorBroken);
+    CHECK_FALSE(watch.Observe(7, 0x01, oc::kTitled, 0).armorBroken);
+    // Enraged: said once.
+    CHECK(watch.Observe(7, 0x01, oc::kTitled | oc::kEnraged, 0).enraged);
+    CHECK_FALSE(watch.Observe(7, 0x01, oc::kTitled | oc::kEnraged, 0).enraged);
+    // Another champion starts over.
+    said = watch.Observe(9, 0x00, oc::kTitled, 0);
+    CHECK(said.title);
+    CHECK(watch.enemy() == 9);
+    // Without the armored affix, or armor never seen above zero: no ARMOR BROKEN.
+    CHECK_FALSE(watch.Observe(9, 0x00, oc::kTitled, 0).armorBroken);
+    oc::GuestWatch fresh;
+    CHECK_FALSE(fresh.Observe(4, 0x01, oc::kTitled, 0).armorBroken);
+    // A plain champion (no title): no title said.
+    oc::GuestWatch plain;
+    CHECK_FALSE(plain.Observe(5, 0, 0, 0).title);
+    // Reset: the next sight is a first one.
+    watch.Reset();
+    CHECK(watch.Observe(9, 0x00, oc::kTitled, 0).title);
+    // The guest's copy keeps its last point while the host's bar shows it alive.
+    CHECK(oc::GuestKeepsLastPoint(true, 1));
+    CHECK_FALSE(oc::GuestKeepsLastPoint(true, 0));
+    CHECK_FALSE(oc::GuestKeepsLastPoint(false, 500));
+}
+
 // M11b B6 (2026-11-30): the host applies the elements, so the guest's tints take the enemies they hold from the heartbeat.
 TEST_CASE("The heartbeat carries the enemies the host's elements hold for the guest's tints", "[online][online_champions][combat_hud]") {
     auto m = ActiveArena();
@@ -314,6 +435,11 @@ TEST_CASE("The online boss probe: its boss is arena 4's champion on any map, at 
     REQUIRE(hud->champion);
     CHECK(hud->champion->kind == np::kBossChampionKind);
     CHECK(hud->champion->phases == 3);
+    // The probe's boss is a boss, no champion boss: no title, no affixes, no pauses (2026-12-21).
+    const auto probeView = host->controller()->ChampionBoss();
+    CHECK((!probeView || !probeView->boss));
+    CHECK(hud->champion->state == 0);
+    CHECK(hud->champion->affixes == 0);
     // Past two thirds and one third: four adds each time, Town Majini only (the map's other classes cannot be made here).
     CHECK(host->ObserveChampion(first[0].hp / 2, first[0].hp, now + 1.0) == 4);
     CHECK(host->ObserveChampion(first[0].hp / 4, first[0].hp, now + 2.0) == 4);

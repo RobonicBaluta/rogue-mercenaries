@@ -401,15 +401,30 @@ TEST_CASE("The guest's copy keeps its last point for the whole of a phased boss'
     CHECK(w.Observe("cEm82ActWait"));
     CHECK_FALSE(w.Observe("cEm82ActWait"));
     CHECK(w.ended() == 1);
-    // Phase adds: a boss among them stays out online.
-    CHECK_FALSE(ob::PhaseAddOnline("uEm41"));
+    // Phase adds: every one online since 2026-12-22, Uroboros Mkono among them as a boss's add that is a boss itself.
+    CHECK(ob::PhaseAddOnline("uEm41"));
     CHECK_FALSE(ob::PhaseAddOnline(""));
     CHECK(ob::PhaseAddOnline("uEm10"));
+    CHECK(ob::BossAdd("uEm41"));
+    CHECK_FALSE(ob::BossAdd("uEm40"));
+    CHECK_FALSE(ob::BossAdd("uEm20"));
+    CHECK_FALSE(ob::BossAdd(""));
+    // Counted dead on the host at its last point once its health has settled; the guest's copy goes at its last point.
+    CHECK_FALSE(ob::BossAddCountsDead(10000, 10000, 10.0));
+    CHECK_FALSE(ob::BossAddCountsDead(2, 10000, 10.0));
+    CHECK(ob::BossAddCountsDead(1, 10000, 10.0));
+    CHECK(ob::BossAddCountsDead(0, 10000, ob::kBossAddSettle));
+    CHECK_FALSE(ob::BossAddCountsDead(1, 10000, ob::kBossAddSettle - 0.1));  // its first updates
+    CHECK_FALSE(ob::BossAddCountsDead(1, 0, 10.0));                          // unread
+    CHECK(ob::BossAddCopyGoes(1, 10000));
+    CHECK(ob::BossAddCopyGoes(0, 10000));
+    CHECK_FALSE(ob::BossAddCopyGoes(2, 10000));
+    CHECK_FALSE(ob::BossAddCopyGoes(0, 0));
     CHECK(ob::ActionName("cEm80ActProduction#3") == "cEm80ActProduction");
     CHECK(ob::ActionName("cEm82ActStageChange") == "cEm82ActStageChange");
 }
 
-TEST_CASE("Wesker's finale online: his phases start on the host's session, his adds the director's but Uroboros Mkono",
+TEST_CASE("Wesker's finale online: his phases start on the host's session, his adds the director's, Uroboros Mkono among them",
           "[online][online_bosses]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
@@ -452,12 +467,19 @@ TEST_CASE("Wesker's finale online: his phases start on the host's session, his a
     const SpawnRequest wesker = BossRequest(*host, now);
     CHECK(wesker.unit_class == "uEm81");
     REQUIRE(host->Spawned(wesker.ticket));
-    // His phases: each brings its adds from the director, Uroboros Mkono never.
+    // His phases: each brings its adds from the director, Uroboros Mkono too (2026-12-22), at his home's health.
     std::set<std::string> adds;
     while (const auto phase = host->BossWouldDie(now)) {
         for (double until = now + phase->phase.down_seconds + 120.0; now < until; now += 1.0) {
             for (const auto& request : host->Tick(now, kPlayers)) {
                 CHECK(request.add);
+                CHECK_FALSE(request.boss);
+                if (request.unit_class == "uEm41") {
+                    CHECK(request.hp == 16000);  // his home's 10000, co-op's 1.6
+                } else {
+                    CHECK(request.hp == 0);
+                }
+                CHECK(ob::BossAdd(request.unit_class) == (request.hp > 0));
                 adds.insert(request.unit_class);
                 REQUIRE(host->Spawned(request.ticket));
                 KillEvent k;
@@ -469,8 +491,40 @@ TEST_CASE("Wesker's finale online: his phases start on the host's session, his a
         }
     }
     CHECK_FALSE(adds.empty());
-    CHECK(adds.count("uEm41") == 0);
+    CHECK(adds.count("uEm41") == 1);
     CHECK(host->BossPhasesLeft() == 0);
+}
+
+TEST_CASE("An add left standing after its champion's or boss's fall is taken away; Aheri's drops go to the nearer player",
+          "[online][online_bosses]") {
+    // The fall's adds get kAddsGoneWait from the first try; then one still there is counted and taken away.
+    CHECK_FALSE(ob::TakeStuckAdd(-1.0, 100.0));  // no fall yet
+    CHECK_FALSE(ob::TakeStuckAdd(10.0, 10.0));
+    CHECK_FALSE(ob::TakeStuckAdd(10.0, 10.0 + ob::kAddsGoneWait - 0.1));
+    CHECK(ob::TakeStuckAdd(10.0, 10.0 + ob::kAddsGoneWait));
+    CHECK(ob::TakeStuckAdd(0.0, 60.0));
+    // A slime's or a tentacle's rounds: this PC's player's when nearer, or within a metre of the partner; a partner down or not
+    // there takes nothing.
+    CHECK(ob::OwnDrop(500.0f, 900.0f));
+    CHECK_FALSE(ob::OwnDrop(900.0f, 500.0f));
+    CHECK(ob::OwnDrop(550.0f, 500.0f));                     // half a metre farther: both views give it
+    CHECK(ob::OwnDrop(500.0f + ob::kDropMargin, 500.0f));  // the margin itself
+    CHECK_FALSE(ob::OwnDrop(500.0f + ob::kDropMargin + 1.0f, 500.0f));
+    CHECK(ob::OwnDrop(5000.0f, std::nullopt));
+    // Two views at most a metre apart (each distance off by up to half a metre) never leave a drop to nobody, whoever is nearer.
+    for (const float d : {0.0f, 30.0f, 49.0f}) {
+        for (const float a : {200.0f, 600.0f}) {
+            for (const float gap : {-400.0f, -150.0f, -40.0f, 0.0f, 40.0f, 150.0f, 400.0f}) {
+                const float b = a + gap;                           // the host's view: its player at a, the guest at b
+                const bool hostGives = ob::OwnDrop(a, b);
+                const bool guestGives = ob::OwnDrop(b + d, a - d);  // the guest's view, off by d each way
+                INFO("a " << a << " gap " << gap << " d " << d);
+                CHECK((hostGives || guestGives));
+                if (gap <= -150.0f) CHECK_FALSE(hostGives);  // the guest clearly nearer: the guest's PC alone gives it
+                if (gap >= 150.0f) CHECK_FALSE(guestGives);  // the host clearly nearer: the host's PC alone
+            }
+        }
+    }
 }
 
 TEST_CASE("Uroboros Aheri online: her death refused, counted at her last point, her corpse as her fall", "[online][online_bosses]") {

@@ -897,14 +897,20 @@ public:
             if ((kind < classes.size() || kind == netprobe::kBossChampionKind) && kind <= UINT8_MAX) {
                 hud.champion = netprobe::ArenaChampion{static_cast<std::uint8_t>(kind),
                     static_cast<std::uint8_t>(std::clamp(run_->ChampionPhase(), 1, 8)), static_cast<std::uint8_t>(std::clamp(run_->ChampionPhases(), 1, 8)),
-                    static_cast<std::uint32_t>(championHealth_.first), static_cast<std::uint32_t>(championHealth_.second)};
+                    static_cast<std::uint32_t>(std::min(championHealth_.first, 0xFFFF)), static_cast<std::uint32_t>(std::min(championHealth_.second, 0xFFFF))};
+                // A champion boss (2026-12-21, the workshop's B): its affixes, its title and its pause for both players (its
+                // enrage, armor and network id are the adapter's: OnlineStageCombat's HostChampionBlock).
+                if (const auto view = run_->ChampionBoss(); view && view->boss) {
+                    hud.champion->affixes = online_champion::AffixMask(view->affixes);
+                    hud.champion->state = static_cast<std::uint8_t>(online_champion::kTitled | (run_->ChampionPaused(now) ? online_champion::kPaused : 0));
+                }
             }
         } else if (const auto* boss = Boss(); boss != nullptr && championHealth_.second > 0) {
             // The arena's own boss (2026-12-09, real bosses online): its kind, which both machines name from the stage.
             const int phases = std::clamp(static_cast<int>(boss->phases.size()) + 1, 1, 8);
             const int phase = std::clamp(phases - run_->BossPhasesLeft(), 1, phases);
             hud.champion = netprobe::ArenaChampion{netprobe::kRealBossKind, static_cast<std::uint8_t>(phase), static_cast<std::uint8_t>(phases),
-                static_cast<std::uint32_t>(championHealth_.first), static_cast<std::uint32_t>(championHealth_.second)};
+                static_cast<std::uint32_t>(std::min(championHealth_.first, 0xFFFF)), static_cast<std::uint32_t>(std::min(championHealth_.second, 0xFFFF))};
         }
         // Score climb: the team's score for both players' arena box (2026-11-29).
         if (snapshot.score_enabled) {
@@ -2044,14 +2050,16 @@ private:
     bool Allowed(const std::string& cls) const {
         return !allowedClasses_ || allowedClasses_->count(cls) || (bossChampion_ && cls == bossChampion_->unit_class) || BossClass(cls);
     }
-    // A boss's phase adds an online arena cannot play leave its director (2026-12-11, the two Weskers): a boss among them
-    // (online_bosses::PhaseAddOnline), or a class outside the allowlist (one neither PC's director makes online). The
-    // director drops an add wave's unavailable class (Director::Unavailable), so the phases call the rest.
+    // A boss's phase adds an online arena cannot play leave its director (2026-12-11, the two Weskers): one
+    // online_bosses::PhaseAddOnline refuses, or a class outside the allowlist (one neither PC's director makes online) that is
+    // no boss of the run's (Uroboros Mkono as Wesker's add since 2026-12-22: online_bosses::BossAdd). The director drops an
+    // add wave's unavailable class (Director::Unavailable), so the phases call the rest.
     void LeaveOutBossAdds(rm::RunController& run) const {
         if (!run.DirectorActive() || !run.director()->map().boss || run.Champion() != nullptr) return;
         for (const auto& phase : run.director()->map().boss->phases)
             for (const auto& add : phase.adds)
-                if (!online_bosses::PhaseAddOnline(add.unit_class) || (allowedClasses_ && !allowedClasses_->count(add.unit_class)))
+                if (!online_bosses::PhaseAddOnline(add.unit_class) ||
+                    (allowedClasses_ && !allowedClasses_->count(add.unit_class) && !BossClass(add.unit_class)))
                     run.DirectorClassUnavailable(add.unit_class);
     }
     int startAt_ = 0;       // SetStartAt: the arena the run opens at (0: its first)

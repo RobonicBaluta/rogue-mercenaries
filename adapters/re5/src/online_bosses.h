@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -46,8 +47,8 @@ inline constexpr std::array<Boss, 8> kBosses{{
      "her parts are the host's (her slime maker and her cores' health run only where game work +0x574 == +0x578, the slime "
      "announced as any enemy: 0x008BE6D0, 0x008BF0B0); her cores out after core_wait and each break's core_break_damage on "
      "the host as solo's (DriveAheri); her own death (0x008C0ED0: the story's flags, a fade, her removal) refused on both PCs, "
-     "her last point kept on both, counted dead at it and laid down as the game's corpse (cEm42ActDeadLock); her slimes' and "
-     "tentacles' rounds are solo's only (the supply crates carry rounds online)",
+     "her last point kept on both, counted dead at it and laid down as the game's corpse (cEm42ActDeadLock); her slimes', "
+     "tentacles' and breaks' rounds as solo's, each PC's for its own player (OwnDrop; 2026-12-22)",
      true},
     {309, "uEm84", "Jill", true,
      "her tuning on the host as solo's (DriveBossTuning: her tables, armour, kicks, sweeps, dodges and jumps down; her hit "
@@ -59,7 +60,7 @@ inline constexpr std::array<Boss, 8> kBosses{{
      "for the boss's unit on each); his drill's kill and his last fall as solo's (boss_holds.h)"},
     {506, "uEm81", "Wesker", true,
      "the finale after a beaten Uroboros Wesker (13th with both alternates); his two phases on the host as solo's, their adds "
-     "the online director's but Uroboros Mkono (PhaseAddOnline); counted dead at his last point (his own hits stop there) "
+     "the online director's, Uroboros Mkono among them since 2026-12-22 (BossAdd); counted dead at his last point (his own hits stop there) "
      "and his Shrink started as his fall"},
 }};
 
@@ -249,14 +250,34 @@ private:
 };
 
 // --- a boss's phases online (2026-12-11, the Online: Next Moves workshop: the two Weskers) ---------------------------------
-// The adds a boss's phases call that an online arena leaves out (HostSession leaves them out of its director): a boss among
-// them. Uroboros Mkono as Wesker's add is solo's rules for an add that is a boss itself (its refill lifted for the add, its
-// last point kept, its death's dive and removal: mod.cpp TameAddDeaths, QueueAddFall), none of which runs online; his
-// phases call the rest (Town Majini, Base Majini, the Big Man, Armoured Majini), which both PCs load with his stage.
-inline constexpr std::array<std::string_view, 1> kNoPhaseAdds{"uEm41"};
-inline bool PhaseAddOnline(std::string_view unit_class) {
-    return !unit_class.empty() && std::find(kNoPhaseAdds.begin(), kNoPhaseAdds.end(), unit_class) == kNoPhaseAdds.end();
-}
+// The adds a boss's phases call online: every one since 2026-12-22 (the Online: the same run as solo workshop's B: "Wesker's
+// finale brings Uroboros Mkono"); until then a boss among them stayed out. His phases call Town Majini, Base Majini, the Big
+// Man, Armoured Majini and Uroboros Mkono, which both PCs load with his stage (Mkono with his home's archives).
+inline bool PhaseAddOnline(std::string_view unit_class) { return !unit_class.empty(); }
+
+// A boss's add that is a boss itself (Uroboros Mkono in Wesker's arena; solo's mod.cpp QueueAddFall, TameAddDeaths): its
+// health its own (rm::FindBossAdd: 10000), its full-health refill lifted and its last point kept on both PCs (hooks_combat
+// SetBossAddUnits), so the game never begins its death, the Uroboros' story scene that takes the camera. The host counts it
+// dead at its last point once its health has settled (its first updates still write the class's own), and each PC sends its
+// own unit into the floor and takes it away (the guest's copy at its last point, as the host's goes).
+inline bool BossAdd(std::string_view unit_class) { return unit_class == "uEm41"; }
+inline constexpr double kBossAddSettle = 3.0;
+inline bool BossAddCountsDead(int hp, int max, double sinceSpawn) { return max > 0 && hp <= 1 && sinceSpawn >= kBossAddSettle; }
+inline bool BossAddCopyGoes(int hp, int max) { return max > 0 && hp <= 1; }
+
+// An add left standing after its champion or its boss fell (2026-12-22, the workshop's B: "the rescue for a stuck last
+// champion add"): the fall's adds go first (each given its last health every 2 s), then the fall counts; one still in the
+// arena kAddsGoneWait after the first try (its damage refused, stuck in a grab, unreadable) is counted and taken away, so
+// the arena can end.
+inline constexpr double kAddsGoneWait = 8.0;
+inline bool TakeStuckAdd(double firstFellAt, double now) { return firstFellAt >= 0.0 && now - firstFellAt >= kAddsGoneWait; }
+
+// Uroboros Aheri's rounds online (2026-12-22, the workshop's B: "Aheri drops ammo"): each PC watches her slimes, tentacles and
+// core breaks itself and gives its own player solo's share. A slime's or a tentacle's is the nearer player's as solo's; each
+// PC asks whether its own player is that one, with kDropMargin to spare so that two views a little apart give it to both
+// players rather than to neither. A partner who is down, or not there, takes nothing.
+inline constexpr float kDropMargin = 100.0f;  // 1 m
+inline bool OwnDrop(float own, std::optional<float> partner) { return !partner || own <= *partner + kDropMargin; }
 
 // The name of an action spec ("name" or "name#n").
 inline std::string_view ActionName(std::string_view spec) { return spec.substr(0, spec.find('#')); }

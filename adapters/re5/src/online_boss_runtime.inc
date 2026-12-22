@@ -411,7 +411,8 @@ std::uintptr_t OnlineGunfireBoss() {
 
 // The arena's boss, alone or online: the rules of the players' skills that leave a boss out (no reaction, no hold, not thrown)
 // ask this. Online g->boss.unit is 0 (2026-12-21: a perfect dodge held an online boss, a Cryo gun froze one).
-bool IsArenaBoss(std::uintptr_t unit) { return unit != 0 && (unit == g->boss.unit || unit == OnlineGunfireBoss()); }
+// An online champion too (2026-12-21, the workshop's B): solo's champion is its run's boss (g->boss.unit).
+bool IsArenaBoss(std::uintptr_t unit) { return unit != 0 && (unit == g->boss.unit || unit == OnlineGunfireBoss() || unit == OnlineChampionUnit()); }
 // This player's moves' boss: solo's, else the host's own or the guest's copy of it (a bullet's joints: TwinShotHit); its most
 // health as the host's bar says it on the guest's PC, whose copy's own number is the game's.
 std::uintptr_t SkillsBoss() { return SpecialsOnline() ? OnlineGunfireBoss() : g->boss.unit; }
@@ -452,5 +453,12 @@ std::uintptr_t OnlineKeepsLastHealth() {
         const auto& w = g_onlineBossWatch;
         keep = w.generation == g->matchGeneration ? w.keep : 0;
     }
-    return keep ? keep : OnlineLastPointBoss();
+    if (keep) return keep;
+    if (const std::uintptr_t last = OnlineLastPointBoss()) return last;
+    // The guest's copy of the host's champion while the host's bar shows it alive (online_champion::GuestKeepsLastPoint).
+    if (!g->onlineWave.isHost) {
+        const auto hud = OnlineCombatHud();
+        if (hud && hud->champion && online_champion::GuestKeepsLastPoint(true, hud->champion->hp)) return GuestChampionCopy();
+    }
+    return 0;
 }

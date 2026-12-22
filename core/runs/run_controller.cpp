@@ -2889,22 +2889,9 @@ Status RunController::BeginArena(double now) {
                         champion_adds_.clear();
                     }
                     champion_adds_count_ = ChampionScales() ? cc.AddsAt(threat.level) : 0;
-                    // The route champion as a champion boss (q.cboss "route"): its title, affixes, enrage and pauses.
-                    ChampionBossView view;
-                    view.name = championMod != nullptr ? championMod->name : champion->name;
-                    view.mod = championMod;
-                    if (ChampionBossNow() && stopMods.fight != "champion" && !boss_champion_) {
-                        view.boss = true;
-                        view.title = championMod != nullptr && !championMod->title.empty() ? championMod->title : champion->title;
-                        view.affixes = ChampionBossAffixes(cc, run_.seed, run_.arena_index, asc.champion_affixes);
-                        view.enrage_at = cc.boss.enrage_at;
-                        view.enrage_speed = cc.boss.enrage_speed;
-                    }
-                    if (championMod != nullptr) {
-                        for (const std::string& a : championMod->affixes) {
-                            if (std::find(view.affixes.begin(), view.affixes.end(), a) == view.affixes.end()) view.affixes.push_back(a);
-                        }
-                    }
+                    // The champion as a champion boss (q.cboss "route"): its title, affixes, enrage and pauses; offline a route
+                    // champion's, online every champion fight's but a stop's (ChampionViewBoss).
+                    ChampionBossView view = ChampionViewFor(*champion, championMod, ChampionViewBoss(stopMods.fight == "champion"));
                     boss.name = view.name;
                     champion_view_ = std::move(view);
                     arena.boss = std::move(boss);
@@ -4641,6 +4628,10 @@ Status RunController::BossToChampion(std::string_view champion_class, std::vecto
     champion_ = &*found;
     champion_adds_used_ = 0;
     champion_adds_.clear();
+    // Its title, affixes, enrage and pauses as any online champion fight's (2026-12-21, the Online: the next steps workshop's
+    // B: "champion titles, affixes and enrage").
+    champion_view_ = ChampionViewFor(*found, nullptr, ChampionViewBoss(false));
+    champion_pause_until_ = -1.0;
     for (MapEnemy& e : adds) {
         if (!e.special && e.weight > 0.0 && e.unit_class != found->unit_class) champion_adds_.push_back(std::move(e));
     }
@@ -4665,12 +4656,8 @@ Status RunController::BossToChampion(std::string_view champion_class, std::vecto
     return Status::Success();
 }
 
-void RunController::MarkChampions(std::size_t from_layer) {
-    if (!champions_) return;
-    const EconomyConfig& eco = content_->economy();
-    const EconomyConfig::Ladder& ladder = eco.ladder;
-    // The arenas (1-based) where a boss would be: the ladder's boss arenas up to the run's length, or endless every
-    // boss_every.
+std::vector<int> RunController::BossPlaceArenas() const {
+    const EconomyConfig::Ladder& ladder = content_->economy().ladder;
     std::vector<int> arenas;
     if (EndlessRun()) {
         const int every = std::max(1, ladder.endless.boss_every);
@@ -4678,6 +4665,20 @@ void RunController::MarkChampions(std::size_t from_layer) {
     } else if (const auto* length = ladder.enabled ? ladder.Find(run_.length_id) : nullptr) {
         for (const auto* tier : ladder.BossTiers(length->id)) arenas.push_back(tier->arenas);
     }
+    return arenas;
+}
+
+bool RunController::BossPlace(int arena) const {
+    if (!champions_) return false;
+    const std::vector<int> arenas = BossPlaceArenas();
+    return std::find(arenas.begin(), arenas.end(), arena) != arenas.end();
+}
+
+void RunController::MarkChampions(std::size_t from_layer) {
+    if (!champions_) return;
+    // The arenas (1-based) where a boss would be: the ladder's boss arenas up to the run's length, or endless every
+    // boss_every.
+    const std::vector<int> arenas = BossPlaceArenas();
     auto& layers = run_.run_map.layers;
     for (const int arena : arenas) {
         const auto layer = static_cast<std::size_t>(arena - 1);
@@ -4712,22 +4713,30 @@ const EconomyConfig::Champions::Class* RunController::ChampionFor(const MapDef& 
 
 void RunController::MarkRouteChampions(std::uint64_t seed) {
     const EconomyConfig::Champions& c = content_->economy().champions;
-    // Not with champions (online: where a boss would be and none is fought, MarkChampions; offline's route champions stay off).
-    if (!bosses_ || champions_ || c.route_chance <= 0.0 || run_.style) return;  // a style run fights no champions
+    // Offline with bosses; online too where its real bosses are on (2026-12-21, the Online: the next steps workshop's B: "the
+    // 8 bosses ... champion titles, affixes and enrage", from the user's "whatever is left from the solo so it is more like
+    // it"), the layers where a boss would be left to MarkChampions. Never with the boss probe (every champion its boss).
+    if (!bosses_ || boss_champion_ || c.route_chance <= 0.0 || run_.style) return;  // a style run fights no champions
     Rng rng = Rng::Derive(seed, streams::kChampionRoute);
     auto& layers = run_.run_map.layers;
+    const std::vector<int> places = champions_ ? BossPlaceArenas() : std::vector<int>{};
     bool last = false;  // the layer before held one
     for (std::size_t d = 0; d < layers.size(); ++d) {
         const int arena = static_cast<int>(d) + 1;
         std::vector<std::size_t> eligible;
         std::optional<std::size_t> home;  // the first node whose map is a champion's home: him, there, and more often
-        bool bossLayer = false;
+        // A boss's place (online): MarkChampions' marks kept, none of its own; as a boss layer for the next.
+        bool bossLayer = std::find(places.begin(), places.end(), arena) != places.end();
+        const bool place = bossLayer;
         for (std::size_t n = 0; n < layers[d].size(); ++n) {
-            layers[d][n].champion = false;
+            if (!place) layers[d][n].champion = false;
             const MapDef* m = content_->FindMapByStage(layers[d][n].map_key);
             if (m != nullptr && m->boss) bossLayer = true;
-            if (m != nullptr && !m->boss && c.For(*m, online_run_) != nullptr) eligible.push_back(n);
-            if (!home && m != nullptr && !m->boss && c.Home(*m, online_run_) != nullptr) home = eligible.size() - 1;
+            // Online: a heavyweight its run may field (OnlineAllows; offline every one).
+            const auto* champion = m != nullptr && !m->boss ? c.For(*m, online_run_) : nullptr;
+            if (champion == nullptr || !OnlineAllows(champion->unit_class)) continue;
+            eligible.push_back(n);
+            if (!home && c.Home(*m, online_run_) != nullptr) home = eligible.size() - 1;
         }
         // Two draws a layer whatever it holds: a layer's marks never depend on another's draws.
         const bool hit = rng.Chance(c.RouteChance(home.has_value()));
@@ -4739,13 +4748,16 @@ void RunController::MarkRouteChampions(std::uint64_t seed) {
     }
 }
 
-bool RunController::RouteChampionNow() const {
-    if (!bosses_ || champions_ || content_->economy().champions.route_chance <= 0.0 || run_.style) return false;
+bool RunController::RouteChampionAt(int layer, int node) const {
+    if (!bosses_ || boss_champion_ || content_->economy().champions.route_chance <= 0.0 || run_.style || layer < 0 || node < 0) return false;
     const auto& layers = run_.run_map.layers;
-    const auto layer = static_cast<std::size_t>(run_.map_layer);
-    const auto node = static_cast<std::size_t>(run_.map_node);
-    return run_.active && layer < layers.size() && node < layers[layer].size() && layers[layer][node].champion;
+    const auto l = static_cast<std::size_t>(layer);
+    const auto n = static_cast<std::size_t>(node);
+    // Online the champion where a boss would be is no route champion (MarkChampions).
+    return l < layers.size() && n < layers[l].size() && layers[l][n].champion && !BossPlace(layer + 1);
 }
+
+bool RunController::RouteChampionNow() const { return run_.active && RouteChampionAt(run_.map_layer, run_.map_node); }
 
 double RunController::RewardMult(const RouteDef* route) const {
     const double base = route != nullptr ? route->reward_mult : 1.0;
@@ -4756,7 +4768,40 @@ double RunController::RewardMult(const RouteDef* route) const {
     return RouteChampionNow() ? base * c.route_reward_mult * (c.pay_with_health ? c.Growth(run_.arena_index) : 1.0) : base;
 }
 
-bool RunController::ChampionScales() const { return !online_run_ && !champions_ && !boss_champion_; }
+bool RunController::ChampionScales() const {
+    if (boss_champion_) return false;
+    // Online (2026-12-21, the workshop's B): a route champion as solo's; where a boss would be, and a boss's fallback, the numbers
+    // they had.
+    return online_run_ || champions_ ? RouteChampionNow() : true;
+}
+
+bool RunController::ChampionViewBoss(bool stop_champion) const {
+    if (!content_->economy().champions.boss.enabled || boss_champion_ || stop_champion) return false;
+    // Offline a route champion's; online every champion fight's (2026-12-21, the Online: the next steps workshop's B: the solo
+    // row "Titles, affixes, enrage; the boss bar names them" for online's "Plain").
+    return online_run_ || RouteChampionNow();
+}
+
+RunController::ChampionBossView RunController::ChampionViewFor(const EconomyConfig::Champions::Class& champion,
+                                                               const EconomyConfig::EnemyMod* mod, bool boss) const {
+    const EconomyConfig::Champions& cc = content_->economy().champions;
+    ChampionBossView view;
+    view.name = mod != nullptr ? mod->name : champion.name;
+    view.mod = mod;
+    if (boss) {
+        view.boss = true;
+        view.title = mod != nullptr && !mod->title.empty() ? mod->title : champion.title;
+        view.affixes = ChampionBossAffixes(cc, run_.seed, run_.arena_index, Ascension().champion_affixes);
+        view.enrage_at = cc.boss.enrage_at;
+        view.enrage_speed = cc.boss.enrage_speed;
+    }
+    if (mod != nullptr) {
+        for (const std::string& a : mod->affixes) {
+            if (std::find(view.affixes.begin(), view.affixes.end(), a) == view.affixes.end()) view.affixes.push_back(a);
+        }
+    }
+    return view;
+}
 
 double RunController::ChampionHpMult() const {
     // The New Enemies workshop (q.balance "scale"): x1.0 at arena 2, about x1.5 by arena 10, endless too.
@@ -6233,8 +6278,8 @@ std::optional<RunController::ChampionBossView> RunController::ChampionBoss() con
 }
 
 bool RunController::ChampionBossNow() const {
-    // Offline only (online leaves the New Enemies workshop out: its champions keep their old fight).
-    return !online_run_ && RouteChampionNow() && content_->economy().champions.boss.enabled;
+    // A route champion, online too since 2026-12-21 (the workshop's B): its epic floor and the boss's named-gun chance.
+    return RouteChampionNow() && content_->economy().champions.boss.enabled;
 }
 
 NewEnemyContext RunController::NewEnemiesContext() const {

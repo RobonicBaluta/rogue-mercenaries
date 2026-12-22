@@ -34,13 +34,13 @@ std::vector<std::string> MoreEnemies(const Content& content) {
 }
 
 std::unique_ptr<HostSession> OnlineRun(const std::shared_ptr<const Content>& content, std::string_view length, Profile profile = {},
-                                       std::vector<int> bosses = ob::SupportedStages()) {
+                                       std::vector<int> bosses = ob::SupportedStages(), std::uint64_t seed = 108) {
     auto host = std::make_unique<HostSession>(content, std::move(profile), Capabilities::All());
     REQUIRE(host->SetArenaPool(rmre5::online_maps::ArenaPool(*content)).ok());
     REQUIRE(host->AllowOnlyClasses(MoreEnemies(*content)).ok());
     REQUIRE(host->SetChampions(true).ok());
     REQUIRE(host->SetBosses(std::move(bosses)).ok());
-    REQUIRE(host->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1.0, length).ok());
+    REQUIRE(host->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, seed, 0, 1.0, length).ok());
     return host;
 }
 
@@ -84,6 +84,26 @@ void PlayArena(HostSession& host, double& now, int want = -1) {
         REQUIRE(it != choices.end());
         choice = static_cast<std::size_t>(it - choices.begin());
     }
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(host, seat, CommandKind::VoteRoute, choice);
+    REQUIRE(host.ResolvedRouteVote());
+    now += 10.0;
+    REQUIRE(host.BeginNextArena(host.controller()->PlannedMapKey(), now).ok());
+}
+
+// The arena played out as PlayArena, the vote to one of `nodes` of the next layer (one must be offered).
+void PlayArenaToward(HostSession& host, double& now, const std::set<int>& nodes) {
+    KillAll(host, now);
+    REQUIRE(host.FinishArena(now).ok());
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(host, seat, CommandKind::ResultsReady);
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(host, seat, CommandKind::ChooseReward);
+    for (int seat = 0; seat < 2; ++seat) {
+        if (const auto grants = host.PendingGrantsForSeat(seat)) REQUIRE(host.AcknowledgeGrants(seat, grants->revision));
+    }
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(host, seat, CommandKind::LeaveShop);
+    const auto& choices = host.controller()->RouteChoices();
+    const auto it = std::find_if(choices.begin(), choices.end(), [&](const auto& c) { return c.node >= 0 && nodes.count(c.node); });
+    REQUIRE(it != choices.end());
+    const auto choice = static_cast<std::size_t>(it - choices.begin());
     for (int seat = 0; seat < 2; ++seat) SeatCommand(host, seat, CommandKind::VoteRoute, choice);
     REQUIRE(host.ResolvedRouteVote());
     now += 10.0;
@@ -171,22 +191,281 @@ TEST_CASE("An online marathon plans the bosses at 4, 8 and 12 and Wesker's final
             CHECK_FALSE(node.champion);
         }
     }
-    // No other layer holds a boss or a champion.
+    // No other layer holds a boss; a route champion at most, as solo's (2026-12-21, the Online: the next steps workshop's B):
+    // a fork from route_from_arena on, never right after another.
+    const auto& champions = loaded.content->economy().champions;
+    bool last = false;
     for (std::size_t i = 0; i < layers.size(); ++i) {
-        if (i == 3 || i == 7 || i == 11 || i == 12) continue;
+        if (i == 3 || i == 7 || i == 11 || i == 12) {
+            last = false;
+            continue;
+        }
+        int here = 0;
         for (const auto& node : layers[i]) {
             CHECK_FALSE(loaded.content->FindMapByStage(node.map_key)->boss);
-            CHECK_FALSE(node.champion);
+            here += node.champion ? 1 : 0;
+        }
+        CHECK(here <= 1);
+        if (here == 1) {
+            CHECK_FALSE(last);
+            CHECK(static_cast<int>(i) + 1 >= champions.route_from_arena);
+            CHECK(layers[i].size() > 1);
+        }
+        last = here == 1;
+    }
+    // Without online bosses (the public packages): no boss arena at all, champion fights at 4, 8 and 12, no route champion.
+    auto none = OnlineRun(loaded.content, "marathon", profile, {});
+    const auto& plain = none->controller()->state().run_map.layers;
+    for (std::size_t i = 0; i < plain.size(); ++i) {
+        const bool place = i == 3 || i == 7 || i == 11;
+        for (const auto& node : plain[i]) {
+            CHECK_FALSE(loaded.content->FindMapByStage(node.map_key)->boss);
+            CHECK(node.champion == place);
         }
     }
-    // Without online bosses (the public packages): no boss arena at all, champion fights at 4, 8 and 12.
-    auto none = OnlineRun(loaded.content, "marathon", profile, {});
-    for (const std::size_t i : {std::size_t{3}, std::size_t{7}, std::size_t{11}}) {
-        for (const auto& node : none->controller()->state().run_map.layers[i]) {
-            CHECK_FALSE(loaded.content->FindMapByStage(node.map_key)->boss);
+}
+
+// Solo's route champions online where its real bosses are on (2026-12-21, the Online: the next steps workshop's B, from the
+// user's "whatever is left from the solo so it is more like it"): some forks offer one, never two layers in a row, never
+// where a boss stands, and only a heavyweight the run may field.
+TEST_CASE("Online with its bosses: route champions as solo's, never where a boss stands, only heavyweights it may field",
+          "[online][online_bosses][online_champions]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& content = *loaded.content;
+    const auto& champions = content.economy().champions;
+    REQUIRE(champions.route_chance > 0.0);
+    const std::vector<std::string> allowed = MoreEnemies(content);
+    Profile profile;
+    for (const char* key : {"short:easy", "short:hard"}) profile.stats.bosses_beaten.insert(key);
+    int marked = 0, forks = 0;
+    for (std::uint64_t seed = 1; seed <= 40; ++seed) {
+        INFO("seed " << seed);
+        auto host = OnlineRun(loaded.content, "long", profile, ob::SupportedStages(), seed);
+        const auto& layers = host->controller()->state().run_map.layers;
+        REQUIRE(layers.size() == 8);
+        bool last = false;
+        for (std::size_t i = 0; i < layers.size(); ++i) {
+            int here = 0;
+            bool bossLayer = false;
+            for (const auto& node : layers[i]) {
+                const MapDef* map = content.FindMapByStage(node.map_key);
+                REQUIRE(map != nullptr);
+                bossLayer = bossLayer || map->boss.has_value();
+                if (!node.champion) continue;
+                ++here;
+                const auto* champion = champions.For(*map, true);
+                REQUIRE(champion != nullptr);
+                CHECK(champion->online);
+                CHECK(std::find(allowed.begin(), allowed.end(), champion->unit_class) != allowed.end());
+            }
+            CHECK(here <= 1);
+            if (here == 1) {
+                CHECK_FALSE(bossLayer);
+                CHECK_FALSE(last);
+                CHECK(i != 3);
+                CHECK(i != 7);
+                CHECK(static_cast<int>(i) + 1 >= champions.route_from_arena);
+                CHECK(layers[i].size() > 1);
+            }
+            last = here == 1;
+            marked += here;
+            forks += layers[i].size() > 1 && !bossLayer ? 1 : 0;
+        }
+    }
+    CHECK(marked > 0);
+    CHECK(marked * 2 < forks);  // some forks, not most
+    // With only the Short's bosses on, the Long's arena 8 (no boss of its own online) stays its champion fight: its marks are
+    // MarkChampions', never cleared by the route champions' draws.
+    for (std::uint64_t seed = 1; seed <= 5; ++seed) {
+        auto host = OnlineRun(loaded.content, "long", profile, {103, 304, 108}, seed);
+        for (const auto& node : host->controller()->state().run_map.layers[7]) {
+            INFO("seed " << seed << " stage " << node.map_key);
+            CHECK_FALSE(content.FindMapByStage(node.map_key)->boss);
             CHECK(node.champion);
         }
     }
+}
+
+// With bosses on but none of the Short's, arena 4 is the champion fight where a boss would be: the numbers it had (the class's
+// health times hp_mult and co-op's), its offer's plain pay, no route champion's.
+TEST_CASE("An online champion fight where a boss would be keeps its numbers with bosses on, no route champion's",
+          "[online][online_bosses][online_champions]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& content = *loaded.content;
+    auto host = OnlineRun(loaded.content, "short", {}, {308, 511, 309});
+    double now = 2.0;
+    for (int arena = 1; arena < 3; ++arena) PlayArena(*host, now);
+    // Arena 3's vote: arena 4's offers name the champion at its route's own pay.
+    KillAll(*host, now);
+    REQUIRE(host->FinishArena(now).ok());
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::ResultsReady);
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::ChooseReward);
+    for (int seat = 0; seat < 2; ++seat) {
+        if (const auto grants = host->PendingGrantsForSeat(seat)) REQUIRE(host->AcknowledgeGrants(seat, grants->revision));
+    }
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::LeaveShop);
+    const auto choices = host->controller()->RouteChoices();
+    const auto offers = host->controller()->Snapshot(now).route_offers;
+    REQUIRE(offers.size() == choices.size());
+    REQUIRE_FALSE(choices.empty());
+    for (std::size_t i = 0; i < choices.size(); ++i) {
+        const RouteDef* route = content.FindRoute(choices[i].route_id);
+        REQUIRE(route != nullptr);
+        char pays[32];
+        std::snprintf(pays, sizeof(pays), "rewards x%.2f", route->reward_mult);
+        INFO(offers[i].detail);
+        CHECK(offers[i].detail.rfind("Champion fight", 0) == 0);
+        CHECK(offers[i].detail.find(pays) != std::string::npos);
+    }
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::VoteRoute, 0);
+    REQUIRE(host->ResolvedRouteVote());
+    now += 10.0;
+    REQUIRE(host->BeginNextArena(host->controller()->PlannedMapKey(), now).ok());
+    REQUIRE(host->controller()->state().arena_index == 4);
+    const auto* champion = host->Champion();
+    REQUIRE(champion != nullptr);
+    CHECK(host->Boss() == nullptr);
+    CHECK_FALSE(host->controller()->ChampionBossNow());  // no route champion: no epic floor of its own
+    // Still a champion boss to look at (its title, every online champion fight's), at the health it had.
+    const auto view = host->controller()->ChampionBoss();
+    REQUIRE(view);
+    CHECK(view->boss);
+    const SpawnRequest big = BossRequest(*host, now);
+    CHECK(big.unit_class == champion->unit_class);
+    CHECK(big.hp == static_cast<int>(std::lround(std::lround(champion->hp * content.economy().champions.hp_mult) * 1.6)));
+}
+
+// The route champion online: its offer's rewards x1.5, a champion boss as solo's (its title, the arena's affixes, its pauses)
+// on both players' boss bar, its health grown with the run, and its arena no boss's.
+TEST_CASE("An online route champion: its offer pays more, its title, affixes and pauses on both players' bar",
+          "[online][online_bosses][online_champions]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& content = *loaded.content;
+    const auto& champions = content.economy().champions;
+    REQUIRE(!champions.boss.affix_arenas.empty());
+    const int affixFrom = champions.boss.affix_arenas[0];
+    Profile profile;
+    for (const char* key : {"short:easy", "short:hard"}) profile.stats.bosses_beaten.insert(key);
+    // A Long whose layer at the first affix arena or the next holds a route champion that a way of no "?" stop leads to: the
+    // nodes of each layer on such a way (reach).
+    std::unique_ptr<HostSession> host;
+    std::size_t layer = 0;
+    int node = -1;
+    std::vector<std::set<int>> reach;
+    for (std::uint64_t seed = 1; seed <= 300 && node < 0; ++seed) {
+        host = OnlineRun(loaded.content, "long", profile, ob::SupportedStages(), seed);
+        const auto& layers = host->controller()->state().run_map.layers;
+        for (const std::size_t l : {static_cast<std::size_t>(affixFrom - 1), static_cast<std::size_t>(affixFrom)}) {
+            if (l >= layers.size() || l == 7) continue;
+            for (std::size_t n = 0; n < layers[l].size() && node < 0; ++n) {
+                if (!layers[l][n].champion) continue;
+                std::vector<std::set<int>> ways(l + 1);
+                ways[l].insert(static_cast<int>(n));
+                for (std::size_t j = l; j-- > 0;) {
+                    for (std::size_t m = 0; m < layers[j].size(); ++m) {
+                        if (layers[j][m].stop || !layers[j][m].bingo.empty()) continue;
+                        for (const int next : layers[j][m].next)
+                            if (ways[j + 1].count(next)) ways[j].insert(static_cast<int>(m));
+                    }
+                }
+                if (ways[0].empty()) continue;
+                layer = l;
+                node = static_cast<int>(n);
+                reach = std::move(ways);
+            }
+            if (node >= 0) break;
+        }
+    }
+    REQUIRE(node >= 0);
+    double now = 2.0;
+    for (std::size_t arena = 1; arena < layer; ++arena) PlayArenaToward(*host, now, reach[arena]);
+    // The vote before it: its offer names it and pays route_reward_mult times its route's.
+    KillAll(*host, now);
+    REQUIRE(host->FinishArena(now).ok());
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::ResultsReady);
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::ChooseReward);
+    for (int seat = 0; seat < 2; ++seat) {
+        if (const auto grants = host->PendingGrantsForSeat(seat)) REQUIRE(host->AcknowledgeGrants(seat, grants->revision));
+    }
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::LeaveShop);
+    const auto choices = host->controller()->RouteChoices();
+    const auto offers = host->controller()->Snapshot(now).route_offers;
+    REQUIRE(offers.size() == choices.size());
+    std::size_t pick = choices.size();
+    for (std::size_t i = 0; i < choices.size(); ++i) {
+        if (choices[i].node == node) pick = i;
+    }
+    REQUIRE(pick < choices.size());
+    const RouteDef* route = content.FindRoute(choices[pick].route_id);
+    REQUIRE(route != nullptr);
+    char pays[32];
+    std::snprintf(pays, sizeof(pays), "rewards x%.2f", route->reward_mult * champions.route_reward_mult);
+    INFO(offers[pick].detail);
+    CHECK(offers[pick].detail.rfind("Champion fight", 0) == 0);
+    CHECK(offers[pick].detail.find(pays) != std::string::npos);
+    for (int seat = 0; seat < 2; ++seat) SeatCommand(*host, seat, CommandKind::VoteRoute, pick);
+    REQUIRE(host->ResolvedRouteVote());
+    now += 10.0;
+    REQUIRE(host->BeginNextArena(host->controller()->PlannedMapKey(), now).ok());
+    REQUIRE(host->controller()->state().arena_index == static_cast<int>(layer) + 1);
+    // Its arena: the champion, no boss, a champion boss as solo's.
+    const auto* champion = host->Champion();
+    REQUIRE(champion != nullptr);
+    CHECK(host->Boss() == nullptr);
+    CHECK(host->controller()->ChampionBossNow());
+    const auto view = host->controller()->ChampionBoss();
+    REQUIRE(view);
+    CHECK(view->boss);
+    CHECK_FALSE(view->title.empty());
+    CHECK(view->affixes.size() >= 1);  // one from affix_arenas[0]
+    CHECK(view->enrage_at == champions.boss.enrage_at);
+    const SpawnRequest big = BossRequest(*host, now);
+    CHECK(big.boss);
+    CHECK(big.unit_class == champion->unit_class);
+    // Its health grown with the run as solo's (ChampionScales): the class's own hp_mult times Growth at this arena, co-op's 1.6.
+    const int arena = host->controller()->state().arena_index;
+    CHECK(big.hp == static_cast<int>(std::lround(std::lround(champion->hp * champions.HpMultOf(*champion) * champions.Growth(arena)) * 1.6)));
+    CHECK(big.hp <= 32767);
+    REQUIRE(host->Spawned(big.ticket));
+    host->ObserveChampion(big.hp, big.hp, now);
+    auto hud = host->CombatHud(now);
+    REQUIRE(hud->champion);
+    CHECK(hud->champion->affixes == rmre5::online_champion::AffixMask(view->affixes));
+    CHECK(hud->champion->affixes != 0);
+    CHECK(hud->champion->state == rmre5::online_champion::kTitled);
+    // Past its first chunk it can't be hurt and stands still for pause_seconds: both bars say so.
+    host->ObserveChampion(big.hp / 2, big.hp, now + 1.0);
+    CHECK(host->controller()->ChampionPaused(now + 1.5));
+    hud = host->CombatHud(now + 1.5);
+    REQUIRE(hud->champion);
+    CHECK(hud->champion->state == (rmre5::online_champion::kTitled | rmre5::online_champion::kPaused));
+    hud = host->CombatHud(now + 1.0 + champions.boss.pause_seconds + 0.5);
+    CHECK(hud->champion->state == rmre5::online_champion::kTitled);
+    // The heartbeat carries it whole.
+    namespace aw = np::arena_wire;
+    aw::Message m;
+    m.slot = 0;
+    m.senderIsHost = true;
+    m.resourcesReady = true;
+    m.senderChallenge = 21;
+    m.recipientChallenge = 42;
+    m.snapshot.phase = np::ArenaPhase::Active;
+    m.snapshot.sequence = 1;
+    m.snapshot.epoch = 99;
+    m.snapshot.target = 1;
+    m.snapshot.remaining = 1;
+    m.snapshot.hud = *hud;
+    m.snapshot.hud->champion->enemy = 0x1234;
+    aw::Packet packet{};
+    REQUIRE(aw::Encode(m, packet));
+    aw::Message copy;
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud);
+    REQUIRE(copy.snapshot.hud->champion);
+    CHECK(*copy.snapshot.hud->champion == *m.snapshot.hud->champion);
 }
 
 TEST_CASE("An online short run fights the real Uroboros at arena 4, its bar on both machines, and banks it beaten",
@@ -330,6 +609,15 @@ TEST_CASE("A boss the guest's PC does not see becomes its arena's champion fight
     const auto hud = host->CombatHud(now);
     REQUIRE(hud->champion);
     CHECK(&loaded.content->economy().champions.classes[hud->champion->kind] == champion);
+    // A champion boss as every online champion fight (2026-12-21, the workshop's B): its title over its name, both bars.
+    const auto view = host->controller()->ChampionBoss();
+    REQUIRE(view);
+    CHECK(view->boss);
+    CHECK(view->name == champion->name);
+    CHECK(view->title == champion->title);
+    CHECK_FALSE(view->title.empty());
+    CHECK(hud->champion->state == rmre5::online_champion::kTitled);
+    CHECK(hud->champion->affixes == rmre5::online_champion::AffixMask(view->affixes));
     CHECK(host->ObserveChampion(big.hp / 2, big.hp, now + 1.0) == 4);
     std::vector<SpawnRequest> adds;
     for (double t = now + 2.0; t < now + 40.0 && adds.size() < 4; t += 1.0) {

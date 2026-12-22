@@ -458,8 +458,8 @@ RunSnapshot RunController::Snapshot(double now) const {
                 // The online boss probe (RunControllerOptions::boss_champion): a boss where the run's bosses would be.
                 std::snprintf(buf, sizeof(buf), "Boss fight, %s, rewards x%.2f", champion.c_str(), r->reward_mult);
             } else if (!champion.empty()) {
-                // Offline a route champion's rewards are route_reward_mult times (online they stand where a boss would).
-                const double mult = r->reward_mult * (bosses_ && !champions_ ? c.economy().champions.route_reward_mult : 1.0);
+                // A route champion's rewards are route_reward_mult times (online's where a boss would be, not).
+                const double mult = r->reward_mult * (RouteChampionAt(run_.map_layer + 1, rc.node) ? c.economy().champions.route_reward_mult : 1.0);
                 std::snprintf(buf, sizeof(buf), "Champion fight, the %s, rewards x%.2f", champion.c_str(), mult);
             } else if (cultNode) {
                 const auto& cult = c.economy().project_bingo.cult;

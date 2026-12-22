@@ -1203,6 +1203,13 @@ void DrawHudModules(const PanelReading& s, double now) {
                 if (g->run->ChampionPaused(now)) title += "   INVULNERABLE";
                 bossBar->title = std::move(title);
             }
+        } else if ((s.champion->state & online_champion::kTitled) && s.champion->kind < g->content->economy().champions.classes.size()) {
+            // Online (2026-12-21, the workshop's B): the host's champion boss as its heartbeat names it, on both PCs.
+            const auto& cls = g->content->economy().champions.classes[s.champion->kind];
+            std::string title = Upper(Plain(cls.title.empty() ? cls.name : cls.title));
+            for (const std::string& a : online_champion::AffixNames(s.champion->affixes)) title += std::string("   ") + AffixTitle(a);
+            if (s.champion->state & online_champion::kPaused) title += "   INVULNERABLE";
+            bossBar->title = std::move(title);
         }
     }
     // A Nightmare boss: its name and mutators over its bar, its second boss's bar under it; the second's alone once the boss
