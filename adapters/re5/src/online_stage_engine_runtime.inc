@@ -724,8 +724,10 @@ bool OnlineGuestActiveGridMatches(OnlineExperimentalStartup& startup) {
 std::function<online_startup::Prepare()> OnlineContinueRestore(OnlineExperimentalStartup& startup) {
     if (!g->onlineContinue) return {};
     auto gear = std::make_shared<OnlineMapGear>();
+    // Its fight kept in that arena when the run goes on from it (card E, 2026-12-22): the health and bag of then.
+    const bool fight = !g->onlineContinue->fight.empty();
     try {
-        const nlohmann::json own = nlohmann::json::parse(g->onlineContinue->own, nullptr, false);
+        const nlohmann::json own = nlohmann::json::parse(fight ? g->onlineContinue->fight : g->onlineContinue->own, nullptr, false);
         if (!own.is_object() || !own.contains("cells") || !own["cells"].is_array() || own["cells"].size() != online_inventory::kCells ||
             !own.contains("maxima") || !own["maxima"].is_array() || own["maxima"].size() != online_inventory::kCells) return {};
         for (std::size_t i = 0; i < online_inventory::kCells; ++i) {
@@ -749,8 +751,9 @@ std::function<online_startup::Prepare()> OnlineContinueRestore(OnlineExperimenta
     static int said = -1;  // asked every tick until the arena begins: said once a match
     if (said != startup.generation) {
         said = startup.generation;
-        RM_LOGI("online resume: this player's saved items go back on (%d cells)",
-                static_cast<int>(std::count_if(gear->cells.begin(), gear->cells.end(), [](const auto& c) { return c.item != 0; })));
+        RM_LOGI("online resume: this player's saved items go back on (%d cells%s)",
+                static_cast<int>(std::count_if(gear->cells.begin(), gear->cells.end(), [](const auto& c) { return c.item != 0; })),
+                fight ? (", from the fight kept, " + std::to_string(gear->hp) + " health").c_str() : "");
     }
     return [gear, &startup] { return gear->Restore(startup); };
 }
@@ -811,12 +814,13 @@ std::function<online_startup::Prepare()> OnlineSameMapRestock(OnlineExperimental
     };
 }
 
-// CONTINUE after a drop mid-fight (card E, 2026-12-22, online_fight_keep.h): this PC's own player's health and bag kept in its
-// part of the saved run as the fight goes, as solo's (SaveFightAsItGoes): from 6 s into it, looked at every 3 s, written when
-// it changed (its guns due back each arena in it, as a map travel's save has them). Only into this arena's own save (none:
-// nothing kept, CONTINUE starts it as saved), never while this player is down, dying or fallen (the last one stands), nor while
-// the soldier's gift is still on its way into the bag (the arena played again does not give it again), nor ahead of the
-// profile's earlier writes. A START AT run keeps nothing (it is never saved).
+// CONTINUE after a drop mid-fight (card E, 2026-12-22, online_fight_keep.h): this PC's own player's health and bag kept beside its
+// part of the saved run as the fight goes, as solo's (SaveFightAsItGoes): from 6 s into it (12 s at an arena with the soldier's
+// gift, which the arena played again does not give again: it must be in the bag first; the host 2 s after the guest,
+// fightkeep::FirstLook; a gift with no room in a full bag waits, and a drop loses it), looked at every 3 s, written when it
+// changed, the bag as it is (a fired launcher stays fired, as solo's: nothing comes back twice). Only with this arena's own save
+// (none: nothing kept, CONTINUE starts it as saved), never while this player is down, dying or fallen (the last one stands),
+// nor ahead of the profile's earlier writes. A START AT run keeps nothing (it is never saved).
 fightkeep::Cadence g_onlineFightKeep;
 OnlineProfileWrite::Continuation OnlineContinuationPart(const OnlineExperimentalStartup& startup, const OnlineMapGear& gear, int stage, int arena,
                                                         bool won);  // below
@@ -824,20 +828,23 @@ OnlineProfileWrite::Continuation OnlineContinuationPart(const OnlineExperimental
 void KeepOnlineFight(OnlineExperimentalStartup& startup, double now) {
     auto& k = g_onlineFightKeep;
     if (!g->run || !g->content || !startup.bridge || !startup.firstEpoch || startup.startAt > 1 || startup.confirmedWipe) return;
-    if (!k.Due(startup.epoch, now) || !g_onlineProfileWrites.empty() || engine::LocalPlayer() != startup.owner) return;
+    // The arena's gift seen once is its gift (a tick without the HUD never shortens the wait); no look without the HUD.
+    const auto hud = OnlineCombatHud();
+    static std::uint64_t giftArena = 0;
+    if (hud && hud->stop && hud->stop->gift) giftArena = startup.epoch;
+    if (!hud || !k.Due(startup.epoch, now, fightkeep::FirstLook(startup.host, giftArena == startup.epoch)) || !g_onlineProfileWrites.empty() ||
+        engine::LocalPlayer() != startup.owner) return;
     const auto& cp = g->run->profile().online_run;
     const int arena = g->onlineWave.arenaNumber;
     if (!cp || cp->first_epoch != startup.firstEpoch || !fightkeep::PartOf(cp->own, arena, startup.stage)) return;
     const auto health = engine::ReadHp(startup.owner);
     const auto exchange = netprobe::GetArenaExchangeStatus();
     if (!health || health->hp <= re5::off::kPlayerDownAtHp || (exchange.snapshot.fallenSeats & (1u << (startup.host ? 0 : 1))) != 0) return;
-    if (const auto hud = OnlineCombatHud(); hud && hud->stop && hud->stop->gift && g_onlineTraits.owed.Any()) return;
     OnlineMapGear gear;
     if (!gear.Capture(startup.owner, false)) return;
-    gear.Restock(OnlineRestockGuns(startup), false);
-    const std::string own = fightkeep::Marked(OnlineContinuationPart(startup, gear, startup.stage, arena, false).own);
-    if (own.empty() || own == cp->own) return;
-    if (const rm::Status saved = g->run->RecordOnlineFight(startup.firstEpoch, own); !saved.ok()) {
+    const std::string fight = fightkeep::Marked(OnlineContinuationPart(startup, gear, startup.stage, arena, false).own);
+    if (fight.empty() || fight == cp->fight) return;
+    if (const rm::Status saved = g->run->RecordOnlineFight(startup.firstEpoch, fight); !saved.ok()) {
         if (!std::exchange(k.failedSaid, true))
             RM_LOGW("fight: online: %s: arena %d not kept as it goes (%s): CONTINUE ONLINE RUN starts it with the save's health and bag",
                     startup.host ? "host" : "guest", arena, saved.message.c_str());

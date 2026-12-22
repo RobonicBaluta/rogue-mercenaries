@@ -140,6 +140,13 @@ const char* BeginOnlineReload(bool host, int stuck, int stage, double now) {
         autopilot::EndOnlineRematch();
         return "the saved run could not be made ready";
     }
+    // Card E (2026-12-22, a second read): no lobby says here whether the host goes on from its fight, so neither PC does: both
+    // start the arena again from their parts before it (the host's session gives its start again), as they agree.
+    if (g->onlineContinue && !g->onlineContinue->fight.empty()) {
+        g->onlineContinue->fight.clear();
+        RM_LOGI("online stuck: %s: the arena loads again from this player's part before it (its fight kept is not gone on from)",
+                host ? "host" : "guest");
+    }
     g_onlineMapRematch.reset();
     SetOnlineReload(OnlineReload{{live, g->matchGeneration, stage, now + 95.0, host::OnlineStageKey(), host::MatchSetups()}, host, stuck, now});
     g_onlineReload->id = run->going ? run->id : 0;

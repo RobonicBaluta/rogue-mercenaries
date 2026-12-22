@@ -299,8 +299,8 @@ struct OnlineExperimentalStartup {
                                                                   dailySeat ? &online_daily::SeatPerks(dailyPlan, host) : nullptr));
         if (going) {
             callbacks.continued = true;
-            // A part kept during its fight (online_fight_keep.h): the session plays that arena again from it.
-            callbacks.resume = host ? fightkeep::RedoResume(going->resume, going->own) : std::string();
+            // From the host's fight kept in that arena (online_fight_keep.h): the session plays the arena again from it.
+            callbacks.resume = host ? fightkeep::RedoResume(going->resume, going->own, going->fight) : std::string();
             callbacks.prepareOwnInventory = std::move(restoreOwn);
         }
         callbacks.startAt = opensAt;
@@ -348,13 +348,20 @@ struct OnlineExperimentalStartup {
             if (wonStart) checkpointArena = g->onlineWave.arenaNumber;
             RM_LOGI("online resume: the saved run %llu goes on at %s on %s (budget %u%s)", static_cast<unsigned long long>(going->id),
                     savemark::Name(mark).c_str(), online_maps::Name(stage), budget, wonStart ? "; nothing to fight, the same reward cards" : "");
-            // Left during its fight (card E, 2026-12-22): played again with this player's health and bag of then, as solo's.
-            if (fightkeep::Fight(going->own)) {
+            // Left during its fight (card E, 2026-12-22): played again with this player's health and bag of then, as solo's; else
+            // a fight kept here that the run does not go on from is forgotten (it was this PC's alone).
+            if (!going->fight.empty()) {
+                const nlohmann::json fight = nlohmann::json::parse(going->fight, nullptr, false);
                 RM_LOGI("online resume: %s: arena %d is played again with this player's health and bag of when it was left (%d health; "
                         "its fight was kept as it went), no Untouched bonus%s", host ? "host" : "guest", g->onlineWave.arenaNumber,
-                        ownInt("hp", 0), host ? "; the session plays it as one played again" : "");
+                        fight.is_object() ? fight.value("hp", 0) : 0, host ? "; the session plays it as one played again" : "");
                 g->toasts.Push("Arena " + std::to_string(g->onlineWave.arenaNumber) +
                                " again, with the health and ammo you left it with. No Untouched bonus.");
+            } else if (const auto& cp = g->run->profile().online_run; cp && cp->first_epoch == going->id && !cp->fight.empty()) {
+                const auto forgot = g->run->RecordOnlineFight(going->id, std::string());
+                RM_LOGI("online resume: %s: this player's fight kept in arena %d is not gone on from (%s): %s", host ? "host" : "guest",
+                        g->onlineWave.arenaNumber, host ? "another arena's" : "the host goes on from its part before the arena",
+                        forgot.ok() ? "forgotten" : forgot.message.c_str());
             }
             // The part going on is the one kept: a guest's other part (an arena its host's save never reached) goes.
             if (const auto kept = g->run->KeepOnlinePart(going->id, going->own); !kept.ok())

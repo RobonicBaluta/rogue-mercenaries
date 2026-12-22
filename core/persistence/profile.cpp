@@ -234,6 +234,7 @@ json Body(const Profile& p) {
         if (!cp.own.empty()) {
             j["online_run"]["continue"] = {{"host", cp.host}, {"partner", cp.partner}, {"resume", cp.resume}, {"own", cp.own}};
             if (!cp.previous_own.empty()) j["online_run"]["continue"]["previous_own"] = cp.previous_own;
+            if (!cp.fight.empty()) j["online_run"]["continue"]["fight"] = cp.fight;  // card E (2026-12-22)
         }
     }
     // The daily runs (rm/daily.h), written once one was played.
@@ -621,8 +622,8 @@ Result<ParsedProfile> ParseV1(const json& doc) {
                 err = "invalid online run continuation";
                 return fail();
             }
-            const auto before = go->find("previous_own");
-            if (before != go->end() && !before->is_string()) {
+            const auto before = go->find("previous_own"), fight = go->find("fight");
+            if ((before != go->end() && !before->is_string()) || (fight != go->end() && !fight->is_string())) {
                 err = "invalid online run continuation";
                 return fail();
             }
@@ -631,6 +632,7 @@ Result<ParsedProfile> ParseV1(const json& doc) {
             cp.resume = resume->get<std::string>();
             cp.own = own->get<std::string>();
             if (before != go->end()) cp.previous_own = before->get<std::string>();
+            if (fight != go->end()) cp.fight = fight->get<std::string>();
         }
         p.online_run = std::move(cp);
     }

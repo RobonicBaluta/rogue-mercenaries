@@ -320,6 +320,10 @@ std::atomic<std::uint64_t> g_hostContinue{0};
 // That saved run's arena (2026-11-30): the guest goes on with its own part for it (it may hold the arena after it too).
 constexpr char kLobbyContinueArenaKey[] = "RogueMercenariesContinueArena";
 std::atomic<int> g_hostContinueArena{0};
+// ... and whether the host goes on from its fight kept in that arena (card E, 2026-12-22, online_fight_keep.h): "1", its partner
+// goes on from its own then; "0", from its part before the arena.
+constexpr char kLobbyContinueFightKey[] = "RogueMercenariesContinueFight";
+std::atomic<bool> g_hostContinueFight{false};
 // The developer's boss probe (M11b B8, 2026-11-30): its boss arena's stage key, so the guest loads that boss with its stage.
 constexpr char kLobbyBossProbeKey[] = "RogueMercenariesBossProbe";
 std::atomic<int> g_hostBossProbe{-1};
@@ -652,9 +656,12 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
     if (const auto run = g_hostContinue.load()) {
         const std::string id = std::to_string(run);
         const std::string arena = std::to_string(g_hostContinueArena.load());
-        if (!set(matchmaking, lobby, kLobbyContinueKey, id.c_str()) || !set(matchmaking, lobby, kLobbyContinueArenaKey, arena.c_str()))
+        const bool fight = g_hostContinueFight.load();
+        if (!set(matchmaking, lobby, kLobbyContinueKey, id.c_str()) || !set(matchmaking, lobby, kLobbyContinueArenaKey, arena.c_str()) ||
+            !set(matchmaking, lobby, kLobbyContinueFightKey, fight ? "1" : "0"))
             RM_LOGW("online lobby: the saved run could not be published (%s, arena %s)", id.c_str(), arena.c_str());
-        else RM_LOGI("online lobby: goes on with the saved run %s at arena %s", id.c_str(), arena.c_str());
+        else RM_LOGI("online lobby: goes on with the saved run %s at arena %s%s", id.c_str(), arena.c_str(),
+                     fight ? ", from the fight kept in it (each player's health and bag of then)" : "");
     }
     return true;
 }
@@ -677,7 +684,7 @@ std::string ReadLobbyDigits(std::uint64_t lobby, const char* key) {
     return {};
 }
 
-constexpr const char* kInviteValueKeys[] = {kLobbyMapKey, kLobbyArenasKey, kLobbyContinueKey, kLobbyContinueArenaKey, kLobbyBossProbeKey,
+constexpr const char* kInviteValueKeys[] = {kLobbyMapKey, kLobbyArenasKey, kLobbyContinueKey, kLobbyContinueArenaKey, kLobbyContinueFightKey, kLobbyBossProbeKey,
                                             kLobbyAscensionKey, kLobbyTestBuildKey, kLobbyStartAtKey, kLobbyDailyKey};
 
 std::string ReadLobbyTag(std::uint64_t lobby) {
@@ -1270,9 +1277,10 @@ int HostLobbyAscension() {
     return level ? static_cast<int>(*level) : 0;
 }
 
-void SetHostContinue(std::uint64_t run, int arena) {
+void SetHostContinue(std::uint64_t run, int arena, bool fight) {
     g_hostContinue = run;
     g_hostContinueArena = run ? std::clamp(arena, 0, 999) : 0;
+    g_hostContinueFight = run && fight;
 }
 
 std::optional<std::uint64_t> HostLobbyContinue() {
@@ -1283,6 +1291,11 @@ std::optional<std::uint64_t> HostLobbyContinue() {
 std::optional<int> HostLobbyContinueArena() {
     const auto arena = Digits(HostLobbyValue(kLobbyContinueArenaKey), 3);
     return arena && *arena ? std::optional<int>(static_cast<int>(*arena)) : std::nullopt;
+}
+
+bool HostLobbyContinueFight() {
+    const auto fight = Digits(HostLobbyValue(kLobbyContinueFightKey), 1);
+    return fight && *fight == 1;
 }
 
 void SetHostRejoin(std::uint64_t run) { g_hostRejoin = run; }

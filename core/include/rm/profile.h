@@ -158,6 +158,12 @@ struct OnlineRunCheckpoint {
     /// The `own` before the last one (2026-11-30): a guest saves its part before the host saves its own, so when the host
     /// could not follow to the next map the guest's newest part is one arena ahead; it goes on with this one instead.
     std::string previous_own;
+    /// The fight under way (card E, 2026-12-22, "CONTINUE after a drop mid-fight with health and ammo"): this player's own
+    /// state of an arena, kept during its fight (the adapter's JSON: its arena, map, health and bag;
+    /// RunController::RecordOnlineFight). CONTINUE plays that arena again with it when the part it goes on with is that
+    /// arena's, from before it (`own`, or `previous_own` when the host's save is there), and the host goes on from its own (the
+    /// host's lobby says so; the adapter's online_fight_keep.h checks it all). Kept until a newer one or forgotten. Empty: none.
+    std::string fight;
     /// Achievements (rm/achievements.h): arenas 1..N of this run counted already (a replayed arena never counts again).
     int ach_counted = 0;
 };

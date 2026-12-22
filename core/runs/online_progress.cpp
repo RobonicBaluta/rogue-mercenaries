@@ -161,15 +161,15 @@ Status RunController::RecordOnlineResume(std::uint64_t epoch, bool host, std::st
     return saved;
 }
 
-Status RunController::RecordOnlineFight(std::uint64_t epoch, std::string own) {
+Status RunController::RecordOnlineFight(std::uint64_t epoch, std::string fight) {
     auto& cp = profile_.online_run;
-    if (!epoch || !cp || cp->first_epoch != epoch || own.empty() || cp->own.empty())
-        return Status::Error(ErrorCode::InvalidArgument, "no online run part to keep the fight in");
+    if (!epoch || !cp || cp->first_epoch != epoch || cp->own.empty())
+        return Status::Error(ErrorCode::InvalidArgument, "no online run part to keep the fight with");
     if (profile_.IsRunBanked(OnlineBankId(epoch))) return Status::Error(ErrorCode::WrongPhase, "the online run is banked");
-    if (own == cp->own) return Status::Success();
-    std::string before = std::exchange(cp->own, std::move(own));
+    if (fight == cp->fight) return Status::Success();
+    std::string before = std::exchange(cp->fight, std::move(fight));
     const Status saved = store_ ? store_->Save(profile_) : Status::Success();
-    if (!saved.ok()) cp->own = std::move(before);
+    if (!saved.ok()) cp->fight = std::move(before);
     return saved;
 }
 

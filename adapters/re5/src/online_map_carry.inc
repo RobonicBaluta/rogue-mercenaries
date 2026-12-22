@@ -15,15 +15,13 @@ struct OnlineMapGear {
     // what they hold (the knife) stay as they are.
     bool sameMap = false;
 
-    // The rocket launcher's one rocket for the next arena (online_restock.h), once the bag is captured. `tell`: each one's log
-    // line (none for a fight's part kept every few seconds, KeepOnlineFight).
-    void Restock(const std::vector<std::uint16_t>& guns, bool tell = true) {
+    // The rocket launcher's one rocket for the next arena (online_restock.h), once the bag is captured.
+    void Restock(const std::vector<std::uint16_t>& guns) {
         back = online_restock::Restock(cells, maxima, guns, [](std::uint16_t item) {
             const auto record = ItemRecord(MakeItemId(item));
             return record ? std::max(1, ReadOr<std::int32_t>(record + 8, 1)) : 0;  // as GiveItem makes one
         });
         for (const auto& p : back) {
-            if (!tell) break;
             RM_LOGI("online restock: %04X %s", p.item, p.cell < 0 ? "has no free cell for the next arena" :
                     p.reloaded ? "was carried empty: loaded for the next arena" : ("back for the next arena, cell " + std::to_string(p.cell + 1)).c_str());
         }

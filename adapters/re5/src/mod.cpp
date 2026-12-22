@@ -483,6 +483,9 @@ struct ModState {
         bool host = false;
         std::string resume;  // the host's HostSession::SaveResume JSON
         std::string own;     // this player's own part (SaveOnlineContinuation's JSON)
+        // Its fight kept in that arena (card E, 2026-12-22, online_fight_keep.h), when the run goes on from it: the host's
+        // own when it is that part's, the guest's when its host's lobby says so too. Empty: the part as it was saved.
+        std::string fight;
     };
     std::optional<OnlineContinue> onlineContinue;
     int coopPlayers = 1;         // M10 local co-op: 1 solo, 2 split screen (the Play menu's PLAYERS)
@@ -7059,10 +7062,21 @@ bool ArmOnlineContinue(const rm::RunController& run, const rm::OnlineRunCheckpoi
             g->onlineContinue->host = saved.host;
             g->onlineContinue->resume = saved.resume;
             g->onlineContinue->own = chosen;
+            // A host goes on from its fight when it has one of that arena; a guest as its host's lobby says (OnlineLobbyContinue).
+            if (saved.host) g->onlineContinue->fight = fightkeep::GoesOnFrom(true, saved.fight, chosen);
             return true;
         }
     }
     return false;
+}
+
+// The Ascension level a host's lobby publishes for its guest (its Swift, curse lists and record level are the host's run's): a
+// saved run's own when the host goes on with one (card E's second read, 2026-12-22: the menu's level may have changed since),
+// else the menu's for a new run.
+int OnlineHostedAscension(const rm::RunController& run) {
+    if (const auto& cp = run.profile().online_run; g->onlineContinue && g->onlineContinue->host && cp && cp->first_epoch == g->onlineContinue->id)
+        return cp->ascension;
+    return run.AscensionPick();
 }
 
 // Online play without the saved run (another ONLINE CO-OP row, a lobby left): nothing goes on, and a host's next lobby
@@ -7225,6 +7239,18 @@ LobbyContinue OnlineLobbyContinue(const rm::RunController& run, bool host) {
         RM_LOGI("online resume: the host's lobby goes on with this player's saved run %llu at %s%s",
                 static_cast<unsigned long long>(*hostRun), savemark::Name(part ? part->Mark() : 0).c_str(),
                 own == &saved->previous_own ? " (its part before the newest: the host could not follow to the newest)" : "");
+    }
+    // Card E (2026-12-22, online_fight_keep.h): from this player's fight kept in that arena only when the host goes on from its
+    // own too, so the arena is played again the same way on both PCs.
+    const bool hostFight = online_sessions::HostLobbyContinueFight();
+    const std::string fight = fightkeep::GoesOnFrom(hostFight, saved->fight, *own);
+    static std::uint64_t toldNone = 0;  // the host's fight without one here: said once a run
+    if (g->onlineContinue->fight != fight || (hostFight && fight.empty() && toldNone != *hostRun)) {
+        if (hostFight && fight.empty()) toldNone = *hostRun;
+        g->onlineContinue->fight = fight;
+        RM_LOGI("online resume: guest: %s", !fight.empty() ? "the host goes on from its fight: this player's health and bag of then come back"
+                : hostFight ? "the host goes on from its fight, but this player kept none of that arena: its part from before it"
+                            : "the host goes on from its part before the arena: so does this player");
     }
     g_lobbyContinueWhy.clear();
     return LobbyContinue::Continuing;
@@ -9741,7 +9767,7 @@ private:
                 screen.items.back().stage = autopilot::OnlineHostStage();
                 // M11b B1 (2026-11-29): the length of the runs this player hosts, as START RUN's RUN LENGTH; its lobby publishes it.
                 online_sessions::SetHostRunArenas(OnlineRunArenas(run));
-                online_sessions::SetHostRunAscension(run.AscensionPick());  // Ascension: the host's level, for the guest
+                online_sessions::SetHostRunAscension(OnlineHostedAscension(run));  // Ascension: the host's level, for the guest
                 online_sessions::SetHostBossProbe(g->settings.onlineBossProbe);  // M11b B8's probe, for the guest's loads
                 KeepOnlineDaily(run);  // the day's length and no Ascension over those two
                 screen.items.push_back(Item{"RUN LENGTH   " + (dailyTwo.valid() ? OnlineDailyLengthLabel(dailyTwo) : OnlineRunLengthLabel(run)),

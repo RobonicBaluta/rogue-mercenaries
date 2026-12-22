@@ -685,11 +685,11 @@ TEST_CASE("an online guest keeps its part before the newest until one goes on", 
     }
 }
 
-// Card E (2026-12-22, "CONTINUE after a drop mid-fight with health and ammo"): each PC keeps its player's health and bag in its
-// part as the fight goes (RecordOnlineFight); the arena is still played again from the host's save before it, and a guest's
-// part before the newest (for the arena its host's save may be at) stays.
-TEST_CASE("an online fight kept as it goes takes the newest part's place; the part before and the host's save stay",
-          "[persistence][online_resume]") {
+// Card E (2026-12-22, "CONTINUE after a drop mid-fight with health and ammo"): each PC keeps its player's health and bag beside its
+// parts as the fight goes (RecordOnlineFight); the parts and the host's save stay (the arena is still played again from the host's
+// save before it). The fight stays until a newer one or forgotten: which part it goes with is the adapter's (online_fight_keep.h),
+// so a guest whose host's save is at the arena before its newest part (a drop at the clear) still has it.
+TEST_CASE("an online fight kept as it goes sits beside the parts until a newer one", "[persistence][online_resume]") {
     test::TempDir dir("online-fight");
     const auto content = test::LoadFixture();
     test::Harness simulation(content);
@@ -697,41 +697,57 @@ TEST_CASE("an online fight kept as it goes takes the newest part's place; the pa
     const auto clear = test::ClearArena(simulation.rc, 0);
     const auto award = OnlineArenaEarnings{clear.kills, clear.kills, clear.credits_accrued, clear.rating, clear.no_damage};
     constexpr std::uint64_t epoch = 9150;
-    const std::string arena2 = R"({"arena":2})", arena3 = R"({"arena":3,"hp":1000})";
+    const std::string arena2 = R"({"arena":2})", arena3 = R"({"arena":3,"hp":1000})", won3 = R"({"arena":3,"won":true})";
     const std::string fight3 = R"({"arena":3,"hp":640,"fight":true})", fight3b = R"({"arena":3,"hp":410,"fight":true})";
-    ProfileStore store(dir.path() / "host.json");
+    ProfileStore store(dir.path() / "guest.json");
     {
         test::Harness h(content, {}, Capabilities::All(), &store);
         CHECK_FALSE(h.rc.RecordOnlineFight(epoch, fight3).ok());  // no checkpoint
         REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", 1, award).ok());
-        CHECK_FALSE(h.rc.RecordOnlineFight(epoch, fight3).ok());  // no part to keep it in
-        REQUIRE(h.rc.RecordOnlineResume(epoch, true, "Sheva", "save2", arena2).ok());
+        CHECK_FALSE(h.rc.RecordOnlineFight(epoch, fight3).ok());  // no part to keep it with
+        REQUIRE(h.rc.RecordOnlineResume(epoch, false, "Host", "", arena2).ok());
         REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", 2, award).ok());
-        REQUIRE(h.rc.RecordOnlineResume(epoch, true, "Sheva", "save3", arena3).ok());
-        REQUIRE(h.rc.OnlineContinue()->previous_own == arena2);
+        REQUIRE(h.rc.RecordOnlineResume(epoch, false, "Host", "", arena3).ok());
         CHECK_FALSE(h.rc.RecordOnlineFight(epoch + 1, fight3).ok());  // another run's
-        CHECK_FALSE(h.rc.RecordOnlineFight(epoch, "").ok());
         REQUIRE(h.rc.RecordOnlineFight(epoch, fight3).ok());
+        CHECK(store.Load().profile.online_run->fight == fight3);  // saved at once
         REQUIRE(h.rc.RecordOnlineFight(epoch, fight3b).ok());
         const auto* cp = h.rc.OnlineContinue();
         REQUIRE(cp != nullptr);
-        CHECK(cp->own == fight3b);
-        CHECK(cp->previous_own == arena2);  // neither the fight's earlier look nor arena 3's save before it
-        CHECK(cp->resume == "save3");
-        CHECK(cp->host);
-        CHECK(cp->partner == "Sheva");
+        CHECK(cp->fight == fight3b);
+        CHECK(cp->own == arena3);  // the parts as they were saved
+        CHECK(cp->previous_own == arena2);
+        REQUIRE(h.rc.RecordOnlineResume(epoch, false, "Host", "", arena3).ok());  // the same part again: the fight stays
+        CHECK(h.rc.OnlineContinue()->fight == fight3b);
     }
     {
         test::Harness h(content, store.Load().profile, Capabilities::All(), &store);  // through the profile file
         const auto* cp = h.rc.OnlineContinue();
         REQUIRE(cp != nullptr);
-        CHECK(cp->own == fight3b);
+        CHECK(cp->fight == fight3b);
+        CHECK(cp->own == arena3);
         CHECK(cp->previous_own == arena2);
-        CHECK(cp->resume == "save3");
         REQUIRE(h.rc.RecordOnlineFight(epoch, fight3b).ok());  // the same again: nothing changes
-        CHECK(h.rc.OnlineContinue()->own == fight3b);
+        // The newest part goes on (the next arena reached): the fight stays with it.
+        REQUIRE(h.rc.KeepOnlinePart(epoch, arena3).ok());
+        CHECK(h.rc.OnlineContinue()->fight == fight3b);
+        // The arena won (this guest's save first): the fight stays beside the parts, for the part before the newest when the
+        // host's save is still at the arena (a drop at the clear).
+        REQUIRE(h.rc.RecordOnlineResume(epoch, false, "Host", "", won3).ok());
+        CHECK(h.rc.OnlineContinue()->own == won3);
+        CHECK(h.rc.OnlineContinue()->previous_own == arena3);
+        CHECK(h.rc.OnlineContinue()->fight == fight3b);
+        REQUIRE(h.rc.KeepOnlinePart(epoch, arena3).ok());
+        CHECK(h.rc.OnlineContinue()->own == arena3);
+        CHECK(h.rc.OnlineContinue()->fight == fight3b);
+        CHECK(store.Load().profile.online_run->fight == fight3b);
+        // Forgotten on its own (a run that goes on from its part before the arena).
+        REQUIRE(h.rc.RecordOnlineFight(epoch, fight3b).ok());
+        REQUIRE(h.rc.RecordOnlineFight(epoch, "").ok());
+        CHECK(h.rc.OnlineContinue()->fight.empty());
+        CHECK(store.Load().profile.online_run->fight.empty());
         REQUIRE(h.rc.BankOnlineEarnings(epoch, false).ok());
-        CHECK_FALSE(h.rc.RecordOnlineFight(epoch, fight3).ok());  // banked: its checkpoint is gone, nothing to keep it in
+        CHECK_FALSE(h.rc.RecordOnlineFight(epoch, fight3).ok());  // banked: its checkpoint is gone, nothing to keep it with
     }
 }
 

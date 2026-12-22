@@ -54,9 +54,12 @@ int HostLobbyAscension();
 // M11b B9: the saved run a host's lobby goes on with (its first epoch; 0 for a new run) and the arena it goes on at, published
 // with the lobby, and the ones the joined lobby's host goes on with (empty when it starts a new run or cannot be read). An
 // invite's guest reads them as captured from the invited lobby when the joined one answers nothing.
-void SetHostContinue(std::uint64_t run, int arena = 0);
+void SetHostContinue(std::uint64_t run, int arena = 0, bool fight = false);
 std::optional<std::uint64_t> HostLobbyContinue();
 std::optional<int> HostLobbyContinueArena();
+// ... and whether it goes on from its fight kept in that arena (card E, 2026-12-22, online_fight_keep.h): its partner goes on
+// from its own fight then, else from its part before the arena.
+bool HostLobbyContinueFight();
 // One-press rejoin (the Online: The Next Level workshop, N5 "press"; online_rejoin.h): a host going on with run `run` (its
 // first epoch) publishes the run's own build value (online_rejoin::RejoinTag) in place of the plain one, so only its partner's
 // search lists the lobby; and a partner's next searches ask for that value alone. 0: the plain tag, as every other lobby.
