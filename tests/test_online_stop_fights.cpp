@@ -974,4 +974,31 @@ TEST_CASE("Online stop fights: the Quartermaster's Bet's drops on each PC: armed
     CHECK(rmre5::online_bet::TeamRounds(-1, 30).rounds == -1);
     CHECK(rmre5::online_bet::TeamRounds(0, 0).rounds == 0);
     CHECK(rmre5::online_bet::TeamRounds(0, 0).guestHeard);
+    // The guest's count the host goes by: its last one heard this arena; a message without one keeps it; a new arena starts
+    // unheard.
+    rmre5::online_bet::GuestHeard heard;
+    CHECK(heard.Note(8, -1) == -1);
+    CHECK(heard.Note(8, 40) == 40);
+    CHECK(heard.Note(8, -1) == 40);
+    CHECK(heard.Note(8, 35) == 35);
+    CHECK(heard.Note(8, 0) == 0);
+    CHECK(heard.Note(8, -1) == 0);
+    CHECK(heard.Note(9, -1) == -1);
+    CHECK(heard.Note(9, 12) == 12);
+    CHECK(heard.Note(10, 7) == 7);
+}
+
+// A game whose item maker's hook is missing cannot keep drops out: the host's online run then offers no stop that turns them
+// off, as solo's (RunController::SetStopDropsWork; the session's SetStopDropsWork from the startup's engine caps).
+TEST_CASE("Online stop fights: the Quartermaster's Bet needs this game's item maker, as solo's", "[online-stops][online-stop-fights][bet]") {
+    const auto content = OnlyStop("quartermaster");
+    const StopDef* bet = content->stops().Find("quartermaster");
+    REQUIRE(bet);
+    for (const bool works : {true, false}) {
+        INFO("drops kept out: " << works);
+        HostSession host(content, Profile{}, Capabilities::All());
+        if (!works) host.SetStopDropsWork(false);
+        REQUIRE(host.Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 1, 0, 1).ok());
+        CHECK(host.controller()->StopAvailable(*bet) == works);
+    }
 }

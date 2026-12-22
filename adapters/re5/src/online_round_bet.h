@@ -58,4 +58,20 @@ inline Team TeamRounds(int host, int guest) {
     return {host + guest, true};
 }
 
+// The guest's rounds the host goes by: its last count heard in this arena (`epoch`). A message without one (-1: the guest's
+// PC could not count, or not yet) keeps it, so the team's count never drops to the host's alone once the guest's was heard; a
+// new arena starts unheard (the guest says -1 between arenas, and two bets never come in a row).
+struct GuestHeard {
+    std::uint64_t epoch = 0;
+    int rounds = -1;
+    int Note(std::uint64_t now, int heard) {
+        if (epoch != now) {
+            epoch = now;
+            rounds = -1;
+        }
+        if (heard >= 0) rounds = heard;
+        return rounds;
+    }
+};
+
 }  // namespace rmre5::online_bet

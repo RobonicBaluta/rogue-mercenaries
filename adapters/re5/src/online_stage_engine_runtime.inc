@@ -1676,6 +1676,7 @@ void DriveOnlineStage(double now) {
             if (wave.isHost) {
                 auto* session = startup.bridge->Session();
                 auto* coordinator = startup.bridge->Coordinator();
+                if (session) OnlineNoteRoundsAtClear(*session, startup.epoch, now);  // the Bet's rounds as the clear pays them
                 begun = session && coordinator && g_onlineStageResults->BeginHost(
                     startup.epoch, exchange.localSlot, exchange.peerSlot, *session, *coordinator, g_onlineStageCombat.clearedAt);
             } else begun = g_onlineStageResults->BeginGuest(startup.epoch, exchange.localSlot, exchange.peerSlot);

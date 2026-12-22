@@ -155,6 +155,7 @@ struct Callbacks {
     std::vector<int> bossStages;
     // Elites (M11b B6, 2026-11-30): the host's session makes them as offline's run does (its profile opens them).
     bool elites = false;
+    bool stopDropsWork = true;  // the game keeps a stop's drops out (HostSession::SetStopDropsWork)
     bool ownWallets = false;  // each player's own Naira (HostSession::SetOwnWallets)
     // The Ascension level a new run's first arena plays at (FirstCoopBudget): the host's pick (its session's profile is the
     // host's, OnlineRunProfile), on the guest the level that makes the host's advertised budget (FirstCoopAscension).
@@ -532,6 +533,7 @@ private:
             if (!status.ok()) Abort("Rogue run setup refused", step, status);
             return !status.ok();
         };
+        session_->SetStopDropsWork(callbacks_.stopDropsWork);
         if (refused("the host's seat", session_->SetSeatContext(0, profile->host)) ||
             refused("the guest's seat", session_->SetSeatContext(1, profile->guest)) ||
             refused("the enemy classes", session_->AllowOnlyClasses(callbacks_.enemyClasses)) ||

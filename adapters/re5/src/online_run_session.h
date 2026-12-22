@@ -250,6 +250,10 @@ public:
         return rm::Status::Success();
     }
 
+    // Whether this PC's game keeps a stop's drops out (the item maker's hook, solo's SetStopDropsWork): without it the run
+    // offers no stop that turns drops off (the Quartermaster's Bet). Before Start or Resume.
+    void SetStopDropsWork(bool works) { stopDropsWork_ = works; }
+
     // Each player's own Naira (2026-12-21, the "Online: the same run as solo" workshop's M1 "give"): what the team earns is
     // split as it is earned, each spends their own half (RunControllerOptions::own_wallets). Before Start; a run saved with
     // one purse goes on with it.
@@ -320,6 +324,7 @@ public:
         options.online_limits = Limits();  // its stops' fights keep to the allowlist and the map pool (2026-12-20)
         // Intentionally do not accept a store or an event sink from the caller.
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
+        candidate->SetStopDropsWork(stopDropsWork_);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
             if (context) {
@@ -478,6 +483,7 @@ public:
         options.online = true;  // as Start: its stops are the online pool's, so the same stop comes back (2026-12-09)
         options.online_limits = Limits();
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
+        candidate->SetStopDropsWork(stopDropsWork_);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
             if (context) {
@@ -2154,6 +2160,7 @@ private:
         return false;
     }
     bool elites_ = false;  // SetElites
+    bool stopDropsWork_ = true;  // SetStopDropsWork
     bool ownWallets_ = false;  // SetOwnWallets
     std::array<std::uint8_t, 2> gifts_{};  // Gifts
     // What the run's "?" stops may field (rm::RunControllerOptions::online_limits, 2026-12-20): the allowlist (with the boss

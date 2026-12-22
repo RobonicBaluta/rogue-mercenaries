@@ -13691,7 +13691,9 @@ std::uint32_t HeldAmmoItem() {
 
 // The Quartermaster's Bet (round_bet.h): the rounds in `player`'s grid (its nine cells, as ReadGrid reads them), the bag's
 // ammo and the rounds loaded in each gun that takes ammo.
-int RoundsHeldBy(std::uintptr_t player) {
+// `online`: an online run's (no gun of it never runs out: its named guns are not online yet, no shipped build has one; the
+// solo run's guns and build, which InfiniteForRecord reads, are not this run's).
+int RoundsHeldBy(std::uintptr_t player, bool online = false) {
     if (!engine::Caps().inventory || !player) return -1;  // not read (NoteRoundsKept keeps the last count)
     std::vector<roundbet::Held> held;
     const auto inv = player + re5::off::kPlayerInventory;
@@ -13703,7 +13705,7 @@ int RoundsHeldBy(std::uintptr_t player) {
         const std::uint32_t id = SlotItemId(slot);
         const std::uint32_t takes = (id >> 8) == 1 ? AmmoItemForGun(id) : 0u;
         held.push_back(roundbet::Held{id, ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0), takes,
-                                      takes != 0 && InfiniteForRecord(slot)});
+                                      takes != 0 && !online && InfiniteForRecord(slot)});
     }
     return roundbet::Rounds(held);
 }
@@ -19085,6 +19087,7 @@ netprobe::ArenaTraits OnlineTraitsForHeartbeat(online_run::HostSession& session,
 // The Quartermaster's Bet online (online_round_bet.h): armed by the stop's choice on this PC (ApplyLocalStop), then the host's
 // heartbeat while its arena runs (DriveRoundBet).
 online_bet::Watch g_onlineBetWatch;
+void OnlineNoteRoundsAtClear(online_run::HostSession& session, std::uint64_t epoch, double now);  // the Bet's count (below)
 #include "online_stage_intermission.inc"
 // Supply crates online (online_supply_drive.inc, below with solo's crates): the arena's tick, a statue broken, the arena gone.
 void DriveOnlineSupply(OnlineExperimentalStartup& startup, bool active, double now);
@@ -20556,10 +20559,28 @@ void WatchCoopFall(double now) {
 void OnlineOwnRounds(int rounds);  // online_supply_drive.inc: this PC's count, for the guest's crates' message
 int OnlineGuestRounds();           // ... the host's of the guest's (-1: none heard)
 
+// The host's session notes the team's rounds: its own player's counted now and the guest's last count heard this arena. The
+// count the clear pays: noted again just before the host's run completes the arena (OnlineNoteRoundsAtClear). Nothing outside
+// a bet's arena (RunController::NoteRoundsKept). The team's count, -1 when the host's own could not be read.
+online_bet::GuestHeard g_onlineBetGuest;
+online_bet::Team NoteOnlineTeamRounds(online_run::HostSession& session, std::uint64_t epoch, int own) {
+    const online_bet::Team team = online_bet::TeamRounds(own, g_onlineBetGuest.Note(epoch, OnlineGuestRounds()));
+    session.NoteRoundsKept(team.rounds);
+    return team;
+}
+void OnlineNoteRoundsAtClear(online_run::HostSession& session, std::uint64_t epoch, double now) {
+    const auto st = session.StopHud(now);
+    if (!st || st->contract != netprobe::ArenaStop::kRounds) return;
+    const int own = RoundsHeldBy(engine::LocalPlayer(), true);
+    const online_bet::Team team = NoteOnlineTeamRounds(session, epoch, own);
+    RM_LOGI("bet: online host: the clear's count: %d rounds here%s", own,
+            team.guestHeard ? Fmt(", %d with the guest's last count", team.rounds).c_str() : ", the guest's never heard");
+}
+
 // The Quartermaster's Bet online (2026-12-22, card E, "Online: the rest of the run"; online_round_bet.h): each PC keeps its own
 // drops out, armed by the stop's choice and then as the host's heartbeat says; while its arena runs each PC counts its own
-// player's rounds twice a second (the guest sends them with its crate) and the host's session notes both together, the
-// count its clear pays. Logged at the arena's start and each new drop block.
+// player's rounds four times a second (the guest sends them with its crate) and the host's session notes both together, the
+// count its clear pays (counted once more then: OnlineNoteRoundsAtClear). Logged at the arena's start and each new drop block.
 void DriveOnlineRoundBet(double now) {
     static roundbet::DropBlock told{};
     static bool toldAny = false;
@@ -20587,13 +20608,12 @@ void DriveOnlineRoundBet(double now) {
     }
     static double countedAt = -10.0;
     static std::uint64_t loggedEpoch = 0;
-    if (now >= countedAt && now - countedAt < 0.5) return;
+    if (now >= countedAt && now - countedAt < 0.25) return;
     countedAt = now;
-    const int own = RoundsHeldBy(engine::LocalPlayer());
+    const int own = RoundsHeldBy(engine::LocalPlayer(), true);
     OnlineOwnRounds(own);
     auto* session = wave.isHost ? OnlineHostSpecialsSession() : nullptr;
-    const online_bet::Team team = online_bet::TeamRounds(own, session ? OnlineGuestRounds() : -1);
-    if (session) session->NoteRoundsKept(team.rounds);
+    const online_bet::Team team = session ? NoteOnlineTeamRounds(*session, epoch, own) : online_bet::TeamRounds(own, -1);
     if (loggedEpoch != epoch) {
         loggedEpoch = epoch;
         RM_LOGI("bet: online %s: arena epoch=%llu: %s, %u Naira a round kept; %d rounds here at the start%s",
