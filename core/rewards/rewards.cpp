@@ -175,7 +175,9 @@ bool OfferAvoided(const OfferContext& ctx, std::string_view kind, std::string_vi
 }
 
 bool NamedWorksOnline(const Content& content, const NamedWeaponDef& named) {
-    if (named.magazine > 0 || named.reload_on_kill > 0 || named.infinite_ammo) return false;  // its owner's own record
+    // Its rounds more, its kill's reload and never running out come online since 2026-12-22 (card E, "more named guns"): each
+    // PC keeps its own player's record (the adapter's online_named_ammo.h), the host counts the kill's reload. Bottomless'
+    // refill and Last Word's stay solo (both only on pack uniques, which stay solo anyway: NamedAvailable).
     for (const std::string& id : named.uniques) {
         const UniqueAffixDef* u = content.FindUnique(id);
         if (u == nullptr || u->kind == AffixKind::UniqueBottomless || u->kind == AffixKind::UniqueLastWord) return false;

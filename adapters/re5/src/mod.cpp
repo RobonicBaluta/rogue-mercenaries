@@ -161,6 +161,7 @@
 #include "online_shop_heals.h"
 #include "online_grid_mirror.h"
 #include "online_gun_looks.h"
+#include "online_named_ammo.h"
 #include "online_traits.h"
 #include "thrown_traits.h"
 #include "online_stage_combat_tracker.h"
@@ -1201,6 +1202,12 @@ void RaiseForShopUpgrades(const GridCell& c, WeaponLevels& levels, int steps) {
 }
 
 int RecordMagazineBonus(std::uintptr_t record);  // its gun's levels' rounds more (weapons.json per_level magazine), below
+// This PC's player's named guns online, by their game item (online_named_ammo.inc): the rounds more in its magazine (the
+// Striker's), whether it never runs out (the Chicago Typewriter); our own write to the gun in hand's magazine (no reload of the
+// game's to add the rounds more after).
+int OnlineNamedMagazine(std::uint32_t item);
+bool OnlineNamedInfinite(std::uint32_t item);
+void NoteNamedCountWritten(std::uintptr_t slot, int count);
 
 // A gun record's max (+0xC) is its full magazine at the capacity level it was made with (dev inv:
 // the SIG 556 at level 5 max 65, the M92F at 10 max 50). The game's reload reads the level live, the
@@ -1448,6 +1455,7 @@ void RestoreOnlineKeptGun(std::uint64_t run, const online_intermission::OwnEntry
         if (!c.record || c.id != id || ItemStackMax(c.id) != 0) continue;
         const WeaponLevels slot = SlotLevels(c.record);
         WeaponLevels levels = WithoutInfinite({kept.levels0, kept.levels1});
+        bool written = false;
         for (const std::uint32_t half : levels)
             for (int byte = 0; byte < 4; ++byte)
                 if (((half >> (8 * byte)) & 0xFF) >= static_cast<std::uint32_t>(rm::kGunStatLevels)) levels = {};  // no level the game's tables have
@@ -1457,8 +1465,11 @@ void RestoreOnlineKeptGun(std::uint64_t run, const online_intermission::OwnEntry
                 RM_LOGW("online storage: %04X's levels could not be written back", c.id);
                 return;
             }
-            SyncGunMax(c);
+            written = true;
         }
+        // Its magazine's size with its levels and a named gun's rounds more (the Striker's, OnlineNamedMagazine), its levels
+        // written back or not: a gun never upgraded has the new record's levels already.
+        if (engine::Caps().weaponLevels && (written || OnlineNamedMagazine(c.id) > 0)) SyncGunMax(c);
         g_onlineGunLevels.applied[id] = kept.steps;
         const int max = ReadOr<std::int32_t>(c.record + re5::off::kSlotMax, 0);
         // The longbow's arrows and the flamethrower's fuel have a maximum of their own, raised on a later frame (DriveArrows,
@@ -8267,6 +8278,7 @@ bool IsWeaponItem(std::uint32_t id);
 void DriveBesideModels(double now);  // a unique beside its base gun wears its own model (below)
 void DriveFinishModels(double now);  // the season's gun finishes on the guns (below)
 void DriveOnlineGunLooks(double now);  // o-looks: your grid to the partner's copy, its hands, both players' named guns (below)
+void DriveOnlineNamedAmmo(double now);  // the Striker's rounds more and the Typewriter's never running out online (online_named_ammo.inc)
 // The uniques beside their base guns whose picture shows in a spare spot of the item picture sheet (UpdateCharms:
 // gun_looks.h kSpareSpotXY): (seat, instance) -> spot. Their item's cut stays their base gun's (UpdateGunLooks).
 std::map<std::pair<int, std::string>, int> g_besideSpots;
@@ -13302,9 +13314,10 @@ void RefillHeldRounds(int rounds) {
     const int count = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0) : 0;
     if (!slot || max <= 1 || count >= max) return;
     const int now = std::min(max, count + rounds);
-    if (SafeStore<std::int32_t>(slot + re5::off::kSlotCount, now) && LevelLog("named_reload")) {
+    if (!SafeStore<std::int32_t>(slot + re5::off::kSlotCount, now)) return;
+    NoteNamedCountWritten(slot, now);
+    if (LevelLog("named_reload"))
         RM_LOGI("named: a kill loads %04X %d -> %d of %d", ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0), count, now, max);
-    }
 }
 
 // The gun in hand's magazine full, free (not from the bag), for `why` (its log lines, each kind's first few): Wesker's
@@ -13719,8 +13732,9 @@ std::uint32_t HeldAmmoItem() {
 
 // The Quartermaster's Bet (round_bet.h): the rounds in `player`'s grid (its nine cells, as ReadGrid reads them), the bag's
 // ammo and the rounds loaded in each gun that takes ammo.
-// `online`: an online run's (no gun of it never runs out: its named guns are not online yet, no shipped build has one; the
-// solo run's guns and build, which InfiniteForRecord reads, are not this run's).
+// `online`: an online run's, this PC's own player's (its gun that never runs out is its named one, the Chicago Typewriter:
+// OnlineNamedInfinite, 2026-12-22; no shipped build has one; the solo run's guns and build, which InfiniteForRecord reads, are
+// not this run's).
 int RoundsHeldBy(std::uintptr_t player, bool online = false) {
     if (!engine::Caps().inventory || !player) return -1;  // not read (NoteRoundsKept keeps the last count)
     std::vector<roundbet::Held> held;
@@ -13733,7 +13747,7 @@ int RoundsHeldBy(std::uintptr_t player, bool online = false) {
         const std::uint32_t id = SlotItemId(slot);
         const std::uint32_t takes = (id >> 8) == 1 ? AmmoItemForGun(id) : 0u;
         held.push_back(roundbet::Held{id, ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0), takes,
-                                      takes != 0 && !online && InfiniteForRecord(slot)});
+                                      takes != 0 && (online ? OnlineNamedInfinite(id) : InfiniteForRecord(slot))});
     }
     return roundbet::Rounds(held);
 }
@@ -14373,7 +14387,7 @@ void DriveGuestRounds() {
         const int count = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0) : 0;
         const int most = slot ? ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0) : 0;
         const int got = slot ? std::min(most, count + fresh) : count;
-        if (slot && got > count) SafeStore<std::int32_t>(slot + re5::off::kSlotCount, got);
+        if (slot && got > count && SafeStore<std::int32_t>(slot + re5::off::kSlotCount, got)) NoteNamedCountWritten(slot, got);
         RM_LOGI("level perks: the host says %d headshot round(s) back to %04X: %s", fresh, r.item,
                 !slot ? "that gun is not in the grid" : got > count ? (std::to_string(count) + " -> " + std::to_string(got)).c_str() : "its magazine is full");
     }
@@ -27400,8 +27414,10 @@ GunLevel RecordGunLevel(std::uintptr_t record) {
     return RunGunLevel(base->id);
 }
 
-// A named gun's rounds more (Striker's), on top of its levels': the record's own unique's.
+// A named gun's rounds more (Striker's), on top of its levels': the record's own unique's. Online this PC's player's, from the
+// heartbeat (online_named_ammo.inc, 2026-12-22).
 int RecordNamedMagazine(std::uintptr_t record) {
+    if (IsOnlineMercenaries()) return record ? OnlineNamedMagazine(SlotItemId(record)) : 0;
     const rm::WeaponBaseDef* base = record && g->run->HasActiveRun() ? WeaponForItem(SlotItemId(record)) : nullptr;
     if (base == nullptr) return 0;
     const rm::WeaponInstance* gun = RecordGun(record);
@@ -27410,6 +27426,7 @@ int RecordNamedMagazine(std::uintptr_t record) {
 }
 
 int RecordMagazineBonus(std::uintptr_t record) {
+    if (IsOnlineMercenaries()) return RecordNamedMagazine(record);  // online: no solo run's levels here
     const GunLevel lv = RecordGunLevel(record);
     if (lv.base == nullptr || !g->run->HasActiveRun()) return 0;
     const int levels = lv.base->per_level.magazine > 0 ? lv.base->per_level.magazine * lv.steps : 0;
@@ -41743,6 +41760,7 @@ private:
         PublishBesidePictures();
         DriveFinishModels(now);
         DriveOnlineGunLooks(now);
+        DriveOnlineNamedAmmo(now);
         { ProfileScope p("tick:DriveScope"); DriveRunScopes(now); }
         if (g->settings.developerMode) ProbeScene();
         PollDevCommand(now);
@@ -42657,6 +42675,7 @@ void DriveFinishModels(double now) {
 }
 
 #include "online_gun_looks.inc"  // o-looks: your grid to the partner's copy, its hands, both players' named guns
+#include "online_named_ammo.inc"  // the named guns' traits on their owner's own records online (card E)
 
 // The seats' records with a picture of their own (DriveBesideModels, this tick's turns) to the HUD's hooks; told when they change.
 void PublishBesidePictures() {

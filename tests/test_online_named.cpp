@@ -7,6 +7,7 @@
 
 #include <catch_amalgamated.hpp>
 
+#include "../adapters/re5/src/online_named_ammo.h"
 #include "../adapters/re5/src/online_reward_codec.h"
 #include "rm/content.h"
 #include "rm/rewards.h"
@@ -55,18 +56,23 @@ TEST_CASE("Online rewards: a named gun and a refine go as both screens show them
 
 TEST_CASE("Online rewards: only named guns whose traits work between two machines come online", "[online][online_named]") {
     const auto content = LoadContent();
-    // A trait on its owner's own gun record (rounds more in the magazine, rounds back on a kill, never running out, Bottomless'
-    // refill, Last Word's) stays solo: the Striker, the Chicago Typewriter.
+    // Its rounds more, rounds back on a kill and never running out come online since 2026-12-22 (card E: each PC keeps its own
+    // player's record): the Striker, the Chicago Typewriter. Bottomless' refill and Last Word's stay solo.
     REQUIRE(content->FindNamedWeapon("striker"));
     REQUIRE(content->FindNamedWeapon("chicago_typewriter"));
     REQUIRE(content->FindNamedWeapon("blacktail"));
-    CHECK_FALSE(NamedWorksOnline(*content, *content->FindNamedWeapon("striker")));
-    CHECK_FALSE(NamedWorksOnline(*content, *content->FindNamedWeapon("chicago_typewriter")));
+    CHECK(NamedWorksOnline(*content, *content->FindNamedWeapon("striker")));
+    CHECK(NamedWorksOnline(*content, *content->FindNamedWeapon("chicago_typewriter")));
     CHECK(NamedWorksOnline(*content, *content->FindNamedWeapon("blacktail")));
     int online = 0;
+    bool striker = false, typewriter = false;
     for (const NamedWeaponDef& n : content->named_weapons()) {
-        const bool own = n.magazine > 0 || n.reload_on_kill > 0 || n.infinite_ammo;
-        if (own) CHECK_FALSE(NamedWorksOnline(*content, n));
+        bool own = false;  // a unique on its owner's own record that stays solo
+        for (const std::string& id : n.uniques) {
+            const UniqueAffixDef* u = content->FindUnique(id);
+            own = own || u == nullptr || u->kind == AffixKind::UniqueBottomless || u->kind == AffixKind::UniqueLastWord;
+        }
+        CHECK(NamedWorksOnline(*content, n) == !own);
         OfferContext ctx;
         ctx.content = content.get();
         ctx.online = true;
@@ -74,9 +80,66 @@ TEST_CASE("Online rewards: only named guns whose traits work between two machine
         // Online: never a pack unique (the partner's PC may not have its mod), never a player's own gun.
         if (n.needs_mod || n.custom || own) CHECK_FALSE(offered);
         if (offered) ++online;
+        striker = striker || (offered && n.id == "striker");
+        typewriter = typewriter || (offered && n.id == "chicago_typewriter");
         // Solo as before: every one but a player's own and a pack unique without its mod.
         ctx.online = false;
         CHECK(NamedAvailable(ctx, n) == (!n.custom && !n.needs_mod));
     }
     CHECK(online > 0);
+    CHECK(striker);
+    CHECK(typewriter);
+}
+
+TEST_CASE("Online named guns: each PC's player's Striker and Chicago Typewriter on their own records", "[online][online_named]") {
+    namespace na = rmre5::online_named_ammo;
+    namespace looks = rmre5::online_gun_looks;
+    const auto content = LoadContent();
+    const auto bit = [&](const std::string& id) {
+        const auto& named = content->named_weapons();
+        for (std::size_t i = 0; i < named.size(); ++i)
+            if (named[i].id == id) return 1u << i;
+        FAIL("no named gun " << id);
+        return 0u;
+    };
+    const auto item = [&](const std::string& id) {
+        const WeaponBaseDef* base = content->FindWeapon(content->FindNamedWeapon(id)->base);
+        REQUIRE(base);
+        return static_cast<std::uint16_t>(base->game_item);
+    };
+    // The heartbeat's mask of the player's named guns: only those with a trait on their own record, by their base gun's item.
+    const auto own = na::OwnOf(*content, bit("striker") | bit("chicago_typewriter") | bit("blacktail"));
+    REQUIRE(own.size() == 2);
+    REQUIRE(own.count(item("striker")) == 1);
+    CHECK(own.at(item("striker")).magazine == content->FindNamedWeapon("striker")->magazine);
+    CHECK_FALSE(own.at(item("striker")).infinite);
+    REQUIRE(own.count(item("chicago_typewriter")) == 1);
+    CHECK(own.at(item("chicago_typewriter")).infinite);
+    CHECK(own.at(item("chicago_typewriter")).magazine == 0);
+    CHECK(own.count(item("blacktail")) == 0);
+    CHECK(na::OwnOf(*content, 0).empty());
+    CHECK(na::OwnOf(*content, bit("blacktail")).empty());
+    // The Striker gone (sold, or a mask out of date in the shop gave a plain Jail Breaker its rounds more): its item's maximum
+    // goes back; the Typewriter's never running out is no maximum, nothing to put back.
+    const auto gone = na::Shrunk(own, na::OwnOf(*content, bit("chicago_typewriter")));
+    REQUIRE(gone.size() == 1);
+    CHECK(gone.begin()->first == item("striker"));
+    CHECK(gone.begin()->second.magazine == content->FindNamedWeapon("striker")->magazine);
+    CHECK(na::Shrunk(own, own).empty());
+    CHECK(na::Shrunk(na::OwnOf(*content, bit("chicago_typewriter")), {}).empty());
+    CHECK(na::Shrunk({{0x117, {8, false}}}, {{0x117, {4, false}}}).size() == 1);  // fewer rounds more
+    CHECK(na::Shrunk({{0x117, {4, false}}}, {{0x117, {8, false}}}).empty());
+    // The game's reload fills to its table's size (the maximum less the rounds more): those move in after it, once.
+    CHECK(na::BonusAfterReload(2, 7, 15, 8) == 8);
+    CHECK(na::BonusAfterReload(7, 15, 15, 8) == 0);   // full already
+    CHECK(na::BonusAfterReload(8, 7, 15, 8) == 0);    // a shot, not a reload
+    CHECK(na::BonusAfterReload(2, 6, 15, 8) == 0);    // a partial count (a pickup), not the game's reload
+    CHECK(na::BonusAfterReload(-1, 7, 15, 8) == 0);   // the first count seen
+    CHECK(na::BonusAfterReload(2, 7, 15, 0) == 0);    // no rounds more
+    // Never running out: back to full; nothing for a full magazine or none.
+    CHECK(na::Refill(29, 30) == 1);
+    CHECK(na::Refill(0, 30) == 30);
+    CHECK(na::Refill(30, 30) == 0);
+    CHECK(na::Refill(-1, 30) == 0);
+    CHECK(na::Refill(0, 1) == 0);
 }

@@ -108,7 +108,9 @@ bool NamedAvailable(const OfferContext& ctx, const NamedWeaponDef& named);
 /// solo's"): the host plays each hit's trait for both players (its pierce, knock-down, headshot kill, bomblets, its uniques
 /// and damage); a trait that changes its owner's own gun record (rounds more in the magazine, rounds back on a kill, never
 /// running out, Bottomless' refill, Last Word's) is its owner's run alone, and online neither machine runs one: those named
-/// guns stay solo (the Striker, the Chicago Typewriter).
+/// guns stayed solo until 2026-12-22 (card E): since then each PC keeps its own player's gun record (rounds more in the
+/// magazine, never running out: the adapter's online_named_ammo.h) and the host counts the kill's reload, so the Striker and
+/// the Chicago Typewriter come online too; Bottomless' refill and Last Word's still stay solo.
 bool NamedWorksOnline(const Content& content, const NamedWeaponDef& named);
 
 /// The equipment the build hands out for `e` (its items_as), else `e`.
