@@ -8970,8 +8970,9 @@ private:
         return which == "host" ? online_sessions::RogueDiscoveryAvailable() : online_sessions::RogueWorldwideSearchAvailable();
     }
 
-    // A new run on the first length open (START RUN with one length).
-    nativemenu::Decision StartFirstOpenLength(rm::RunController& run) {
+    // A new run on the first length open (START RUN with one length). The four starts are frames of their own (RANDOM's draw
+    // first holds a std::function and a Decision): DecideLocked stays under scripts/stack_frames.py's budget.
+    __declspec(noinline) nativemenu::Decision StartFirstOpenLength(rm::RunController& run) {
         if (auto first = DrawFirst(run, [this](rm::RunController& r) { return StartFirstOpenLength(r); })) return *first;
         nativemenu::Decision d;
         const auto lengths = run.LadderLengths();
@@ -8982,7 +8983,7 @@ private:
         return d;
     }
     // A new run on RUN LENGTH's pick.
-    nativemenu::Decision StartLength(rm::RunController& run, const std::string& length) {
+    __declspec(noinline) nativemenu::Decision StartLength(rm::RunController& run, const std::string& length) {
         if (auto first = DrawFirst(run, [this, length](rm::RunController& r) { return StartLength(r, length); })) return *first;
         nativemenu::Decision d;
         g->selectedLength = length;
@@ -8991,7 +8992,7 @@ private:
         d.outcome = Outcome::StartRun;
         return d;
     }
-    nativemenu::Decision StartDailyNow(rm::RunController& run) {
+    __declspec(noinline) nativemenu::Decision StartDailyNow(rm::RunController& run) {
         // A day that fixes who plays (the economy's daily.fixed_character): the day's, RANDOM or not (DAILY unchanged).
         if (!g->content->economy().daily.fixed_character && run.DailyOpen(DailyToday())) {
             if (auto first = DrawFirst(run, [this](rm::RunController& r) { return StartDailyNow(r); })) return *first;
@@ -9002,7 +9003,7 @@ private:
         d.outcome = run.DailyOpen(today) && ArmDaily(run, today) ? Outcome::StartRun : Outcome::Denied;
         return d;
     }
-    nativemenu::Decision StartStyleNow(rm::RunController& run) {
+    __declspec(noinline) nativemenu::Decision StartStyleNow(rm::RunController& run) {
         if (g->content->economy().style.enabled && !run.HasActiveRun()) {
             if (auto first = DrawFirst(run, [this](rm::RunController& r) { return StartStyleNow(r); })) return *first;
         }
@@ -12027,7 +12028,8 @@ private:
             }
             case ScreenId::Style: {
                 // PLAY first, BACK last; the rows between tell how it plays and the best run.
-                const int count = static_cast<int>(StyleScreen(run).items.size());
+                int count = 0;
+                OwnFrame([&] { count = static_cast<int>(StyleScreen(run).items.size()); });  // a whole Screen: its own frame
                 if (index == 0) {
                     // Over a saved run: the confirm card asks first (U5).
                     d = run.CanResumeRun() ? AskFirst(ConfirmKind::Style) : StartStyleNow(run);
@@ -12038,7 +12040,8 @@ private:
             }
             case ScreenId::Daily: {
                 // PLAY first, BACK last; the rows between are the day's and the best scores.
-                const int count = static_cast<int>(DailyScreen(run).items.size());
+                int count = 0;
+                OwnFrame([&] { count = static_cast<int>(DailyScreen(run).items.size()); });  // a whole Screen: its own frame
                 if (index == 0) {
                     // One try a day: the confirm card asks first (U5).
                     if (!run.DailyOpen(DailyToday())) {
@@ -12077,14 +12080,14 @@ private:
             case ScreenId::RunCard:
                 d = RunCardDecide(run, index);
                 break;
-            case ScreenId::Characters: {
+            case ScreenId::Characters: OwnFrame([&] {  // a frame of its own: scripts/stack_frames.py
                 if (index == 0) {  // RANDOM (rm/random_pick.h)
                     d = PickRandom(run);
-                    break;
+                    return;
                 }
                 --index;  // the characters' tiles follow RANDOM's
                 const auto characters = run.Characters();
-                if (index < 0 || index >= static_cast<int>(characters.size())) break;
+                if (index < 0 || index >= static_cast<int>(characters.size())) return;
                 const auto& c = characters[index];
                 if (c.gate == rm::CharacterGate::NotInstalled) {
                     // A mod character without its mod: the MOD screen of its first mod skin.
@@ -12098,7 +12101,7 @@ private:
                     }
                     d.outcome = g_modSetupSkin.empty() ? Outcome::Denied : Outcome::Push;
                     d.next = ScreenId::ModSetup;
-                    break;
+                    return;
                 }
                 if (c.gate == rm::CharacterGate::Selectable) {
                     if (g->selectedCharacter != index || g->random) g->selectedSkin.clear();
@@ -12122,8 +12125,8 @@ private:
                 } else {
                     d.outcome = Outcome::Denied;
                 }
+            });
                 break;
-            }
             case ScreenId::MatchResults: {
                 if (index < 0) break;  // cancel does nothing here
                 if (run.phase() == rm::Phase::ArenaResults) {
@@ -12670,13 +12673,13 @@ private:
             case ScreenId::RunDetails:
                 d.outcome = Outcome::Back;
                 break;
-            case ScreenId::RandomDraw: {
+            case ScreenId::RandomDraw: OwnFrame([&] {
                 // RANDOM's reveal goes on: the start it was shown for (DrawFirst), with the draw in the selection.
                 auto go = std::move(randomGo_);
                 randomGo_ = nullptr;
                 if (!go) {
                     d.outcome = Outcome::Back;
-                    break;
+                    return;
                 }
                 randomGoing_ = true;
                 g_keepStartRunInput = true;
@@ -12685,8 +12688,8 @@ private:
                 randomGoing_ = false;
                 if (d.outcome == Outcome::Denied) randomGo_ = std::move(go);  // A again tries again
                 RM_LOGI("random: the reveal goes on (outcome %d)", static_cast<int>(d.outcome));
+            });
                 break;
-            }
             case ScreenId::Skins: {
                 const auto characters = run.Characters();
                 if (g->selectedCharacter < 0 || g->selectedCharacter >= static_cast<int>(characters.size())) break;
