@@ -638,6 +638,18 @@ IncomingResult ApplyIncomingProfile(const IncomingProfile& profile, const Incomi
     // same product here, so the hit that leaves the player down is the one that finds the charge, and a hit the blast cut
     // leaves standing spends none (the second read of the "Sherry's G-Virus" fix).
     const double cut = incoming.blast && profile.explosion < 1.0 ? std::max(0.0, profile.explosion) : 1.0;
+    // Held in an enemy's grab, hit by another (Discord "grab from behind deal a lot damage", 2026-12-21: a Majini held Mew
+    // from behind in arena 6 at Ascension 6 and the next hit, about 252 at x2.23, took 561 of 700): at most the held share of
+    // the maximum health, after every multiplier and the blast's cut; a smaller hit as it is. Before the cheat-death check,
+    // so a hit the cap leaves standing spends no charge.
+    const double held_share = eco.damage.held_hit_max_fraction;
+    if (incoming.held && held_share > 0.0 && incoming.hp_max > 0.0 && incoming.amount > 0.0 && cut > 0.0) {
+        const double most = std::max(1.0, std::floor(held_share * incoming.hp_max));
+        if (incoming.amount * (out.multiplier * cut) > most) {
+            out.multiplier = most / (incoming.amount * cut);
+            out.held_cut = true;
+        }
+    }
     const double final_damage = incoming.amount * (out.multiplier * cut);
     const double taken = final_damage > 0.0 ? std::max(1.0, std::round(final_damage)) : 0.0;
     if (incoming.hp > 0.0 && taken > 0.0 && incoming.hp - taken <= std::max(0.0, incoming.down_at_hp) &&

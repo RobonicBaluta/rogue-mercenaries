@@ -161,6 +161,8 @@
     "outgoing_max": 5.0,
     "incoming_min": 0.25,
     "incoming_max": 4.0,
+    "_held_comment": "held_hit_max_fraction: a hit on a player held in an enemy's grab by anyone but the grabber (every hit while a Majini holds him from behind: that hold only keeps him for the others) takes at most this share of his maximum health, after every multiplier (Discord \"grab from behind deal a lot damage\", 2026-12-21: one hit on a held Midnight Wesker took 561 of 700 in arena 6 at Ascension 6). A grab's own damage (a choke, an execution, a chainsaw) is not capped. 0: no cap.",
+    "held_hit_max_fraction": 0.25,
     "default_crit_multiplier": 1.5,
     "max_crit_chance": 0.6
   },

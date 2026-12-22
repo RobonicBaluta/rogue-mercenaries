@@ -34824,6 +34824,80 @@ std::uintptr_t HoldGrabber(std::uintptr_t action, std::uintptr_t player) {
     return 0;
 }
 
+// ---- A hit on a held player (Discord "grab from behind deal a lot damage", 2026-12-21) --------------------------------
+// Mew's Midnight Wesker (700 health, arena 6, Ascension 6): a Majini held him from behind (cEm10ActBackHold_PL) at full
+// health and one hit 68 ms in took 561 (about 252 at the arena's x2.23). That hold hurts nobody itself: the grabber's start
+// and update (0x00C267E0, 0x00C124E0) and the player's (0x00C27790, 0x00C27950) call no damage (read 2026-12-22), and 18
+// other holds in that player's logs took none; it keeps the player for the others. Such a hit now takes at most the
+// economy's held share of the maximum health (damage.held_hit_max_fraction): every hit in the hold from behind and its
+// escape, and in any other hold a hit known to be another's than the grabber's (HitComesFrom: the grabber, its gun or its
+// shot). The grabber is read only where a known family keeps it (kGrabFamilies: cEm10, cEm20 and cEm22 at +0xC, cEm0b at
+// +0x24) and only if it is in the enemy list: HoldGrabber's scan reads past the smaller holds (0x20 to 0x34 bytes) and could
+// name another enemy, whose hit would then pass for the grabber's own and the real grabber's be capped (the second read).
+// A hold's own damage (a choke's, an execution's, a chainsaw's) is the game's as before, and so is a hit whose maker or
+// grabber is unknown, and any hold of another family (the Wesker bosses' event holds, the player's own pin on them).
+struct HeldHit {
+    std::string hold;            // the player's hold (a `_PL` class of the grabber's); "" when he is in none
+    std::uintptr_t grabber = 0;  // where its family keeps it, an enemy of the list; 0 when none was found
+    bool fromBehind = false;     // the Majini's hold from behind or its escape: only keeps the player for the others
+    bool grabbersOwn = false;    // the hit is the grabber's (or its gun's, its shot's)
+    bool capped = false;         // the held cap takes it (IncomingContext::held)
+};
+
+HeldHit HeldHitOf(std::uintptr_t player, std::uintptr_t attacker) {
+    HeldHit h;
+    const auto action = ReadOr<std::uintptr_t>(player + re5::off::kPlayerAction, 0);
+    if (action == 0) return h;
+    std::string name = engine::ClassName(action);
+    if (name.size() <= 3 || name.compare(name.size() - 3, 3, "_PL") != 0) return h;
+    h.hold = std::move(name);
+    for (const GrabFamily& f : kGrabFamilies) {
+        if (h.hold.rfind(f.family, 0) != 0) continue;
+        const auto word = ReadOr<std::uintptr_t>(action + f.grabberAt, 0);
+        if (word < 0x10000 || word == player) break;
+        for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+            if (e.object == word) h.grabber = word;
+        }
+        break;
+    }
+    h.fromBehind = h.hold.rfind("cEm10ActBackHold", 0) == 0;
+    h.grabbersOwn = h.grabber != 0 && HitComesFrom(attacker, h.grabber);
+    h.capped = h.fromBehind || (h.grabber != 0 && attacker != 0 && !h.grabbersOwn);
+    return h;
+}
+
+// One line for a hit on a held player: whose it was, in which hold, and what it took. At most 16 a match for the capped
+// kind (another's hits, the hold from behind), 4 for a hold's own (a choke's ticks would fill the log).
+void LogHeldHit(const HeldHit& h, int player, std::uintptr_t attacker, int damage, int hpMax, double multiplier,
+                const rm::IncomingResult& result) {
+    static int generation = -1, capped = 0, own = 0;
+    if (generation != g->matchGeneration) {
+        generation = g->matchGeneration;
+        capped = own = 0;
+    }
+    if (h.capped ? capped++ >= 16 : own++ >= 4) return;
+    const std::string by = attacker ? engine::ClassName(attacker) : std::string("an unknown maker");
+    const std::string grabber = h.grabber ? engine::ClassName(h.grabber) : std::string("no grabber found");
+    const long took = multiplier > 0.0 ? std::max(1L, std::lround(damage * multiplier)) : 0L;
+    const auto& dm = g->content->economy().damage;
+    std::string what;
+    if (!h.capped) {
+        what = Fmt("x%.2f, no cap (%s)", multiplier, h.grabbersOwn ? "its grabber's own" : "the maker or the grabber unknown");
+    } else if (dm.held_hit_max_fraction <= 0.0) {
+        what = Fmt("x%.2f, no held cap in economy.json", multiplier);
+    } else if (result.held_cut) {
+        // The run's multiplier before the cap, with what the hook adds after the core (a build's blast cut, dev's).
+        const double after = result.multiplier > 0.0 ? multiplier / result.multiplier : 1.0;
+        const double before = std::clamp(result.raw_multiplier, dm.incoming_min, dm.incoming_max) * after;
+        what = Fmt("the held cap, %.0f%% of %d; x%.2f would have taken %ld", dm.held_hit_max_fraction * 100.0, hpMax, before,
+                   std::lround(damage * before));
+    } else {
+        what = Fmt("x%.2f, under the held cap of %.0f", multiplier, std::floor(dm.held_hit_max_fraction * hpMax));
+    }
+    RM_LOGI("grab: player %d held in %s by %s: a hit of %d by %s took %ld (%s)", player, h.hold.c_str(), grabber.c_str(), damage,
+            by.c_str(), took, what.c_str());
+}
+
 std::string GrabberLook(std::uintptr_t player, std::uintptr_t grabber, double now) {
     if (!grabber) return "no grabber found among the enemies";
     float me[3], it[3];
@@ -40442,6 +40516,9 @@ private:
         // An explosion (a hit by no character: a bomb, a grenade, a barrel, a rocket, dynamite): its build's cut below,
         // counted by the core's killing-blow check too.
         ctx.blast = ctx.attacker_class.rfind("uWp", 0) == 0 || ctx.attacker_class.rfind("uOm", 0) == 0;
+        // Held in an enemy's grab: another's hit takes at most the held share of the maximum health (HeldHitOf).
+        const HeldHit held = HeldHitOf(hit.player, hit.attacker);
+        ctx.held = held.capped;
         double onlineExplosion = 1.0;
         const std::optional<rm::IncomingResult> online = OnlineIncoming(ctx, onlineExplosion);  // M11b B3
         const auto result = online ? *online : g->run->ComputeIncoming(ctx);
@@ -40473,6 +40550,9 @@ private:
             }
         }
         if (hit.attacker != 0 && decision.multiplier > 0.0f) VampiricHit(hit.attacker, hit.damage * decision.multiplier);
+        if (!held.hold.empty() && (g->run->HasActiveRun() || online)) {
+            LogHeldHit(held, turn.seat() + 1, hit.attacker, hit.damage, hit.maxHp, decision.multiplier, result);
+        }
         decision.preventDeath = result.prevent_death;
         decision.leaveHp = std::max(1, static_cast<int>(std::lround(result.leave_hp)));
         decision.noReaction = result.no_reaction;  // transformed: not even a flinch

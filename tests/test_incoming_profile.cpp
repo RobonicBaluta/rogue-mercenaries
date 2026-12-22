@@ -109,6 +109,19 @@ TEST_CASE("An incoming profile applied elsewhere gives the run's own incoming da
         CHECK(there.raw_multiplier == Catch::Approx(here.raw_multiplier));
         CHECK_FALSE(there.prevent_death);
     }
+    // Held in a grab (grab from behind, 2026-12-21): the host's run and a guest applying the host's numbers cap it alike,
+    // a quarter of the maximum health, and a capped hit that leaves the player standing spends no charge on either.
+    IncomingContext held = Hit(1.0, 2000.0, 900.0, 1000.0);
+    held.held = true;
+    const IncomingResult heldThere = ApplyIncomingProfile(profile, held, eco);
+    const IncomingResult heldHere = h.rc.ComputeIncoming(held);
+    CHECK(heldThere.held_cut);
+    CHECK(heldHere.held_cut);
+    CHECK(heldThere.multiplier == Catch::Approx(heldHere.multiplier));
+    CHECK(2000.0 * heldHere.multiplier == Catch::Approx(250.0));
+    CHECK_FALSE(heldThere.prevent_death);
+    CHECK_FALSE(heldHere.prevent_death);
+    CHECK(h.rc.MakeIncomingProfile().cheat_deaths_left == 1);
     // Under 35 % the shield counts.
     CHECK(ApplyIncomingProfile(profile, Hit(1.0, 100.0, 300.0, 1000.0), eco).multiplier <
           ApplyIncomingProfile(profile, Hit(1.0, 100.0, 900.0, 1000.0), eco).multiplier);
@@ -126,4 +139,78 @@ TEST_CASE("An incoming profile applied elsewhere gives the run's own incoming da
     CHECK_FALSE(h.rc.ComputeIncoming(lethal).prevent_death);
 
     CHECK(ApplyIncomingProfile(IncomingProfile{}, lethal, eco).multiplier == 1.0);  // inactive: x1
+}
+
+TEST_CASE("A hit on a player held in an enemy's grab takes at most the held share of the maximum health", "[combat]") {
+    // Discord "grab from behind deal a lot damage" (2026-12-21): a Majini held Mew's Midnight Wesker (700 health) from behind
+    // in arena 6 at Ascension 6 and one hit 68 ms in, about 252 at x2.23, took 561 of 700.
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    EconomyConfig eco = r.content->economy();
+    CHECK(eco.damage.held_hit_max_fraction == Catch::Approx(0.25));  // the shipped share: a quarter
+
+    IncomingProfile profile;
+    profile.active = true;
+    profile.base = 2.2275;  // that arena's x2.23
+    // The whole points the game takes: the hit times the multiplier and a blast's cut, as the adapter rounds it.
+    const auto taken = [&](const IncomingContext& hit, const IncomingProfile* other = nullptr) {
+        const IncomingProfile& p = other ? *other : profile;
+        const IncomingResult out = ApplyIncomingProfile(p, hit, eco);
+        const double cut = hit.blast && p.explosion < 1.0 ? p.explosion : 1.0;
+        return std::round(hit.amount * out.multiplier * cut);
+    };
+
+    IncomingContext grab = Hit(1.0, 252.0, 700.0, 700.0, "uEm32");
+    CHECK(taken(grab) == Catch::Approx(561.0));  // not held: as it came
+    CHECK_FALSE(ApplyIncomingProfile(profile, grab, eco).held_cut);
+    grab.held = true;
+    CHECK(taken(grab) == Catch::Approx(175.0));  // held: a quarter of 700
+    CHECK(ApplyIncomingProfile(profile, grab, eco).held_cut);
+    CHECK(ApplyIncomingProfile(profile, grab, eco).raw_multiplier == Catch::Approx(2.2275));  // the run's own numbers kept
+
+    // A hit under the share is the run's own.
+    IncomingContext small = Hit(1.0, 42.0, 700.0, 700.0);
+    small.held = true;
+    CHECK(taken(small) == Catch::Approx(94.0));
+    CHECK_FALSE(ApplyIncomingProfile(profile, small, eco).held_cut);
+
+    // Before the cheat death: a capped hit that leaves the player standing spends no charge; one that still kills does.
+    IncomingProfile charged = profile;
+    charged.cheat_deaths_left = 1;
+    charged.leave_fraction = 0.25;
+    IncomingContext at300 = Hit(1.0, 252.0, 300.0, 700.0);
+    at300.down_at_hp = 2.0;
+    CHECK(ApplyIncomingProfile(charged, at300, eco).prevent_death);  // 561 on 300
+    at300.held = true;
+    CHECK_FALSE(ApplyIncomingProfile(charged, at300, eco).prevent_death);  // 175 on 300
+    IncomingContext at150 = at300;
+    at150.hp = 150.0;
+    CHECK(ApplyIncomingProfile(charged, at150, eco).prevent_death);  // 175 on 150: still a killing blow
+
+    // A blast on a held player whose build halves explosions: the share after the cut.
+    IncomingProfile halfBlasts = profile;
+    halfBlasts.explosion = 0.5;
+    IncomingContext dynamite = Hit(1.0, 600.0, 700.0, 700.0, "uWp6d");
+    dynamite.blast = true;
+    dynamite.held = true;
+    CHECK(taken(dynamite, &halfBlasts) == Catch::Approx(175.0));
+    dynamite.amount = 100.0;  // 100 x2.23 x0.5 = 111: under the share
+    CHECK(taken(dynamite, &halfBlasts) == Catch::Approx(111.0));
+
+    // 0: no cap.
+    eco.damage.held_hit_max_fraction = 0.0;
+    CHECK(taken(grab) == Catch::Approx(561.0));
+
+    // The loader keeps it a share: 0 to 1.
+    const auto loads = [](double share) {
+        return Content::LoadFromStrings(test::EditFixture([share](nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json&, nlohmann::json& economy) {
+                   economy["damage"]["held_hit_max_fraction"] = share;
+               })).ok();
+    };
+    CHECK(test::LoadFixture()->economy().damage.held_hit_max_fraction == 0.0);  // left out: optional, no cap
+    CHECK(loads(0.0));
+    CHECK(loads(0.25));
+    CHECK(loads(1.0));
+    CHECK_FALSE(loads(1.5));
+    CHECK_FALSE(loads(-0.1));
 }

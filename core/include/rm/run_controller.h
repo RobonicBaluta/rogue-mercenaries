@@ -306,11 +306,17 @@ struct IncomingContext {
     /// An explosion or a thrown thing (no character: a grenade, a barrel, a rocket): the caller cuts it by the build's
     /// explosion share (IncomingProfile::explosion) after this multiplier, and the killing-blow check counts that cut.
     bool blast = false;
+    /// The player is held in an enemy's grab and this hit is someone else's (any hit while a grab only holds the player for
+    /// the others, as a Majini's from behind): it takes at most EconomyConfig::damage.held_hit_max_fraction of the maximum
+    /// health (Discord "grab from behind deal a lot damage", 2026-12-21). A grab's own damage (a choke, an execution) is not.
+    bool held = false;
 };
 
 struct IncomingResult {
-    double multiplier = 1.0;  // clamped [incoming_min, incoming_max]
+    double multiplier = 1.0;  // clamped [incoming_min, incoming_max]; below incoming_min when the held cap cut the hit
     double raw_multiplier = 1.0;
+    /// A hit on a held player (IncomingContext::held) cut to the held share of the maximum health.
+    bool held_cut = false;
     /// The modified hit would put the player down (its whole points leave down_at_hp or less) but a cheat_death charge
     /// was consumed: the player gets up with leave_hp instead, the hit's damage cut to it or the health lifted to it
     /// (Sherry's G-Virus, Discord "Sherry's G-Virus" 1580967471244902601).

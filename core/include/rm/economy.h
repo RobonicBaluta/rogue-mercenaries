@@ -150,6 +150,9 @@ struct EconomyConfig {
         double outgoing_max = 5.0;
         double incoming_min = 0.25;
         double incoming_max = 4.0;
+        /// A hit on a player held in an enemy's grab by anyone but the grabber takes at most this share of the maximum
+        /// health, after every multiplier (IncomingContext::held). 0: no cap.
+        double held_hit_max_fraction = 0.0;
         double default_crit_multiplier = 1.5;
         double max_crit_chance = 0.75;
     } damage;

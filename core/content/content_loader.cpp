@@ -4557,7 +4557,7 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     if (const json* s = Section(d, doc, "damage")) {
         const Diag sd = d.Sub(": damage");
         auto& dm = eco.damage;
-        CheckKeys(sd, *s, {"outgoing_min", "outgoing_max", "incoming_min", "incoming_max",
+        CheckKeys(sd, *s, {"outgoing_min", "outgoing_max", "incoming_min", "incoming_max", "held_hit_max_fraction",
                            "default_crit_multiplier", "max_crit_chance"});
         GetNumber(sd, *s, "outgoing_min", dm.outgoing_min, true);
         GetNumber(sd, *s, "outgoing_max", dm.outgoing_max, true);
@@ -4568,6 +4568,9 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
         }
         if (!(dm.incoming_min > 0.0 && dm.incoming_min < dm.incoming_max && dm.incoming_max <= 100.0)) {
             sd.Error("incoming clamp must satisfy 0 < incoming_min < incoming_max <= 100");
+        }
+        if (GetNumber(sd, *s, "held_hit_max_fraction", dm.held_hit_max_fraction, false)) {  // optional: 0, no cap
+            CheckRange(sd, "held_hit_max_fraction", dm.held_hit_max_fraction, 0.0, 1.0);  // 0: no cap
         }
         if (GetNumber(sd, *s, "default_crit_multiplier", dm.default_crit_multiplier, true)) {
             CheckRange(sd, "default_crit_multiplier", dm.default_crit_multiplier, 1.0, 10.0);
