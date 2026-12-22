@@ -7,6 +7,7 @@
 
 using rmre5::online_drops::IsAmmo;
 using rmre5::online_drops::OwnAmmo;
+using rmre5::online_drops::TeamDrop;
 
 namespace {
 constexpr std::uint32_t kHandgunAmmo = 0x0201, kMachineGunAmmo = 0x0202, kShells = 0x0203, kMagnumAmmo = 0x0209;
@@ -47,4 +48,46 @@ TEST_CASE("A grenade launcher takes every round it can load", "[online][drops]")
     CHECK(OwnAmmo(kAcidRounds, takes, kExplosiveRounds) == 0);
     CHECK(OwnAmmo(kElectricRounds, takes, kHandgunAmmo) == 0);
     CHECK(OwnAmmo(kShells, takes, kExplosiveRounds) == kExplosiveRounds);
+}
+
+// The drops the host's game makes (2026-12-23, MrPatriot's report: "enemies only are able to drop ammo from weapons we have ...
+// and by we I mean both players"). On 2026-12-22 the guest held the longbow and the Hydra, the host the MP5 and the P8, and the
+// host still picked up rifle rounds (0204) in arena 6.
+TEST_CASE("The game's ammo drops are ammo for a gun one of the two players holds", "[online][drops]") {
+    constexpr std::uint32_t kRifleAmmo = 0x0204;
+    // The host's grid first (the MP5, the P8), then the guest's copy's (the Hydra; the longbow takes none).
+    const std::vector<std::uint32_t> takes = {kMachineGunAmmo, kHandgunAmmo, kShells};
+    const std::vector<std::uint32_t> gives = takes;
+    // Ammo a gun of either player takes is left as the game made it: the host's MP5 rounds stay machine gun ammo, which the
+    // guest's own pickup still gives as shells for their Hydra (OwnAmmo).
+    CHECK(TeamDrop(kMachineGunAmmo, takes, gives, 0) == 0);
+    CHECK(TeamDrop(kShells, takes, gives, 5) == 0);
+    CHECK(TeamDrop(kHandgunAmmo, takes, gives, 7) == 0);
+    // Rifle rounds and magnum rounds: nobody's. Each gun's ammo in its turn.
+    CHECK(TeamDrop(kRifleAmmo, takes, gives, 0) == kMachineGunAmmo);
+    CHECK(TeamDrop(kRifleAmmo, takes, gives, 1) == kHandgunAmmo);
+    CHECK(TeamDrop(kMagnumAmmo, takes, gives, 2) == kShells);
+    CHECK(TeamDrop(kMagnumAmmo, takes, gives, 3) == kMachineGunAmmo);
+    // Anything that is not ammo is never asked about.
+    CHECK(TeamDrop(0x0301, takes, gives, 0) == 0);
+    CHECK(TeamDrop(0x0106, takes, gives, 0) == 0);
+}
+
+TEST_CASE("Two guns of one ammo give it once in the turns, and a team without ammo guns keeps the game's drops",
+          "[online][drops]") {
+    // Both players with a handgun, one with a shotgun: the turns go handgun, shells, handgun, not handgun twice as often.
+    const std::vector<std::uint32_t> takes = {kHandgunAmmo, kHandgunAmmo, kShells};
+    CHECK(TeamDrop(kMagnumAmmo, takes, takes, 0) == kHandgunAmmo);
+    CHECK(TeamDrop(kMagnumAmmo, takes, takes, 1) == kShells);
+    CHECK(TeamDrop(kMagnumAmmo, takes, takes, 2) == kHandgunAmmo);
+    // Bows and knives only (MrPatriot's longbow before the Hydra): the drops stay as the game made them.
+    CHECK(TeamDrop(kMagnumAmmo, {}, {}, 0) == 0);
+}
+
+TEST_CASE("A grenade launcher's every round counts as the team's, its loaded one is what drops become", "[online][drops]") {
+    const std::vector<std::uint32_t> takes = {kExplosiveRounds, kAcidRounds, 0x0208, 0x020E, 0x020F, kElectricRounds, kShells};
+    const std::vector<std::uint32_t> gives = {kAcidRounds, kShells};  // the launcher holds acid rounds
+    CHECK(TeamDrop(kElectricRounds, takes, gives, 0) == 0);
+    CHECK(TeamDrop(kMagnumAmmo, takes, gives, 0) == kAcidRounds);
+    CHECK(TeamDrop(kMagnumAmmo, takes, gives, 1) == kShells);
 }

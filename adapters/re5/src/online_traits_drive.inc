@@ -354,11 +354,15 @@ void DriveOnlineTraits(double now) {
 // of the other player holds (their costume's own loadout: online_drops.h), and an offline run's rules from before would have
 // stayed. Each online arena takes the own-ammo rule (PartnerAmmoSwap acts online) at once, and this PC's player's build's own
 // (Scavenger's, Chemist's, Safari Chris's: 2026-12-21) once their run is known: a drop changes as this PC's player takes it.
+// The host's game makes every drop of the match, and makes its ammo for a gun one of the two players holds (TeamAmmoDrop,
+// 2026-12-23); what the partner takes leaves this PC's ground even when their copy here has no room for it (MrPatriot's herb).
 void DriveOnlineDrops() {
     static int generation = -1, builtFor = -1;
     if (!OnlineArenaOwnsMatch() || builtFor == g->matchGeneration) return;
     world::DropRules drops;
     drops.ownAmmo = &PartnerAmmoSwap;
+    drops.dropAmmo = &TeamAmmoDrop;
+    drops.clearPartnerTakes = true;
     bool built = false;
     WithSpecialsRun([&] {
         if (!SpecialsOnline() || !SpecialsRun().HasActiveRun()) return;
@@ -367,7 +371,9 @@ void DriveOnlineDrops() {
     });
     if (!built && generation == g->matchGeneration) return;
     if (generation != g->matchGeneration) {
-        RM_LOGI("online drops: arena %d: ammo none of this player's guns takes is picked up as ammo for theirs", g->onlineWave.arenaNumber);
+        RM_LOGI("online drops: arena %d: ammo none of this player's guns takes is picked up as ammo for theirs; %s", g->onlineWave.arenaNumber,
+                g->onlineWave.isHost ? "the drops made here are ammo for a gun one of the two players holds"
+                                     : "the drops are the host's (ammo for a gun one of the two players holds)");
     }
     generation = g->matchGeneration;
     if (built) builtFor = g->matchGeneration;

@@ -357,6 +357,7 @@ std::mutex g_dropMutex;
 DropRules g_drops;
 constexpr std::size_t kGroundItemId = 0x76;     // uint16
 constexpr std::size_t kGroundItemCount = 0x78;  // int32 (-1: the item record's pickup amount)
+constexpr std::size_t kGroundItemPart = 0x1A80;  // what kFnItemFromHandle answers is its unit's +0x1A80 (0x007BEA20)
 
 std::uintptr_t GroundItem(int handle) {
     const auto manager = ReadOr<std::uintptr_t>(re5::addr::kItemManager, 0);
@@ -367,6 +368,36 @@ std::uintptr_t GroundItem(int handle) {
         return 0;
     }
 }
+
+// Items the copy of the other PC's player takes into its bag (kFnPickUpItem needs room for them): ammo, recovery items and the
+// throwables (hand, incendiary and flash grenades, the mine). Treasures, Bonus Time and the like never need room; a gun on a
+// rack may stay where it is for the player who took it too.
+bool NeedsRoom(std::uint16_t id) {
+    const int category = id >> 8;
+    return category == 2 || category == 3 || (id >= 0x0106 && id <= 0x0108) || id == 0x010A;
+}
+
+bool TakeItemOff(int handle) {
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kItemManager, 0);
+    if (!manager) return false;
+    __try {
+        reinterpret_cast<void(__thiscall*)(std::uintptr_t, int, bool)>(re5::addr::kFnItemTakeOff)(manager, handle, true);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Whether `unit` still holds network slot `net` of sItem's table: 0x007F3A80, the item's way out, frees it (re5_layout.h
+// kFnItemTakeOff), while kFnItemFromHandle goes on finding the item until the manager's next pass.
+bool HoldsNetSlot(std::uintptr_t unit, std::uint32_t net) {
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kItemManager, 0);
+    const auto table = manager ? ReadOr<std::uintptr_t>(manager + re5::off::kItemNetTable, 0) : 0;
+    if (!table || !net || net >= ReadOr<std::uint32_t>(manager + re5::off::kItemNetCount, 0)) return false;
+    return ReadOr<std::uintptr_t>(table + net * re5::off::kItemNetSlot + re5::off::kItemNetSlotUnit, 0) == unit;
+}
+
+std::atomic<int> g_partnerTakesCleared{0};
 
 std::atomic<int> g_bonusItem{-1};
 std::mutex g_bonusMutex;
@@ -434,7 +465,37 @@ int __fastcall PickUpDetour(std::uintptr_t self, void*, std::uintptr_t player, i
             }
         }
     }
-    return g_origPickUp(self, player, handle);
+    // Online the partner's pickup on their PC comes here as their copy's (control 2) through this same call (re5_layout.h
+    // kFnItemTakeOff). The game takes the item off this PC's ground only when the copy's bag here has room for it, and that bag
+    // follows the partner's own a moment late: a herb they took with 9 cells full a second before (one of them given away or
+    // swapped) stayed on this PC's ground, and nobody here could take it (2026-12-22, MrPatriot). An item the copy took none of
+    // (it still holds its network slot, its count as before) is taken away: the partner has it. A part taken is left as the
+    // game leaves it.
+    std::uint16_t partnerTook = 0xFFFF;
+    std::uintptr_t partnerUnit = 0;
+    std::uint32_t partnerNet = 0;
+    std::int32_t partnerCount = 0;
+    if (rules.clearPartnerTakes && player && player != engine::LocalPlayer() && engine::Caps().itemTakeOff &&
+        ReadOr<std::int32_t>(player + re5::off::kPlayerControl, -1) == 2) {
+        if (const std::uintptr_t item = GroundItem(handle)) {
+            partnerTook = ReadOr<std::uint16_t>(item + kGroundItemId, 0xFFFF);
+            partnerUnit = item - kGroundItemPart;
+            partnerNet = ReadOr<std::uint32_t>(partnerUnit + re5::off::kItemNetId, 0);
+            partnerCount = ReadOr<std::int32_t>(item + kGroundItemCount, -1);
+            if (!HoldsNetSlot(partnerUnit, partnerNet)) partnerTook = 0xFFFF;  // no slot to tell by: left to the game
+        }
+    }
+    const int result = g_origPickUp(self, player, handle);
+    if (partnerTook != 0xFFFF && NeedsRoom(partnerTook) && HoldsNetSlot(partnerUnit, partnerNet) &&
+        ReadOr<std::int32_t>(partnerUnit + kGroundItemPart + kGroundItemCount, -2) == partnerCount) {
+        const bool off = TakeItemOff(handle);
+        if (++g_partnerTakesCleared <= 40) {
+            RM_LOGI("world: the partner took %04X on their PC; their copy here had no room for any of it, so the game left it on this PC's "
+                    "ground: %s",
+                    partnerTook, off && !HoldsNetSlot(partnerUnit, partnerNet) ? "taken away" : "not taken away (refused)");
+        }
+    }
+    return result;
 }
 
 // The Quartermaster's Bet (round_bet.h): sItem's ground item from a descriptor (re5::addr::kFnItemFromDesc, every ground item
@@ -445,7 +506,9 @@ ItemFromDescFn g_origItemFromDesc = nullptr;
 std::atomic<bool> g_blockAmmo{false};
 std::atomic<bool> g_blockHealing{false};
 std::atomic<int> g_blockedDrops{0};
+std::atomic<int> g_teamDrops{0};
 constexpr std::size_t kDescItemId = 0x76;  // uint16, as a ground item's (kGroundItemId)
+constexpr std::size_t kDescItemCount = 0x78;  // int32, as a ground item's (kGroundItemCount; -1: the record's own amount)
 constexpr std::size_t kDescPosition = 0x10;
 constexpr std::size_t kSetInfoItemDesc = 0x70;  // cSetInfoItem: its item part, the descriptor
 
@@ -508,6 +571,32 @@ std::uintptr_t __fastcall ItemFromDescDetour(std::uintptr_t self, void*, std::ui
             const int n = ++g_blockedDrops;
             if (n <= 40) RM_LOGI("world: a drop of %04X left out (the Quartermaster's Bet: no %s drops)", id, (id >> 8) == 2 ? "ammo" : "herb");
             return 0;
+        }
+    }
+    // The game's own drops (an enemy's, the drop roll's, Uroboros Aheri's slime's): ammo no gun of the team takes is made as
+    // theirs (DropRules::dropAmmo). Their descriptors are on their callers' stacks; its id and amount are put back all the same
+    // once the item is made (the item keeps its own copy).
+    std::uint32_t (*dropAmmo)(std::uint32_t) = nullptr;
+    if (desc && engine::Caps().teamDrops &&
+        (caller == re5::addr::kEnemyDropReturn || caller == re5::addr::kDropRollReturn || caller == re5::addr::kSlimeDropReturn)) {
+        std::lock_guard<std::mutex> lock(g_dropMutex);
+        dropAmmo = g_drops.dropAmmo;
+    }
+    if (dropAmmo != nullptr) {
+        const std::uint16_t id = ReadOr<std::uint16_t>(desc + kDescItemId, 0xFFFF);
+        const std::int32_t count = ReadOr<std::int32_t>(desc + kDescItemCount, -1);
+        const std::uint32_t to = (id >> 8) == 2 && id != 0xFFFF ? dropAmmo(id) : 0;
+        if (to != 0 && to != id && (to >> 8) == 2 && SafeStore<std::uint16_t>(desc + kDescItemId, static_cast<std::uint16_t>(to))) {
+            SafeStore<std::int32_t>(desc + kDescItemCount, -1);
+            const std::uintptr_t made = g_origItemFromDesc(self, desc, a, b, c, d, e);
+            SafeStore<std::uint16_t>(desc + kDescItemId, id);
+            SafeStore<std::int32_t>(desc + kDescItemCount, count);
+            if (++g_teamDrops <= 40) {
+                RM_LOGI("world: %s of %04X x%d made as %04X in its own amount (no gun of the team takes %04X)%s",
+                        caller == re5::addr::kEnemyDropReturn ? "an enemy's drop" : caller == re5::addr::kDropRollReturn ? "a drop" : "a slime's drop",
+                        id, count, static_cast<unsigned>(to), id, made ? "" : "; the game made none");
+            }
+            return made;
         }
     }
     return g_origItemFromDesc(self, desc, a, b, c, d, e);
@@ -623,7 +712,8 @@ bool Available() { return g_available.load(); }
 void SetDropRules(const DropRules& rules) {
     std::lock_guard<std::mutex> lock(g_dropMutex);
     const bool changed = rules.all != g_drops.all || rules.heldAmmo != g_drops.heldAmmo || rules.swaps != g_drops.swaps ||
-                         rules.ownAmmo != g_drops.ownAmmo;
+                         rules.ownAmmo != g_drops.ownAmmo || rules.dropAmmo != g_drops.dropAmmo ||
+                         rules.clearPartnerTakes != g_drops.clearPartnerTakes;
     g_drops = rules;
     if (!changed) return;
     std::string swaps;
@@ -632,10 +722,16 @@ void SetDropRules(const DropRules& rules) {
         std::snprintf(buf, sizeof(buf), " %04X->%04X", from, to);
         swaps += buf;
     }
-    RM_LOGI("world: drops: %s%s%s%s", rules.all >= 0 ? ("every one item " + std::to_string(rules.all)).c_str() : "the game's own",
+    RM_LOGI("world: drops: %s%s%s%s%s%s", rules.all >= 0 ? ("every one item " + std::to_string(rules.all)).c_str() : "the game's own",
             rules.heldAmmo != nullptr ? ", ammo and recovery items as ammo for the gun in hand" : "",
             swaps.empty() ? "" : (", swaps" + swaps).c_str(),
-            rules.ownAmmo != nullptr ? ", while a partner is out or online ammo no gun of the player's takes as theirs" : "");
+            rules.ownAmmo != nullptr ? ", while a partner is out or online ammo no gun of the player's takes as theirs" : "",
+            rules.dropAmmo == nullptr ? ""
+            : !engine::Caps().teamDrops ? "; the game's own ammo drops as they come (their calls not found)"
+                                         : "; while a partner is out or online (made by the host), the game's own ammo drops only for the team's guns",
+            !rules.clearPartnerTakes ? ""
+            : engine::Caps().itemTakeOff ? "; what the partner takes leaves this PC's ground"
+                                         : "; what the partner takes may stay on this PC's ground (the call is not found)");
 }
 
 void SetSurvey(bool on) { g_survey = on; }

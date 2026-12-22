@@ -750,6 +750,27 @@ constexpr std::uintptr_t kItemDiscardReturn = 0x007BF38A;
 // descriptor; the record's +0x10 is a cSetInfoItem whose item part, the descriptor, is at +0x70.
 constexpr std::uintptr_t kItemSetSpawnReturn = 0x007C0B07;
 constexpr std::uintptr_t kItemOfUnitReturn = 0x007BEDD6;
+// The game's own drops, where kFnItemFromDesc's call returns (Ghidra, 2026-12-23, Discord 1585064615392321729): an enemy's drop
+// (0x007BEE50, called by 0x007BEF80 and 0x007BF050, each only on the match's host: game work +0x574 == +0x578) and the random
+// drop roll of kills and crates (0x007C0CA0, through 0x007C0EB0 from 0x007C0F20, the same host test), and Uroboros Aheri's
+// slime pieces (uEm42Slime: 0x008C8480, called only from 0x008C9070 and 0x008C9290 behind the same host test; it rolls
+// 0201/0202/0203/0204/0209 for the guns its four player slots hold, 0201 when none wins). All three build the descriptor on
+// their stack. The guest never makes these: the host's event 8 (0x007883F0) sends the item made, its id read from the item
+// (+0x1AF6, the item part's +0x76), and the guest makes its copy through 0x007887BF. A crate's own set item (0x007BEBB0,
+// kItemOfUnitReturn) is left alone: 0x00B43AC0 and 0x00AADFD0 call it with no host test, so each PC makes some of those itself.
+constexpr std::uintptr_t kEnemyDropReturn = 0x007BEF5D;
+constexpr std::uintptr_t kDropRollReturn = 0x007C0E8D;
+constexpr std::uintptr_t kSlimeDropReturn = 0x008C8928;
+// sItem's "take this ground item away" (Ghidra, 2026-12-23): thiscall on [kItemManager] (int handle, bool remove), ret 8.
+// It finds the item by its handle (+0xFD0), calls the manager's vtable +0x48 (0, the item's set number +0xD54: a stage
+// record's taken flag) and, with `remove`, +0x30 (0x007F3A80: the item is queued to go (the manager's +0x4C/+0x58 list) and
+// killed, and its network slot freed: the slot of its +0xD80 no longer names it; kFnItemFromHandle still finds it until the
+// manager's next pass). kFnPickUpItem calls it (handle, 1) once the player has taken all of an item; a part taken only lowers
+// the item's count (+0x78). Online the other PC's pickup reaches this PC as the item's network number (0x00C64650) and its copy
+// of that player takes it through kFnPickUpItem (0x00C64FA0, action 0x58; the other PC sends it only once its own room check
+// passed): with no room in the copy's bag here (a herb into 9 full cells) the game leaves the item on this PC's ground, and
+// this player can no longer have it (2026-12-22, MrPatriot's herb).
+constexpr std::uintptr_t kFnItemTakeOff = 0x007BEAA0;
 // A ground item made at a place (Ghidra, 2026-12-15): thiscall on [kItemManager] (const float* pos, const float* rot, uint16
 // id, uint16 flag, int count, uint8 effect, float life, int, int), ret 0x24: the item or 0. It builds the descriptor itself
 // (the stage's own items' defaults: AutoPosition 1, HitAuto 1) and calls kFnItemFromDesc. Nothing lands it on a floor:
@@ -2013,6 +2034,13 @@ inline constexpr Signature kSignatures[] = {
     // ... and the stage's own two (`push 1; push record; push 0; push 0xFF; push 0; ...; call kFnItemFromDesc`).
     {"item_set_spawn_call", addr::kItemSetSpawnReturn - 23, "6A 01 53 6A 00 68 FF 00 00 00 6A 00 8D 57 70 52 8B CE E8 49 DA FF FF"},
     {"item_of_unit_call", addr::kItemOfUnitReturn - 23, "52 50 56 68 FF 00 00 00 56 8D 4C 24 34 51 8B 4C 24 2C E8 7A F7 FF FF"},
+    // ... the game's own drops: an enemy's (`movss xmm0,[esp+3C]; push edx; mov ecx,esi; movss [esp+70],xmm0; call`) and the
+    // random drop roll's (`movss xmm0,[esp+4C]; push ecx; mov ecx,edi; movss [esp+80],xmm0; call`).
+    {"enemy_drop_call", addr::kEnemyDropReturn - 20, "F3 0F 10 44 24 3C 52 8B CE F3 0F 11 44 24 70 E8 F3 F5 FF FF"},
+    {"drop_roll_call", addr::kDropRollReturn - 23, "F3 0F 10 44 24 4C 51 8B CF F3 0F 11 84 24 80 00 00 00 E8 C3 D6 FF FF"},
+    // (`movss [esp+11C],xmm1; movss [esp+17C],xmm0; call kFnItemFromDesc`: the slime's)
+    {"slime_drop_call", addr::kSlimeDropReturn - 24, "00 F3 0F 11 8C 24 1C 01 00 00 F3 0F 11 84 24 7C 01 00 00 E8 28 5C EF FF"},
+    {"item_take_off", addr::kFnItemTakeOff, "53 57 8B F9 8B 47 24 33 DB 85 C0 0F 86 8D 00 00 00 55 8B 6C"},
     {"item_net_free", addr::kFnItemNetFree, "56 8B 74 24 08 85 F6 57 8B F9 74 50 80 7F 1C 00"},
     {"item_make_at", addr::kFnItemMakeAt, "55 8B EC 83 E4 F0 81 EC AC 00 00 00 56 8B F1 8D 4C 24 10 E8"},
     {"item_vtable", 0x00F635A4, "60 E7 7B 00 80 3A 7F 00 80 0A 7C 00"},

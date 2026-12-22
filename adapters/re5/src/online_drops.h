@@ -29,4 +29,22 @@ inline std::uint32_t OwnAmmo(std::uint32_t picked, const std::vector<std::uint32
     return held != 0 && taken(held) ? held : takes.front();
 }
 
+// What an ammo drop the game makes is made as (0: as it is; 2026-12-23, the user after MrPatriot's report: "enemies only are
+// able to drop ammo from weapons we have ... and by we I mean both players"). `takes` holds the ammo each gun of the team takes
+// (both players' online; a grenade launcher's every round), `gives` each gun's own ammo once per gun (a grenade launcher's
+// the rounds it holds), both in grid order, the player's first. Ammo some gun takes stays; any other ammo becomes one of
+// `gives`, in turn: `turn` counts the drops changed so far, so each gun of the team has its ammo in its turn. A team none of
+// whose guns takes ammo (a bow, a knife, the rocket launcher) leaves the drop as it is.
+inline std::uint32_t TeamDrop(std::uint32_t dropped, const std::vector<std::uint32_t>& takes, const std::vector<std::uint32_t>& gives,
+                              unsigned turn) {
+    if (!IsAmmo(dropped)) return 0;
+    if (std::find(takes.begin(), takes.end(), dropped) != takes.end()) return 0;
+    std::vector<std::uint32_t> kinds;  // each kind once, in the order first given
+    for (const std::uint32_t ammo : gives) {
+        if (IsAmmo(ammo) && std::find(kinds.begin(), kinds.end(), ammo) == kinds.end()) kinds.push_back(ammo);
+    }
+    if (kinds.empty()) return 0;
+    return kinds[turn % kinds.size()];
+}
+
 }  // namespace rmre5::online_drops

@@ -27,6 +27,8 @@ struct Verified {
     bool itemSets = false;      // ... told apart: those the stage's maker set (floor_pickups.h)
     bool itemMake = false;      // a ground item made at a place (Bonus Time's hourglass on a map without any)
     bool itemNet = false;       // a ground item taken out of the game's network table (online: each PC makes its own)
+    bool teamDrops = false;     // the game's own drops told apart (an enemy's, the drop roll's, the slime's): ammo for the team's guns
+    bool itemTakeOff = false;   // a ground item taken away by its handle (online: what the partner took and their copy here could not)
     bool collision = false;     // segment casts against the world (M8: Wesker's moves)
     bool matchQuit = false;     // the match's quit state (a run's quit writes no save)
     bool saveGuard = false;     // the game's save file write (none while a run is on)

@@ -137,6 +137,8 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.itemSets = g_caps.itemDrops && SignatureOk("item_set_spawn_call") && SignatureOk("item_of_unit_call");
     g_caps.itemMake = SignatureOk("item_from_desc") && SignatureOk("item_make_at");
     g_caps.itemNet = SignatureOk("item_net_free");
+    g_caps.teamDrops = g_caps.itemDrops && SignatureOk("enemy_drop_call") && SignatureOk("drop_roll_call") && SignatureOk("slime_drop_call");
+    g_caps.itemTakeOff = g_caps.pickupItem && SignatureOk("item_take_off");
     g_caps.collision = SignatureOk("segment_hit");
     g_caps.dodge = SignatureOk("player_dodge_prep");
     g_caps.turn = SignatureOk("char_turn_to");

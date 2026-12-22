@@ -41,11 +41,19 @@ void BlockNativeChests(bool blocked);
 /// leaves the item as it is). Last, with `ownAmmo` set, ammo becomes `ownAmmo(id)`'s item when that
 /// is not 0 (Josh's backup: ammo for the partner's guns becomes the player's). A changed item comes
 /// in the new item's own pickup amount.
+/// `dropAmmo`: ammo the game drops (an enemy's drop, the kills' and crates' drop roll, Uroboros Aheri's slime; re5_layout.h
+/// kEnemyDropReturn) is made as `dropAmmo(id)`'s item when that is not 0, in that item's own amount (online: ammo for a gun
+/// one of the two players holds; the host alone makes these, and the guest's copy is made from the host's item). The stage's
+/// floor and a crate's own item, a player's discard and the guest's copies are never asked.
+/// `clearPartnerTakes` (online): an item the partner's copy here was to pick up but took none of (no room in the copy's bag)
+/// is taken away: the partner has it. A part taken stays as the game leaves it (the partner's PC left the same part).
 struct DropRules {
     int all = -1;
     std::uint32_t (*heldAmmo)() = nullptr;
     std::vector<std::pair<std::uint16_t, std::uint16_t>> swaps;
     std::uint32_t (*ownAmmo)(std::uint32_t id) = nullptr;
+    std::uint32_t (*dropAmmo)(std::uint32_t id) = nullptr;
+    bool clearPartnerTakes = false;
 };
 void SetDropRules(const DropRules& rules);
 /// The Quartermaster's Bet (round_bet.h): while on, the game makes no ground item of ammo (`ammo`) or of healing items

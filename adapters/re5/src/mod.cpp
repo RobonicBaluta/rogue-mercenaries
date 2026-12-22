@@ -14130,6 +14130,7 @@ std::uint32_t AmmoItemFor(rm::WeaponCategory category) { return start_items::Amm
 static_assert(re5::addr::kItemHandgunAmmo == 0x0201);  // start_items::AmmoFor's handgun ammo
 
 std::uint32_t PartnerAmmoSwap(std::uint32_t id);  // with the partner, below
+std::uint32_t TeamAmmoDrop(std::uint32_t id);     // the same
 
 // The ammo for the gun in the player's hands (Sheva's Scavenger: drops become it); 0 for one
 // without (knife, stun rod, flamethrower, the rocket launcher's single rocket). The grenade
@@ -16778,6 +16779,7 @@ void ArenaBegan(double now) {
         world::DropRules drops;
         AddBuildDrops(drops, g->run->state().character.build);
         drops.ownAmmo = &PartnerAmmoSwap;  // acts only while the mod's partner is out (Josh's backup)
+        drops.dropAmmo = &TeamAmmoDrop;    // the same
         world::SetDropRules(drops);
     }
     const rm::RunSnapshot s = g->run->Snapshot(now);
@@ -30580,6 +30582,56 @@ std::uint32_t PartnerAmmoSwap(std::uint32_t id) {
         }
     }
     return online_drops::OwnAmmo(id, takes, HeldAmmoItem());
+}
+
+std::uintptr_t OnlinePartnerUnit();  // below (the partner's player on this machine)
+
+// The ammo each gun in `player`'s grid takes (`takes`: a grenade launcher's every round) and each gun's own (`gives`: the
+// launcher's the rounds it holds), in grid order. The partner's copy here holds the grid their PC streams (online_gun_looks.inc
+// DriveCopyWatch): its costume's own for the first seconds of an arena, until their grid comes.
+void AddGunAmmo(std::uintptr_t player, std::vector<std::uint32_t>& takes, std::vector<std::uint32_t>& gives) {
+    if (!player || !engine::Caps().inventory) return;
+    static constexpr std::uint32_t kLauncherRounds[] = {0x0206, 0x0207, 0x0208, 0x020E, 0x020F, 0x0210};
+    std::array<std::uint32_t, kGridCells> guns{};  // the raw ids, by cell
+    const auto inv = player + re5::off::kPlayerInventory;
+    for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+        const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
+        if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) != 1) continue;
+        const int cell = ReadOr<std::int32_t>(slot + kSlotCell, -1);
+        if (cell < 0 || cell >= kGridCells || ItemStackMax(SlotItemId(slot)) != 0) continue;  // guns only
+        guns[static_cast<std::size_t>(cell)] = ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0);
+    }
+    for (const std::uint32_t raw : guns) {
+        if (!raw) continue;
+        const std::uint32_t own = AmmoItemForGun(raw);
+        if (RecordItemId(raw) == kItemGrenadeLauncher) {
+            takes.insert(takes.end(), std::begin(kLauncherRounds), std::end(kLauncherRounds));
+        } else if (own != 0) {
+            takes.push_back(own);
+        }
+        if (own != 0) gives.push_back(own);
+    }
+}
+
+// The game's own ammo drops (world::DropRules::dropAmmo, 2026-12-23: "enemies only are able to drop ammo from weapons we have
+// ... and by we I mean both players"): online the host makes every drop (the guest's are copies of the host's items), so on the
+// host ammo no gun of either player takes is made as ammo for one of theirs, each gun's in turn; with Josh's backup out offline,
+// as ammo for the player's own guns (his are not the team's: the user, 2026-11-11). 0: as it is.
+std::uint32_t TeamAmmoDrop(std::uint32_t id) {
+    const bool online = OnlineArenaOwnsMatch();
+    const bool partnerOut = g_partner.unit && g_partner.generation == g->matchGeneration && g->match.inMatch;
+    if (online ? !g->onlineWave.isHost : !partnerOut) return 0;
+    std::vector<std::uint32_t> takes, gives;
+    AddGunAmmo(engine::LocalPlayer(), takes, gives);
+    if (online) {
+        const std::uintptr_t copy = OnlinePartnerUnit();
+        if (!copy) return 0;  // the partner's guns not known: the game's pick stands
+        AddGunAmmo(copy, takes, gives);
+    }
+    static std::atomic<unsigned> turn{0};
+    const std::uint32_t to = online_drops::TeamDrop(id, takes, gives, turn.load());
+    if (to != 0) ++turn;
+    return to;
 }
 
 constexpr double kPartnerPlaceAfter = 0.5;  // seconds: his setup puts him at the slot's own start first
