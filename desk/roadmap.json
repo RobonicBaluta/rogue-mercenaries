@@ -22294,6 +22294,13 @@
    "about": "Nine questions: where RANDOM lives (a first tile on CHARACTERS, Y, or a RANDOM RUN row), hidden until the run or shown at once, who's in the draw (X leaves a character out, Mike's 'except Sherry'), which outfit (builds included), the perks (Mike's 'style': the STYLE slot), how the draw is shown (a reel of faces), the tile's picture (Mike's icon), online co-op, and a RANDOM chip or more for playing random; plus the decisions made without asking"
   },
   {
+   "url": "https://claude.ai/artifact/5KtvUaeGT1MtWtcUx1tLd7",
+   "title": "Sound and keys in MOD SETTINGS",
+   "date": "2026-12-22",
+   "state": "open",
+   "about": "8 questions + 10 quick picks: which volumes the SOUND tab gets (the game's five sound kinds split, STYLE VOICE), how a row steps, cue sounds; a KEYS tab (rows or a keyboard picture), which keys, controller combos, what a clash does, which game keys it checks (RE5 keeps its keyboard keys in the game, not config.ini)"
+  },
+  {
    "url": "https://claude.ai/artifact/QfiekLaQ11Sfc8E7m3zLN7",
    "title": "Reunion Music",
    "date": "2026-12-22",
