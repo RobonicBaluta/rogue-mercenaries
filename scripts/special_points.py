@@ -50,6 +50,24 @@ CHEST_FROM_START = 800.0
 # two testers' logs). No spawn point or chest goes in: by stage, boxes x0, y0, z0, x1, y1, z1. (The Ship Deck's containers
 # with the same doors, s500, do let their Majini out: 57 spawns in the kept logs, none stuck.)
 SEALED = {702: [(14940, -640, -15610, 15180, -400, -15040), (15900, -680, -13870, 16510, -440, -13615)]}
+# Dead ends: places a Majini spawned in never leaves, though the walk mesh runs on (its ways out are shut in a run, or climbs it
+# does not make), while a player can still come in (by a ladder the run builds): no spawn point goes in, chests may stay. By
+# stage, boxes as SEALED's. Discord #bug-reports "enemy spawn ship" 1584374400759627776 (God-Wesker, 0.3.9j, 2026-12-21:
+# "Majini spawn outside the map and get stuck"): in that tester's arena 1 on s500 (2026-12-20 22:43:01) a Majini placed at
+# 3270 0 2707 stood at 3025 0 2775 for 142 s until the last-enemy rescue. In 476 kept sessions (104 arenas on s500, 2026-12-22)
+# the Majini placed in these five got stuck 87 times in 254 spawns (34 %), at the same few spots each time; on the map's other
+# 558 points 37 in 3214 (1.2 %).
+#   s500: the deck 17 m up at x -14 to -8 m, z 39 to 47 m (25 in 52: they walk to its end at -856 1702 3927 and stand there);
+#   the walkway 2.5 m up at x -15 to -13 m past z 46 m (16 in 44, stopped at z 4641); the floor at x 29 to 36 m, z 8 to 28 m,
+#   whose only ways out are ladder climbs (30 in 71, most at 3022 0 2775 by the foot of one); a nook at x 15 m, z 36 to 38 m
+#   (6 in 13, at 1434 0 3502); the deck 2.5 m up at x 0 to 3 m past z 46 m (11 in 74, stopped at z 4664).
+#   6 (Ship Deck, Mercenaries): the point by the container whose door (OM0925 U176) a run never opens: its Majini climb to
+#   2495 519 5178 and stand there (30 in 140; the map's other 18 points 40 in 2454, 1.6 %).
+DEAD_ENDS = {
+    500: [(-1450, 1600, 3850, -800, 1800, 4750), (-1500, 200, 4600, -1250, 300, 5700), (2850, -50, 800, 3650, 200, 2800),
+          (1450, -50, 3550, 1600, 50, 3900), (-150, 200, 4600, 450, 300, 5750)],
+    6: [(2400, 150, 4800, 2600, 300, 4960)],
+}
 CHEST_APART = 1500.0
 
 
@@ -115,6 +133,11 @@ def areas(points):
 def sealed(stage, p):
     """Whether `p` is inside one of the stage's shut containers (SEALED)."""
     return any(b[0] <= p[0] <= b[3] and b[1] <= p[1] <= b[4] and b[2] <= p[2] <= b[5] for b in SEALED.get(stage, []))
+
+
+def dead_end(stage, p):
+    """Whether `p` is in one of the stage's dead ends (DEAD_ENDS): no spawn point there."""
+    return any(b[0] <= p[0] <= b[3] and b[1] <= p[1] <= b[4] and b[2] <= p[2] <= b[5] for b in DEAD_ENDS.get(stage, []))
 
 
 def nearest(points, p):

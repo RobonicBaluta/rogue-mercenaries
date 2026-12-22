@@ -17,7 +17,12 @@ scripts/survey_chests.sh); a run's arena places a few of them as chests (ROADMAP
 import argparse
 import json
 import math
+import os
 import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from special_points import dead_end  # noqa: E402
 
 # Mercenaries stage order of the game's stage select. 2 (Village) and 6 (Ship Deck) were
 # recognised in play; the others follow the game's menu order.
@@ -68,7 +73,8 @@ for stage_text, data in survey.items():
         if p['class'] in exclude:
             continue
         x, y, z = p['pos']
-        if any(math.hypot(x - q[0], z - q[2]) < MERGE_DISTANCE for q in points):
+        # A dead end of the stage in a run (special_points.py DEAD_ENDS: Ship Deck's spot by a door a run never opens).
+        if dead_end(stage, (x, y, z)) or any(math.hypot(x - q[0], z - q[2]) < MERGE_DISTANCE for q in points):
             continue
         points.append([x, y, z])
     roster = []

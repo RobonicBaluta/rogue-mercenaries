@@ -28,7 +28,7 @@ import sys
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from special_points import sealed  # noqa: E402
+from special_points import dead_end, sealed  # noqa: E402
 from xfs_setinfo import parse_bytes  # noqa: E402
 
 ARCHIVES = 'G:/SteamLibrary/steamapps/common/Resident Evil 5/nativePC_MT/Image/Archive'
@@ -402,6 +402,8 @@ for stage in args.stages:
         sx, sy, sz = STARTS[stage]
         points = [p for p in points if math.hypot(p[0] - sx, p[2] - sz) <= REGION and abs(p[1] - sy) <= VERTICAL_REGION]
         chest_points = [p for p in points if 500.0 <= math.hypot(p[0] - sx, p[2] - sz) <= CHEST_REGION]
+    # Dead ends (special_points.py DEAD_ENDS): a Majini placed there never comes out, a player can walk in (chests stay).
+    points = [p for p in points if not dead_end(stage, p)]
     entry = {
         'id': f'campaign_s{stage}',
         'name': NAMES.get(stage, f'Campaign s{stage}'),

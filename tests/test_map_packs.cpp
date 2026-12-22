@@ -174,6 +174,56 @@ TEST_CASE("no map of stage 702 puts anyone or anything in its two shut container
     CHECK(maps == 3);  // Desperate Escape, the Loading Yard, the Burning Yard
 }
 
+// Discord #bug-reports "enemy spawn ship" 1584374400759627776 (God-Wesker, 0.3.9j, 2026-12-21): "Majini spawn outside the map and
+// get stuck". In the kept logs the Majini placed in five dead ends of the campaign's Ship Deck (s500) got stuck 87 times in 254
+// spawns, those on its other points 37 in 3214; on the Mercenaries Ship Deck (6) the point by a container door a run never opens
+// 30 in 140 (scripts/special_points.py DEAD_ENDS). No spawn point goes in; chests may (a player gets in by a built ladder).
+TEST_CASE("the Ship Decks put no one in their dead ends", "[map_packs]") {
+    const auto content = Shipped();
+    using Box = std::array<double, 6>;  // x0, y0, z0, x1, y1, z1
+    const std::map<int, std::vector<Box>> dead = {
+        {500,
+         {
+             {-1450, 1600, 3850, -800, 1800, 4750},  // the deck 17 m up (x -14 to -8 m)
+             {-1500, 200, 4600, -1250, 300, 5700},   // the walkway 2.5 m up at x -14 m, past z 46 m
+             {2850, -50, 800, 3650, 200, 2800},      // the floor at x 29 to 36 m, left only by ladders
+             {1450, -50, 3550, 1600, 50, 3900},      // a nook at x 15 m, z 36 to 38 m
+             {-150, 200, 4600, 450, 300, 5750},      // the deck 2.5 m up at x 0 to 3 m, past z 46 m
+         }},
+        {6, {{2400, 150, 4800, 2600, 300, 4960}}},  // by the container door OM0925 U176
+    };
+    const auto in = [&](int stage, const std::array<double, 3>& p) {
+        for (const Box& b : dead.at(stage)) {
+            if (p[0] >= b[0] && p[0] <= b[3] && p[1] >= b[1] && p[1] <= b[4] && p[2] >= b[2] && p[2] <= b[5]) return true;
+        }
+        return false;
+    };
+    CHECK(in(500, {3269.6, 0.0, 2707.3}));     // the tester's Majini, 2026-12-20 22:43:01 (stuck 142 s at 3025 0 2775)
+    CHECK(in(500, {-1105.3, 1702.1, 3923.5}));  // 6 of its 8 stuck
+    CHECK(in(500, {-1347.3, 250.0, 4689.5}));   // 5 of 7
+    CHECK(in(6, {2495.9, 219.0, 4882.7}));       // 30 of 140, at 2495 519 5178
+    CHECK_FALSE(in(500, {529.4, 0.0, 2613.4}));  // the start
+    std::map<int, int> maps;
+    for (const MapDef& m : content->maps()) {
+        const int stage = m.LoadedStage();
+        if (!dead.count(stage) || m.fan) continue;
+        ++maps[stage];
+        INFO(m.id);
+        for (const auto* list : {&m.points, &m.small_only_points, &m.special_points}) {
+            for (const auto& p : *list) {
+                INFO(p[0] << " " << p[1] << " " << p[2]);
+                CHECK_FALSE(in(stage, p));
+            }
+        }
+        if (m.start) CHECK_FALSE(in(stage, *m.start));
+        if (m.start2) CHECK_FALSE(in(stage, *m.start2));
+        // Plenty left to spawn at: 558 and 18.
+        CHECK(m.points.size() >= (stage == 500 ? 500u : 18u));
+    }
+    CHECK(maps[500] == 1);
+    CHECK(maps[6] == 1);
+}
+
 TEST_CASE("map pack 2: the estate's hall alone, and the whole of the sewers", "[map_packs]") {
     const auto content = Shipped();
     const json pictures = json::parse(test::ReadText(test::ConfigDir() / "map_pictures.json"));
