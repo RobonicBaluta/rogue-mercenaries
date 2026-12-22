@@ -366,9 +366,21 @@ TEST_CASE("reward plans preserve inventory and record overflow per grant", "[onl
     CHECK(plan->target[1].count == 50);
     CHECK(plan->target[2] == before[2]);
     CHECK(plan->target[3] == before[3]);
-    CHECK(plan->target[4].item == 0x0304);
-    CHECK(plan->target[4].count == 1);
-    CHECK(plan->overflowCounts == std::vector<int>{10, 2, 5});
+    // The rest of a stack topped to its size is a cell of its own, and each spray (a stack of one) another (2026-12-22: a
+    // held herb or spray sent the next one to storage with cells free); the later rounds top that new cell.
+    CHECK(plan->target[4] == Cell{0x0201, 15, 0, 0, false});
+    for (std::size_t i = 5; i < 8; ++i) CHECK(plan->target[i] == Cell{0x0304, 1, 0, 0, false});
+    CHECK(Empty(plan->target[8]));
+    CHECK(plan->overflowCounts == std::vector<int>{0, 0, 0});
+    // Each create beside full stacks only, so the game's create makes a record for it (PlanInventory's AmbiguousStack).
+    const FindItemRule sized = [](void*, std::uint16_t id) -> std::optional<ItemRule> {
+        ItemRule r;
+        r.id = id;
+        r.maxCount = Capacity(nullptr, id) ? Capacity(nullptr, id) : 100;
+        r.allowed = r.modelAvailable = r.allowEmptyCount = true;
+        return r;
+    };
+    CHECK(PlanInventory(before, plan->target, true, true, sized).ok());
     CHECK(before == Initial());
     SECTION("full grid leaves every record untouched") {
         auto full = before;
@@ -396,13 +408,87 @@ TEST_CASE("reward plans preserve inventory and record overflow per grant", "[onl
     SECTION("unknown item capacity is an error rather than overflow") {
         CHECK_FALSE(PlanRewardGrid(before, {{0xffff, 1, "reward"}}, Capacity));
     }
+    SECTION("grenades in hand: none beside a stack of them with room, a cell of their own beside a full one") {
+        const auto grenades = [](void*, std::uint16_t id) -> std::uint16_t { return id == 0x0106 ? 6 : Capacity(nullptr, id); };
+        auto held = before;
+        held[0].equipped = false;
+        held[3].equipped = true;  // 0106 x4 in hand: the plan never changes the held cell
+        const auto roomy = PlanRewardGrid(held, {{0x0106, 2, "shop"}}, grenades);
+        REQUIRE(roomy);
+        CHECK(roomy->target == held);
+        CHECK(roomy->overflowCounts == std::vector<int>{2});
+        held[3].count = 6;
+        const auto full = PlanRewardGrid(held, {{0x0106, 2, "shop"}}, grenades);
+        REQUIRE(full);
+        CHECK(full->target[3] == held[3]);
+        CHECK(full->target[4] == Cell{0x0106, 2, 0, 0, false});
+        CHECK(full->overflowCounts == std::vector<int>{0});
+    }
+    SECTION("a new cell beside full stacks takes a new record's size; smaller than theirs, one cell only") {
+        auto topped = before;
+        topped[1].count = 50;
+        const auto thirty = [](void*, std::uint16_t id) -> std::uint16_t { return id == 0x0201 ? 30 : Capacity(nullptr, id); };
+        const auto small = PlanRewardGrid(topped, {{0x0201, 70, "reward"}}, Capacity, nullptr, nullptr, thirty);
+        REQUIRE(small);
+        CHECK(small->target[4] == Cell{0x0201, 30, 0, 0, false});
+        CHECK(Empty(small->target[5]));
+        CHECK(small->overflowCounts == std::vector<int>{40});
+        const auto same = PlanRewardGrid(topped, {{0x0201, 70, "reward"}}, Capacity, nullptr, nullptr, Capacity);
+        REQUIRE(same);
+        CHECK(same->target[4] == Cell{0x0201, 50, 0, 0, false});
+        CHECK(same->target[5] == Cell{0x0201, 20, 0, 0, false});
+        CHECK(same->overflowCounts == std::vector<int>{0});
+        // A later grant of the item in the same plan: the new cell holds a new record's 30, so the 5 stay out (the second
+        // read: topped to 35 it was written in part, the record taking 30).
+        const auto twice = PlanRewardGrid(topped, {{0x0201, 30, "reward"}, {0x0201, 5, "perk"}}, Capacity, nullptr, nullptr, thirty);
+        REQUIRE(twice);
+        CHECK(twice->target[4] == Cell{0x0201, 30, 0, 0, false});
+        CHECK(Empty(twice->target[5]));
+        CHECK(twice->overflowCounts == std::vector<int>{0, 5});
+        // A new record bigger than the held stack (a build's stack size, the held slot not raised yet): one new cell at the
+        // held size, never a second the game would add to the first.
+        const auto seventyFive = [](void*, std::uint16_t id) -> std::uint16_t { return id == 0x0201 ? 75 : Capacity(nullptr, id); };
+        const auto big = PlanRewardGrid(topped, {{0x0201, 100, "reward"}, {0x0201, 10, "perk"}}, Capacity, nullptr, nullptr, seventyFive);
+        REQUIRE(big);
+        CHECK(big->target[4] == Cell{0x0201, 50, 0, 0, false});
+        CHECK(Empty(big->target[5]));
+        CHECK(big->overflowCounts == std::vector<int>{50, 10});
+        // The same size: a part-filled new cell is topped by a later grant before the next is made, the part one last.
+        const auto split = PlanRewardGrid(topped, {{0x0201, 30, "reward"}, {0x0201, 40, "perk"}}, Capacity, nullptr, nullptr, Capacity);
+        REQUIRE(split);
+        CHECK(split->target[4] == Cell{0x0201, 50, 0, 0, false});
+        CHECK(split->target[5] == Cell{0x0201, 20, 0, 0, false});
+        CHECK(split->overflowCounts == std::vector<int>{0, 0});
+        const auto none = [](void*, std::uint16_t) -> std::uint16_t { return 0; };
+        const auto refused = PlanRewardGrid(topped, {{0x0201, 5, "reward"}}, Capacity, nullptr, nullptr, none);
+        REQUIRE(refused);
+        CHECK(refused->target == topped);
+        CHECK(refused->overflowCounts == std::vector<int>{5});
+    }
+    SECTION("two stacks of one item, both full: the rest a cell of its own") {
+        auto two = before;
+        two[1].count = 50;
+        two[4] = two[1];
+        const auto result = PlanRewardGrid(two, {{0x0201, 9, "reward"}}, Capacity);
+        REQUIRE(result);
+        CHECK(result->target[1] == two[1]);
+        CHECK(result->target[4] == two[4]);
+        CHECK(result->target[5] == Cell{0x0201, 9, 0, 0, false});
+        CHECK(result->overflowCounts == std::vector<int>{0});
+    }
 }
 
 TEST_CASE("reward overflow is exposed only after verified owner delivery", "[online][online_reward_grid]") {
     using namespace rmre5::online_stage;
     RewardWireState wire;
     wire.status.armed = true; wire.status.localIsHost = true; wire.status.epoch = 55;
-    Inventory live = Initial();
+    // A full bag, so the rounds over the stack's size have nowhere to go (with a free cell they take one, 2026-12-22).
+    const Inventory full = [] {
+        Inventory i = Initial();
+        for (std::size_t c = 4; c < i.size(); ++c) i[c] = {static_cast<std::uint16_t>(0x0400 + c), 1, 0, 0, false};
+        return i;
+    }();
+    Inventory live = full;
     int writes = 0, applyAttempts = 0;
     RewardGridCallbacks callbacks;
     callbacks.readOwn = [&]() -> std::optional<Inventory> { return live; };
@@ -436,7 +522,7 @@ TEST_CASE("reward overflow is exposed only after verified owner delivery", "[onl
     CHECK(delivery.poll(0, revision) == Delivery::Confirmed);
     CHECK(writes == 1);
 
-    rmre5::online_inventory::Message snapshot; snapshot.revision = 3; snapshot.inventory = Initial();
+    rmre5::online_inventory::Message snapshot; snapshot.revision = 3; snapshot.inventory = full;
     wire.incomingSnapshot = snapshot;
     REQUIRE(host.Tick(1));
     REQUIRE(delivery.begin(1, offer, selected, batch, revision));

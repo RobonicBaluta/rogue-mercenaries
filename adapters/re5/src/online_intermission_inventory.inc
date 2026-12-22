@@ -179,6 +179,7 @@ public:
         if (!MakeTarget(true, *grid, rm::ItemGrant{row.gameItem, row.quantity, "shop"}, &no)) {
             if (why) *why = no;
             doesNotFit = !Unread(no);
+            if (doesNotFit) LogNoPlace("shop", request, row.gameItem, row.quantity, *grid, no);
             return std::nullopt;
         }
         ownRequest_ = request;
@@ -188,6 +189,22 @@ public:
 
     // A refusal of MakeTarget or Fits that is no lack of room: the bag was not read, or changed as it was. Another try may do.
     static bool Unread(const char* why) { return !why || why == kUnread || why == kChanged; }
+    // The cells a guest's "no room" was planned against, once a request (2026-12-22, MrPatriot: "That stack is full." and a
+    // second herb sent to storage, three cells free, and the log said only which check refused).
+    void LogNoPlace(const char* what, std::uint32_t request, std::int64_t item, int count, const online_inventory::Inventory& grid,
+                    const char* why) {
+        if (request == noPlaceLogged_) return;
+        noPlaceLogged_ = request;
+        std::string cells;
+        for (std::size_t i = 0; i < grid.size(); ++i) {
+            char one[24];
+            std::snprintf(one, sizeof one, " C%u:%04Xx%u", static_cast<unsigned>(i + 1), static_cast<unsigned>(grid[i].item),
+                          static_cast<unsigned>(grid[i].count));
+            cells += one;
+        }
+        RM_LOGI("online %s: guest request %u, %04X x%d has no place (%s); the grid (cells from 1):%s", what, request,
+                static_cast<unsigned>(item), count, why ? why : "?", cells.c_str());
+    }
     // Why this item has no place in this grid, as the storage's take says it (solo's words).
     static const char* NoPlaceText(const online_inventory::Inventory& grid, std::int64_t item) {
         const std::uint32_t id = start_items::DeliveredRecord(item);
@@ -216,7 +233,7 @@ public:
         } else view = ProvisionalOnlineGuestView(grid);
         OnlineStartingGridRules rules{&view, 0, 0};
         const auto plan = online_stage::PlanRewardGrid(grid, {{static_cast<std::int64_t>(id), gun ? 1 : count, "own_storage"}}, OnlineStartingItemCapacity, &rules,
-                                                      localOwner ? CanCreateOnlineRewardItem : nullptr);
+                                                      localOwner ? CanCreateOnlineRewardItem : nullptr, OnlineNewRecordCapacity);
         const int fits = plan ? (gun ? 1 : count) - plan->overflowCounts.front() : 0;
         if (fits <= 0) {
             if (why) *why = "no free cell or stack takes any of it";
@@ -234,7 +251,10 @@ public:
         const auto grid = ReadOwn();
         if (!grid) return std::nullopt;
         if (!Fits(true, *grid, entry.item, std::max<int>(1, entry.count), why)) {
-            if (!Unread(*why)) *told = NoPlaceText(*grid, entry.item);
+            if (!Unread(*why)) {
+                *told = NoPlaceText(*grid, entry.item);
+                LogNoPlace("storage", request, entry.item, std::max<int>(1, entry.count), *grid, *why);
+            }
             return std::nullopt;
         }
         ownRequest_ = request;
@@ -413,7 +433,7 @@ private:
         } else view = ProvisionalOnlineGuestView(grid);
         OnlineStartingGridRules rules{&view, 0, 0};
         const auto target = online_stage::PlanRewardGrid(grid, {delivered}, OnlineStartingItemCapacity, &rules,
-                                                        localOwner ? CanCreateOnlineRewardItem : nullptr);
+                                                        localOwner ? CanCreateOnlineRewardItem : nullptr, OnlineNewRecordCapacity);
         if (!target) return no("the reward planner found no place (a capacity or creation rule)");
         if (target->overflowCounts.front() != 0) return no("no free cell or stack takes all of it");
         OnlineInventoryRulesContext itemRules{&view};
@@ -424,12 +444,11 @@ private:
                 const auto& op = plan.operations[i];
                 if (op.kind == online_inventory::OperationKind::Update &&
                     (view.maxima[op.cell] < 0 || op.desired.count > view.maxima[op.cell])) return no("a stack would go over its size");
-                if (op.kind == online_inventory::OperationKind::Create) {
-                    for (std::size_t j = 0; j < view.allRecords.size(); ++j)
-                        if (view.allRecords[j] && view.allIds[j] == op.desired.item)
-                            return no("a new cell is needed but the game already holds a record of that item");
-                }
             }
+            // The apply's own check (ApplyInventory): a new cell beside full stacks of its item is made, as solo's GiveItem
+            // makes it (2026-12-22: a second herb or spray was refused here whenever one was held, and went to storage).
+            if (online_inventory::FindCreateMergeRisk(plan, grid, view.maxima, OnlineHiddenItems(view)))
+                return no("a new cell would join a stack of its item with room, or one outside the nine cells");
         }
         return target->target;
     }
@@ -447,7 +466,7 @@ private:
         std::vector<rm::ItemGrant> requested;
         for (const auto& add : *additions) requested.push_back({add.item, add.count, "shop"});
         const auto rebased = online_stage::PlanRewardGrid(current.cells, requested, OnlineStartingItemCapacity,
-                                                         &rules, CanCreateOnlineRewardItem);
+                                                         &rules, CanCreateOnlineRewardItem, OnlineNewRecordCapacity);
         if (!rebased || std::any_of(rebased->overflowCounts.begin(), rebased->overflowCounts.end(),
                                     [](int count) { return count != 0; })) return RewardOwnerApply::Refused;
         const auto applied = ApplyOnlineInventoryCommand(rebased->target, ctx_.epoch, revision, ctx_.generation,
@@ -486,7 +505,7 @@ private:
     OnlineRewardGridGuardContext ctx_;
     bool failed_ = false;
     double nextSend_ = 0.0, nextGridRead_ = 0.0;
-    std::uint32_t localRevision_ = 2, ownRequest_ = 0;
+    std::uint32_t localRevision_ = 2, ownRequest_ = 0, noPlaceLogged_ = 0;
     ULONGLONG guestCommandStarted_ = 0;
     std::optional<online_inventory::Inventory> ownGrid_;
     std::optional<Prepared> prepared_;

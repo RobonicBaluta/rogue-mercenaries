@@ -30,13 +30,15 @@ bool OnlineDeliverableRecord(std::uintptr_t record, std::uint32_t item) {
     return record && (!IsWeaponRecord(record, item) || WeaponForItem(item) != nullptr);
 }
 
+// A new record of the item may be made: none of it sits outside the nine cells (the knife's and the hands' cells, the game's
+// own), where no plan reaches and the game's create could add to it. Its stacks in the grid are PlanRewardGrid's: it makes a
+// cell only beside full ones, and PlanInventory and the apply's FindCreateMergeRisk check that with each slot's real size.
+// Until 2026-12-22 any record of it refused, so a held herb or spray sent every next one to storage with cells free.
 bool CanCreateOnlineRewardItem(void* opaque, std::uint16_t item) {
     const auto* rules = static_cast<const OnlineStartingGridRules*>(opaque);
     if (!rules || !rules->view) return false;
-    const auto& view = *rules->view;
-    for (std::size_t i = 0; i < view.allRecords.size(); ++i)
-        if (view.allRecords[i] && view.allIds[i] == item) return false;
-    return true;
+    const auto hidden = OnlineHiddenItems(*rules->view);
+    return std::find(hidden.begin(), hidden.end(), item) == hidden.end();
 }
 
 auto OnlineItemAdditions(const online_inventory::Inventory& before, const online_inventory::Inventory& target)
@@ -128,7 +130,7 @@ online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGrid
         }
         OnlineStartingGridRules rules{&view, 0, 0};
         const auto plan = online_stage::PlanRewardGrid(grid, additions, OnlineStartingItemCapacity, &rules,
-                                                        CanCreateOnlineRewardItem);
+                                                        CanCreateOnlineRewardItem, OnlineNewRecordCapacity);
         if (!plan) {
             RM_LOGW("online reward: seat %d inventory plan was refused", seat);
             return {};
@@ -173,7 +175,7 @@ online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGrid
         std::vector<rm::ItemGrant> requested;
         for (const auto& item : *additions) requested.push_back({item.item, item.count, "reward"});
         const auto rebased = online_stage::PlanRewardGrid(current.cells, requested, OnlineStartingItemCapacity,
-                                                          &rules, CanCreateOnlineRewardItem);
+                                                          &rules, CanCreateOnlineRewardItem, OnlineNewRecordCapacity);
         if (!rebased || std::any_of(rebased->overflowCounts.begin(), rebased->overflowCounts.end(),
                                     [](int count) { return count != 0; })) {
             RM_LOGW("online reward: guest additions do not fit or are ambiguous at revision %u", revision);

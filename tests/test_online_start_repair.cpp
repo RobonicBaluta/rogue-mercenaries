@@ -23,6 +23,7 @@
 #include "../adapters/re5/src/online_stage_startup.h"
 #include "../adapters/re5/src/online_start_items.h"
 #include "../adapters/re5/src/online_start_repair.h"
+#include "../adapters/re5/src/online_stage_reward_inventory.h"
 #include "online_startup_port.h"
 #include "test_support.h"
 
@@ -1072,4 +1073,127 @@ TEST_CASE("the hands an online start leaves: the outfit's own gun, not the borro
     grid[2].equipped = false;
     grid[4] = Cell{kM92F, 10, 0, 0, false};
     CHECK(start_items::PlanStartingHands(content, sheva, grid, always).cell == 4);
+}
+
+// 2026-12-22 (MrPatriot's 0.3.9l logs, the guest, "Stored Items Don't KNOW THEIR DAMN PLACE"): with a green herb in cell 5 a
+// second one bought went to storage ("online shop: guest request 4 has no room in the bag (no free cell or stack takes all of
+// it)") and never came back out ("guest request 5 not sent (That stack is full. no free cell or stack takes any of it)"),
+// three cells free; the same with a first aid spray. The online shop, storage, team box, rewards and chests plan through
+// PlanRewardGrid, which made no cell beside a held stack. Here its plan goes through the real apply on the fake game, which
+// adds a create to a record of its item with room as the game does: a second herb is a second cell, as solo's.
+TEST_CASE("a herb or spray held: the next one takes a free cell of its own online, as solo", "[online][online_reward_grid]") {
+    const auto loaded = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(loaded.ok());
+    // The guest's own planning as the adapter's MakeTarget runs it: sizes by its records (LayoutCapacity), and no new record
+    // where one of the item sits outside the nine cells (CanCreateOnlineRewardItem).
+    struct Rules {
+        start_items::LayoutRules layout;
+        std::vector<std::uint16_t> hidden;
+    };
+    const auto capacity = [](void* opaque, std::uint16_t item) {
+        return start_items::LayoutCapacity(&static_cast<Rules*>(opaque)->layout, item);
+    };
+    const auto canCreate = [](void* opaque, std::uint16_t item) {
+        const auto& hidden = static_cast<Rules*>(opaque)->hidden;
+        return std::find(hidden.begin(), hidden.end(), item) == hidden.end();
+    };
+    // A new record's size (OnlineNewRecordCapacity): this game's new slot.
+    const auto fresh = [](void* opaque, std::uint16_t item) {
+        return static_cast<std::uint16_t>(static_cast<Rules*>(opaque)->layout.facts->newSlot(start_items::MakeItemId(item)));
+    };
+    // MrPatriot's bag at 23:17:21: three guns, the herb, the Hydra in hand, the spray; cells 4, 7 and 9 (counted from 1) free.
+    FakeGame game;
+    game.Put(0, {0x0106, 1});
+    game.Put(1, {0x0108, 1});
+    game.Put(2, {0x010A, 1});
+    game.Put(4, {0x0305, 1});
+    game.Put(5, {0x0119, 5, 0x00010100, 0, true}, 6);  // its magazine raised
+    game.Put(7, {0x0304, 1});
+    game.Put(9, {start_items::kKnife, 1});
+    const auto giveAll = [&](const std::vector<rm::ItemGrant>& grants) {
+        Machine machine;
+        machine.content = loaded.content.get();
+        machine.game = game;
+        machine.facts = machine.game.Facts();
+        FakeView view;
+        REQUIRE(machine.game.Read(view));
+        Rules rules{{loaded.content.get(), &machine.facts, &view.cells, &view.maxima, 0, 0}, machine.game.Hidden(view)};
+        const auto plan = online_stage::PlanRewardGrid(view.cells, grants, capacity, &rules, canCreate, fresh);
+        REQUIRE(plan);
+        struct Ctx { const Machine* self; const FakeView* view; } ctx{&machine, &view};
+        const auto lookup = [](void* opaque, std::uint16_t id) {
+            const auto* c = static_cast<const Ctx*>(opaque);
+            return start_items::Rule(*c->self->content, c->self->facts, c->view->cells, c->view->maxima, id);
+        };
+        const auto steps = online_inventory::PlanInventory(view.cells, plan->target, true, true, lookup, &ctx);
+        REQUIRE(steps.ok());
+        CHECK_FALSE(online_inventory::FindCreateMergeRisk(steps, view.cells, view.maxima, machine.game.Hidden(view)));
+        if (plan->target != view.cells) {
+            const auto applied = machine.ApplyOwn(plan->target, kEpoch, 3);
+            INFO(machine.applyReasons.back());
+            CHECK(applied == online_startup::Apply::Applied);
+            CHECK(machine.game.Cells() == plan->target);
+        }
+        game = machine.game;
+        return plan->overflowCounts;
+    };
+    const auto give = [&](std::uint16_t item, int count) { return giveAll({{item, count, "shop"}}).front(); };
+    const auto count = [&](std::uint16_t item) {
+        const auto cells = game.Cells();
+        return std::count_if(cells.begin(), cells.end(), [&](const Cell& c) { return c.item == item; });
+    };
+    SECTION("a second green herb: the first free cell, the first herb as it was") {
+        CHECK(give(0x0305, 1) == 0);
+        CHECK(game.Cells()[3] == Cell{0x0305, 1});
+        CHECK(game.Cells()[4] == Cell{0x0305, 1});
+        CHECK(count(0x0305) == 2);
+        SECTION("and a third, then no room left") {
+            CHECK(give(0x0305, 1) == 0);
+            CHECK(game.Cells()[6] == Cell{0x0305, 1});
+            CHECK(give(0x0305, 1) == 0);
+            CHECK(count(0x0305) == 4);
+            CHECK(give(0x0305, 1) == 1);  // a full bag: the storage keeps it
+            CHECK(count(0x0305) == 4);
+        }
+    }
+    SECTION("a second first aid spray, and two at once take two cells") {
+        CHECK(give(0x0304, 2) == 0);
+        CHECK(count(0x0304) == 3);
+        CHECK(game.Cells()[7] == Cell{0x0304, 1});
+    }
+    SECTION("rounds onto their stack first, the rest a cell of its own") {
+        const int size = game.NewSlot(0x0203);
+        REQUIRE(size > 5);
+        game.Put(3, {0x0203, static_cast<std::uint16_t>(size - 5)});
+        CHECK(give(0x0203, size) == 0);
+        CHECK(game.Cells()[3] == Cell{0x0203, static_cast<std::uint16_t>(size)});
+        CHECK(game.Cells()[6] == Cell{0x0203, static_cast<std::uint16_t>(size - 5)});
+    }
+    SECTION("rounds whose held slot is bigger than a new one: the new cell a new slot's size, the rest stays out") {
+        const int size = game.NewSlot(0x0203);
+        REQUIRE(size >= 1);
+        game.Put(3, {0x0203, static_cast<std::uint16_t>(size + 10)}, size + 10);  // its slot raised, full
+        CHECK(give(0x0203, size + 10) == 10);
+        CHECK(game.Cells()[3] == Cell{0x0203, static_cast<std::uint16_t>(size + 10)});
+        CHECK(game.Cells()[6] == Cell{0x0203, static_cast<std::uint16_t>(size)});
+    }
+    SECTION("rounds whose held slot is bigger, two grants: the new cell is never topped past a new record's size") {
+        const int size = game.NewSlot(0x0203);
+        game.Put(3, {0x0203, static_cast<std::uint16_t>(size + 10)}, size + 10);
+        CHECK(giveAll({{0x0203, size, "reward"}, {0x0203, 5, "perk"}}) == std::vector<int>{0, 5});
+        CHECK(game.Cells()[6] == Cell{0x0203, static_cast<std::uint16_t>(size)});
+    }
+    SECTION("rounds whose held slot is smaller than a new one: one new cell, none the game would add to it") {
+        const int size = game.NewSlot(0x0203);
+        REQUIRE(size > 5);
+        game.Put(3, {0x0203, 5}, 5);  // a slot of 5, full
+        CHECK(give(0x0203, 12) == 7);
+        CHECK(game.Cells()[6] == Cell{0x0203, 5});
+        CHECK(online_inventory::Empty(game.Cells()[8]));
+    }
+    SECTION("a herb outside the nine cells: no cell is made beside it") {
+        game.Put(10, {0x0305, 1});
+        CHECK(give(0x0305, 1) == 1);
+        CHECK(count(0x0305) == 1);
+    }
 }

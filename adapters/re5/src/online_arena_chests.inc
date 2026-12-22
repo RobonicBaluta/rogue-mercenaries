@@ -112,7 +112,7 @@ struct OnlineArenaChests {
         if (!ReadOnlineInventoryLocal(owner, before)) return std::nullopt;
         OnlineStartingGridRules rules{&before, 0, 0};
         const auto plan = online_stage::PlanRewardGrid(before.cells, {{item, static_cast<int>(count), why}},
-            OnlineStartingItemCapacity, &rules, CanCreateOnlineRewardItem);
+            OnlineStartingItemCapacity, &rules, CanCreateOnlineRewardItem, OnlineNewRecordCapacity);
         if (!plan || plan->target == before.cells) return 0;
         auto total = [&](const OnlineInventoryLocalView& view) -> std::optional<int> {
             int units = 0;

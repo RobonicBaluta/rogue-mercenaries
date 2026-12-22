@@ -25,10 +25,13 @@ struct RewardGridPlan {
     std::vector<int> overflowCounts;
 };
 
+// `capacity`: an item's stack size by the grid (its held stacks' size where it is held); `fresh`, when given: how many a record
+// the game makes now takes (a new slot's size; the adapter's OnlineNewRecordCapacity), which bounds a new cell beside held
+// stacks (a held stack's slot can be bigger than a new one, and a create's count over its record's size half-writes the bag).
 inline std::optional<RewardGridPlan> PlanRewardGrid(
     const online_inventory::Inventory& current, const std::vector<rm::ItemGrant>& grants,
     online_inventory::StartingItemCapacity capacity, void* context = nullptr,
-    bool (*canCreate)(void*, std::uint16_t) = nullptr) {
+    bool (*canCreate)(void*, std::uint16_t) = nullptr, online_inventory::StartingItemCapacity fresh = nullptr) {
     using namespace online_inventory;
     if (!capacity || !ValidateInventoryShape(current)) return std::nullopt;
     RewardGridPlan plan;
@@ -39,9 +42,9 @@ inline std::optional<RewardGridPlan> PlanRewardGrid(
         const auto item = static_cast<std::uint16_t>(grant.game_item);
         const auto limit = capacity(context, item);
         if (!limit) return std::nullopt; // unknown or unsupported item is not capacity overflow
-        std::size_t existing = kCells, matches = 0;
+        std::size_t matches = 0;
         for (std::size_t i = 0; i < kCells; ++i) {
-            if (plan.target[i].item == item) { existing = i; ++matches; }
+            if (plan.target[i].item == item) ++matches;
         }
         int placed = 0;
         // M11b B5 (2026-11-29): a gun (the weapon group's firearms, not its grenades) is one new record with its full
@@ -59,23 +62,47 @@ inline std::optional<RewardGridPlan> PlanRewardGrid(
             plan.overflowCounts.push_back(grant.count - placed);
             continue;
         }
-        if (matches == 1) {
-            auto& cell = plan.target[existing];
-            if (!cell.equipped && !cell.levels0 && !cell.levels1 && cell.count < limit) {
-                placed = std::min<int>(grant.count, limit - cell.count);
+        // Onto the item's one stack with room, then cells of its own, each up to its size, as the start lays them out
+        // (MakeStartingLayout) and as solo's GiveItem does: a second herb is a second cell (a herb stacks to one). The game's
+        // create adds to a stack of its item with room, so a new cell is made only once every stack of it is full
+        // (PlanInventory's AmbiguousStack, the apply's FindCreateMergeRisk), and new cells are filled in cell order with the
+        // part one last. 2026-12-22 (MrPatriot, 0.3.9l, guest): a held green herb or first aid spray sent every second one
+        // bought to storage ("no free cell or stack takes all of it") and kept it there ("That stack is full.") with cells free.
+        // A cell this plan makes holds what a new record of the item holds (`fresh`), never more than the held stacks' size
+        // (PlanInventory's rule); a held one, `limit`. Where a new record's size is not the held stacks', the plan makes one
+        // cell of the item at most, over all its grants: a second beside it would be judged by the wrong size, by PlanInventory
+        // (a new record smaller: the first one's room not seen) or by the game (bigger: it adds the second to the first) and
+        // written in part (2026-12-22, the second read).
+        const int newRecord = fresh ? fresh(context, item) : limit;
+        const int size = std::min<int>(limit, newRecord);
+        const auto room = [&](std::size_t i) { return Empty(current[i]) ? size : static_cast<int>(limit); };
+        std::size_t roomy = kCells, withRoom = 0, made = 0;
+        for (std::size_t i = 0; i < kCells; ++i) {
+            if (plan.target[i].item != item) continue;
+            if (Empty(current[i])) ++made;
+            if (plan.target[i].count < room(i)) { roomy = i; ++withRoom; }
+        }
+        // Two stacks with room are ambiguous: both stay as they are and nothing is made beside them.
+        if (withRoom == 1) {
+            auto& cell = plan.target[roomy];
+            if (!cell.equipped && !cell.levels0 && !cell.levels1) {
+                placed = std::min<int>(grant.count, room(roomy) - cell.count);
                 cell.count = static_cast<std::uint16_t>(cell.count + placed);
             }
-            // Never create a second stack: the game's create helper may merge
-            // it into the first, making the promised owner readback unsafe.
-        } else if (matches == 0 && (!canCreate || canCreate(context, item))) {
-            std::size_t free = 0;
-            while (free < kCells && !Empty(plan.target[free])) ++free;
-            if (free < kCells) {
-                placed = std::min<int>(grant.count, limit);
-                plan.target[free] = {item, static_cast<std::uint16_t>(placed), 0, 0, false};
+        }
+        bool allFull = true;
+        for (std::size_t i = 0; i < kCells; ++i) {
+            if (plan.target[i].item == item && plan.target[i].count < room(i)) allFull = false;
+        }
+        if (placed < grant.count && allFull && size > 0 && (!canCreate || canCreate(context, item))) {
+            for (std::size_t free = 0; free < kCells && placed < grant.count && (newRecord == limit || made == 0); ++free) {
+                if (!Empty(plan.target[free])) continue;
+                const int put = std::min<int>(grant.count - placed, size);
+                plan.target[free] = {item, static_cast<std::uint16_t>(put), 0, 0, false};
+                placed += put;
+                ++made;
             }
         }
-        // Ambiguous duplicate stacks are preserved untouched.
         plan.overflowCounts.push_back(grant.count - placed);
     }
     if (!ValidateInventoryShape(plan.target)) return std::nullopt;

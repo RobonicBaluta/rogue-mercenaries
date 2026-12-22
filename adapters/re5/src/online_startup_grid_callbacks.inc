@@ -204,6 +204,16 @@ std::uint16_t OnlineStartingItemCapacity(void* opaque, std::uint16_t item) {
                                     rules->weapon, rules->ammo};
     return start_items::LayoutCapacity(&layout, item);
 }
+// How many of an item a record the game makes now takes (PlanRewardGrid's `fresh`): a new slot's size as NewSlotStackMax
+// predicts it (the guest's build while OnlineGuestStacks plans its bag); a gun's, its magazine. A held stack's slot can be
+// bigger, and a new cell planned at its size would be written in part (2026-12-22, new cells beside held stacks).
+std::uint16_t OnlineNewRecordCapacity(void*, std::uint16_t item) {
+    const auto make = MakeItemId(item);
+    const auto record = ItemRecord(make);
+    if (!record) return 0;
+    const int size = IsWeaponRecord(record, make) ? NewGunRecordMagazine(make, ReadOr<std::int32_t>(record + 8, 0)) : NewSlotStackMax(make);
+    return size >= 1 && size <= online_inventory::kMaxCount ? static_cast<std::uint16_t>(size) : 0;
+}
 
 // A seat's starting grid (online_start_items.h's PlanStartingSeat, which the tests run for every character and skin), its
 // log lines written here. No grid: the seat cannot start so, and the plan says why.
