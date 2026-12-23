@@ -237,6 +237,11 @@ std::string PadName(rm::keybinds::Bind b, const std::string& button) {
     if (b == Bind::Taunt) return "L3 + R3";
     if (b == Bind::Scope) return "R3";
     if (b == Bind::RunCard) return "START";
+    if (b == Bind::DroneSwitch) return "Y";  // the camera's while down online (drone_view_drive.inc)
+    if (b == Bind::DronePing) return "A";
+    if (b == Bind::DroneUp) return "RT";
+    if (b == Bind::DroneDown) return "LT";
+    if (b == Bind::DroneFast) return "LB";
     if (button.empty()) return "ITS OWN";  // adapter.json's own combo (not LB + one)
     return "LB + " + (button == "RS" ? std::string("R3") : button == "LS" ? std::string("L3") : button);
 }
@@ -270,6 +275,8 @@ std::string GameActionName(int slot) {
 
 // The equipment slots 1..9 are the bag's cells (the Uroboros form's attacks take 1..4 on purpose: SHARED).
 bool GameSlotIsBag(int slot) { return slot >= 23 && slot <= 31; }
+// MOVE FORWARD, MOVE BACK, TURN LEFT, TURN RIGHT: the down camera's drone flies with them (drone_view_drive.inc).
+bool GameSlotIsMove(int slot) { return slot >= 0 && slot <= 3; }
 
 GameKeyList GameKeysNow() {
     // Read again at most twice a second (the tab draws each frame; OPTIONS can change the keys between two visits).
@@ -284,7 +291,7 @@ GameKeyList GameKeysNow() {
     if (engine::ReadGameKeys(slots)) {
         out.own = true;
         for (int s = 0; s < 40; ++s) {
-            for (const int code : slots[static_cast<std::size_t>(s)]) out.keys.push_back({code, GameActionName(s), GameSlotIsBag(s)});
+            for (const int code : slots[static_cast<std::size_t>(s)]) out.keys.push_back({code, GameActionName(s), GameSlotIsBag(s), GameSlotIsMove(s)});
         }
     } else {
         // RE5's defaults (0x00CEDE60), as scan codes and the mouse's two.
@@ -293,7 +300,7 @@ GameKeyList GameKeysNow() {
             {15, 0x21}, {16, 0x2F}, {18, 0x13}, {21, 0x32}, {22, 0x12}, {23, 0x02}, {24, 0x03}, {25, 0x04}, {26, 0x05},
             {27, 0x06}, {28, 0x07}, {29, 0x08}, {30, 0x09}, {31, 0x0A}, {34, 0xC8}, {35, 0xD0}, {36, 0xCB}, {37, 0xCD},
             {38, 0x2D}, {39, 0x14}};
-        for (const auto& [s, code] : kDefaults) out.keys.push_back({code, GameActionName(s), GameSlotIsBag(s)});
+        for (const auto& [s, code] : kDefaults) out.keys.push_back({code, GameActionName(s), GameSlotIsBag(s), GameSlotIsMove(s)});
     }
     if (toldOwn != static_cast<int>(out.own)) {
         toldOwn = static_cast<int>(out.own);
@@ -466,6 +473,11 @@ void AddKeyRows(nativemenu::Screen& screen) {
             case Bind::Taunt: what = "The game's taunt (a controller's L3 + R3 is the game's own)."; break;
             case Bind::Scope: what = "The scope while aiming a sniper rifle (SNIPER AIM: SHOULDER)."; break;
             case Bind::RunCard: what = "The RUN card in an arena, the Rogue menu at the game's menus."; break;
+            case Bind::DroneSwitch: what = "Online, while you're down: behind your partner or the drone."; break;
+            case Bind::DronePing: what = "Online, while you're down: marks what's in the middle (a left click too)."; break;
+            case Bind::DroneUp: what = "Online, while you're down: the drone climbs."; break;
+            case Bind::DroneDown: what = "Online, while you're down: the drone sinks."; break;
+            case Bind::DroneFast: what = "Online, while you're down: the drone flies faster while held."; break;
             default: what = "The Uroboros form's attack " + std::to_string(i - static_cast<int>(Bind::Form1) + 1) + " (the bag's cell otherwise)."; break;
         }
         nativemenu::Item item{std::string(Name(b)), "", false, 0, "key"};
@@ -476,7 +488,7 @@ void AddKeyRows(nativemenu::Screen& screen) {
         const bool kept = std::find(clashes.begin(), clashes.end(), b) != clashes.end();
         std::string clashLine;
         for (const GameKey& gk : game.keys) {
-            if (gk.code != code) continue;
+            if (gk.code != code || (IsDrone(b) && !gk.move)) continue;  // only its move keys do something while you're down (the drone)
             if (gk.bag && IsForm(b)) item.badge = "SHARED";
             else clashLine = "RE5's " + gk.action + " has " + KeyName(code) + " too.";
         }
@@ -488,11 +500,13 @@ void AddKeyRows(nativemenu::Screen& screen) {
         } else {
             item.help = what + "\nA: a new key" + (PadFixed(b) ? std::string() : "   X: the controller's combo") + ".   Comes as " +
                         KeyName(defaults.key[static_cast<std::size_t>(i)]) + (PadFixed(b) ? std::string() : ", " + PadName(b, defaults.pad[static_cast<std::size_t>(i)])) +
-                        ".\n" + (clashLine.empty() ? checked : clashLine);
+                        ".\n" + (!clashLine.empty() ? clashLine
+                                  : IsDrone(b) ? std::string("RE5's keys do nothing while you're down, save its four move keys (the drone flies with them).")
+                                               : checked);
         }
         screen.items.push_back(std::move(item));
     }
-    nativemenu::Item reset{"RESET KEYS", "Every key and combo back to how the mod came:\nQ X C V, 1 to 4, T, Z, F7; LB + RB, R3, L3, B and A X B Y.\nIt asks first.",
+    nativemenu::Item reset{"RESET KEYS", "Every key and combo back to how the mod came:\nQ X C V, 1 to 4, T, Z, F7, F, E, Space, Ctrl, Shift; LB + RB, R3, L3, B and A X B Y.\nIt asks first.",
                            false, 0, "key"};
     reset.key = settingstabs::kResetKeys;
     screen.items.push_back(std::move(reset));

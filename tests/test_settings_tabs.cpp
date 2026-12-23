@@ -9,6 +9,7 @@
 #include "../adapters/re5/src/intermission_view.h"
 #include "../adapters/re5/src/season_menus.h"
 #include "../adapters/re5/src/settings_tabs.h"
+#include "rm/key_binds.h"
 
 using namespace rmre5;
 namespace st = rmre5::settingstabs;
@@ -55,6 +56,14 @@ TEST_CASE("MOD SETTINGS: HUD and its size open the screen, every row has one tab
         if (tabs.empty() || tabs.back() != item.category) tabs.push_back(item.category);
     }
     CHECK(tabs == std::vector<std::string>{"HUD", "GAME", "KEYS", "SOUND", "ONLINE", "MODS", "HELP"});  // KEYS after GAME (the Sound and keys workshop)
+    // Every key's row is on KEYS (a bind without a place would fall to HELP: the drone view's five, 2026-12-23).
+    for (int i = 0; i < rm::keybinds::kBindCount; ++i) {
+        const std::string key = std::string(st::kKeyPrefix) + std::string(rm::keybinds::Id(static_cast<rm::keybinds::Bind>(i)));
+        CAPTURE(key);
+        const int at = st::PlaceOf(key);
+        REQUIRE(at < static_cast<int>(std::size(st::kPlaces)));
+        CHECK(std::string(st::kPlaces[at].tab) == st::kKeysTab);
+    }
     // The season's rows keep the keys the Season Shop gives them.
     CHECK(seasonmenus::TagRow(nullptr, "").key == st::kSeasonTag);
     CHECK(seasonmenus::SteamLinkRow(nullptr).key == st::kSteamLink);

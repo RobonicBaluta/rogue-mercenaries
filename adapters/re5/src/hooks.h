@@ -147,6 +147,11 @@ void SetGameTauntJoy(unsigned buttons);
 void SetMenuMutedPad(int user);
 /// That user's left stick at its last poll; false when it is not connected.
 bool RawXInputLeftStickOf(int user, short* x, short* y);
+/// ...and its right stick (the camera's while down online, drone_view_drive.inc).
+bool RawXInputRightStickOf(int user, short* x, short* y);
+/// The mouse's movement since the last call (DirectInput counts: right, down), as the game read it: its polled state and its
+/// buffered records alike, before any hiding. The game thread (the drone view's turn).
+void TakeMouseMotion(long* dx, long* dy);
 
 /// Developer mode (M10 F0, local co-op research): a virtual XInput gamepad on `user` (0..3). While
 /// `on`, XInputGetState and XInputGetCapabilities answer for that user with this state, connected

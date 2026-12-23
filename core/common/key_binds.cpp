@@ -23,6 +23,11 @@ constexpr std::array<Info, kBindCount> kInfo = {{
     {"taunt", "TAUNT", 0x14, ""},               // T (a pad's L3 + R3 is the game's)
     {"scope", "SNIPER SCOPE", 0x2C, ""},        // Z (R3 while aiming)
     {"run_card", "RUN CARD", 0x41, ""},         // F7 (START > ROGUE: RUN)
+    {"drone_switch", "SWITCH CAMERA", 0x21, ""},  // F (Y), while down online
+    {"drone_ping", "PING", 0x12, ""},             // E (A; the left button too)
+    {"drone_up", "DRONE UP", 0x39, ""},           // Space (RT)
+    {"drone_down", "DRONE DOWN", 0x1D, ""},       // the left Ctrl (LT)
+    {"drone_fast", "DRONE FASTER", 0x2A, ""},     // the left Shift (LB)
 }};
 
 constexpr std::size_t At(Bind b) { return static_cast<std::size_t>(b); }
@@ -44,12 +49,15 @@ std::optional<Bind> FromId(std::string_view id) {
 
 std::string_view Name(Bind b) { return kInfo[At(b)].name; }
 
-bool PadFixed(Bind b) { return b == Bind::Taunt || b == Bind::Scope || b == Bind::RunCard; }
+bool PadFixed(Bind b) { return b == Bind::Taunt || b == Bind::Scope || b == Bind::RunCard || IsDrone(b); }
 
 bool IsForm(Bind b) { return b >= Bind::Form1 && b <= Bind::Form4; }
 
+bool IsDrone(Bind b) { return b >= Bind::DroneSwitch && b <= Bind::DroneFast; }
+
 bool SameMoment(Bind a, Bind b) {
     if (a == b) return false;
+    if (IsDrone(a) || IsDrone(b)) return (IsDrone(a) && IsDrone(b)) || a == Bind::RunCard || b == Bind::RunCard;
     return !((a == Bind::Fourth && IsForm(b)) || (b == Bind::Fourth && IsForm(a)));
 }
 
@@ -93,6 +101,7 @@ Check CheckKey(const Keys& keys, Bind b, int code, const std::vector<GameKey>& g
     }
     for (const GameKey& g : game) {
         if (g.code != code) continue;
+        if (IsDrone(b) && !g.move) continue;  // the game's keys do nothing for a player who is down, but the drone flies on its move keys
         if (g.bag && IsForm(b)) {
             c.kind = Clash::Shared;
             c.action = g.action;
@@ -139,7 +148,7 @@ std::vector<Bind> GameClashes(const Keys& keys, const std::vector<GameKey>& game
     for (int i = 0; i < kBindCount; ++i) {
         const Bind b = static_cast<Bind>(i);
         const bool clash = std::any_of(game.begin(), game.end(), [&](const GameKey& g) {
-            return g.code == keys.key[At(b)] && !(g.bag && IsForm(b));
+            return g.code == keys.key[At(b)] && !(g.bag && IsForm(b)) && (!IsDrone(b) || g.move);
         });
         if (clash) out.push_back(b);
     }

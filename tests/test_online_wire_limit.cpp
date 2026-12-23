@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "../adapters/re5/src/drone_view.h"
 #include "../adapters/re5/src/online_arena_codec.h"
 #include "../adapters/re5/src/online_bonus.h"
 #include "../adapters/re5/src/online_chest_codec.h"
@@ -79,6 +80,7 @@ TEST_CASE("Online messages: each one fits the smallest datagram RE5 builds", "[o
     CHECK(online_wire::Fits(online_specials::kPacketSize));
     CHECK(online_wire::Fits(online_stuck::kPacketSize));
     CHECK(online_wire::Fits(online_supply::kPacketSize));
+    CHECK(online_wire::Fits(rmre5::droneview::kPacketSize));
     CHECK_FALSE(online_wire::Fits(online_reward::kPacketSize));  // the whole reward: only ever in parts
     CHECK(online_wire::Fits(742));
     CHECK_FALSE(online_wire::Fits(743));

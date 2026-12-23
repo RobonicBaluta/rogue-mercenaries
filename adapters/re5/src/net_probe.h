@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 
+#include "drone_view.h"
 #include "online_identity.h"
 #include "online_arena_codec.h"
 #include "online_inventory_codec.h"
@@ -163,6 +164,11 @@ std::optional<online_bonus::Report> LatestBonusReport(std::uint64_t epoch);
 // game thread (an older or repeated one changes nothing).
 bool SendSupply(const online_supply::Message& message);
 std::optional<online_supply::Message> LatestSupply(std::uint64_t epoch);
+
+// The downed player's pings (desk drone-view; drone_view.h, "RMD1"), bound as the supply crates' are: the downed PC sends its
+// newest for a second; the partner's newest of this arena, peeked on the game thread (its sequence tells a new one).
+bool SendDronePing(const droneview::Ping& ping);
+std::optional<droneview::Ping> LatestDronePing(std::uint64_t epoch);
 
 // An arena that does not start (desk online-3, 2026-12-20; online_stuck.h, "RMQ1"), bound to the two games' handshake and not
 // to an arena: the host's word for the guest, the guest's answer for the host; the partner's newest of this match.

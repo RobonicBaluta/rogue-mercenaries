@@ -192,3 +192,50 @@ TEST_CASE("keys: two of the mod's keys on one (an adapter.json written by hand) 
     k.pad[static_cast<int>(kb::Bind::Third)] = "RB";
     CHECK(kb::ModClash(k).has_value());
 }
+
+TEST_CASE("keys: the camera's while down online meet only each other and RUN CARD; the game's keys are not asked", "[keys]") {
+    kb::Keys k = kb::Defaults();
+    CHECK(k.key[static_cast<int>(kb::Bind::DroneSwitch)] == 0x21);  // F
+    CHECK(k.key[static_cast<int>(kb::Bind::DronePing)] == 0x12);    // E
+    CHECK(k.key[static_cast<int>(kb::Bind::DroneUp)] == 0x39);      // Space
+    CHECK(k.key[static_cast<int>(kb::Bind::DroneDown)] == 0x1D);    // Ctrl
+    CHECK(k.key[static_cast<int>(kb::Bind::DroneFast)] == 0x2A);    // Shift
+    for (int i = static_cast<int>(kb::Bind::DroneSwitch); i < kb::kBindCount; ++i) {
+        const auto b = static_cast<kb::Bind>(i);
+        CHECK(kb::IsDrone(b));
+        CHECK(kb::PadFixed(b));
+        CHECK(k.pad[static_cast<std::size_t>(i)].empty());
+    }
+    CHECK_FALSE(kb::IsDrone(kb::Bind::RunCard));
+    // RE5's ACTION on F and its run on Shift: never asked, never a "!" (the game's keys do nothing while down).
+    const std::vector<kb::GameKey> game = {{0x21, "ACTION", false}, {0x2A, "RUN", false}, {0x12, "ITEM MENU", false}};
+    CHECK(kb::CheckKey(k, kb::Bind::DronePing, 0x2A, game).kind == kb::Clash::Mod);  // DRONE FASTER has Shift: the mod's swap
+    CHECK(kb::CheckKey(k, kb::Bind::DroneSwitch, 0x13, {{0x13, "RELOAD", false}}).kind == kb::Clash::None);
+    CHECK(kb::GameClashes(k, game).empty());
+    // But RE5's move keys fly the drone: PING on W asks first, and DRONE UP kept on W is a "!".
+    const std::vector<kb::GameKey> moves = {{0x11, "MOVE FORWARD", false, true}, {0x1E, "TURN LEFT", false, true}, {0x21, "ACTION", false}};
+    const kb::Check onW = kb::CheckKey(k, kb::Bind::DronePing, 0x11, moves);
+    CHECK(onW.kind == kb::Clash::Game);
+    CHECK(onW.action == "MOVE FORWARD");
+    CHECK(kb::CheckKey(k, kb::Bind::DroneSwitch, 0x21, moves).kind == kb::Clash::None);  // F is RE5's ACTION: nothing
+    kb::Keys onMove = k;
+    onMove.key[static_cast<int>(kb::Bind::DroneUp)] = 0x1E;
+    CHECK(kb::GameClashes(onMove, moves) == std::vector<kb::Bind>{kb::Bind::DroneUp});
+    // SKILL on F: no swap with SWITCH CAMERA (never wanted together), and no clash between them.
+    CHECK(kb::AssignKey(k, kb::Bind::Skill, 0x21).empty());
+    CHECK(k.key[static_cast<int>(kb::Bind::DroneSwitch)] == 0x21);
+    CHECK_FALSE(kb::ModClash(k).has_value());
+    // PING on Space: DRONE UP takes E.
+    const auto swapped = kb::AssignKey(k, kb::Bind::DronePing, 0x39);
+    REQUIRE(swapped.size() == 1);
+    CHECK(swapped[0] == kb::Bind::DroneUp);
+    CHECK(k.key[static_cast<int>(kb::Bind::DroneUp)] == 0x12);
+    // SWITCH CAMERA on F7: RUN CARD (open while down too) takes F.
+    k = kb::Defaults();
+    const auto card = kb::AssignKey(k, kb::Bind::DroneSwitch, 0x41);
+    REQUIRE(card.size() == 1);
+    CHECK(card[0] == kb::Bind::RunCard);
+    CHECK_FALSE(kb::ModClash(k).has_value());
+    // Their pads are fixed (Y, A, RT, LT, LB): no combo to pick.
+    CHECK(kb::AssignPad(k, kb::Bind::DronePing, "B").empty());
+}

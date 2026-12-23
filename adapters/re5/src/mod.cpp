@@ -145,6 +145,7 @@
 #include "menu_mouse.h"
 #include "menu_probe.h"
 #include "net_probe.h"
+#include "drone_view.h"
 #include "online_sessions.h"
 #include "steam_word.h"
 #include "online_identity.h"
@@ -549,6 +550,7 @@ struct ModState {
         bool resourceReady = false;
         int displayRemaining = -1;
         std::uint8_t fallenSeats = 0;
+        std::uint8_t downSeats = 0;  // the heartbeat's own fallen seats, the clear's recovery too (the drone view: until the next arena)
         int arenaNumber = 1;
         int displayPhase = 0;
         std::optional<netprobe::ArenaHud> combatHud;
@@ -34458,6 +34460,8 @@ std::uintptr_t OnlinePartnerUnit() {
     return unit;
 }
 
+#include "drone_view_drive.inc"  // a downed online player's camera and pings (desk drone-view, 2026-12-23)
+
 // The partner's look and last skill's cue as last heard: the guest's from its specials message (on the host), the host's from
 // the heartbeat.
 struct PartnerHeard {
@@ -38197,6 +38201,7 @@ void TickMovesCard(rm::RunController& run, double now, bool arena) {
 
 void DrawSpecialWidgets() {
     g_specialsBlock = {};
+    if (DroneViewOn()) return;  // down online: the spectator card has their corner (drone_view_draw.inc)
     rm::RunController& run = SpecialsRun();
     if (!run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive || !g->match.inMatch || matchui::IsOpen()) return;
     // Two rings, or three with a transformation of its own; while he is transformed with its own moves, the form's HUD.
@@ -42489,6 +42494,7 @@ private:
         }
         LookAtOnlineRoom();  // a campaign room's own units, before its first arena (online_room_units.h)
         DriveOnlineStage(now);
+        { ProfileScope p("tick:DriveDroneView"); DriveDroneView(now); }  // down online: the camera behind the partner or the drone
         WatchOnlinePlayers(now);
         { ProfileScope p("tick:TickOnlineRunCard"); TickOnlineRunCard(now); }  // the RUN card and STUCK? online (2026-12-09)
         TickOnlineCheck(now);  // test builds: this player against what solo gives them (2026-12-20)
@@ -44436,6 +44442,8 @@ void DrawOnlineSupply() {
     if (taking) DrawSupplyTakeIn(0.0f, 0.0f, display.x, display.y, static_cast<float>(supply::TakeShare(s.take, Now())));
 }
 
+#include "drone_view_draw.inc"  // the downed player's strip and the pings' marks (desk drone-view, 2026-12-23)
+
 // The supply crates on screen: each player's own crate marked in gold with its distance ("SUPPLY 14 M"), as the last enemies
 // are; the take's bar on the taker's.
 void DrawSupplyCrates() {
@@ -45690,6 +45698,7 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawSplitHud"); DrawSplitHud(); }
     { ProfileScope p("draw:DrawOwnHud"); DrawOwnHud(Now()); }  // before what shares its corner and the top middle
     { ProfileScope p("draw:DrawSpecialWidgets"); WithSpecialsRun([] { DrawSpecialWidgets(); }); }
+    { ProfileScope p("draw:DrawDroneView"); DrawDroneView(Now()); }  // after the own HUD: its corner's height is known
     { ProfileScope p("draw:DrawMovesCard"); WithSpecialsRun([] { DrawMovesCard(); }); }
     { ProfileScope p("draw:DrawInfoPanel"); DrawInfoPanel(Now()); }
     DrawStuckOffer(Now());  // S2

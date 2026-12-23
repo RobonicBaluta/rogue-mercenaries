@@ -1631,6 +1631,8 @@ void DriveOnlineStage(double now) {
         wave.hudReceivedAt = now;
     }
     wave.fallenSeats = wave.combatHud ? exchange.snapshot.fallenSeats : 0;
+    // The drone view's (drone_view_drive.inc): the heartbeat's own, the clear's too (a player down stays down until the next arena).
+    wave.downSeats = exchange.hasSnapshot && exchange.snapshot.epoch == startup.epoch ? exchange.snapshot.fallenSeats : 0;
     // Each player's max health share (their outfit's and perks'; a stop's Uroboros Strain, 2026-12-20): this PC sets its own player's, and the partner's
     // copy's, from the host's heartbeat while the arena runs (no stop block: the game's own).
     if (wave.displayPhase == 1 && currentHud)

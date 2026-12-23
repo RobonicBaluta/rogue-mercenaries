@@ -54,6 +54,8 @@ static_assert(online_bonus::kProtocol == 22 && online_bonus::kPacketSize == 192,
 constexpr std::uint16_t kSupplyProtocol = online_supply::kProtocol;  // supply crates online (online_supply.h, 2026-12-19)
 static_assert(online_supply::kProtocol == 23 && online_supply::kPacketSize == 64, "Update the native supply packet check as well");
 constexpr std::uint16_t kStuckProtocol = online_stuck::kProtocol;  // an arena that does not start (online_stuck.h, 2026-12-20)
+constexpr std::uint16_t kDroneProtocol = droneview::kProtocol;  // the downed player's pings (drone_view.h, 2026-12-23)
+static_assert(droneview::kProtocol == 26 && droneview::kPacketSize == 52, "Update the native drone ping check as well");
 // "Still here", each second while a Rogue pair shares RE5's session (steam_word.cpp, 2026-12-23): between arenas the two games
 // say little else for a while, and Steam's word that the partner is gone is weighed against their silence.
 constexpr std::uint16_t kAliveProtocol = 25;
@@ -189,6 +191,7 @@ online_specials::Inbox g_specialsIn;  // the host's: the guest's special uses
 online_runcard::Inbox g_runCardIn;    // each machine's: the partner's RUN card side (2026-12-09)
 online_bonus::Inbox g_bonusIn;        // the guest's: the host's hourglasses and card; the host's: the guest's report (2026-12-17)
 online_supply::Inbox g_supplyIn;      // each machine's: the partner's supply crate (2026-12-19)
+droneview::Inbox g_droneIn;           // each machine's: the downed partner's newest ping (2026-12-23)
 // Each machine's: the partner's word on an arena that does not start (2026-12-20). The handshake's, not an arena's: it goes
 // with the handshake (ResetHandshake, BeginHandshake) and stays through an arena's end.
 online_stuck::Inbox g_stuckIn;
@@ -200,6 +203,7 @@ void ResetArenaStreamsLocked() {
     g_inventory = {}; g_reward = {}; g_selection = {}; g_intermission.Reset(); g_chests = {}; g_specialsIn = {}; g_runCardIn = {};
     g_bonusIn = {};
     g_supplyIn = {};
+    g_droneIn = {};
 }
 void ResetArenaLocked() { g_arena = {}; ResetArenaStreamsLocked(); }
 
@@ -445,6 +449,19 @@ void ReceiveSupply(std::uintptr_t manager, const std::uint8_t* bytes, std::uint3
     const auto binding = ChestBindingLocked(live, host, GetTickCount());
     online_supply::Message message;
     if (binding && online_supply::Decode(*binding, packet, message) && message.fromHost != host) (void)g_supplyIn.Accept(message);
+}
+
+// The downed partner's ping (2026-12-23, drone_view.h): the chest messages' binding, the direction the partner's.
+void ReceiveDrone(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    droneview::Packet packet{};
+    LiveSession live;
+    bool host = false;
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), size) ||
+        !ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(host)) return;
+    std::lock_guard lock(g_statusMutex);
+    const auto binding = ChestBindingLocked(live, host, GetTickCount());
+    droneview::Ping ping;
+    if (binding && droneview::Decode(*binding, packet, ping) && ping.fromHost != host) (void)g_droneIn.Accept(ping);
 }
 
 // Bonus Time online (2026-12-17): the host's state on the guest, the guest's report on the host (the chest messages' binding).
@@ -850,6 +867,10 @@ void ReceivePing(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_
         ReceiveStuck(manager, bytes, size);
         return;
     }
+    if (protocol == kDroneProtocol) {
+        ReceiveDrone(manager, bytes, size);
+        return;
+    }
     if (protocol == kAliveProtocol) return;  // its arrival is the whole message (CaptureManagerFromDetour noted it)
     if (size != kPingSize) {
         RM_LOGW("online probe: malformed ping discarded (size=%u)", size);
@@ -991,6 +1012,8 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         je check_stuck_size
         cmp word ptr [edi + 2], 25
         je check_alive_size
+        cmp word ptr [edi + 2], 26
+        je check_drone_size
         cmp word ptr [edi + 2], 3
         jne forward_to_game
         cmp dword ptr [esp + 4], 152
@@ -1068,6 +1091,12 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         cmp dword ptr [esp + 4], 12
         jne forward_to_game
         cmp dword ptr [edi + 4], 31564D52h  // "RMV1": still here, each second while the pair shares RE5's session (2026-12-23)
+        jne forward_to_game
+        jmp consume_probe
+    check_drone_size:
+        cmp dword ptr [esp + 4], 52
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 31444D52h  // "RMD1": the downed player's pings (2026-12-23)
         jne forward_to_game
         jmp consume_probe
     check_intermission_size:
@@ -1522,6 +1551,28 @@ bool SendSupply(const online_supply::Message& message) {
         if (!binding || binding->epoch != message.epoch || !online_supply::Encode(*binding, message, packet)) return false;
     }
     return SendToPartner(live, packet);
+}
+
+bool SendDronePing(const droneview::Ping& ping) {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host) || host != ping.fromHost) return false;
+    droneview::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        const auto binding = ChestBindingLocked(live, host, GetTickCount());
+        if (!binding || binding->epoch != ping.epoch || !droneview::Encode(*binding, ping, packet)) return false;
+    }
+    return SendToPartner(live, packet);
+}
+
+std::optional<droneview::Ping> LatestDronePing(std::uint64_t epoch) {
+    LiveSession live;
+    bool host = false;
+    if (!epoch || !ReadLiveSession(live) || !ReadArenaRole(host)) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    if (g_droneIn.epoch != epoch || !g_droneIn.sequence || g_droneIn.latest.fromHost == host) return std::nullopt;
+    return g_droneIn.latest;
 }
 
 bool SendStuck(const online_stuck::Message& message) {

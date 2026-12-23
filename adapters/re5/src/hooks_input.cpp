@@ -68,6 +68,8 @@ std::atomic<unsigned char> g_rawXRightTriggerUser[4];  // ...and right trigger (
 std::atomic<bool> g_xConnected[4];
 std::atomic<int> g_primaryPadUser{0};
 std::atomic<std::uint32_t> g_rawXLeftStickUser[4];  // each user's left stick: x in the low half, y in the high
+std::atomic<std::uint32_t> g_rawXRightStickUser[4];  // ... and right stick (the drone view's turn)
+std::atomic<long> g_mouseMotionX{0}, g_mouseMotionY{0};  // the mouse's counts since TakeMouseMotion last took them
 std::atomic<int> g_mutedPad{-1};                    // SetMenuMutedPad: the user whose pad the game reads as idle ...
 std::atomic<ULONGLONG> g_mutedPadAt{0};             // ... while it was set again in the last moments (every menu frame)
 std::vector<unsigned short> g_ownedPads[4];
@@ -297,6 +299,8 @@ HRESULT STDMETHODCALLTYPE GetDeviceStateDetour(void* self, DWORD size, LPVOID da
         if (Holding()) std::memset(data, 0, size);
     } else if (kind == Kind::Mouse && (size == sizeof(DIMOUSESTATE) || size == sizeof(DIMOUSESTATE2))) {
         const auto* mouse = static_cast<const DIMOUSESTATE*>(data);
+        g_mouseMotionX.fetch_add(mouse->lX);
+        g_mouseMotionY.fetch_add(mouse->lY);
         overlay::FeedMouse(mouse->lX, mouse->lY, mouse->lZ, mouse->rgbButtons);
         menumouse::Feed(mouse->lX, mouse->lY, mouse->lZ, mouse->rgbButtons);
         // An in-match mod screen has the mouse: like the overlay's block, buttons held then stay
@@ -376,6 +380,8 @@ void FilterBuffered(Kind kind, DWORD objectSize, LPDIDEVICEOBJECTDATA data, LPDW
     if (mouseEvents) {
         unsigned char buttons[4];
         for (int i = 0; i < 4; ++i) buttons[i] = g_bufferedButtons[i] ? 0x80 : 0;
+        g_mouseMotionX.fetch_add(dx);
+        g_mouseMotionY.fetch_add(dy);
         overlay::FeedMouse(dx, dy, wheel, buttons);
         menumouse::Feed(dx, dy, wheel, buttons);
     }
@@ -432,12 +438,16 @@ DWORD PadPolled(DWORD user, void* state, DWORD result) {
         std::uint16_t stick[2] = {};  // the gamepad block's LX and LY, after its buttons and triggers
         std::memcpy(stick, static_cast<const char*>(state) + sizeof(DWORD) + 4, sizeof(stick));
         g_rawXLeftStickUser[user].store(static_cast<std::uint32_t>(stick[0]) | (static_cast<std::uint32_t>(stick[1]) << 16));
+        std::uint16_t right[2] = {};  // sThumbRX and sThumbRY, after the left stick
+        std::memcpy(right, static_cast<const char*>(state) + sizeof(DWORD) + 8, sizeof(right));
+        g_rawXRightStickUser[user].store(static_cast<std::uint32_t>(right[0]) | (static_cast<std::uint32_t>(right[1]) << 16));
         if (static_cast<int>(user) == primary) g_rawXButtons = raw;
     } else if (user < 4) {
         g_rawXButtonsUser[user].store(0);
         g_rawXLeftTriggerUser[user].store(0);
         g_rawXRightTriggerUser[user].store(0);
         g_rawXLeftStickUser[user].store(0);
+        g_rawXRightStickUser[user].store(0);
         if (static_cast<int>(user) == primary) g_rawXButtons = 0;
     }
     if (result == ERROR_SUCCESS && state && user < 4 && static_cast<int>(user) == g_mutedPad.load() &&
@@ -670,6 +680,20 @@ bool RawXInputLeftStickOf(int user, short* x, short* y) {
     if (x) *x = static_cast<short>(static_cast<std::uint16_t>(packed & 0xFFFFu));
     if (y) *y = static_cast<short>(static_cast<std::uint16_t>(packed >> 16));
     return true;
+}
+
+bool RawXInputRightStickOf(int user, short* x, short* y) {
+    if (user < 0 || user > 3 || !g_xConnected[user].load()) return false;
+    const std::uint32_t packed = g_rawXRightStickUser[user].load();
+    if (x) *x = static_cast<short>(static_cast<std::uint16_t>(packed & 0xFFFFu));
+    if (y) *y = static_cast<short>(static_cast<std::uint16_t>(packed >> 16));
+    return true;
+}
+
+void TakeMouseMotion(long* dx, long* dy) {
+    const long x = g_mouseMotionX.exchange(0), y = g_mouseMotionY.exchange(0);
+    if (dx) *dx = x;
+    if (dy) *dy = y;
 }
 
 void SetOwnedPadInputs(int user, const std::vector<unsigned short>& combos) {

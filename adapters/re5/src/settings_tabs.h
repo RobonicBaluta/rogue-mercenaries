@@ -59,6 +59,12 @@ inline constexpr const char* kKeyForm4 = "key/form4";
 inline constexpr const char* kKeyTaunt = "key/taunt";
 inline constexpr const char* kKeyScope = "key/scope";
 inline constexpr const char* kKeyRunCard = "key/run_card";
+// The camera's while down online (desk drone-view, rm::keybinds::Bind::DroneSwitch ... DroneFast).
+inline constexpr const char* kKeyDroneSwitch = "key/drone_switch";
+inline constexpr const char* kKeyDronePing = "key/drone_ping";
+inline constexpr const char* kKeyDroneUp = "key/drone_up";
+inline constexpr const char* kKeyDroneDown = "key/drone_down";
+inline constexpr const char* kKeyDroneFast = "key/drone_fast";
 inline constexpr const char* kResetKeys = "key/reset";
 inline constexpr std::string_view kKeyPrefix = "key/";
 inline constexpr const char* kBoards = "set/boards";
@@ -81,7 +87,9 @@ inline constexpr Place kPlaces[] = {
     {kGunCells, kGameTab},    {kSniper, kGameTab},       {kHitShake, kGameTab},    {kHourglass, kGameTab},
     {kKeySkill, kKeysTab},    {kKeySecond, kKeysTab},    {kKeyThird, kKeysTab},    {kKeyFourth, kKeysTab},
     {kKeyForm1, kKeysTab},    {kKeyForm2, kKeysTab},     {kKeyForm3, kKeysTab},    {kKeyForm4, kKeysTab},
-    {kKeyTaunt, kKeysTab},    {kKeyScope, kKeysTab},     {kKeyRunCard, kKeysTab},  {kResetKeys, kKeysTab},
+    {kKeyTaunt, kKeysTab},    {kKeyScope, kKeysTab},     {kKeyRunCard, kKeysTab},
+    {kKeyDroneSwitch, kKeysTab}, {kKeyDronePing, kKeysTab}, {kKeyDroneUp, kKeysTab}, {kKeyDroneDown, kKeysTab},
+    {kKeyDroneFast, kKeysTab}, {kResetKeys, kKeysTab},
     {kMaster, kSoundTab},     {kMusic, kSoundTab},       {kMusicVolume, kSoundTab}, {kEffects, kSoundTab},
     {kVoices, kSoundTab},     {kAmbience, kSoundTab},    {kMenuSounds, kSoundTab}, {kMerchant, kSoundTab},
     {kAnnouncer, kSoundTab},  {kStyleVoice, kSoundTab},  {kCues, kSoundTab},       {kResetSound, kSoundTab},

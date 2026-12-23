@@ -3,6 +3,7 @@
 // adapter.json (next to the mod's configs in <game>\RogueMercenaries\).
 // Missing or invalid files fall back to these defaults and log why.
 
+#include <array>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -182,6 +183,9 @@ struct Settings {
     // icons and stuff from data that we don't see in the organic hud"): adapter.json "info_panel".
     bool infoPanel = true;
     int scopeKey = 0x2C;
+    // The camera's keys while down online (desk drone-view, rm/key_binds.h DroneSwitch ... DroneFast): SWITCH CAMERA F, PING E,
+    // DRONE UP Space, DRONE DOWN the left Ctrl, DRONE FASTER the left Shift; MOD SETTINGS > KEYS only (menu_settings.json).
+    std::array<int, rm::keybinds::kDroneCount> droneKeys = {0x21, 0x12, 0x39, 0x1D, 0x2A};
     // The elements' looks (2026-11-11): an effect list started on each enemy an element's proc
     // reaches, by proc kind ("burn", "ignite_around", "poison", "poison_cloud", "freeze", "shock",
     // "arc", "explode", "shatter"; "<kind>_evolved" for an evolved element's own), played only when

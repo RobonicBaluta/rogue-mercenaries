@@ -245,6 +245,8 @@ rm::keybinds::Keys KeysOf(const Settings& s) {
     set(Bind::Taunt, s.tauntKey, nullptr);
     set(Bind::Scope, s.scopeKey, nullptr);
     set(Bind::RunCard, CodeOfVirtualKey(s.overlayKey), nullptr);
+    for (int i = 0; i < rm::keybinds::kDroneCount; ++i)
+        set(static_cast<Bind>(static_cast<int>(Bind::DroneSwitch) + i), s.droneKeys[static_cast<std::size_t>(i)], nullptr);
     return k;
 }
 
@@ -269,6 +271,8 @@ void SetKeys(Settings& s, const rm::keybinds::Keys& k) {
     s.tauntKey = key(Bind::Taunt);
     s.scopeKey = key(Bind::Scope);
     if (const int vk = VirtualKeyOf(key(Bind::RunCard)); vk != 0) s.overlayKey = vk;
+    for (int i = 0; i < rm::keybinds::kDroneCount; ++i)
+        s.droneKeys[static_cast<std::size_t>(i)] = key(static_cast<Bind>(static_cast<int>(Bind::DroneSwitch) + i));
 }
 
 Paths ResolvePaths(void* module) {
