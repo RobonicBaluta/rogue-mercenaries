@@ -64,6 +64,39 @@ TEST_CASE("A held row is chosen only once its bar is full: a tap, a let-go or a 
     CHECK(holdpress::Update(s, 1, "row", 0.0f, true, true, 40.0) == Step::None);
 }
 
+TEST_CASE("SELL clicked with the mouse sells at once; A, Enter and Space still hold it, and ABANDON RUN holds for the mouse too",
+          "[smaller-improvements]") {
+    // The user, 2026-12-23: "When selling on mouse and keyboard you can't sell using mouse anymore, check that."
+    using holdpress::Press;
+    const float sell = holdpress::kSellSeconds;
+    CHECK(holdpress::OnPress(sell, true, true) == Press::ChooseNow);   // SELL, the mouse's click
+    CHECK(holdpress::OnPress(sell, true, false) == Press::StartHold);  // SELL, A, Enter or Space: held, as picked (U5)
+    CHECK(holdpress::OnPress(2.0f, false, true) == Press::StartHold);  // ABANDON RUN, clicked: still held
+    CHECK(holdpress::OnPress(2.0f, false, false) == Press::StartHold);
+    CHECK(holdpress::OnPress(0.0f, false, true) == Press::Ordinary);   // an ordinary row, clicked
+    CHECK(holdpress::OnPress(0.0f, true, false) == Press::Ordinary);
+    // Only the row the pointer was moved onto is aimed at. ORGANIZE: a stored item clicked at the storage list's second row;
+    // picked, TAKE and SELL come above the list and SELL lands under the still pointer: a second click there is not aimed.
+    std::string aimed;
+    aimed = holdpress::Aim(aimed, "stash:1", true);  // moved onto the stored item
+    CHECK(aimed == "stash:1");
+    aimed = holdpress::Aim(aimed, "stash:1", false);  // still on it: kept
+    CHECK(aimed == "stash:1");
+    aimed = holdpress::Aim(aimed, "sell", false);  // the rows slid: SELL under a pointer that did not move
+    CHECK(aimed.empty());
+    aimed = holdpress::Aim(aimed, "sell", false);  // and stays unaimed while the pointer rests
+    CHECK(aimed.empty());
+    aimed = holdpress::Aim(aimed, "sell", true);  // the mouse moved on SELL: now a click sells
+    CHECK(aimed == "sell");
+    aimed = holdpress::Aim(aimed, "", true);  // off every row
+    CHECK(aimed.empty());
+    // Its help as the mouse's player reads it.
+    CHECK(holdpress::ClickHelp("Hold to sell it for N500.") == "Click to sell it for N500.");
+    CHECK(holdpress::ClickHelp("Hold to sell: your hands take another weapon, then it sells.") ==
+          "Click to sell: your hands take another weapon, then it sells.");
+    CHECK(holdpress::ClickHelp("This item has no sale value.") == "This item has no sale value.");
+}
+
 TEST_CASE("MOVE ME picks the nearest spawn point clear of enemies and far enough to move the player", "[smaller-improvements]") {
     const runcard::Point player{0, 0, 0};
     const std::vector<runcard::Point> points{{100, 0, 0}, {800, 0, 0}, {1500, 0, 0}, {-2000, 0, 0}};
@@ -162,6 +195,7 @@ TEST_CASE("A value row shows its value with arrows a click steps, and the menus 
     nativemenu::Item sell;
     sell.label = "SELL";
     sell.hold = holdpress::kSellSeconds;
+    sell.clickChooses = true;
     screen.items.push_back(sell);
     screen.items.push_back(nativemenu::Item{"BACK", "", false, 0, ""});
     for (const int size : {0, 1, 2}) {
@@ -172,6 +206,8 @@ TEST_CASE("A value row shows its value with arrows a click steps, and the menus 
         CHECK(view.rows[0].value == "LARGE");
         CHECK(view.rows[1].hold == Catch::Approx(holdpress::kSellSeconds));
         CHECK(view.rows[2].hold == 0.0f);
+        CHECK(view.rows[1].clickChooses);  // the mouse's click sells it (the user, 2026-12-23)
+        CHECK_FALSE(view.rows[2].clickChooses);
         const auto layout = intermissionlayout::Make(false, size, false);
         const auto row = layout.Row(0, false);
         const auto arrows = intermissionlayout::MakeValueArrows(row, layout.detailSize);

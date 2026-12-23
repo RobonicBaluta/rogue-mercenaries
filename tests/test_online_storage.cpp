@@ -687,6 +687,9 @@ TEST_CASE("ORGANIZE shows the player's storage as solo: moved in, picked, taken 
     REQUIRE(organizer.Decide(0).outcome == nativemenu::Outcome::Refresh);
     screen = organizer.Build("P1");
     REQUIRE(organizer.KeepIndex() == organizer.SellIndex() + 1);
+    CHECK(at(organizer.SellIndex()).key == "inventory:sell");
+    CHECK(at(organizer.SellIndex()).hold > 0.0);
+    CHECK(at(organizer.SellIndex()).clickChooses);  // the carried gun's SELL: the mouse's click sells it too
     CHECK(organizer.StoreIndex() < 0);
     CHECK(organizer.TakeIndex() < 0);
     CHECK(at(organizer.KeepIndex()).key == "inventory:keep");
@@ -739,6 +742,7 @@ TEST_CASE("ORGANIZE shows the player's storage as solo: moved in, picked, taken 
     CHECK(at(organizer.TakeIndex()).key == "inventory:take");
     CHECK(at(organizer.SellIndex()).detail == NairaText(4000));
     CHECK(at(organizer.SellIndex()).hold > 0.0);
+    CHECK(at(organizer.SellIndex()).clickChooses);  // the mouse's click sells it at once (the user, 2026-12-23)
     CHECK(at(organizer.OwnIndex()).detail.rfind("SELECTED", 0) == 0);
     CHECK(at(organizer.BoxIndex()).locked);
     CHECK(organizer.Decide(organizer.BoxIndex()).outcome == nativemenu::Outcome::Denied);

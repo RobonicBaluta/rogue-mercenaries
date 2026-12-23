@@ -144,6 +144,7 @@ struct ViewRow {
     bool valueAtStart = false;
     bool valueAtEnd = false;
     float hold = 0.0f;           // nativemenu::Item's: seconds A is held to choose it (hold_press.h)
+    bool clickChooses = false;   // nativemenu::Item's: the mouse's click chooses it without the hold (SELL)
     float held = 0.0f;           // how full its bar is now (0..1)
     std::string tileNumber, tileCaption, tileSection;  // nativemenu::Item's: a STATISTICS tile
     healthbar::Change health;    // nativemenu::Item's: what it does to the player's health (none: no bar)

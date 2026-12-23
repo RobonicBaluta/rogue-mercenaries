@@ -332,6 +332,7 @@ struct ShopOrganizer {
                 row.key = "inventory:sell";
                 row.detail = price;
                 row.hold = holdpress::kSellSeconds;
+                row.clickChooses = true;  // the mouse's click sells it at once
                 screen.items.push_back(std::move(row));
             } else if (SellIndex() >= 0) {
                 const auto i = static_cast<std::size_t>(pick);
@@ -342,6 +343,7 @@ struct ShopOrganizer {
                 row.key = "inventory:sell";
                 row.detail = price;
                 row.hold = holdpress::kSellSeconds;  // held, not tapped (hold_press.h)
+                row.clickChooses = true;  // ... but the mouse's click sells it at once
                 screen.items.push_back(std::move(row));
             }
             if (TakeIndex() >= 0) {

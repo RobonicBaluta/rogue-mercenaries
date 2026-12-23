@@ -2199,11 +2199,16 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected, bool s
         f.tabs = true;
         f.tabsLabel = "Tab";
     }
-    // A row chosen by holding A (hold_press.h): "Hold to sell".
+    // A row chosen by holding A (hold_press.h): "Hold to sell"; SELL with the mouse, which a click sells: "Sell".
     if (open && selected->hold > 0.0f) {
         std::string what = selected->label.substr(0, selected->label.find("   "));
         for (char& ch : what) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        f.choose = "Hold to " + what;
+        if (v.input == prompts::Input::Mouse && selected->clickChooses && !what.empty()) {
+            what[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(what[0])));
+            f.choose = what;
+        } else {
+            f.choose = "Hold to " + what;
+        }
     }
     // A value row (value_rows.h): left and right change it, A steps on.
     if (open && selected->stepper && !selected->value.empty() && f.move == Glyph::None) {

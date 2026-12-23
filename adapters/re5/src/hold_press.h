@@ -41,6 +41,31 @@ inline Step Update(State& s, int cursor, const std::string& key, float seconds, 
     return Step::None;
 }
 
+/// What a press does on a row whose hold is `seconds` (0 for an ordinary row). `clickChooses`: the row's
+/// nativemenu::Item::clickChooses; `byClick`: the press is the mouse's click on that row. SELL clicked with the mouse is chosen
+/// at once (the user, 2026-12-23: "When selling on mouse and keyboard you can't sell using mouse anymore"): a click lands on
+/// the row the pointer aims at, while A, Enter and Space can be pressed fast through the menus, which the hold guards
+/// against. A row without clickChooses (ABANDON RUN) is held with the mouse too.
+enum class Press { Ordinary, StartHold, ChooseNow };
+inline Press OnPress(float seconds, bool clickChooses, bool byClick) {
+    if (seconds <= 0.0f) return Press::Ordinary;
+    return byClick && clickChooses ? Press::ChooseNow : Press::StartHold;
+}
+
+/// The row the mouse aims at, by its key: the row the pointer was moved onto, kept while that row stays under it; "" once
+/// another row comes under a pointer that did not move, or the pointer is off every row. A click sells at once only on the
+/// aimed row: picking a stored item in ORGANIZE adds TAKE and SELL above the storage list, which slides down under the
+/// pointer, so a second click in the same place ("Press again to leave it there", a double-click) lands on SELL unaimed.
+inline std::string Aim(const std::string& aimed, const std::string& under, bool moved) {
+    if (moved) return under;
+    return under == aimed ? aimed : std::string();
+}
+
+/// A held row's help as the mouse's player reads it, on a row a click chooses: "Hold to sell ..." -> "Click to sell ...".
+inline std::string ClickHelp(const std::string& help) {
+    return help.rfind("Hold to ", 0) == 0 ? "Click to " + help.substr(8) : help;
+}
+
 /// How full the row's bar is (0..1) for row `index`.
 inline float Progress(const State& s, int index, float seconds, double now) {
     if (s.index < 0 || s.index != index || seconds <= 0.0f) return 0.0f;

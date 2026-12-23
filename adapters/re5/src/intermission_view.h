@@ -154,6 +154,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         row.valueAtStart = item.valueAtStart;
         row.valueAtEnd = item.valueAtEnd;
         row.hold = item.hold;
+        row.clickChooses = item.clickChooses;
         row.tileNumber = item.tileNumber;
         row.tileCaption = item.tileCaption;
         row.tileSection = item.tileSection;

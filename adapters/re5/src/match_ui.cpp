@@ -149,6 +149,7 @@ struct Host {
     unsigned lastPad = 0;  // the pad's X, Y and bumpers last frame (the screen's shortcuts, 2026-11-29)
     unsigned lastKeys = 0; // the keyboard's R, F, Q and E last frame (the same shortcuts)
     holdpress::State hold; // a row chosen by holding A (SELL), while it is held
+    std::string aimedKey;  // the row the pointer was moved onto (holdpress::Aim): a click sells at once only there
 
     Focus& CurrentFocus() { return stack.back().panels[static_cast<std::size_t>(screen.panel)]; }
 };
@@ -438,6 +439,10 @@ void PublishView(int h, Host& host, int keyboardSeat) {
     view.musicButton = g_musicModel.load() != nullptr && !host.stack.empty() && host.stack.back().id != ScreenId::Music &&
                        host.stack.back().id != ScreenId::Jukebox;
     ApplyControlHints(view);
+    // SELL with the mouse: a click sells it (hold_press.h OnPress), and its help says so.
+    if (view.input == prompts::Input::Mouse && view.cursor >= 0 && view.cursor < static_cast<int>(host.screen.items.size()) &&
+        host.screen.items[static_cast<std::size_t>(view.cursor)].clickChooses)
+        view.help = holdpress::ClickHelp(view.help);
     host.dirty = false;
     std::lock_guard lock(g_viewMutex);
     g_views[h] = std::move(view);
@@ -585,6 +590,8 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
             over = row >= 0 ? level->offset + row : -1;
         }
         if (over >= n) over = -1;
+        host.aimedKey = holdpress::Aim(host.aimedKey, over >= 0 ? host.screen.items[static_cast<std::size_t>(over)].key : std::string(),
+                                       mouse.moved);
         if (mouse.moved && over >= 0) MoveCursorTo(self, host, *level, over);
         if (mouse.wheelSteps != 0 && n > 0) MoveCursorTo(self, host, *level, std::clamp(level->cursor - mouse.wheelSteps, 0, n - 1));
     }
@@ -668,6 +675,14 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
     // next one goes on. The one the panel draws now (a closed refine's card no longer stands for a stop's reveal under it).
     const std::uint32_t playing = intermissionnav::PressTarget(host.screen, PlayingNow(h));
     const bool cardBack = cancel && playing != 0 && playing == host.screen.refineReveal.id;
+    // What this frame's press does on the cursor's row (hold_press.h OnPress): SELL clicked with the mouse, the pointer
+    // moved onto it (holdpress::Aim), is chosen at once; a held row pressed otherwise starts its bar.
+    const auto pressOnCursor = [&] {
+        if (level->cursor < 0 || level->cursor >= n) return holdpress::Press::Ordinary;
+        const Item& item = host.screen.items[static_cast<std::size_t>(level->cursor)];
+        const bool aimedClick = click && !host.aimedKey.empty() && host.aimedKey == item.key;
+        return holdpress::OnPress(item.hold, item.clickChooses, aimedClick);
+    };
     // A row chosen by holding A (SELL, hold_press.h): while A stays down its bar fills; full, the row is chosen; let go
     // early (a tap) or moved off, nothing happens.
     bool holding = false;
@@ -699,8 +714,7 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
         EndAnimation(h, playing);
         nativemenu::Sound(nativemenu::SoundKind::Move, self);
         if (playing == host.screen.stopReveal.id) RM_LOGI("match ui: a press ended the stop's result on screen %d (nothing chosen)", static_cast<int>(id));
-    } else if (decide && !host.latch && level->cursor >= 0 && level->cursor < n &&
-               host.screen.items[static_cast<std::size_t>(level->cursor)].hold > 0.0f) {
+    } else if (decide && !host.latch && pressOnCursor() == holdpress::Press::StartHold) {
         // A hold row: the press starts its bar; it is chosen once full.
         host.latch = true;
         const Item& item = host.screen.items[static_cast<std::size_t>(level->cursor)];
@@ -708,6 +722,10 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
     } else if ((decide || cancel) && !host.latch && ModelFor(id)) {
         host.latch = true;
         const int index = decide ? level->cursor : -1;
+        if (decide && pressOnCursor() == holdpress::Press::ChooseNow) {
+            RM_LOGI("match ui: a click on %s: chosen without the hold (the mouse)", host.screen.items[static_cast<std::size_t>(index)].key.c_str());
+            host.aimedKey.clear();  // the next sale's click needs the pointer moved again
+        }
         const int seat = HostSeat(h);
         Model* by = ModelFor(id);
         const Decision d = seat >= 0 ? by->DecideFor(id, index, seat) : by->Decide(id, index);

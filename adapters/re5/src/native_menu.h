@@ -330,6 +330,9 @@ struct Item {
     // Seconds A is held to choose this row, its bar filling meanwhile; a tap does nothing (hold_press.h: SELL). 0: A
     // chooses it as it is pressed.
     float hold = 0.0f;
+    // With `hold`: the mouse's click chooses it at once, no hold (SELL; hold_press.h OnPress). The user, 2026-12-23: "When
+    // selling on mouse and keyboard you can't sell using mouse anymore".
+    bool clickChooses = false;
     // A STATISTICS tile (Screen::stats; the user's quick pick in the Smaller Improvements workshop, 2026-12-09: "each in a
     // section with big numbers"): its number large, its words under it, the section it sits in.
     std::string tileNumber, tileCaption, tileSection;

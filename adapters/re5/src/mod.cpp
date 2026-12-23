@@ -11261,6 +11261,7 @@ private:
                         // Held, not tapped (hold_press.h; the user, 2026-12-09: "make the hold button very fast ... but
                         // fastpress doesn't sell in case they wanted something else").
                         item.hold = holdpress::kSellSeconds;
+                        item.clickChooses = true;  // the mouse's click sells it at once (the user, 2026-12-23)
                         item.help = value <= 0     ? "This item has no sale value."
                                   : equippedPick ? "Hold to sell: your hands take another weapon, then it sells.\nA sold weapon leaves the run."
                                                  : "Hold to sell the picked item for Naira.\nA sold weapon leaves the run.";
