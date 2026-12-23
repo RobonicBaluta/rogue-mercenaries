@@ -490,7 +490,8 @@ struct EconomyConfig {
     /// `from_arena` on at threat level `from_level` or more (no boss or champion arena) has `chance` of one: a class of
     /// `classes` (champions' classes, for their names and health; each a travelling guest) that neither its map nor its
     /// guests hold, at or under its level. It loads with the stage and comes once `at` of the arena's budget is dead,
-    /// past the alive cap, with its champion's hp times `hp_mult`; it is one of the arena's kills. Offline runs only.
+    /// past the alive cap, with its champion's hp times `hp_mult`; it is one of the arena's kills. Online too since 2026-12-23
+    /// (desk new-enemies-online: the host makes it when both PCs hold its class).
     struct BreakIns {
         bool enabled = false;
         int from_arena = 3;
@@ -795,7 +796,8 @@ struct EconomyConfig {
     /// and Bui Kichwa from 3"). Each arena of a run is planned its forms (rm::PlanPlagas): the first form (Cephalo) and up to
     /// extra_forms of the others its threat level lets in (each loads with the stage, so a few, not all); a Majini of
     /// `carriers` the director spawns there carries one of them by chance_by_level, none otherwise (its descriptor's
-    /// mPlagaType; the map's own profiles' plaga is replaced). Offline runs only (the partner's PC would not load the forms).
+    /// mPlagaType; the map's own profiles' plaga is replaced). Online too since 2026-12-23 (desk new-enemies-online: both PCs load
+    /// the next arena's forms; RE5's own enemy message carries the type).
     struct Plagas {
         bool enabled = false;
         StringSet carriers;
@@ -825,7 +827,8 @@ struct EconomyConfig {
     /// is planned kinds_by_level kinds (rm::PlanVariants) among those its threat level lets in and its roster can wear; a
     /// regular enemy of a kind's classes is one by `chance` (no elite, no special). A kind's fields go into its descriptor (the
     /// shield, the dynamite), and the adapter plays its rule: hp_mult times its health, scale times its size, speed times its
-    /// motions, vampiric_heal times a hit's damage back, a death blast when blast. Offline runs only.
+    /// motions, vampiric_heal times a hit's damage back, a death blast when blast. Online too since 2026-12-23 (desk
+    /// new-enemies-online: the heartbeat's units block names each one for the partner's copy).
     struct Variants {
         bool enabled = false;
         int from_arena = 2;

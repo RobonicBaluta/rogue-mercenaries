@@ -803,12 +803,17 @@ void Director::AddWave(std::vector<AddSpec> adds, double at) {
     }
 }
 
-int Director::CallIn(const MapEnemy& enemy, int count, double at) {
+int Director::CallIn(const MapEnemy& enemy, int count, double at, bool grow) {
     if (map_.boss || given_up_ || count <= 0 || enemy.unit_class.empty() || unavailable_.count(enemy.unit_class) != 0) return 0;
+    if (!grow) {
+        const int kept = (threat_.break_in && !break_in_done_ ? 1 : 0) + (threat_.guard && !guard_done_ ? 1 : 0);
+        count = std::min(count, budget_ - requested_ - static_cast<int>(called_queue_.size()) - kept);
+        if (count <= 0) return 0;
+    }
     called_enemies_.push_back(enemy);
     const MapEnemy* kept = &called_enemies_.back();
     for (int i = 0; i < count; ++i) called_queue_.push_back(CalledIn{kept, at});
-    budget_ += count;
+    if (grow) budget_ += count;
     return count;
 }
 
@@ -911,13 +916,13 @@ bool Director::InWater(const std::string& unit_id, double height) const {
     return std::any_of(spots.begin(), spots.end(), [&](const std::array<double, 3>& p) { return height <= p[1] + kOverItsFloor; });
 }
 
-void Director::SpawnFailed(std::uint64_t ticket) {
+void Director::SpawnFailed(std::uint64_t ticket, bool counted) {
     ticket_seat_.erase(ticket);
     if (const auto add = adds_pending_.find(ticket); add != adds_pending_.end()) {
         // An add tries again a moment later, three times at most.
         QueuedAdd again = std::move(add->second);
         adds_pending_.erase(add);
-        if (++again.tries < 3) {
+        if (!counted || ++again.tries < 3) {
             again.at = last_now_ + 1.0;
             adds_queued_.push_back(std::move(again));
         } else if (again.spec.second) {
@@ -927,8 +932,8 @@ void Director::SpawnFailed(std::uint64_t ticket) {
     }
     const auto it = std::find_if(pending_.begin(), pending_.end(), [ticket](const auto& p) { return p.first == ticket; });
     if (it == pending_.end()) return;
-    if (it->second >= 0 && it->second < static_cast<int>(point_failures_.size())) ++point_failures_[static_cast<std::size_t>(it->second)];
-    if (water_tickets_.erase(ticket) != 0) ++water_stuck_;
+    if (counted && it->second >= 0 && it->second < static_cast<int>(point_failures_.size())) ++point_failures_[static_cast<std::size_t>(it->second)];
+    if (water_tickets_.erase(ticket) != 0 && counted) ++water_stuck_;
     pending_.erase(it);
     Uncount(ticket);
     ticket_enemy_.erase(ticket);
@@ -936,17 +941,17 @@ void Director::SpawnFailed(std::uint64_t ticket) {
     // The big one breaking in tries again, three times at most; so does a guard.
     if (ticket == break_in_ticket_ && break_in_ticket_ != 0) {
         break_in_ticket_ = 0;
-        if (++break_in_tries_ < 3) break_in_done_ = false;
+        if (!counted || ++break_in_tries_ < 3) break_in_done_ = false;
     }
     if (ticket == partner_ticket_ && partner_ticket_ != 0) {
         partner_ticket_ = 0;
         partner_retry_at_ = last_now_ + kSpawnInterval;
-        if (++partner_tries_ < 3) partner_done_ = false;
+        if (!counted || ++partner_tries_ < 3) partner_done_ = false;
     }
     if (ticket == guard_ticket_ && guard_ticket_ != 0) {
         guard_ticket_ = 0;
         elite_tickets_.erase(ticket);
-        if (++guard_tries_ < 3) {
+        if (!counted || ++guard_tries_ < 3) {
             guard_done_ = false;
             guard_retry_at_ = last_now_ + kGuardRetrySeconds;
         }

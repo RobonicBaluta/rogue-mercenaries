@@ -200,7 +200,7 @@ TEST_CASE("the host's look crosses in the heartbeat's last block", "[wesker][onl
     m.snapshot.hud = hud;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 540);  // 520 until the skill cues, 480 until the traits block (2026-12-21), 308 until the look, 316 until the guest's arrows (2026-11-30), 320 until the rounds back, 340 until the elites, 380 until the skills, 464 until the named guns, 472 until the perks at work
+    CHECK(packet.size() == 640);  // 540 until the new enemies' units (2026-12-23), 520 until the skill cues, 480 until the traits block (2026-12-21), 308 until the look, 316 until the guest's arrows (2026-11-30), 320 until the rounds back, 340 until the elites, 380 until the skills, 464 until the named guns, 472 until the perks at work
     CHECK(packet[aw::kLookAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
@@ -313,7 +313,7 @@ TEST_CASE("the guest's headshot rounds cross by gun in the heartbeat's own block
     for (std::size_t i = aw::kRoundsAt; i < aw::kRoundsAt + aw::kRoundsSize; ++i) CHECK(packet[i] == 0);
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
     CHECK_FALSE(copy.snapshot.hud->guestRounds);
-    CHECK(aw::kPacketSize == 540);
+    CHECK(aw::kPacketSize == 640);  // 540 until the new enemies' units (2026-12-23)
 }
 
 TEST_CASE("Krauser's arm crosses as its own move", "[wesker][online]") {

@@ -1415,6 +1415,12 @@ constexpr std::size_t kGrenadeFuseEnd = 0x1C8C;     // float: ... to this, then 
 constexpr std::size_t kGrenadeAttackIds = 0x1C9C;   // 4 x s32: its blast attacks' ids (-1: that one is not turned on)
 constexpr std::size_t kGrenadeGoneOff = 0x1C98;     // byte: set as it goes off
 constexpr std::size_t kEnemyArmId = 0x1BE4;       // uEm10 weapon id copied from the descriptor (+4: count)
+// uEm10's plaga type (mPlagaType: 1 Cephalo, 2 Duvalia, 4 Kipepeo, 8 Bui Kichwa; 0 none), copied from the descriptor's +0xFC by
+// cSetInfoEm10's apply (0x00CC70E0, with +0x100 to +0x1F90 and the arm to kEnemyArmId). RE5's enemy message (event 6) sends
+// this byte for every unit that is a uEm10 (DTI 0x011EA8D4, packet byte 0x1A, the sender near 0x0078823E) and the receiver
+// writes it into the partner's copy (0x0078FEF1), so a carrier's plaga crosses with the enemy itself (verified-static,
+// 2026-12-23, research/re5-engine-map.md "Enemy message's plaga").
+constexpr std::size_t kEnemyPlagaType = 0x1F8C;
 constexpr std::size_t kUnitRotation = 0x40;       // quaternion x, y, z, w of any uCoord unit (MT uCoord layout)
 // A uCoord unit attached to another (a gun in a hand): its parent and the parent's joint (the attach, uCoord vtable +0x34,
 // 0x00489860, writes them).

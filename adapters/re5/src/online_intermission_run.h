@@ -11,6 +11,7 @@
 #include "online_inventory_codec.h"
 #include "online_run_session.h"
 #include "online_maps.h"
+#include "online_new_enemies.h"
 
 namespace rmre5::online_intermission {
 
@@ -332,8 +333,11 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                                    (run->arena_name.empty() ? std::string("the next arena") : run->arena_name), kStatusLimit);
         }
         const int destination = session.controller()->PlannedMapKey();
-        if (online_maps::Supported(destination) && (!loadedStage || online_maps::Supported(*loadedStage))) view.destination = destination;
-        else if (loadedStage && destination != *loadedStage) {
+        if (online_maps::Supported(destination) && (!loadedStage || online_maps::Supported(*loadedStage))) {
+            view.destination = destination;
+            // What the next arena brings beside its map's own enemies (2026-12-23, desk new-enemies-online): both PCs load it.
+            view.extras = online_new_enemies::Planned(session.controller()->content(), *session.controller());
+        } else if (loadedStage && destination != *loadedStage) {
             view.phase = Phase::Unavailable;
             view.partnerVote = -1;
             view.voteStages = {-1, -1};

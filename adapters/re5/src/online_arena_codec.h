@@ -13,6 +13,7 @@
 #include "rm/rarity.h"
 #include "online_champion.h"
 #include "online_elites.h"
+#include "online_extras.h"
 #include "online_maps.h"
 #include "skill_cues.h"
 #include "wesker_moves.h"
@@ -266,6 +267,37 @@ inline bool ValidTraits(const ArenaTraits& t) {
     }
     return true;
 }
+// The new enemies online (2026-12-23, desk new-enemies-online): the host's live variants, enemies from the mods folder and big
+// ones breaking in, for the guest's copies (their size, their speed, a Bomber's blast, a Leech's bite, the banners): each one's
+// network id, its variant (its place in economy.json's variants.kinds plus one; 0 none), its mod (its place in enemy_mods from
+// 1; 0 none), whether it breaks in, and a big one's class as its place in champions.classes plus one (its name; 0 none).
+struct ArenaUnit {
+    std::uint16_t enemy = 0;
+    std::uint8_t variant = 0;
+    std::uint8_t mod = 0;
+    bool breakIn = false;
+    std::uint8_t kind = 0;
+    bool operator==(const ArenaUnit&) const = default;
+};
+struct ArenaUnits {
+    static constexpr std::size_t kMax = 16;
+    std::uint8_t count = 0;
+    std::array<ArenaUnit, kMax> list{};
+    bool operator==(const ArenaUnits&) const = default;
+};
+inline bool ValidUnits(const ArenaUnits& s) {
+    if (s.count > ArenaUnits::kMax) return false;
+    for (std::size_t i = 0; i < ArenaUnits::kMax; ++i) {
+        const ArenaUnit& u = s.list[i];
+        if (i >= s.count ? !(u == ArenaUnit{})
+                         : (!u.enemy || u.variant > online_new_enemies::kMaxVariants || u.mod > online_new_enemies::kMaxMods ||
+                            (u.kind && !u.breakIn) || (!u.variant && !u.mod && !u.breakIn))) return false;
+        for (std::size_t j = 0; j < i && i < s.count; ++j)
+            if (s.list[j].enemy == u.enemy) return false;  // each enemy once
+    }
+    return true;
+}
+
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
     // 2026-12-21: with own wallets the guest's Naira (`supplies` is the host's then); none: `supplies` is both players' purse.
@@ -304,6 +336,8 @@ struct ArenaHud {
     std::optional<ArenaTraits> traits;
     // 2026-12-21: what the host's player's last skill shows on the guest's screen (skill_cues.h; none yet: Kind::None).
     skillcue::Cue cue{};
+    // 2026-12-23 (desk new-enemies-online): the host's variants, mod enemies and break-ins (ArenaUnits).
+    std::optional<ArenaUnits> units;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -438,8 +472,14 @@ constexpr std::size_t kPerksSize = ArenaPerks::kMax * 2;  // each one's place in
 constexpr std::size_t kTraitsAt = kPerksAt + kPerksSize;  // 480 until 2026-12-21; then what the guest's traits did (ArenaTraits):
 constexpr std::size_t kTraitsSize = 16 + ArenaTraits::kMax * 4;  // flag, count, charged, grabs; refills 2, reloads 2; speed 2, bolts, 0; bolt's enemy 2, 0, 0; each item 2, its total 2
 constexpr std::size_t kCueAt = kTraitsAt + kTraitsSize;  // 520 until 2026-12-21; then what the host's last skill shows (skill_cues.h):
-constexpr std::size_t kPacketSize = kCueAt + skillcue::kSize;
-static_assert(kPacketSize == 540, "the arena packet's size (net_probe.cpp checks it)");
+constexpr std::size_t kUnitsAt = kCueAt + skillcue::kSize;  // 540 until 2026-12-23; then the host's new enemies (ArenaUnits):
+constexpr std::size_t kUnitsSize = 4 + ArenaUnits::kMax * 6;   // flag, count, 0, 0; each enemy 2, variant, mod, flags (1 breaks in), kind
+constexpr std::size_t kPacketSize = kUnitsAt + kUnitsSize;
+static_assert(kPacketSize == 640, "the arena packet's size (net_probe.cpp checks it)");
+// A readiness pulse's (phase Ready: no HUD, no result) loads since 2026-12-23 (desk new-enemies-online): flag 1 at kLoadsAt, then
+// what the sender's PC holds of the new enemies (online_new_enemies::Extras, 8 bytes) at kLoadsAt + 4.
+constexpr std::size_t kLoadsAt = 48;
+constexpr std::size_t kLoadsEnd = kLoadsAt + 4 + online_new_enemies::kBytes;
 // A clear's packet (no HUD) since 2026-12-21: the stage's end's details where the HUD's incoming block goes (ArenaClearDetail):
 // flag 1, deaths, contract kind, flags (1 met, 2 a pick follows); best chain, hits, melee kills, target 2 each; the pick's tier,
 // 0; pay 4, deposit 4; then each seat's kills (10 each): headshots, melee, explosive, handgun 2 each, flags (1 another gun's or
@@ -472,6 +512,9 @@ struct Message {
     std::uint64_t recipientChallenge = 0;
     ArenaSnapshot snapshot{};
     bool returning = false; // Ready carrying the cleared epoch whose party is leaving
+    // Ready only (2026-12-23, desk new-enemies-online): what the sender's PC holds of the new enemies (kLoadsAt); the host
+    // makes a class, a plaga form or a variant's weapon from elsewhere only when the guest's says it holds it too.
+    std::optional<online_new_enemies::Extras> loads;
 };
 
 inline std::uint64_t Read64(const std::uint8_t* p) {
@@ -584,6 +627,7 @@ inline bool Valid(const Message& m) {
         if (h.stop && !ValidStop(*h.stop)) return false;
         if (!ValidPerks(h.perks)) return false;
         if (h.traits && !ValidTraits(*h.traits)) return false;
+        if (h.units && !ValidUnits(*h.units)) return false;
         if (h.specials && !ValidAllySlot(h.specials->ally)) return false;
         if (h.look && !wesker::Valid(*h.look)) return false;
         if (!skillcue::Valid(h.cue)) return false;
@@ -592,6 +636,7 @@ inline bool Valid(const Message& m) {
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
             static_cast<std::uint64_t>(h.seats[0].creditedKills) + h.seats[1].creditedKills > mostKills) return false;
     }
+    if (m.loads && (s.phase != ArenaPhase::Ready || m.loads->mod > online_new_enemies::kMaxMods)) return false;
     if (s.phase == ArenaPhase::Ready)
         return (m.returning == (s.epoch != 0)) && !s.target && !s.remaining && !s.stage;
     if (m.returning) return false;
@@ -783,6 +828,20 @@ inline bool Encode(const Message& m, Packet& out) {
             }
         }
         skillcue::Write(out.data() + kCueAt, h.cue);
+        if (h.units) {
+            auto* p = out.data() + kUnitsAt;
+            p[0] = 1;
+            p[1] = h.units->count;
+            for (std::size_t i = 0; i < h.units->count; ++i) {
+                const ArenaUnit& u = h.units->list[i];
+                auto* q = p + 4 + i * 6;
+                Write16(q, u.enemy);
+                q[2] = u.variant;
+                q[3] = u.mod;
+                q[4] = u.breakIn ? 1 : 0;
+                q[5] = u.kind;
+            }
+        }
         if (h.look) {
             auto* p = out.data() + kLookAt;
             p[0] = 1;
@@ -878,6 +937,9 @@ inline bool Encode(const Message& m, Packet& out) {
         Write32(out.data() + 56, m.snapshot.wipe->kills);
         Write32(out.data() + 60, m.snapshot.wipe->seconds);
         out[92] = 16;
+    } else if (m.loads) {
+        out[kLoadsAt] = 1;
+        online_new_enemies::Put(out.data() + kLoadsAt + 4, *m.loads);
     }
     return true;
 }
@@ -1031,6 +1093,18 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             return false;
         }
         if (!skillcue::Read(bytes + kCueAt, h.cue)) return false;
+        if (const auto* up = bytes + kUnitsAt; up[0] == 1 && !up[2] && !up[3] && up[1] <= ArenaUnits::kMax) {
+            auto& units = h.units.emplace();
+            units.count = up[1];
+            for (std::size_t i = 0; i < ArenaUnits::kMax; ++i) {
+                const auto* q = up + 4 + i * 6;
+                if (q[4] > 1) return false;
+                units.list[i] = ArenaUnit{Read16(q), q[2], q[3], q[4] == 1, q[5]};
+            }
+            if (!ValidUnits(units)) return false;
+        } else if (std::any_of(up, up + kUnitsSize, [](std::uint8_t b) { return b != 0; })) {
+            return false;
+        }
         if (const auto* lp = bytes + kLookAt; lp[0] == 1 && !lp[5] && !lp[6] && !lp[7]) {
             h.look = wesker::Look{lp[1], static_cast<wesker::Move>(lp[2]), lp[3], lp[4]};
             if (!wesker::Valid(*h.look)) return false;
@@ -1111,7 +1185,14 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         for (std::size_t i = 64; i < 92; ++i) if (bytes[i]) return false;
         value.snapshot.wipe = ArenaWipe{Read32(bytes + 56), static_cast<std::int64_t>(credits), Read32(bytes + 60)};
     } else {
-        for (std::size_t i = 48; i < 94; ++i) if (bytes[i]) return false;
+        std::size_t from = 48;
+        if (bytes[44] == static_cast<std::uint8_t>(ArenaPhase::Ready) && bytes[kLoadsAt] == 1) {  // a pulse's loads (2026-12-23)
+            if (bytes[kLoadsAt + 1] || bytes[kLoadsAt + 2] || bytes[kLoadsAt + 3]) return false;
+            value.loads = online_new_enemies::Get(bytes + kLoadsAt + 4);
+            if (!value.loads) return false;
+            from = kLoadsEnd;
+        }
+        for (std::size_t i = from; i < 94; ++i) if (bytes[i]) return false;
     }
     if (!Valid(value)) return false;
     out = value;

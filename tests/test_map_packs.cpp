@@ -242,10 +242,11 @@ TEST_CASE("map pack 2: the estate's hall alone, and the whole of the sewers", "[
         CHECK(m->chests.size() >= 6);
         CHECK(m->max_alive <= static_cast<int>(m->points.size()));
         CHECK(pictures["pictures"].contains(std::to_string(map.key)));
-        // The anchor monster fights there, offline only (no online copy of him is told of).
+        // The anchor monster fights there, online too since 2026-12-23 (desk new-enemies-online; his grab online is the game's
+        // own, the partner's rescue).
         const auto anchor = std::find_if(m->roster.begin(), m->roster.end(), [](const auto& r) { return r.unit_class == "uEm27"; });
         REQUIRE(anchor != m->roster.end());
-        CHECK(anchor->offline);
+        CHECK_FALSE(anchor->offline);
     }
     // The hall: both floors, none of the rest of the house; the house itself is still there as before.
     const MapDef& hall = *content->FindMapByStage(716);

@@ -97,7 +97,7 @@ TEST_CASE("The heartbeat carries a champion fight's champion for both players' b
     m.snapshot.hud = hud;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 540);  // 520 until the skill cues, 480 until the traits block (2026-12-21), 244 until the statuses (2026-11-30), 308 until his look, 316 until the guest's arrows, 320 until its rounds back, 340 until the elites, 380 until the skills, 388 until the stop block, 464 until the named guns, 472 until the perks at work
+    CHECK(packet.size() == 640);  // 540 until the new enemies' units (2026-12-23), 520 until the skill cues, 480 until the traits block (2026-12-21), 244 until the statuses (2026-11-30), 308 until his look, 316 until the guest's arrows, 320 until its rounds back, 340 until the elites, 380 until the skills, 388 until the stop block, 464 until the named guns, 472 until the perks at work
     CHECK(packet[aw::kChampionAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
@@ -125,11 +125,12 @@ TEST_CASE("An online short run fights a champion at arena 4: the map's heavyweig
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
     const auto& content = loaded.content;
-    // The five online ones, then the New Enemies workshop's two offline-only heavyweights (2026-12-12).
+    // The five online ones, then the New Enemies workshop's two heavyweights (2026-12-12), online too since 2026-12-23 (desk
+    // new-enemies-online).
     REQUIRE(content->economy().champions.classes.size() == 7);
     for (const auto& c : content->economy().champions.classes) {
         INFO(c.unit_class);
-        CHECK(c.online == (c.unit_class != "uEm27" && c.unit_class != "uEm24"));
+        CHECK(c.online);
     }
     // Every online stage has its champion, an online one.
     for (const int stage : rmre5::online_maps::ArenaPool(*content)) {
@@ -346,7 +347,7 @@ TEST_CASE("The heartbeat carries the enemies the host's elements hold for the gu
     m.snapshot.hud = hud;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 540);
+    CHECK(packet.size() == 640);  // 540 until the new enemies' units (2026-12-23)
     CHECK(packet[aw::kStatusAt] == 1);
     CHECK(packet[aw::kStatusAt + 1] == 3);
     aw::Message copy;

@@ -653,15 +653,16 @@ TEST_CASE("the shipped Kijuju looks name the game's own looks, and a look withou
     CHECK_FALSE(errors(R"({"schema_version": 1, "maps": [{"id": "a", "name": "A", "stage": 1, "points": [[0,0,0]], "roster": [{"class": "uEm10"}, {"class": "uEm1e", "look": true, "montages": "0"}]}]})").empty());
 }
 
-TEST_CASE("online run rosters leave out the offline-only enemies; offline, the Executioner travels", "[rosters]") {
+// Since 2026-12-23 (desk new-enemies-online) no travelling guest is offline-only: Lost in Nightmares' Executioner travels online
+// too (both PCs load an arena's guests with its stage, the intermission view's extras).
+TEST_CASE("online run rosters plan the same guests as solo's, the Executioner too", "[rosters]") {
     const auto c = Shipped();
-    // The offline-only guests (Lost in Nightmares' Executioner) and maps' offline entries.
     StringSet offlineGuests;
     for (const auto& [cls, home] : c->economy().run_rosters.guests) {
         if (const auto e = GuestEntry(*c, cls); e && e->offline) offlineGuests.insert(cls);
     }
-    REQUIRE(offlineGuests.count("uEm27") == 1);
-    int offlineSeen = 0;
+    CHECK(offlineGuests.empty());
+    int offlineSeen = 0, executionerOnline = 0;
     for (std::uint64_t seed = 0; seed < 120; ++seed) {
         Rng route = Rng::Derive(seed, streams::kRoute);
         const RunMap base = GenerateRunMap(*c, route, Rotation(*c), -1);
@@ -671,7 +672,10 @@ TEST_CASE("online run rosters leave out the offline-only enemies; offline, the E
         PlanRunRosters(*c, b, solo, false);
         for (const auto& layer : online.layers) {
             for (const RunMapNode& node : layer) {
-                for (const std::string& g : node.guests) CHECK(offlineGuests.count(g) == 0);
+                for (const std::string& g : node.guests) {
+                    CHECK(offlineGuests.count(g) == 0);
+                    executionerOnline += g == "uEm27" ? 1 : 0;
+                }
             }
         }
         for (const auto& layer : solo.layers) {
@@ -680,10 +684,11 @@ TEST_CASE("online run rosters leave out the offline-only enemies; offline, the E
             }
         }
     }
-    CHECK(offlineSeen > 0);  // offline, the Executioner travels
+    CHECK(offlineSeen == 0);
+    CHECK(executionerOnline > 0);  // online, the Executioner travels too
 }
 
-TEST_CASE("a run plans its new enemies offline and keeps them through a resume; an online run plans none", "[run]") {
+TEST_CASE("a run plans its new enemies and keeps them through a resume; an online run plans them too", "[run]") {
     const auto c = Shipped();
     test::Harness h(c);
     h.rc.SetArenaPool(Rotation(*c), 0);
@@ -713,26 +718,32 @@ TEST_CASE("a run plans its new enemies offline and keeps them through a resume; 
         }
     }
 
-    // Online: none of it (the partner's PC would not load the forms, the variants' weapons or the mods' archives).
+    // Online too since 2026-12-23 (desk new-enemies-online): the host's run plans them as solo's (both PCs load each arena's with
+    // its stage: the intermission view's extras; the host makes only what both hold).
     RunControllerOptions options;
     options.capabilities = Capabilities::All();
     options.online = true;
     options.bosses = false;
     options.elites = false;
-    options.break_ins = false;
+    options.break_ins = true;  // as HostSession's since 2026-12-23
     RunController online(c, Profile{}, options);
     online.SetArenaPool(Rotation(*c), 0);
     online.SetInstalledEnemyMods({"requiem_licker"});
     REQUIRE(online.StartRun("chris", 17).ok());
+    int onlinePlagas = 0, onlineVariants = 0, onlineBreakIns = 0;
     for (const auto& layer : online.state().run_map.layers) {
         for (const RunMapNode& node : layer) {
-            CHECK(node.plagas.empty());
-            CHECK(node.variants.empty());
-            CHECK(node.mod_enemy.empty());
+            onlinePlagas += node.plagas.empty() ? 0 : 1;
+            onlineVariants += node.variants.empty() ? 0 : 1;
+            onlineBreakIns += node.break_in.empty() ? 0 : 1;
         }
     }
-    // An online arena never holds an offline-only enemy (the Kijuju looks, Lost in Nightmares' Executioner).
-    for (const int stage : {0, 100, 700, 705, 716}) {  // map pack 2's two with them
+    CHECK(onlinePlagas > 0);
+    CHECK(onlineVariants > 0);
+    CHECK(onlineBreakIns > 0);
+    // An online arena never holds an offline-only enemy (the Kijuju looks; Lost in Nightmares' Executioner since 2026-12-23 is
+    // online too).
+    for (const int stage : {0, 100}) {
         const std::optional<MapDef> arena = online.ArenaMap(stage);
         REQUIRE(arena);
         for (const MapEnemy& e : arena->roster) CHECK_FALSE(e.offline);

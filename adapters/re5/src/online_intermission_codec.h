@@ -59,13 +59,16 @@ constexpr std::size_t kTraitsOffset = kWalletsOffset + 10;
 // The rows' traits, in row order: each row's mask (1 its gun, 2 its refined gun), then those guns (online_traits::Put); then
 // the run map (online_screens::PutMap: one zero byte without one), the run's end (PutEnd: one zero byte without one) and the own
 // storage (its count, then its entries: kOwnItemSize a consumable, kOwnGunSize a gun); zero after them up to the destination byte.
-constexpr std::size_t kTraitsRoom = kBodySize - 1 - kTraitsOffset;
+// The next arena's extras (format 18): a flag, then online_new_enemies::Extras, just before the destination byte.
+constexpr std::size_t kExtrasSize = 1 + online_new_enemies::kBytes;
+constexpr std::size_t kExtrasOffset = kBodySize - 1 - kExtrasSize;
+constexpr std::size_t kTraitsRoom = kExtrasOffset - kTraitsOffset;
 constexpr std::uint8_t kTraitGun = 1, kTraitRefined = 2;
 constexpr std::size_t kOwnItemSize = 5, kOwnGunSize = 14;
 constexpr std::uint8_t kKeptGun = 0x80;  // GunTier::kept, in its rarity's byte
-constexpr std::uint8_t kViewFormat = 17;  // 16 until the run map's way back to the shop (Kind::ReturnToShop, 2026-12-22)
-static_assert(kTraitsOffset + 512 + 1 + kOwnGuns * kOwnGunSize + (kOwnSlots - kOwnGuns) * kOwnItemSize <= kBodySize - 1,
-              "room for the rows' traits and a full storage before the destination byte");
+constexpr std::uint8_t kViewFormat = 18;  // 17 until the next arena's extras (2026-12-23), 16 until the run map's way back to the shop (Kind::ReturnToShop, 2026-12-22)
+static_assert(kTraitsOffset + 512 + 1 + kOwnGuns * kOwnGunSize + (kOwnSlots - kOwnGuns) * kOwnItemSize <= kExtrasOffset,
+              "room for the rows' traits and a full storage before the extras and the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
 using Packet = std::array<std::uint8_t, kPacketSize>;
 using Body = std::array<std::uint8_t, kBodySize>;
@@ -204,6 +207,7 @@ inline bool ValidView(const View& v) {
     if (!std::isfinite(v.healFraction) || std::signbit(v.healFraction) || v.healFraction > 1 ||
         (v.healFraction > 0 && v.receipt != Receipt::Accepted)) return false;
     if (v.destination != -1 && (v.phase != Phase::Chosen || !online_maps::Supported(v.destination))) return false;
+    if (v.extras && (v.destination == -1 || v.extras->mod > online_new_enemies::kMaxMods)) return false;  // with the destination alone
     // The partner's vote: one of the route's choices, only while the route is voted on or chosen.
     if (v.partnerVote < -1 || v.partnerVote >= 0xFF ||
         (v.partnerVote >= 0 && v.phase != Phase::Route && v.phase != Phase::Waiting && v.phase != Phase::Chosen)) return false;
@@ -337,7 +341,7 @@ inline bool EncodeBody(const View& v, Body& body) {
     Write64(body.data() + kWalletsOffset + 2, v.partnerSupplies);
     {
         std::uint8_t* t = body.data() + kTraitsOffset;
-        const std::uint8_t* end = body.data() + kBodySize - 1;
+        const std::uint8_t* end = body.data() + kExtrasOffset;
         for (std::size_t i = 0; i < v.count; ++i) {
             const auto& row = v.rows[i];
             if (t >= end) return false;
@@ -360,6 +364,10 @@ inline bool EncodeBody(const View& v, Body& body) {
             t[8] = e.steps;
             t += kOwnGunSize - kOwnItemSize;
         }
+    }
+    if (v.extras) {
+        body[kExtrasOffset] = 1;
+        online_new_enemies::Put(body.data() + kExtrasOffset + 1, *v.extras);
     }
     body.back() = code(v.destination);
     Write64(body.data() + 4, v.supplies); Write32(body.data() + 12, v.acknowledged);
@@ -428,7 +436,7 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
     v.partnerSupplies = Read64(body.data() + kWalletsOffset + 2);
     {
         const std::uint8_t* t = body.data() + kTraitsOffset;
-        const std::uint8_t* end = body.data() + kBodySize - 1;
+        const std::uint8_t* end = body.data() + kExtrasOffset;
         for (std::size_t i = 0; i < v.count; ++i) {
             if (t >= end) return false;
             const std::uint8_t mask = *t++;
@@ -453,6 +461,13 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
             t += kOwnGunSize - kOwnItemSize;
         }
         if (std::any_of(t, end, [](auto b) { return b != 0; })) return false;
+    }
+    if (body[kExtrasOffset] > 1) return false;
+    if (body[kExtrasOffset] == 1) {
+        v.extras = online_new_enemies::Get(body.data() + kExtrasOffset + 1);
+        if (!v.extras) return false;
+    } else if (std::any_of(body.begin() + kExtrasOffset, body.begin() + kExtrasOffset + kExtrasSize, [](auto b) { return b != 0; })) {
+        return false;
     }
     v.gunStepCount = body[kGunStepsOffset];
     if (v.gunStepCount > kMaxGunSteps) return false;

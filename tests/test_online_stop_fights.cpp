@@ -300,7 +300,7 @@ TEST_CASE("Online stop fights: the stop block crosses in the heartbeat", "[onlin
     m.snapshot.hud->stop = st;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(aw::kPacketSize == 540);  // 464 until the named guns, 472 until the perks at work (o-looks)
+    CHECK(aw::kPacketSize == 640);  // 540 until the new enemies' units (2026-12-23), 464 until the named guns, 472 until the perks at work (o-looks)
     CHECK(packet[aw::kStopAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
@@ -665,7 +665,10 @@ TEST_CASE("Online stop fights: Uroboros Sample's strain sets each player's max h
     CHECK(hits(0) == before + 1);
 }
 
-TEST_CASE("Online stop fights: Hunted's big one breaks in at the start, the arena map's own heavyweight", "[online-stops][online-stop-fights]") {
+// Since 2026-12-23 (desk new-enemies-online) the hunter is one of the run's big ones, as solo's (RunController::PickHunter): planned
+// on the next arena's node, so both PCs load it with the stage (the intermission view's extras); until then the arena map's own
+// heavyweight, which the core still falls back to.
+TEST_CASE("Online stop fights: Hunted's big one breaks in at the start, one of the run's big ones", "[online-stops][online-stop-fights]") {
     OnlineStopRun run(OnlyStop("hunted"));
     auto& host = *run.host;
     run.Choose(0);
@@ -680,11 +683,11 @@ TEST_CASE("Online stop fights: Hunted's big one breaks in at the start, the aren
                 sawHunter = true;
                 CHECK(request.hp > 0);
                 CHECK_FALSE(request.break_in_name.empty());
-                const auto* map = host.controller()->content().FindMapByStage(0);  // the run's one stage (no map pool)
-                REQUIRE(map);
-                const auto* heavy = host.controller()->content().economy().champions.For(*map, true);
-                REQUIRE(heavy);
-                CHECK(request.unit_class == heavy->unit_class);
+                const auto& classes = host.controller()->content().economy().break_ins.classes;
+                CHECK(std::find(classes.begin(), classes.end(), request.unit_class) != classes.end());
+                const auto planned = host.controller()->PlannedBreakIn();  // the node's, which the view's extras name
+                REQUIRE(planned);
+                CHECK(request.unit_class == planned->unit_class);
             }
         }
     }
@@ -926,7 +929,9 @@ TEST_CASE("Online stop fights: The Executioner alone at double health, and one o
     run.NextArena();
     REQUIRE(host.ArenaStop());
     CHECK(host.ArenaStop()->break_in_start);
-    CHECK(host.ArenaStop()->break_in_class.empty());  // not him: the arena map's own heavyweight, as Hunted's
+    // One of the run's big ones, as Hunted's (2026-12-23; until then the arena map's own heavyweight).
+    const auto& classes = host.controller()->content().economy().break_ins.classes;
+    CHECK(std::find(classes.begin(), classes.end(), host.ArenaStop()->break_in_class) != classes.end());
     CHECK(host.Champion() == nullptr);
 }
 

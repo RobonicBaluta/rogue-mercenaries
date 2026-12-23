@@ -396,8 +396,9 @@ public:
     /// The adapter created the request's unit; `unit_id` is how its death will be reported.
     void Spawned(std::uint64_t ticket, const std::string& unit_id);
     /// The adapter could not create it; the slot goes back to the budget (the point is
-    /// avoided after repeated failures).
-    void SpawnFailed(std::uint64_t ticket);
+    /// avoided after repeated failures). `counted` false: not a failure, only not yet (online, a new enemy waiting for the
+    /// partner's PC to say it holds it): no point, water spot or retry of a break-in, guard, partner or add is used up.
+    void SpawnFailed(std::uint64_t ticket, bool counted = true);
     /// An already spawned main-arena unit was authoritatively removed without
     /// a confirmed death. Return its spawn quota without counting a kill or
     /// awarding effects. Boss arenas and boss adds require separate handling.
@@ -446,8 +447,10 @@ public:
     /// died they didn't count on the enemy counter"): `count` more of `enemy` join the budget and come from `at` on, all at
     /// once, past the alive cap and the refill pause, each at a map point. Once asked for they are the budget's like any
     /// other (counted dead, moved when stuck, retired, written off); one whose spawn fails leaves its place to the next
-    /// spawn. How many joined: none in a boss arena (AddWave's adds there) or once the director has given up.
-    int CallIn(const MapEnemy& enemy, int count, double at);
+    /// spawn. How many joined: none in a boss arena (AddWave's adds there) or once the director has given up. `grow` false
+    /// (online, 2026-12-23: the heartbeat's target is the arena's opening count): they come out of the budget's places not
+    /// asked for yet (a break-in's or a guard's kept), the count unchanged; fewer when fewer are left.
+    int CallIn(const MapEnemy& enemy, int count, double at, bool grow = true);
     /// Called in (CallIn) and not asked of the adapter yet: their places are kept from every other spawn.
     [[nodiscard]] int calls_waiting() const { return static_cast<int>(called_queue_.size()); }
     /// True while `unit_id` is a live add.

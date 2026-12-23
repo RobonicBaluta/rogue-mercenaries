@@ -6528,8 +6528,7 @@
           "class": "uEm27",
           "weight": 1,
           "special": true,
-          "ground": true,
-          "offline": true
+          "ground": true
         }
       ],
       "special_points": [
@@ -10553,8 +10552,7 @@
           "class": "uEm27",
           "weight": 1,
           "special": true,
-          "ground": true,
-          "offline": true
+          "ground": true
         }
       ],
       "special_points": [
@@ -10686,8 +10684,7 @@
           "class": "uEm27",
           "weight": 1,
           "special": true,
-          "ground": true,
-          "offline": true
+          "ground": true
         }
       ],
       "special_points": [

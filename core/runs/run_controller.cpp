@@ -2797,11 +2797,12 @@ Status RunController::BeginArena(double now) {
                 arena.max_alive = std::min(arena.max_alive, kOnlineAmbushMostAlive);
                 threat.max_alive = threat.max_alive > 0 ? std::min(threat.max_alive, kOnlineAmbushMostAlive) : kOnlineAmbushMostAlive;
             }
-            // The New Enemies workshop (offline; the partner's PC would not load what they need): the arena's plaga forms,
-            // variant kinds and enemy from the mods folder as its node planned them, Ascension's BOW elites and packs.
+            // The New Enemies workshop: the arena's plaga forms, variant kinds and enemy from the mods folder as its node planned
+            // them (online too since 2026-12-23, desk new-enemies-online: the host makes only what both PCs hold), Ascension's BOW
+            // elites and packs (offline).
             const RunMapNode* planned = map_stage_ == PlannedMapKey() ? NodeNow() : nullptr;
             const EconomyConfig::EnemyMod* modEnemy = planned != nullptr ? PlannedModEnemy() : nullptr;
-            if (!online_run_) {
+            {
                 const EconomyConfig& eco = content_->economy();
                 if (planned != nullptr && eco.plagas.enabled && !planned->plagas.empty()) {
                     threat.plaga_forms = planned->plagas;
@@ -2818,6 +2819,8 @@ Status RunController::BeginArena(double now) {
                     threat.mod_enemy = modEnemy->id;
                     threat.mod_classes.insert(modEnemy->bases.begin(), modEnemy->bases.end());
                 }
+            }
+            if (!online_run_) {
                 threat.elite_specials = asc.bow_elites;
                 for (MapEnemy& e : arena.roster) {
                     const auto pack = asc.packs.find(e.unit_class);
@@ -4469,8 +4472,10 @@ int RunController::ChampionHealth(double share, double now) {
     return called;
 }
 
+// Online too since 2026-12-23 (desk new-enemies-online: the Shrieker's call on the host's run; the partner's PC sees them as the
+// host's other enemies).
 int RunController::CallReinforcements(int count, double now) {
-    if (!run_.active || online_run_ || !director_ || count <= 0 || run_.phase != Phase::ArenaActive) return 0;
+    if (!run_.active || !director_ || count <= 0 || run_.phase != Phase::ArenaActive) return 0;
     const MapEnemy* common = nullptr;
     for (const MapEnemy& e : director_->map().roster) {
         if (e.special || e.weight <= 0.0 || director_->IsUnavailable(e.unit_class)) continue;
@@ -4485,9 +4490,10 @@ int RunController::CallReinforcements(int count, double now) {
     if (!director_->map().boss) {
         // A regular arena: they join its budget, so the counter shows them and the arena waits for them (the user, 2026-12-18:
         // "when they died they didn't count on the enemy counter, there's more enemies than the counter").
-        came = director_->CallIn(called, count, now);
-        if (ArenaMetrics* a = CurrentArena(); a != nullptr && came > 0) a->budget += came;
-        joined = came > 0;
+        // Online (2026-12-23) out of the arena's own count: both PCs show the opening count all arena long.
+        came = director_->CallIn(called, count, now, !online_run_);
+        if (ArenaMetrics* a = CurrentArena(); a != nullptr && came > 0 && !online_run_) a->budget += came;
+        joined = came > 0 && !online_run_;
     } else {
         // A boss arena clears on its boss: they come as its adds, outside the budget.
         std::vector<Director::AddSpec> adds;
@@ -6232,19 +6238,23 @@ const EconomyConfig::MapLooks::Look* RunController::PlannedLook() const {
     return node != nullptr ? LookOf(*content_, *node) : nullptr;
 }
 
+// Online too since 2026-12-23 (desk new-enemies-online, the "Online: the same run as solo" workshop's X): the host's run plans
+// them as solo's, both PCs load what the next node planned (the intermission view's extras, online_new_enemies.h) and the host
+// makes only what both PCs hold.
 std::vector<int> RunController::PlannedPlagas() const {
     const RunMapNode* node = NodeNow();
-    return node != nullptr && !online_run_ && content_->economy().plagas.enabled ? node->plagas : std::vector<int>{};
+    return node != nullptr && content_->economy().plagas.enabled ? node->plagas : std::vector<int>{};
 }
 
 std::vector<std::string> RunController::PlannedVariants() const {
     const RunMapNode* node = NodeNow();
-    return node != nullptr && !online_run_ && content_->economy().variants.enabled ? node->variants : std::vector<std::string>{};
+    return node != nullptr && content_->economy().variants.enabled ? node->variants : std::vector<std::string>{};
 }
 
 const EconomyConfig::EnemyMod* RunController::PlannedModEnemy() const {
     const RunMapNode* node = NodeNow();
-    if (node == nullptr || online_run_ || node->mod_enemy.empty() || installed_enemy_mods_.count(node->mod_enemy) == 0) return nullptr;
+    // Online the host's own mods folder (HostSession::SetInstalledEnemyMods); the partner's PC wears its look if it has it too.
+    if (node == nullptr || node->mod_enemy.empty() || installed_enemy_mods_.count(node->mod_enemy) == 0) return nullptr;
     return content_->economy().FindEnemyMod(node->mod_enemy);
 }
 
@@ -6339,14 +6349,12 @@ NewEnemyContext RunController::NewEnemiesContext() const {
 }
 
 void RunController::PlanNewEnemiesBefore(std::uint64_t seed) {
-    if (online_run_) return;
     const NewEnemyContext ctx = NewEnemiesContext();
     Rng heavy = Rng::Derive(seed, "new_enemies_heavy");
     PlanHeavySpecials(*content_, heavy, run_.run_map, ctx);
 }
 
 void RunController::PlanNewEnemiesAfter(std::uint64_t seed) {
-    if (online_run_) return;
     const NewEnemyContext ctx = NewEnemiesContext();
     Rng mods = Rng::Derive(seed, "new_enemies_mods");
     PlanEnemyMods(*content_, mods, run_.run_map, ctx);
@@ -7273,8 +7281,8 @@ void RunController::DirectorSpawned(std::uint64_t ticket, const std::string& uni
     if (director_) director_->Spawned(ticket, unit_id);
 }
 
-void RunController::DirectorSpawnFailed(std::uint64_t ticket) {
-    if (director_) director_->SpawnFailed(ticket);
+void RunController::DirectorSpawnFailed(std::uint64_t ticket, bool counted) {
+    if (director_) director_->SpawnFailed(ticket, counted);
 }
 
 bool RunController::DirectorRetireMissing(const std::string& unit_id) {

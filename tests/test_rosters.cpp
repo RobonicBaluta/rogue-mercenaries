@@ -346,9 +346,9 @@ TEST_CASE("the shipped rosters plan guests from across the game for every later 
         REQUIRE(e);
         // From a Mercenaries map (their rosters are surveyed), but the dogs: no Mercenaries stage has them, so their
         // entry is the Bridge's (s104), whose campaign area places them (2026-11-24); and Lost in Nightmares' Executioner,
-        // the Spencer Mansion's (s700; the New Enemies workshop, 2026-12-12), offline only.
+        // the Spencer Mansion's (s700; the New Enemies workshop, 2026-12-12), online too since 2026-12-23 (desk new-enemies-online).
         if (unit_class != "uEm30" && unit_class != "uEm27") CHECK(c.FindMapByStage(home)->stage < 100);
-        if (unit_class == "uEm27") CHECK(e->offline);
+        CHECK_FALSE(e->offline);
         CHECK(c.economy().enemy_threat.table.classes.count(unit_class) == 1);
     }
     const std::vector<int> pool = Rotation(c);

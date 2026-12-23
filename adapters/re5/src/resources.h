@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,12 @@ bool ArchiveFileThere(const std::string& name);
 std::string ClassNameById(std::uint32_t classId);
 /// True when the model of weapon item 0x01NN is loaded (its class archive is).
 bool WeaponLoaded(std::uint16_t item);
+/// True when an enemy's weapon (a descriptor arm, 0x70160: category 7, item 0x160) is loaded: its class archive is
+/// (2026-12-23, the new enemies online: a Shield's shield, a Bomber's dynamite).
+bool EnemyWeaponLoaded(std::uint32_t arm);
+/// Every "Image\Archive\<name>" of the loader's lists whose resource exists, as lower-case <name>s: one pass for many checks
+/// (the new enemies online's report of what this PC holds, several times a second).
+std::set<std::string> LoadedArchiveNames();
 
 /// Developer: logs every request of every list (path, state, resource).
 void LogLists();

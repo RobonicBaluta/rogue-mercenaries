@@ -68,7 +68,7 @@ TEST_CASE("online shop views carry upgrade rows and the guns' upgrade steps", "[
     CHECK(RoundTrips(shop));
     wire::Body body{};
     REQUIRE(wire::EncodeBody(shop, body));
-    CHECK(body[3] == 17);  // 17: the run map's way back to the shop (2026-12-22); format 14: the run end's seats (2026-12-21, L); 13: the run map and the run's end (2026-12-21); 12 the rows' tiers and guns (2026-12-20); 11 a "?" stop's block, 10 the maps as wire codes, 9 each seat's voted map, 8 the vote, 7 the box
+    CHECK(body[3] == 18);  // 18: the next arena's new enemies (2026-12-23); 17: the run map's way back to the shop (2026-12-22); format 14: the run end's seats (2026-12-21, L); 13: the run map and the run's end (2026-12-21); 12 the rows' tiers and guns (2026-12-20); 11 a "?" stop's block, 10 the maps as wire codes, 9 each seat's voted map, 8 the vote, 7 the box
     CHECK(body[wire::kGunStepsOffset] == 2);
     CHECK(body[wire::kGunStepsOffset + 1] == 0x01);
     CHECK(body[wire::kGunStepsOffset + 2] == 2);

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cstdio>
 #include <mutex>
 #include <string>
@@ -317,6 +318,25 @@ std::string ClassNameById(std::uint32_t classId) {
 
 bool WeaponLoaded(std::uint16_t item) {
     const std::string name = ClassNameById(static_cast<std::uint32_t>(kItemCategory) << 24 | static_cast<std::uint32_t>(item) << 8);
+    return !name.empty() && ArchiveLoaded(name);
+}
+
+std::set<std::string> LoadedArchiveNames() {
+    std::set<std::string> out;
+    constexpr char kPrefix[] = "image\\archive\\";
+    constexpr std::size_t kPrefixSize = sizeof(kPrefix) - 1;
+    ForEachRequest([&](int, std::uintptr_t request) {
+        if (!ReadOr<std::uintptr_t>(request + kRequestResource, 0)) return;
+        std::string path = ReadCString(request + kRequestPath, 64);
+        std::transform(path.begin(), path.end(), path.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (path.size() > kPrefixSize && path.compare(0, kPrefixSize, kPrefix) == 0) out.insert(path.substr(kPrefixSize));
+    });
+    return out;
+}
+
+bool EnemyWeaponLoaded(std::uint32_t arm) {
+    if (arm <= 0xFFFF) return false;
+    const std::string name = ClassNameById((arm >> 16) << 24 | (arm & 0xFFFFu) << 8);
     return !name.empty() && ArchiveLoaded(name);
 }
 

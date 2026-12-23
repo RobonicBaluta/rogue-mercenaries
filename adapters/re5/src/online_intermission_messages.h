@@ -1,5 +1,6 @@
 #pragma once
 
+#include "online_extras.h"
 #include "online_gun_traits.h"
 #include "online_inventory_codec.h"
 #include "online_run_screens.h"
@@ -7,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -203,6 +205,9 @@ struct View {
     // (Finished); each PC names them from its own content (online_run_screens.h).
     online_screens::RunMap map;
     online_screens::RunEnd runEnd;
+    // With the destination (2026-12-23, format 18, desk new-enemies-online): what the host's next arena brings beside the
+    // map's own enemies (its plaga forms, variants, guests, big one breaking in, mods folder enemy), which both PCs load with it.
+    std::optional<online_new_enemies::Extras> extras;
     bool operator==(const View&) const = default;
 };
 

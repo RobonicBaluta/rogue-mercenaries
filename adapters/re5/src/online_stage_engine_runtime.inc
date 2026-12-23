@@ -594,6 +594,7 @@ void ServiceOnlineStopReturn(double now) {
 void StopOnlineStage(const char* reason) {
     auto& wave = g->onlineWave;
     g_onlineStopReason = reason ? reason : "";
+    g_onlineNextExtras.reset();  // the run's next arena's new enemies (desk new-enemies-online): never the next run's
     const bool owned = wave.ownsMatch;
     // A stop on the way is the match's this player is in now: with the old one's number the stage's clean-up would take the
     // way back with it, and the player stayed alone in a plain Duo match.
@@ -1316,6 +1317,7 @@ void DriveOnlineStage(double now) {
         if (g_onlineStageReturn) {
             ClearMercMatchEnd();
             g_onlineStageReturn.reset();
+            g_onlineNextExtras.reset();  // the run is over: its next arena's new enemies are not the next run's
             g->onlineMenuMode = 0;
             host::ResetRogueOnlineHostMatch();
         }
@@ -1598,13 +1600,11 @@ void DriveOnlineStage(double now) {
             seen.timed = st.timeLimit > 0;
             seen.hold = st.fight == netprobe::ArenaStop::kHold;
             seen.left = st.timeLeftTenths;
+            // Its banner, with its own name, since 2026-12-23 from the heartbeat's units block (DriveGuestTraits): the hunter is
+            // one of the run's big ones now (rm::RunController::PickHunter), from another map too.
             if (st.hunterIn && !seen.hunter) {
                 seen.hunter = true;
-                const auto* map = g->content ? g->content->FindMapByStage(host::OnlineStageKey()) : nullptr;
-                const auto* heavy = map ? g->content->economy().champions.For(*map, true) : nullptr;
-                const std::string name = heavy ? heavy->name : std::string("A big one");
-                OnlinePickupNotice(Upper(name) + " BREAKS IN", now);
-                RM_LOGI("online stop: guest: the host's hunter (%s) broke in", name.c_str());
+                RM_LOGI("online stop: guest: the host's hunter broke in");
             }
         }
         if (wave.displayPhase == 2 && seen.timed && !seen.timeUp) {
@@ -1800,17 +1800,37 @@ void DriveOnlineStage(double now) {
             auto* session = wave.isHost ? startup.bridge->Session() : nullptr;
             if (!wave.isHost) {
                 const auto view = netprobe::LatestIntermissionView();
-                if (!g_onlineChests.AwaitingDelivery() && view && view->epoch == startup.epoch && view->phase == online_intermission::Phase::Chosen &&
-                    (view->destination != startup.stage || exchange.snapshot.fallenSeats))
+                const bool chosen = view && view->epoch == startup.epoch && view->phase == online_intermission::Phase::Chosen;
+                // The next arena's new enemies (2026-12-23, desk new-enemies-online): loaded with it here as on the host; the same map
+                // again loads again for them, as the host decides from the same view (online_new_enemies::NeedsLoad).
+                if (chosen && view->extras && online_maps::Supported(view->destination)) SetOnlineNextExtras(startup.epoch, view->destination, *view->extras);
+                const bool reload = chosen && view->extras && online_new_enemies::NeedsLoad(*g->content, *view->extras, view->destination);
+                if (!g_onlineChests.AwaitingDelivery() && chosen && (view->destination != startup.stage || exchange.snapshot.fallenSeats || reload)) {
+                    if (reload && view->destination == startup.stage && !exchange.snapshot.fallenSeats) {
+                        static std::uint64_t told = 0;
+                        if (std::exchange(told, startup.epoch) != startup.epoch)
+                            RM_LOGI("online new enemies: guest: %s again, loaded again for the next arena's new enemies", online_maps::Name(startup.stage));
+                    }
                     BeginOnlineMapRematch(startup, view->destination, now);
+                }
             }
             if (session && session->ResolvedRouteVote() && !g_onlineChests.AwaitingDelivery()) {
                 const int stage = session->controller()->PlannedMapKey();
+                // The next arena's new enemies (2026-12-23): its view's extras, loaded with it on both PCs; the same map again loads
+                // again for them (the guest decides it from the same view).
+                const online_new_enemies::Extras extras = online_new_enemies::Planned(*g->content, *session->controller());
+                if (online_maps::Supported(stage)) SetOnlineNextExtras(startup.epoch, stage, extras);
+                const bool reload = online_new_enemies::NeedsLoad(*g->content, extras, stage);
+                if (reload && stage == startup.stage && !exchange.snapshot.fallenSeats) {
+                    static std::uint64_t told = 0;
+                    if (std::exchange(told, startup.epoch) != startup.epoch)
+                        RM_LOGI("online new enemies: host: %s again, loaded again for the next arena's new enemies", online_maps::Name(stage));
+                }
                 // Keep the loaded arena, actors, HP, equipment and native Steam session.
                 // The core advances its route, RNG, quota and director normally.
                 bool hostRole = false;
                 std::vector<rm::PlayerSpot> players;
-                if (stage != startup.stage || exchange.snapshot.fallenSeats) { BeginOnlineMapRematch(startup, stage, now); return; }
+                if (stage != startup.stage || exchange.snapshot.fallenSeats || reload) { BeginOnlineMapRematch(startup, stage, now); return; }
                 if (startup.epoch == UINT64_MAX) {
                     StopOnlineStage("The next arena could not be identified.");
                     return;

@@ -439,6 +439,8 @@ struct OnlineStageCombat {
                 snapshot.hud->guestRounds = HostGuestRounds(startup.epoch);
                 // The host's live elites (M11b B6, 2026-11-30): the guest's copies take their looks and threats from it.
                 snapshot.hud->elites = HostElites();
+                // Its variants, mods folder enemies and big ones breaking in (2026-12-23, desk new-enemies-online), for the guest's copies.
+                if (auto units = HostUnits(); units.count) snapshot.hud->units = units;
                 // Its champion's enrage, armor and network id (2026-12-21, the workshop's B), for the guest's copy and both bars.
                 if (snapshot.hud->champion && championUnit && snapshot.hud->champion->kind != netprobe::kRealBossKind)
                     HostChampionBlock(*snapshot.hud->champion, championUnit, championId);
@@ -915,6 +917,7 @@ struct OnlineStageCombat {
             session->GroundPoints(groundPoints, groundChecking);
         }
         if (now >= nextSpawn && !waitingForEnemies) {
+            bool newEnemiesWait = false;  // a new enemy waits for the guest's word on its loads (online_new_enemies::Gate)
             for (const auto& request : session->Tick(now, spots)) {
                 // A champion fight: the champion (the arena's boss, its health its own) and its adds (its map's regular enemies).
                 const auto* champion = session->Champion();
@@ -927,19 +930,70 @@ struct OnlineStageCombat {
                 const bool bossAdd = request.add && !request.boss && request.hp > 0 && ownBoss != nullptr && online_bosses::BossAdd(request.unit_class);
                 const bool isAdd = request.add && !request.boss && (request.hp <= 0 || bossAdd) && (champion != nullptr || ownBoss != nullptr);
                 const bool isBoss = request.boss && ownBoss != nullptr && request.unit_class == ownBoss->unit_class && request.hp > 0;
-                // Hunted's big one online (2026-12-20): the director's break-in at the start, the map's own heavyweight (it
-                // loads with the stage on both PCs), its health its own (ObserveHunter).
+                // A big one breaking in, its health its own (ObserveHunter): Hunted's online since 2026-12-20 (then the map's own
+                // heavyweight), every one the host's run planned since 2026-12-23 (desk new-enemies-online), from another map too
+                // (both PCs loaded its class with the stage: the intermission view's extras).
                 const auto* arenaStop = session->ArenaStop();
-                const bool isBreakIn = request.break_in && !request.boss && !request.add && request.hp > 0 && request.elite.empty() &&
-                                       arenaStop != nullptr && arenaStop->break_in_start;
+                const bool isBreakIn = request.break_in && !request.boss && !request.add && request.hp > 0 && request.elite.empty();
+                const bool huntedOne = isBreakIn && arenaStop != nullptr && arenaStop->break_in_start;
                 if (isBreakIn && !OnlineSpawnableClass(request.unit_class)) {
                     // Its class is not in memory here: the arena goes on without it (the director takes it as made no more).
                     session->SpawnFailed(request.ticket);
                     session->ClassUnavailable(request.unit_class);
-                    RM_LOGW("online stop: host: the hunter %s (%s) is not in memory on this stage; the arena goes on without it",
-                            request.unit_class.c_str(), request.break_in_name.c_str());
+                    RM_LOGW("%s: host: the %s %s (%s) is not in memory on this stage; the arena goes on without it",
+                            huntedOne ? "online stop" : "online new enemies", huntedOne ? "hunter" : "big one breaking in", request.unit_class.c_str(),
+                            request.break_in_name.c_str());
                     continue;
                 }
+                // The new enemies online (2026-12-23, desk new-enemies-online): a class from another map, a carrier's plaga form or a
+                // variant's weapon only when both PCs hold it (online_new_enemies::Gate). Until the guest's PC has said so for this
+                // arena a class from elsewhere waits; once it has, one it lacks leaves the arena, a plaga or a weapon it lacks is
+                // left off (the Majini comes plain). A carrier's plaga type crosses in RE5's own enemy message (re5_layout.h
+                // kEnemyPlagaType), the variants' tricks in the heartbeat's units block (HostUnits).
+                const bool regularOne = !request.boss && !request.add && request.hp <= 0;
+                int plaga = 0;
+                for (const auto& [name, value] : request.fields)
+                    if (name == "plaga") plaga = static_cast<int>(value);
+                rm::SpawnRequest made = request;  // as it is made: without what the guest's PC lacks
+                // One this PC cannot make itself goes to the older checks below (left out as not in memory on this stage).
+                if ((regularOne || isBreakIn) && OnlineSpawnableClass(request.unit_class)) {
+                    static std::set<std::string> told;
+                    static std::uint64_t toldEpoch = 0;
+                    if (toldEpoch != startup.epoch) {
+                        toldEpoch = startup.epoch;
+                        told.clear();
+                    }
+                    const auto verdict = OnlineNewEnemyVerdict(startup.epoch, now, request.unit_class, plaga, request.variant);
+                    if (!verdict.allow.unit) {
+                        if (verdict.wait) {
+                            session->SpawnDeferred(request.ticket);  // not yet: no failure (a break-in keeps its tries)
+                            newEnemiesWait = true;
+                            if (told.insert("wait " + request.unit_class).second)
+                                RM_LOGI("online new enemies: host: %s waits for the partner's PC to say it holds it", request.unit_class.c_str());
+                            continue;
+                        }
+                        session->SpawnFailed(request.ticket);
+                        session->ClassUnavailable(request.unit_class);
+                        RM_LOGW("online new enemies: host: %s%s is not in memory on the partner's PC; this arena goes on without it",
+                                request.unit_class.c_str(), isBreakIn ? (" (" + request.break_in_name + ", breaking in)").c_str() : "");
+                        continue;
+                    }
+                    if (!verdict.allow.plaga && plaga > 0) {
+                        if (told.insert("plaga " + std::to_string(plaga)).second)
+                            RM_LOGW("online new enemies: host: plaga %d (%s) is not in memory on both PCs; its carriers come without it", plaga,
+                                    PlagaClass(plaga) ? PlagaClass(plaga) : "?");
+                        plaga = 0;
+                    }
+                    if (!verdict.allow.variant && !request.variant.empty()) {
+                        if (told.insert("variant " + request.variant).second)
+                            RM_LOGW("online new enemies: host: the %s variant's weapon is not in memory on both PCs; its enemies come plain",
+                                    request.variant.c_str());
+                        made.variant.clear();
+                    }
+                } else {
+                    plaga = 0;  // a boss, its adds, a champion: as before, no placement fields
+                }
+                made.plaga = plaga;
                 if (isBoss && !OnlineSpawnableClass(request.unit_class)) {
                     session->SpawnFailed(request.ticket);
                     BossFallBack(startup, *session, now, "its archive is not in memory on the host");
@@ -982,8 +1036,11 @@ struct OnlineStageCombat {
                     session->SpawnFailed(request.ticket);
                     Stop(startup, "The director requested an arm the game cannot replicate."); return;
                 }
-                // The native message does not carry the whole placement descriptor.
+                // The native message does not carry the whole placement descriptor: its plaga type alone (packet byte 0x1A, since
+                // 2026-12-23), its weapon's low 16 bits and its look.
                 spec.fields.clear();
+                if (plaga > 0) spec.fields.emplace_back("plaga", static_cast<double>(plaga));
+                if (made.variant != request.variant) spec.weapon = -1;  // a variant left off: the class's own weapon
                 if (spec.weapon < 0) spec.weapon = 0x70100;
                 spec.dynamicNetworkPlacement = true;
                 director::DynamicAnnouncementResult announcement = director::DynamicAnnouncementResult::NotAttempted;
@@ -1027,9 +1084,10 @@ struct OnlineStageCombat {
                 // fixes: online left every big Majini at RE5's 1,000), set while it settles (ObserveElites). An elite as offline's
                 // makes it (M11b B6, 2026-11-30): a mini-boss's health hp_mult times its class's (else its own), its looks and
                 // tricks (RegisterElite: its arena's, listed to the guest in the heartbeat), its kill paid as an elite's.
+                // A variant's share (a Brute's twice) and a mod variant's (the Requiem Licker's) on top, as solo's (2026-12-23).
                 if (!request.boss && request.hp <= 0) {
                     const bool elite = !request.elite.empty();
-                    const double mult = elite ? EliteHpMult(request.elite) : 1.0;
+                    const double mult = (elite ? EliteHpMult(request.elite) : 1.0) * (request.add ? 1.0 : VariantHpMult(made));
                     int own = 0;
                     if (const auto it = g->content->economy().enemy_health.find(request.unit_class); it != g->content->economy().enemy_health.end())
                         own = it->second;
@@ -1041,6 +1099,8 @@ struct OnlineStageCombat {
                         eliteTickets[request.ticket] = request.elite;
                         RegisterElite(unit, request.elite, now, mult != 1.0 ? want : 0);
                     }
+                    // Its variant's or mod's numbers as solo's (2026-12-23), named to the guest by its network id (HostUnits).
+                    if (regularOne) RegisterTraits(unit, made, now, mult != 1.0 ? want : 0, id);
                 }
                 if (bossAdd) {
                     // Its own health as it settles (its update's refill lifted on both PCs: OnlineBossAddUnits), as solo's g_addHealth.
@@ -1054,9 +1114,16 @@ struct OnlineStageCombat {
                 if (isBoss) SayBoss();  // the announcer's warning on the host's PC (the guest's from the boss bar)
                 if (isBreakIn) {
                     hunter = {unit, request.ticket, request.hp, now};
-                    OnlinePickupNotice(Upper(request.break_in_name) + " BREAKS IN", now);
-                    RM_LOGI("online stop: host: the hunter %s (%s) breaks in, ticket=%llu, health %d (it counts as one of the arena's kills)",
-                            request.unit_class.c_str(), request.break_in_name.c_str(), static_cast<unsigned long long>(request.ticket), request.hp);
+                    // A mod enemy credits its maker, as solo's banner (the New Enemies workshop's pq-credit).
+                    std::string banner = Upper(request.break_in_name) + " BREAKS IN";
+                    const auto* mod = made.mod_enemy.empty() ? nullptr : g->content->economy().FindEnemyMod(made.mod_enemy);
+                    if (mod != nullptr && mod->Wears(request.unit_class) && !mod->author.empty()) banner += " - MOD BY " + Upper(Plain(mod->author));
+                    OnlinePickupNotice(banner, now);
+                    if (mod != nullptr && mod->Wears(request.unit_class) && !mod->line.empty()) g->toasts.Push(mod->line);
+                    RegisterTraits(unit, made, now, request.hp, id);  // its mod's numbers, and its banner on the guest's PC (HostUnits)
+                    RM_LOGI("%s: host: the %s %s (%s) breaks in, ticket=%llu, health %d (it counts as one of the arena's kills)",
+                            huntedOne ? "online stop" : "online new enemies", huntedOne ? "hunter" : "big one", request.unit_class.c_str(),
+                            request.break_in_name.c_str(), static_cast<unsigned long long>(request.ticket), request.hp);
                 }
                 if (isBoss) NotePlaced(unit, spec.pos, now, "spawned");  // where the boss Jill's overdue entrance puts her back
                 if (isChampion) {
@@ -1081,6 +1148,8 @@ struct OnlineStageCombat {
                         isChampion ? " (the champion)" : isBoss ? " (the boss)" : isAdd ? (champion ? " (the champion's add)" : " (the boss's add)") : "",
                         request.elite.empty() ? "" : (" (an elite: " + request.elite + ")").c_str());
             }
+            // A new enemy that waits for the guest's word: the next ask in half a second (it comes about once a second).
+            if (newEnemiesWait) nextSpawn = now + 0.5;
         }
         RefreshActiveSnapshot(startup, *session, now);
     }

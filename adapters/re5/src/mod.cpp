@@ -165,6 +165,7 @@
 #include "online_gun_looks.h"
 #include "online_named_ammo.h"
 #include "online_traits.h"
+#include "online_new_enemies.h"
 #include "thrown_traits.h"
 #include "online_stage_combat_tracker.h"
 #include "online_stage_results_runtime.h"
@@ -2079,6 +2080,16 @@ std::map<std::string, std::vector<fileredirect::Redirect>> g_modWeaponFiles;
 // The New Enemies workshop's enemies from the mods folder (EconomyConfig::EnemyMod): each found mod's archives (ScanModSkins),
 // read in place of the game's in the arenas where it plays (UpdateModRedirects); MOD SETTINGS' ENEMY MODS line.
 std::map<std::string, std::vector<fileredirect::Redirect>> g_modEnemyFiles;
+std::string g_wornEnemyMod;  // the mods folder's enemy whose files the loads read now (UpdateModRedirects), else empty
+// The new enemies online (2026-12-23, desk new-enemies-online; online_new_enemies.inc, below DriveTraits): what the next arena
+// brings beside its map's own enemies, set on both PCs when the vote is settled (the host's from its run, the guest's from the
+// host's view), for the loads (UpdatePreloads, UpdateModRedirects).
+struct OnlineNextExtras {
+    std::uint64_t epoch = 0;  // the arena it was settled after
+    int stage = -1;           // the next arena's map
+    online_new_enemies::Extras extras;
+};
+std::optional<OnlineNextExtras> g_onlineNextExtras;
 std::vector<std::string> g_enemyModsFound;  // their names, in content order
 bool g_enemyFolderUsed = false;              // mods\Enemies holds something
 // The mod enemies met in the run (pq-credit: their makers on the run's end screen; NoteModEnemyMet).
@@ -4359,15 +4370,27 @@ void UpdateModRedirects() {
     // The arena's enemy from the mods folder (the New Enemies workshop, offline runs): its archives for the arena's loads, the
     // game's own again in the next arena without it.
     std::string enemyMod;
-    if (g->run->HasActiveRun()) {
-        if (const auto* mod = g->run->PlannedModEnemy()) {
-            if (const auto it = g_modEnemyFiles.find(mod->id); it != g_modEnemyFiles.end()) {
-                enemyMod = mod->id;
-                redirects.insert(redirects.end(), it->second.begin(), it->second.end());
-                key += "|enemy:" + mod->id;
+    // Online (2026-12-23, desk new-enemies-online): the host's plan's, as the vote settled the next arena (g_onlineNextExtras),
+    // on a PC whose own mods folder has it; the other PC fights its base's look with the mod's numbers.
+    const rm::EconomyConfig::EnemyMod* plannedMod =
+        g->run->HasActiveRun() ? g->run->PlannedModEnemy()
+        : g_onlineNextExtras && g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6 ? online_new_enemies::ModOf(*g->content, g_onlineNextExtras->extras.mod)
+                                                                                 : nullptr;
+    if (const auto* mod = plannedMod) {
+        if (const auto it = g_modEnemyFiles.find(mod->id); it != g_modEnemyFiles.end()) {
+            enemyMod = mod->id;
+            redirects.insert(redirects.end(), it->second.begin(), it->second.end());
+            key += "|enemy:" + mod->id;
+        } else if (!g->run->HasActiveRun()) {
+            static std::string told;
+            if (told != mod->id) {
+                told = mod->id;
+                RM_LOGI("online new enemies: the next arena's %s (%s) is not in this PC's mods folder: its base's look here", mod->name.c_str(),
+                        mod->id.c_str());
             }
         }
     }
+    g_wornEnemyMod = enemyMod;
     // The arena's fan map (fan_maps_runtime.inc): its maker's file for the stage's load, the game's own again for the next
     // arena without it (the loader reads a stage again whose file is another one now: stage_files.h).
     const FanMap* fanMap = FanMapForLoads();
@@ -19036,7 +19059,8 @@ bool g_devSaveGuard = false;
 unsigned g_devMortalSeats = 0;
 void RegisterElite(std::uintptr_t unit, const std::string& element, double now, int health, bool remote = false);  // with the elites, below
 // The New Enemies workshop's (2026-12-12), below DriveElites: a variant's, a mod enemy's or a champion boss's numbers on its unit.
-void RegisterTraits(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health);
+// `netId`: the online host's (2026-12-23, desk new-enemies-online), its network id for the heartbeat's units block; 0 offline.
+void RegisterTraits(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health, std::uint16_t netId = 0);
 // A champion's: its run's champion fight (offline g->run's, online the host session's; 2026-12-21, the workshop's B).
 void RegisterChampionTraits(std::uintptr_t unit, double now, int health, const rm::RunController& run);
 // Online champions (2026-12-21, the Online: the next steps workshop's B; online_champion.h): the host's heartbeat block gets its
@@ -19058,6 +19082,12 @@ void NoteModEnemyMet(const rm::EconomyConfig::EnemyMod& mod);
 std::uintptr_t BingoClassFor(const rm::SpawnRequest& r);
 void RegisterBingo(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health);
 netprobe::ArenaElites HostElites();  // the host's live elites for its heartbeat (M11b B6), with the elites below
+// The new enemies online (2026-12-23, desk new-enemies-online; online_new_enemies.inc, below DriveTraits; g_onlineNextExtras
+// with the mods folder's enemies).
+void SetOnlineNextExtras(std::uint64_t epoch, int stage, const online_new_enemies::Extras& extras);
+netprobe::ArenaUnits HostUnits();  // the host's variants, mods folder enemies and break-ins for its heartbeat
+// The host's verdict on a spawn of `cls` (its plaga type, its variant) in arena `epoch` (online_new_enemies::Gate).
+online_new_enemies::Verdict OnlineNewEnemyVerdict(std::uint64_t epoch, double now, const std::string& cls, int plaga, const std::string& variant);
 double EliteHpMult(const std::string& elite);  // a mini-boss's health multiplier (economy elites.hp_mult), else 1  // "mortal <seat> on|off": dev invulnerability spares that player (M10 tests)
 double g_padRelease[4] = {0.0, 0.0, 0.0, 0.0};
 unsigned short g_padReleaseButtons[4] = {0, 0, 0, 0};
@@ -19610,6 +19640,11 @@ std::vector<std::string> OnlineEnemyClasses() {
                 classes.push_back(enemy.unit_class);
         }
     }
+    // The new enemies online (2026-12-23, desk new-enemies-online): the run's guests from other maps, the big ones breaking in,
+    // the plaga forms and the mods folder enemies' bases. Both PCs load an arena's with its stage (the intermission view's
+    // extras); the host makes one only when both hold it (OnlineNewEnemyVerdict).
+    for (const std::string& cls : online_new_enemies::Classes(*g->content))
+        if (std::find(classes.begin(), classes.end(), cls) == classes.end()) classes.push_back(cls);
     return classes;
 }
 
@@ -22002,6 +22037,15 @@ void UpdatePreloads() {
     for (const int form : plagaForms) guests.push_back("plaga " + std::to_string(form));
     for (const std::string& v : variantKinds) guests.push_back("variant " + v);
     if (const auto* mod = planned ? g->run->PlannedModEnemy() : nullptr) guests.push_back("mod " + mod->id);
+    // The new enemies online (2026-12-23, desk new-enemies-online): the next arena's extras as its vote settled them (the host's
+    // run, the guest's view of it), on both PCs whatever the map; a change of them loads the stage's extras again.
+    if (!onlineLoads) g_onlineNextExtras.reset();
+    const std::optional<online_new_enemies::Loads> onlineExtras =
+        onlineLoads && g_onlineNextExtras ? std::optional<online_new_enemies::Loads>(online_new_enemies::LoadsOf(*g->content, g_onlineNextExtras->extras))
+                                          : std::nullopt;
+    if (onlineExtras)
+        guests.push_back("online " + online_new_enemies::Line(*g->content, g_onlineNextExtras->extras) + " (for stage " +
+                         std::to_string(g_onlineNextExtras->stage) + ")");
     // A Nightmare boss's own (the Boss Alternative workshop): its second boss, crew, escort and hunter.
     const std::vector<std::string> nightmareClasses = planned && !onlineLoads ? g->run->PlannedNightmareClasses() : std::vector<std::string>{};
     for (const std::string& c : nightmareClasses) guests.push_back(c + " (nightmare)");
@@ -22309,6 +22353,31 @@ void UpdatePreloads() {
                     }
                 }
             }
+        }
+        if (onlineExtras) {
+            // Each class with its home map's weapons and plagas (a guest or a big one from another map), each variant's weapon.
+            auto addClass = [&](const std::string& name) {
+                if (std::find(extras.enemyClasses.begin(), extras.enemyClasses.end(), name) == extras.enemyClasses.end()) {
+                    extras.enemyClasses.push_back(name);
+                }
+            };
+            for (const std::string& cls : onlineExtras->classes) {
+                addClass(cls);
+                if (const std::optional<rm::MapEnemy> e = rm::GuestEntry(*g->content, cls)) {
+                    for (const std::int64_t arm : e->arms) addWeapon(arm);
+                    for (const rm::EnemyProfile& p : e->profiles) {
+                        for (const auto& [field, value] : p.fields) {
+                            if (field == "arm") addWeapon(static_cast<std::int64_t>(value));
+                            if (field == "plaga") {
+                                if (const char* plaga = PlagaClass(static_cast<int>(value))) addClass(plaga);
+                            }
+                        }
+                    }
+                }
+            }
+            for (const std::int64_t arm : onlineExtras->arms) addWeapon(arm);
+            RM_LOGI("online new enemies: the next arena (stage %d) loads %s on this PC", g_onlineNextExtras->stage,
+                    online_new_enemies::Line(*g->content, g_onlineNextExtras->extras).c_str());
         }
         std::string guestLine;
         for (const std::string& guest : guests) guestLine += " " + guest;
@@ -28789,8 +28858,9 @@ std::map<std::uintptr_t, EliteState> g_elites;
 // A unit the director made as a variant (EconomyConfig::Variants: a Shield Majini, a Bomber, a Brute, a Runner, a Leech), with
 // a mod enemy's numbers (EconomyConfig::EnemyMod: Nemesis' speed and armor, the Regenerator's healing, Birkin's mutation, the
 // Shrieker's call) or as a champion boss (its affixes, its enrage): its numbers, no tint and no tag (a variant is no elite: the
-// elites keep theirs). The affixes work as the elites' do (economy elites' numbers), each unit any number of them. Offline runs
-// only (online leaves the workshop's enemies out).
+// elites keep theirs). The affixes work as the elites' do (economy elites' numbers), each unit any number of them. Online too
+// since 2026-12-23 (desk new-enemies-online): the host's as solo's, named in its heartbeat (HostUnits) for the guest's copies
+// (DriveGuestTraits: remote, their health the host's).
 struct TraitState {
     std::string name;              // its kind's (the logs, the notices)
     std::string variant, mod;      // its variant kind's and enemy mod's ids
@@ -28807,7 +28877,11 @@ struct TraitState {
     double speedAfter = 1.0;
     bool ruled = false;            // its rule has played
     bool champion = false;
-    bool remote = false;           // the guest's copy of the host's champion (DriveGuestChampion): its health is the host's
+    bool remote = false;           // the guest's copy of the host's champion (DriveGuestChampion) or of its variant, mod enemy or
+                                   // break-in (DriveGuestTraits): its health is the host's
+    std::uint16_t netId = 0;       // online: its network id (the host's heartbeat names it by this)
+    bool breakIn = false;          // online: a big one breaking in (the guest's banner) ...
+    std::uint8_t kind = 0;         // ... its class's place in champions.classes plus one (its name there)
     bool nightmare = false;        // a Nightmare boss or its second (nightmare_drive.inc): no Ascension swift, as a boss
     double alone = 1.0;            // ... the one left once the other fell (EconomyConfig::Nightmare::Own::left_speed)
     double bornAt = 0.0;
@@ -29524,8 +29598,9 @@ void NoteModEnemyMet(const rm::EconomyConfig::EnemyMod& mod) {
             g->run->state().arena_index);
 }
 
+// Online too since 2026-12-23 (desk new-enemies-online): the host's spawns as solo's (a request whose variant the host left
+// out has none).
 double VariantHpMult(const rm::SpawnRequest& r) {
-    if (OnlineArenaOwnsMatch()) return 1.0;
     const auto& eco = g->content->economy();
     double mult = r.hp_mult;  // Project Bingo's Zealots (MapEnemy::hp_mult)
     if (const auto* k = r.variant.empty() ? nullptr : eco.variants.Find(r.variant)) mult *= k->hp_mult;
@@ -29583,11 +29658,12 @@ std::string AffixList(const std::set<std::string>& affixes) {
     return out;
 }
 
-void RegisterTraits(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health) {
-    if (!unit || OnlineArenaOwnsMatch() || !g->run->HasActiveRun()) return;
+void RegisterTraits(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health, std::uint16_t netId) {
+    const bool online = netId != 0;  // the online host's (2026-12-23): its session's run, no profile's NEW
+    if (!unit || (online ? !OnlineArenaOwnsMatch() : (OnlineArenaOwnsMatch() || !g->run->HasActiveRun()))) return;
     ResetTraitsFor(g->matchGeneration);
-    if (r.form.empty()) NoteNewEnemy(r.unit_class);  // Project Bingo's have their own (RegisterBingo)
-    if (r.plaga > 0 && PlagaFormLoaded(r.plaga)) NoteNewEnemy("plaga:" + std::to_string(r.plaga));
+    if (!online && r.form.empty()) NoteNewEnemy(r.unit_class);  // Project Bingo's have their own (RegisterBingo)
+    if (!online && r.plaga > 0 && PlagaFormLoaded(r.plaga)) NoteNewEnemy("plaga:" + std::to_string(r.plaga));
     const auto& eco = g->content->economy();
     TraitState t;
     t.name = r.unit_class;
@@ -29602,7 +29678,7 @@ void RegisterTraits(std::uintptr_t unit, const rm::SpawnRequest& r, double now, 
         t.vampiric = k->vampiric_heal;
         t.blast = t.lightBlast = k->blast;
         if (k->scale != 1.0) ScaleUnitSize(unit, k->scale);
-        NoteNewEnemy("variant:" + k->id);
+        if (!online) NoteNewEnemy("variant:" + k->id);
     }
     // A mod enemy's numbers on every one of its base class in its arena (its look is all of them there); its health is the
     // break-in's (the run's) or a variant mod's share (VariantHpMult).
@@ -29610,18 +29686,30 @@ void RegisterTraits(std::uintptr_t unit, const rm::SpawnRequest& r, double now, 
         any = true;
         ApplyModNumbers(t, *mod);
         t.affixes.insert(mod->affixes.begin(), mod->affixes.end());
-        NoteNewEnemy("mod:" + mod->id);
-        NoteModEnemyMet(*mod);
+        if (!online) {
+            NoteNewEnemy("mod:" + mod->id);
+            NoteModEnemyMet(*mod);
+        }
     }
-    if (!any) return;
+    // Online the big one breaking in is named to the guest too (its banner there), whatever else it is.
+    t.netId = netId;
+    t.breakIn = online && r.break_in && r.hp > 0;
+    if (t.breakIn) {
+        const auto& classes = eco.champions.classes;
+        for (std::size_t i = 0; i < classes.size() && i < 255; ++i)
+            if (classes[i].unit_class == r.unit_class) t.kind = static_cast<std::uint8_t>(i + 1);
+        if (!any) t.name = t.kind ? classes[t.kind - 1u].name : r.break_in_name;
+    }
+    if (!any && !t.breakIn) return;
     ApplyTraitAffixes(t, unit, health);
     UnitPosition(unit, t.at);
     static int logged = 0;
     if (logged++ < 40 || !t.mod.empty()) {
-        RM_LOGI("new enemies: %s %08X is %s%s%s (speed x%.2f%s%s%s)", r.unit_class.c_str(), static_cast<unsigned>(unit), t.name.c_str(),
-                t.variant.empty() ? "" : (", variant " + t.variant).c_str(), t.mod.empty() ? "" : (", mod " + t.mod).c_str(), t.speed,
-                t.affixes.empty() ? "" : (", " + AffixList(t.affixes)).c_str(), t.blast ? ", blows up" : "",
-                t.vampiric > 0.0 ? ", heals from its hits" : "");
+        RM_LOGI("%s: %s %08X is %s%s%s (speed x%.2f%s%s%s)%s", online ? "online new enemies: host" : "new enemies", r.unit_class.c_str(),
+                static_cast<unsigned>(unit), t.name.c_str(), t.variant.empty() ? "" : (", variant " + t.variant).c_str(),
+                t.mod.empty() ? "" : (", mod " + t.mod).c_str(), t.speed, t.affixes.empty() ? "" : (", " + AffixList(t.affixes)).c_str(),
+                t.blast ? ", blows up" : "", t.vampiric > 0.0 ? ", heals from its hits" : "",
+                online ? (", enemy " + std::to_string(netId) + (t.breakIn ? ", breaking in" : "")).c_str() : "");
     }
     g_traits[unit] = std::move(t);
 }
@@ -29852,6 +29940,8 @@ void TraitBlast(const TraitState& t, std::uintptr_t unit, bool bodyThere, double
     RM_LOGI("new enemies: the %s blew up (%d players, %d enemies within %.1f m)", t.name.c_str(), hurt, reached, el.blast_radius / 100.0);
 }
 
+void DriveGuestTraits(double now);  // the guest's copies of the host's variants, mod enemies and break-ins (online_new_enemies.inc)
+
 void DriveTraits(double now) {
     if (g_traitsGeneration != g->matchGeneration) {
         ResetTraitsFor(g->matchGeneration);
@@ -29862,7 +29952,10 @@ void DriveTraits(double now) {
     auto* hostSession = OnlineHostSpecialsSession();
     const bool onlineHost = hostSession != nullptr && g_onlineStageCombat.started && !g_onlineStageCombat.cleared;
     const bool onlineGuest = !onlineHost && OnlineArenaOwnsMatch() && !g->onlineWave.isHost && OnlineCombatHud().has_value();
-    if (onlineGuest && g->match.inMatch) DriveGuestChampion(now);
+    if (onlineGuest && g->match.inMatch) {
+        DriveGuestChampion(now);
+        DriveGuestTraits(now);  // 2026-12-23 (desk new-enemies-online)
+    }
     if (g_traits.empty()) return;
     const bool offline = !OnlineArenaOwnsMatch() && g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && !GamePaused() &&
                          !ItemScreenOpen();
@@ -29894,12 +29987,13 @@ void DriveTraits(double now) {
                 React(unit, Reaction::Yoroke, now, true);
                 RM_LOGI("new enemies: the %s %08X mutates at half health (x%.2f)", t.name.c_str(), static_cast<unsigned>(unit), t.speedAfter);
             }
-            if (t.rule == "call_two" && !t.ruled && offline && (hp->hp < hp->max || now - t.bornAt >= 8.0)) {
+            // Online (2026-12-23) on the host's run: the two come as its other enemies, to both PCs; the guest's copy calls none.
+            if (t.rule == "call_two" && !t.ruled && !t.remote && (offline || onlineHost) && (hp->hp < hp->max || now - t.bornAt >= 8.0)) {
                 t.ruled = true;
-                const int came = g->run->CallReinforcements(2, now);
+                const int came = onlineHost ? hostSession->CallReinforcements(2, now) : g->run->CallReinforcements(2, now);
                 if (came > 0) g->toasts.Push("The " + t.name + " calls for help");
-                RM_LOGI("new enemies: the %s %08X calls %d more (the counter: %d left)", t.name.c_str(), static_cast<unsigned>(unit), came,
-                        g->run->RemainingEnemies());
+                RM_LOGI("%s: the %s %08X calls %d more (the counter: %d left)", onlineHost ? "online new enemies: host" : "new enemies", t.name.c_str(),
+                        static_cast<unsigned>(unit), came, onlineHost ? hostSession->remaining() : g->run->RemainingEnemies());
             }
             // Its speed: the variant's, the mod's, swift's, enraged, mutated; the elites' swift writer keeps an elite's.
             const auto elite = g_elites.find(unit);
@@ -29939,6 +30033,7 @@ void DriveTraits(double now) {
     }
 }
 
+#include "online_new_enemies.inc"  // the new enemies online (2026-12-23, desk new-enemies-online)
 #include "project_bingo_runtime.inc"
 #include "nightmare_drive.inc"  // Nightmare bosses (the Boss Alternative workshop)
 
@@ -42189,7 +42284,7 @@ private:
         { ProfileScope p("tick:DriveLevelHits"); DriveLevelHits(now); }
         { ProfileScope p("tick:DriveElites"); DriveElites(now); }
         { ProfileScope p("tick:DriveSwift"); DriveSwift(now); }
-        { ProfileScope p("tick:DriveTraits"); DriveTraits(now); DriveNightmareFight(now); }
+        { ProfileScope p("tick:DriveTraits"); DriveTraits(now); DriveNightmareFight(now); TickOnlineEnemyLoads(now); }
         { ProfileScope p("tick:DriveBingo"); DriveBingo(now); }
         {
             // The mod's real explosions (real_blasts.h): set off as soon as made once the arena is over (no waiting for a

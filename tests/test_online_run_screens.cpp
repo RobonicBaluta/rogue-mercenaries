@@ -53,7 +53,7 @@ im::View ThroughTheWire(im::View view) {
     view.revision = 1;
     im::wire::Body body{};
     REQUIRE(im::wire::EncodeBody(view, body));
-    CHECK(body[3] == 17);  // 17: the run map's way back to the shop (2026-12-22); 14: the run end's seats (L)
+    CHECK(body[3] == 18);  // 18: the next arena's new enemies (2026-12-23); 17: the run map's way back to the shop (2026-12-22); 14: the run end's seats (L)
     im::View got;
     REQUIRE(im::wire::DecodeBody(body, 10, 1, got));
     CHECK(got == view);

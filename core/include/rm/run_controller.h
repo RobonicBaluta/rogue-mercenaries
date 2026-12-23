@@ -596,7 +596,8 @@ public:
     /// A mod enemy's call (EnemyMod rule "call_two", the Shrieker: "its call brings two more Majini"): `count` of the arena's
     /// most common regular enemy the director can make. In a regular arena they join its budget (Director::CallIn: the enemy
     /// counter goes up by them, each death takes one off, the arena waits for them); in a boss arena they are the boss's adds.
-    /// Offline only; how many came (0: none could, the director given up or no such enemy).
+    /// Online (2026-12-23, desk new-enemies-online) they come out of the arena's count instead (the heartbeat's target is its
+    /// opening count): fewer when fewer are left. How many came (0: none could, the director given up or no such enemy).
     int CallReinforcements(int count, double now);
     /// This arena's champion is the run's boss champion (RunControllerOptions::boss_champion), not a map's heavyweight.
     [[nodiscard]] bool BossChampionNow() const { return boss_champion_ && Champion() == boss_champion_.get(); }
@@ -1498,7 +1499,7 @@ public:
     /// The same with every standing player (co-op): the spawns shared evenly between them.
     std::vector<SpawnRequest> DirectorTick(double now, const std::vector<PlayerSpot>& players, const Director::PointFilter& prefer = {});
     void DirectorSpawned(std::uint64_t ticket, const std::string& unit_id);
-    void DirectorSpawnFailed(std::uint64_t ticket);
+    void DirectorSpawnFailed(std::uint64_t ticket, bool counted = true);  // Director::SpawnFailed
     /// Release a verified missing main-arena unit without counting it as dead.
     bool DirectorRetireMissing(const std::string& unit_id);
     /// The adapter cannot create this class on the stage (its archive is not loaded): the

@@ -67,6 +67,10 @@ struct ArenaExchangeStatus {
     bool snapshotStale = false;
     ArenaSnapshot snapshot{};
     std::uint64_t peerReturnEpoch = 0;
+    // What the partner's PC said it holds of the new enemies (its last readiness pulse's; 2026-12-23, desk new-enemies-online).
+    std::optional<online_new_enemies::Extras> peerLoads;
+    // How many pulses carried them so far (the host trusts them for an arena from the first one after its start).
+    std::uint32_t peerLoadsSerial = 0;
 };
 inline std::optional<ArenaHud> ActiveHud(const ArenaExchangeStatus& status, std::uint64_t epoch, int stage) {
     if (!status.armed || !status.localReady || !status.peerReady || !status.hasSnapshot || status.snapshotStale ||
@@ -89,6 +93,8 @@ bool PublishArenaSnapshot(const ArenaSnapshot& snapshot);
 bool PublishNextArena(const ArenaSnapshot& preparing);
 std::optional<ArenaSnapshot> AdoptNextArena(std::uint64_t clearedEpoch);
 ArenaExchangeStatus GetArenaExchangeStatus();
+// What this PC holds of the new enemies (online_new_enemies::Held), sent with each readiness pulse; the game thread sets it.
+void SetLocalEnemyLoads(std::optional<online_new_enemies::Extras> loads);
 // At native match teardown ReadLiveSession may already fail. Copy only a
 // fresh team-wipe frame accepted for the existing handshake before resetting it.
 std::optional<ArenaExchangeStatus> GuestWipeAtTeardown();

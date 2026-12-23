@@ -1,0 +1,250 @@
+#pragma once
+
+// The new enemies online (2026-12-23, desk new-enemies-online, the "Online: the same run as solo" workshop's X: "Shield, Bomber,
+// Brute, Runner and Leech variants, plaga forms, the Shrieker, the Executioner, mods-folder enemies and big ones breaking in,
+// copied to the partner's PC"). The host's run plans them as solo's (rm::PlanPlagas, PlanVariants, PlanEnemyMods, PlanBreakIns,
+// the run's guests). What they need loaded on both PCs crosses as Extras:
+// - the host's intermission view, once the vote is settled (View::extras): what the next arena brings, which both PCs add to the
+//   stage's loads (UpdatePreloads) and the mod's look (UpdateModRedirects, on a PC whose mods folder has it);
+// - the guest's readiness pulse (arena_wire::Message::loads): what its PC holds in memory now, of every class Extras can name
+//   and every variant's weapon;
+// - the host's spawns (Check): a class from another stage, a plaga form or a variant's weapon only when both PCs hold it. A
+//   carrier's plaga type itself crosses in RE5's own enemy message (event 6: unit +0x1F8C, packet byte 0x1A, research/
+//   re5-engine-map.md), the variants' looks and tricks in the heartbeat's units block (arena_wire ArenaUnits).
+// Plain data and the content, no game memory.
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "online_extras.h"
+#include "rm/content.h"
+#include "rm/run_controller.h"
+
+namespace rmre5::online_new_enemies {
+
+// Every class an arena's extras can bring, sorted (the same list on both PCs: economy.json is in the handshake's content hash):
+// the run's travelling guests, the big ones breaking in, the plaga forms and the mods folder enemies' bases. Past kMaxClasses
+// none would ever be held, so none is made online.
+inline std::vector<std::string> Classes(const rm::Content& content) {
+    const rm::EconomyConfig& eco = content.economy();
+    std::set<std::string> all;
+    for (const auto& [cls, home] : eco.run_rosters.guests) all.insert(cls);
+    for (const std::string& cls : eco.break_ins.classes) all.insert(cls);
+    for (const auto& form : eco.plagas.forms) all.insert(form.unit_class);
+    for (const auto& mod : eco.enemy_mods) all.insert(mod.bases.begin(), mod.bases.end());
+    all.erase(std::string());
+    std::vector<std::string> out(all.begin(), all.end());
+    if (out.size() > kMaxClasses) out.resize(kMaxClasses);
+    return out;
+}
+
+inline int IndexOf(const std::vector<std::string>& list, std::string_view cls) {
+    const auto it = std::find(list.begin(), list.end(), cls);
+    return it == list.end() ? -1 : static_cast<int>(it - list.begin());
+}
+
+inline bool HasClass(const Extras& e, const std::vector<std::string>& list, std::string_view cls) {
+    const int i = IndexOf(list, cls);
+    return i >= 0 && (e.classes >> i) & 1u;
+}
+
+inline int VariantIndex(const rm::Content& content, std::string_view id) {
+    const auto& kinds = content.economy().variants.kinds;
+    for (std::size_t i = 0; i < kinds.size() && i < kMaxVariants; ++i)
+        if (kinds[i].id == id) return static_cast<int>(i);
+    return -1;
+}
+
+inline int ModIndex(const rm::Content& content, std::string_view id) {
+    const auto& mods = content.economy().enemy_mods;
+    for (std::size_t i = 0; i < mods.size() && i < kMaxMods; ++i)
+        if (mods[i].id == id) return static_cast<int>(i) + 1;
+    return 0;
+}
+
+inline const rm::EconomyConfig::EnemyMod* ModOf(const rm::Content& content, std::uint8_t mod) {
+    const auto& mods = content.economy().enemy_mods;
+    return mod >= 1 && mod <= mods.size() && mod <= kMaxMods ? &mods[mod - 1] : nullptr;
+}
+
+// The plaga form's class of a carrier's type (economy.json's plagas.forms; "" for none).
+inline std::string PlagaClass(const rm::Content& content, int type) {
+    for (const auto& form : content.economy().plagas.forms)
+        if (form.type == type) return form.unit_class;
+    return {};
+}
+
+// A variant's weapon (its "arm" field), or -1 for none (the Brute, the Runner, the Leech).
+inline std::int64_t VariantArm(const rm::EconomyConfig::Variants::Kind& kind) {
+    for (const auto& [field, value] : kind.fields)
+        if (field == "arm") return static_cast<std::int64_t>(value);
+    return -1;
+}
+
+// What the run's node now brings (after the vote, the next arena's): its plaga forms, its variants, its guests, its big one
+// breaking in and its enemy from the mods folder (a heavy one's base comes as its champion or break-in, already a class here).
+inline Extras Planned(const rm::Content& content, const rm::RunController& run) {
+    Extras e;
+    const std::vector<std::string> list = Classes(content);
+    const auto add = [&](std::string_view cls) {
+        if (const int i = IndexOf(list, cls); i >= 0) e.classes |= 1u << i;
+    };
+    for (const int type : run.PlannedPlagas()) add(PlagaClass(content, type));
+    for (const std::string& id : run.PlannedVariants())
+        if (const int i = VariantIndex(content, id); i >= 0) e.variants = static_cast<std::uint8_t>(e.variants | (1u << i));
+    for (const std::string& cls : run.PlannedGuests()) add(cls);
+    if (const auto big = run.PlannedBreakIn()) add(big->unit_class);
+    // A "?" stop's big one for the next arena (Hunted's hunter, The Executioner's Promise's "Slip away"): named before the vote.
+    if (const std::string& hunter = run.state().stop_next.break_in_class; !hunter.empty()) add(hunter);
+    if (const auto* mod = run.PlannedModEnemy()) e.mod = static_cast<std::uint8_t>(ModIndex(content, mod->id));
+    return e;
+}
+
+// What Extras ask to be loaded: their classes, their variants' weapons and their mod.
+struct Loads {
+    std::vector<std::string> classes;
+    std::vector<std::int64_t> arms;
+    const rm::EconomyConfig::EnemyMod* mod = nullptr;
+};
+inline Loads LoadsOf(const rm::Content& content, const Extras& e) {
+    Loads out;
+    const std::vector<std::string> list = Classes(content);
+    for (std::size_t i = 0; i < list.size(); ++i)
+        if ((e.classes >> i) & 1u) out.classes.push_back(list[i]);
+    const auto& kinds = content.economy().variants.kinds;
+    for (std::size_t i = 0; i < kinds.size() && i < kMaxVariants; ++i)
+        if ((e.variants >> i) & 1u)
+            if (const std::int64_t arm = VariantArm(kinds[i]); arm > 0) out.arms.push_back(arm);
+    out.mod = ModOf(content, e.mod);
+    return out;
+}
+
+// What this PC holds now: each class of Classes() whose archive is in memory (`classLoaded(name)`), each variant whose weapon
+// is (`armLoaded(arm)`, every form the game may turn it into; a variant without one always), and the arena's mod when its
+// look is worn here (`modWorn`, Extras::mod's number or 0).
+template <class ClassLoaded, class ArmLoaded>
+Extras Held(const rm::Content& content, ClassLoaded classLoaded, ArmLoaded armLoaded, std::uint8_t modWorn) {
+    Extras e;
+    const std::vector<std::string> list = Classes(content);
+    for (std::size_t i = 0; i < list.size(); ++i)
+        if (classLoaded(list[i])) e.classes |= 1u << i;
+    const auto& kinds = content.economy().variants.kinds;
+    for (std::size_t i = 0; i < kinds.size() && i < kMaxVariants; ++i) {
+        const std::int64_t arm = VariantArm(kinds[i]);
+        if (arm <= 0 || armLoaded(arm)) e.variants = static_cast<std::uint8_t>(e.variants | (1u << i));
+    }
+    e.mod = ModOf(content, modWorn) != nullptr ? modWorn : 0;
+    return e;
+}
+
+// What both PCs hold: the classes and variants each holds (the mod is each PC's own look: the host's).
+inline Extras Both(const Extras& host, const Extras& guest) {
+    return {host.classes & guest.classes, static_cast<std::uint8_t>(host.variants & guest.variants), host.mod};
+}
+
+// Whether the host may make a spawn as the director asked for it online. `both`: what both PCs hold (Both); nullopt while the
+// partner's PC has said nothing yet (an older pulse, or none). `stageClasses`: the loaded map's own classes, which both PCs load
+// with the stage as before. A class of Classes() from elsewhere needs both PCs to hold it; a carrier's plaga its form; a
+// variant its weapon (a variant without one needs nothing).
+struct Allow {
+    bool unit = true;     // false: the class cannot come (the director takes it as unavailable here)
+    bool plaga = true;    // false: it comes without its plaga (type 0)
+    bool variant = true;  // false: it comes as a plain one of its class (no variant, its weapon the class's own)
+    bool operator==(const Allow&) const = default;
+};
+inline Allow Check(const rm::Content& content, const std::optional<Extras>& both, const std::set<std::string>& stageClasses,
+                   std::string_view cls, int plaga, std::string_view variant) {
+    Allow a;
+    const std::vector<std::string> list = Classes(content);
+    const Extras held = both.value_or(Extras{});
+    if (IndexOf(list, cls) >= 0 && !stageClasses.count(std::string(cls))) a.unit = HasClass(held, list, cls);
+    if (plaga > 0) {
+        const std::string form = PlagaClass(content, plaga);
+        a.plaga = !form.empty() && HasClass(held, list, form);
+    }
+    if (!variant.empty()) {
+        const int i = VariantIndex(content, variant);
+        const auto& kinds = content.economy().variants.kinds;
+        a.variant = i >= 0 && (VariantArm(kinds[static_cast<std::size_t>(i)]) <= 0 || ((held.variants >> i) & 1u));
+    }
+    return a;
+}
+
+// The host's verdict on one spawn: Check against what both PCs hold, once the guest's PC has said so for this arena (`fresh`: a
+// pulse came after the arena began; the one before may be the last map's). A class that needs the guest's word and has none yet
+// waits (`wait`: tried again shortly) rather than leave the arena.
+struct Verdict {
+    Allow allow;
+    bool wait = false;
+};
+inline Verdict Gate(const rm::Content& content, const Extras& host, const std::optional<Extras>& guest, bool fresh,
+                    const std::set<std::string>& stageClasses, std::string_view cls, int plaga, std::string_view variant) {
+    const std::optional<Extras> both = fresh && guest ? std::optional<Extras>(Both(host, *guest)) : std::nullopt;
+    Verdict v{Check(content, both, stageClasses, cls, plaga, variant), false};
+    v.wait = !v.allow.unit && !both;
+    return v;
+}
+
+// The classes a stage loads with its own enemies on both PCs, as maps.json has them (online: no offline-only one), and the Town
+// Majini (every online arena makes it); for Check's `stageClasses`.
+inline std::set<std::string> StageClasses(const rm::Content& content, int stage) {
+    std::set<std::string> out{"uEm10"};
+    if (const rm::MapDef* map = content.FindMapByStage(stage))
+        for (const rm::MapEnemy& e : map->roster)
+            if (!e.offline) out.insert(e.unit_class);
+    return out;
+}
+
+// Whether the next arena on the map already loaded (the same stage again: online keeps it loaded) must load it again for its
+// extras: a class, a plaga form or a variant's weapon the map's own enemies do not bring. Both PCs decide it from the same view
+// (the host from its run, the guest from the host's view of it), so both travel or neither. A mod's look alone does not.
+inline bool NeedsLoad(const rm::Content& content, const Extras& e, int stage) {
+    std::set<std::string> classes = StageClasses(content, stage);
+    std::set<std::int64_t> arms;
+    if (const rm::MapDef* map = content.FindMapByStage(stage)) {
+        for (const rm::MapEnemy& enemy : map->roster) {
+            if (enemy.offline) continue;
+            arms.insert(enemy.arms.begin(), enemy.arms.end());
+            for (const rm::EnemyProfile& p : enemy.profiles) {
+                for (const auto& [field, value] : p.fields) {
+                    if (field == "arm") arms.insert(static_cast<std::int64_t>(value));
+                    if (field == "plaga") classes.insert(PlagaClass(content, static_cast<int>(value)));
+                }
+            }
+        }
+    }
+    const Loads loads = LoadsOf(content, e);
+    return std::any_of(loads.classes.begin(), loads.classes.end(), [&](const std::string& c) { return !classes.count(c); }) ||
+           std::any_of(loads.arms.begin(), loads.arms.end(), [&](std::int64_t a) { return !arms.count(a); });
+}
+
+// Within this content's lists (a bit past them is a malformed message).
+inline bool Fits(const rm::Content& content, const Extras& e) {
+    const std::size_t classes = Classes(content).size();
+    const std::size_t kinds = std::min(content.economy().variants.kinds.size(), kMaxVariants);
+    return (classes >= 32 || (e.classes >> classes) == 0) && (kinds >= 8 || (e.variants >> kinds) == 0) &&
+           (e.mod == 0 || ModOf(content, e.mod) != nullptr);
+}
+
+// The log's line of Extras ("uEm0d uEm23 variants shield,brute mod shrieker"; "none").
+inline std::string Line(const rm::Content& content, const Extras& e) {
+    std::string out;
+    const Loads loads = LoadsOf(content, e);
+    for (const std::string& cls : loads.classes) out += (out.empty() ? "" : " ") + cls;
+    std::string kinds;
+    const auto& list = content.economy().variants.kinds;
+    for (std::size_t i = 0; i < list.size() && i < kMaxVariants; ++i)
+        if ((e.variants >> i) & 1u) kinds += (kinds.empty() ? "" : ",") + list[i].id;
+    if (!kinds.empty()) out += (out.empty() ? "variants " : " variants ") + kinds;
+    if (loads.mod != nullptr) out += (out.empty() ? "mod " : " mod ") + loads.mod->id;
+    return out.empty() ? std::string("none") : out;
+}
+
+}  // namespace rmre5::online_new_enemies

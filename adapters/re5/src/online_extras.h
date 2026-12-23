@@ -1,0 +1,40 @@
+#pragma once
+
+// What an arena's new enemies need loaded, as both PCs name it (online_new_enemies.h): the plain data and its 8 bytes on the
+// wire, for the codecs (the intermission view's extras, the guest's readiness pulse) without the content's headers.
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+namespace rmre5::online_new_enemies {
+
+constexpr std::size_t kMaxClasses = 32;  // a bit each in Extras::classes
+constexpr std::size_t kMaxVariants = 8;  // a bit each in Extras::variants
+constexpr std::size_t kMaxMods = 31;     // Extras::mod: its place in economy.json's enemy_mods from 1
+constexpr std::size_t kBytes = 8;        // on the wire: classes 4, variants, mod, 0, 0
+
+struct Extras {
+    std::uint32_t classes = 0;  // bit i: Classes(content)[i]
+    std::uint8_t variants = 0;  // bit i: economy.json's variants.kinds[i]
+    std::uint8_t mod = 0;       // economy.json's enemy_mods[mod - 1] (0: none)
+    bool operator==(const Extras&) const = default;
+    [[nodiscard]] bool Empty() const { return classes == 0 && variants == 0 && mod == 0; }
+};
+
+// ---- the wire (8 bytes) -------------------------------------------------------------------------------------------------
+inline void Put(std::uint8_t* p, const Extras& e) {
+    for (int i = 0; i < 4; ++i) p[i] = static_cast<std::uint8_t>(e.classes >> (8 * i));
+    p[4] = e.variants;
+    p[5] = e.mod;
+    p[6] = 0;
+    p[7] = 0;
+}
+inline std::optional<Extras> Get(const std::uint8_t* p) {
+    if (p[6] || p[7] || p[5] > kMaxMods) return std::nullopt;
+    Extras e;
+    for (int i = 0; i < 4; ++i) e.classes |= static_cast<std::uint32_t>(p[i]) << (8 * i);
+    e.variants = p[4];
+    e.mod = p[5];
+    return e;
+}
+}  // namespace rmre5::online_new_enemies

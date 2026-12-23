@@ -255,6 +255,14 @@ public:
     // offers no stop that turns drops off (the Quartermaster's Bet). Before Start or Resume.
     void SetStopDropsWork(bool works) { stopDropsWork_ = works; }
 
+    // The enemies of the host's mods folder (2026-12-23, desk new-enemies-online; solo's RunController::SetInstalledEnemyMods):
+    // the run plans them as solo's; each PC wears its look when its own folder has it. Before Start or Resume.
+    void SetInstalledEnemyMods(rm::StringSet ids) { installedEnemyMods_ = std::move(ids); }
+
+    // A mod enemy's call (the Shrieker's "call_two", rm::RunController::CallReinforcements) on the host's run: how many came,
+    // out of the arena's count (online the heartbeat's target stays the opening count).
+    int CallReinforcements(int count, double now) { return active() && std::isfinite(now) ? run_->CallReinforcements(count, now) : 0; }
+
     // Each player's own Naira (2026-12-21, the "Online: the same run as solo" workshop's M1 "give"): what the team earns is
     // split as it is earned, each spends their own half (RunControllerOptions::own_wallets). Before Start; a run saved with
     // one purse goes on with it.
@@ -317,7 +325,11 @@ public:
         options.boss_champion = bossChampion_;
         options.elites = elites_;  // SetElites (M11b B6): off until the adapter's arena plays them
         options.own_wallets = ownWallets_;
-        options.break_ins = false;  // no planned big ones breaking in online (Hunted's hunter: the map's own heavyweight)
+        // Big ones breaking in as solo's since 2026-12-23 (desk new-enemies-online): planned with the run, Hunted's hunter one of
+        // them (rm::RunController::PickHunter); both PCs load the next arena's (the intermission view's extras) and the host lets
+        // one in only once the guest's PC holds its class (online_new_enemies::Check). Until then false (the map's own heavyweight
+        // as Hunted's hunter, which the core still falls back to).
+        options.break_ins = true;
         // Named guns as solo's (2026-12-11, the Online: Next Moves workshop): after a boss half the time, a champion about a
         // third; each seat's own offer, never a gun it holds; only those whose traits work online (rm::NamedWorksOnline).
         options.named_guns = true;
@@ -326,6 +338,7 @@ public:
         // Intentionally do not accept a store or an event sink from the caller.
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
         candidate->SetStopDropsWork(stopDropsWork_);
+        candidate->SetInstalledEnemyMods(installedEnemyMods_);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
             if (context) {
@@ -479,12 +492,13 @@ public:
         options.boss_champion = bossChampion_;
         options.elites = elites_;  // as Start
         options.own_wallets = ownWallets_;  // (a run saved with one purse keeps it)
-        options.break_ins = false;
+        options.break_ins = true;  // as Start (2026-12-23)
         options.named_guns = true;  // as Start
         options.online = true;  // as Start: its stops are the online pool's, so the same stop comes back (2026-12-09)
         options.online_limits = Limits();
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
         candidate->SetStopDropsWork(stopDropsWork_);
+        candidate->SetInstalledEnemyMods(installedEnemyMods_);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
             if (context) {
@@ -1142,7 +1156,9 @@ public:
         auto requests = run_->DirectorTick(now, players);
         for (const auto& request : requests) {
             pending_.insert(request.ticket);
-            if (request.break_in && !request.add && !request.boss) breakInTicket_ = request.ticket;  // Hunted's online (2026-12-20)
+            // Hunted's online (2026-12-20); a big one the run planned (2026-12-23) is named in the heartbeat's units block instead.
+            if (const auto* stop = ArenaStop(); request.break_in && !request.add && !request.boss && stop != nullptr && stop->break_in_start)
+                breakInTicket_ = request.ticket;
         }
         return requests;
     }
@@ -1159,6 +1175,13 @@ public:
     bool SpawnFailed(std::uint64_t ticket) {
         if (!active() || !ticket || pending_.erase(ticket) != 1) return false;
         run_->DirectorSpawnFailed(ticket);
+        return true;
+    }
+    // Not made yet, and no failure (2026-12-23, desk new-enemies-online): a new enemy waiting for the partner's PC to say it
+    // holds it; the director asks again without using up a point or a break-in's tries.
+    bool SpawnDeferred(std::uint64_t ticket) {
+        if (!active() || !ticket || pending_.erase(ticket) != 1) return false;
+        run_->DirectorSpawnFailed(ticket, false);
         return true;
     }
 
@@ -2291,6 +2314,7 @@ private:
     }
     bool elites_ = false;  // SetElites
     bool stopDropsWork_ = true;  // SetStopDropsWork
+    rm::StringSet installedEnemyMods_;  // SetInstalledEnemyMods
     bool ownWallets_ = false;  // SetOwnWallets
     std::array<std::uint8_t, 2> gifts_{};  // Gifts
     // What the run's "?" stops may field (rm::RunControllerOptions::online_limits, 2026-12-20): the allowlist (with the boss

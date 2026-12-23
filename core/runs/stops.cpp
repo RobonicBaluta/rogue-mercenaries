@@ -171,8 +171,9 @@ std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, 
             return "its swarm's " + o.next.swarm_class + " is not among the enemies an online arena makes";
     }
     if (!o.next.supply_drop.empty()) return "the next arena's supply drop is not delivered online";
-    if (!o.next.break_in_class.empty()) return "a named hunter comes from another stage, and an online run loads none";
-    if (o.loan.Any()) return "a loan's collectors break in when it goes unpaid, and big ones never break in online";
+    // Big ones break in online since 2026-12-23 (desk new-enemies-online), but these two stops' are not wired there yet.
+    if (!o.next.break_in_class.empty()) return "a named hunter's stop is not wired online yet";
+    if (o.loan.Any()) return "a loan's collectors are not wired online yet";
     // The Quartermaster's Bet comes online since 2026-12-22 (card E): each PC keeps its own drops out and counts its own
     // player's rounds, the guest's reach the host with its crate, the host's run pays both (adapters/re5 online_round_bet.h).
     // Wesker's Test comes online since 2026-12-22 (card E): the guns stay in each player's bag and that PC's hands keep off what

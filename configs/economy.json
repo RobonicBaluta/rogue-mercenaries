@@ -380,12 +380,12 @@
       {"class": "uEm20", "name": "Executioner Majini", "hp": 8000, "title": "THE BUTCHER"},
       {"class": "uEm23", "name": "Gatling Majini", "hp": 5000, "hp_mult": 1.2, "title": "THE GUNNER"},
       {"class": "uEm13", "name": "Big Man Majini", "hp": 4000, "hp_mult": 1.2, "title": "THE BRUTE"},
-      {"class": "uEm27", "name": "Nightmare Executioner", "hp": 7000, "title": "THE HANGMAN", "online": false},
-      {"class": "uEm24", "name": "Giant Majini", "hp": 4000, "hp_mult": 1.2, "title": "THE GIANT", "online": false}
+      {"class": "uEm27", "name": "Nightmare Executioner", "hp": 7000, "title": "THE HANGMAN"},
+      {"class": "uEm24", "name": "Giant Majini", "hp": 4000, "hp_mult": 1.2, "title": "THE GIANT"}
     ]
   },
   "break_ins": {
-    "_comment": "Big ones breaking in (the user's pick on the Content Roadmap, 2026-11-30: more guests and \"the big ones as events\"; the card: \"A Giant Majini or Chainsaw Majini breaking into an arena midway\"). Planned when the run starts (rm::PlanBreakIns): each arena from from_arena on at threat level from_level or more (no boss arena, no champion fight) has chance of one: a class of classes (each a run_rosters guest, named and sized by champions) that neither its map nor its guests hold, at or under its level. It loads with the stage and comes once at of the arena's budget is dead, past the alive cap, with its champion hp times hp_mult (co-op's boss multiplier with two players), and the banner names it. It is one of the arena's kills. Offline runs only, until it is seen online.",
+    "_comment": "Big ones breaking in (the user's pick on the Content Roadmap, 2026-11-30: more guests and \"the big ones as events\"; the card: \"A Giant Majini or Chainsaw Majini breaking into an arena midway\"). Planned when the run starts (rm::PlanBreakIns): each arena from from_arena on at threat level from_level or more (no boss arena, no champion fight) has chance of one: a class of classes (each a run_rosters guest, named and sized by champions) that neither its map nor its guests hold, at or under its level. It loads with the stage and comes once at of the arena's budget is dead, past the alive cap, with its champion hp times hp_mult (co-op's boss multiplier with two players), and the banner names it. It is one of the arena's kills. Online too since 2026-12-23 (desk new-enemies-online): the host plans it, both PCs load its class with the stage (the intermission view's extras), and the host lets it in only once the partner's PC says its class is in memory.",
     "enabled": true,
     "from_arena": 3,
     "from_level": 3,
@@ -431,7 +431,7 @@
     ]
   },
   "plagas": {
-    "_comment": "Plagas by threat (the New Enemies workshop, 2026-12-12, q.plagas \"threat\"; g-kipepeo, g-duvalia, g-bui yes). A carrier (a Majini the director spawns) carries a plaga by its arena's chance (chance_by_level, threat level 1 first: the page's \"1 in 7 at threat 1, 1 in 3 at 3 and 4\"; in place of its map's own share) and bursts it when its head goes. Each arena that is no boss arena is planned its forms with the run (rm::PlanPlagas, the stage loads only those): the first form always, and up to extra_forms of the others at or under its level (an Ascension band's common form first, from level 2). type is the game's mPlagaType (descriptor +0xFC): 1 Cephalo, 2 Duvalia, 4 Kipepeo, 8 Bui Kichwa; class its archive. Offline runs only, until it is seen online.",
+    "_comment": "Plagas by threat (the New Enemies workshop, 2026-12-12, q.plagas \"threat\"; g-kipepeo, g-duvalia, g-bui yes). A carrier (a Majini the director spawns) carries a plaga by its arena's chance (chance_by_level, threat level 1 first: the page's \"1 in 7 at threat 1, 1 in 3 at 3 and 4\"; in place of its map's own share) and bursts it when its head goes. Each arena that is no boss arena is planned its forms with the run (rm::PlanPlagas, the stage loads only those): the first form always, and up to extra_forms of the others at or under its level (an Ascension band's common form first, from level 2). type is the game's mPlagaType (descriptor +0xFC): 1 Cephalo, 2 Duvalia, 4 Kipepeo, 8 Bui Kichwa; class its archive. Online too since 2026-12-23 (desk new-enemies-online): both PCs load the planned forms; RE5's own enemy message carries a carrier's plaga type to the partner's copy, and the host gives one only when both PCs hold its form.",
     "enabled": true,
     "carriers": ["uEm10", "uEm11", "uEm12", "uEm1d", "uEm1e"],
     "chance_by_level": [0.14, 0.22, 0.33, 0.33],
@@ -444,7 +444,7 @@
     ]
   },
   "variants": {
-    "_comment": "Enemy variants (q.variants \"named\", q.often \"growing\"): same model, a different fight, named in the ARENA INTEL box. From arena from_arena on, each arena that is no boss or champion fight is planned kinds_by_level kinds (threat level 1 first) among those at or under its level whose classes it fields (rm::PlanVariants); an enemy of those classes the director spawns is one of them by chance (about 1 in 8). fields: its descriptor's (arm: the weapon id, loaded with the stage); hp_mult, scale, speed (its motions), vampiric_heal (its hits heal it this times the damage), blast (its death blows up, the elites' volatile blast, lighter). No tint and no key: a variant is no elite. Offline runs only.",
+    "_comment": "Enemy variants (q.variants \"named\", q.often \"growing\"): same model, a different fight, named in the ARENA INTEL box. From arena from_arena on, each arena that is no boss or champion fight is planned kinds_by_level kinds (threat level 1 first) among those at or under its level whose classes it fields (rm::PlanVariants); an enemy of those classes the director spawns is one of them by chance (about 1 in 8). fields: its descriptor's (arm: the weapon id, loaded with the stage); hp_mult, scale, speed (its motions), vampiric_heal (its hits heal it this times the damage), blast (its death blows up, the elites' volatile blast, lighter). No tint and no key: a variant is no elite. Online too since 2026-12-23 (desk new-enemies-online): the host makes them (a Shield's or a Bomber's weapon only when both PCs hold it) and its heartbeat names each one for the partner's copy (size, speed, blast, healing hits).",
     "enabled": true,
     "from_arena": 2,
     "chance": 0.125,
