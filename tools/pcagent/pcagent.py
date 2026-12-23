@@ -499,7 +499,9 @@ def restore(backup: str, by: str = "") -> dict:
 
 class Tailnet:
     """This PC's names on the tailnet and its owner's login, read again (at most every 30 s) when a request comes in
-    under a name it does not know yet: at logon the agent may start before Tailscale is up."""
+    under a name it does not know yet or from a login that is not an owner yet: at logon the agent may start before
+    Tailscale is up, and a Tailscale still starting can give this PC's names without its owner (desktop-rjc1qut's agent,
+    started at logon on 2026-12-19, refused the desk with 403 for four days: it had the names, so it never read again)."""
 
     def __init__(self) -> None:
         self.names: set[str] = set()
@@ -533,7 +535,7 @@ class Tailnet:
         name, _, port = host.rpartition(":")
         if port != str(PORT):
             return False
-        if name not in self.names:
+        if name not in self.names or login.lower() not in self.owners:
             self.read()
         return name in self.names and login.lower() in self.owners
 
