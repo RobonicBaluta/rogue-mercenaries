@@ -71,7 +71,7 @@ void SetFloorRule(const floorpickups::Rule& rule);
 void WatchBonusItem(int id);
 struct BonusPickup {
     std::uintptr_t player = 0;
-    std::array<float, 3> at{};  // where it stood
+    std::array<float, 3> at{};  // where it stood (ground_item::PickedFrom: its own place, else the player's)
 };
 std::vector<BonusPickup> TakeBonusPickups();
 /// The archive a Bonus Time hourglass needs (the Mercenaries stages load it; any other map has to be given it).

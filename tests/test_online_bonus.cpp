@@ -2,12 +2,15 @@
 // adapters/re5/src/online_bonus.h): the two messages and what they refuse, and both PCs of a match played through them: who
 // was first, the card that waits, the answer told once however often it is asked, a taunt counted once, a guest's kill by its
 // own gun and a grenade's, what both screens show and what a missed card does to the next arena.
+#include <cstring>
 #include <deque>
+#include <limits>
 #include <string>
 
 #include <catch_amalgamated.hpp>
 #include <nlohmann/json.hpp>
 
+#include "../adapters/re5/src/ground_item.h"
 #include "../adapters/re5/src/online_bonus.h"
 #include "../adapters/re5/src/online_run_session.h"
 #include "test_support.h"
@@ -144,6 +147,30 @@ struct Match {
     }
     std::optional<RunController::MissionView> GuestSees() const { return bonus::ViewOf(heard, content->missions(), heardAt, now); }
 };
+
+/// A unit in memory as the game lays a ground item out (ground_item.h): its place at +0x30, its ground part at +0x1A80, which
+/// is what the game's item lookup answers. A player's place is at +0x30 too.
+struct FakeUnit {
+    std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(0x1B00, 0);
+    [[nodiscard]] std::uintptr_t unit() const { return reinterpret_cast<std::uintptr_t>(bytes.data()); }
+    [[nodiscard]] std::uintptr_t part() const { return unit() + rmre5::ground_item::kPart; }
+    void Put(std::size_t offset, float v) { std::memcpy(bytes.data() + offset, &v, sizeof v); }
+    void At(const bonus::Position& p) {
+        for (std::size_t k = 0; k < 3; ++k) Put(rmre5::ground_item::kPlace + k * 4, p[k]);
+    }
+};
+/// Reads the fakes' memory as the hook's SafeRead does: false outside them.
+auto Reader(std::vector<const FakeUnit*> units) {
+    return [units = std::move(units)](std::uintptr_t a, float& v) {
+        for (const FakeUnit* u : units) {
+            if (a >= u->unit() && a + sizeof v <= u->unit() + u->bytes.size()) {
+                std::memcpy(&v, u->bytes.data() + (a - u->unit()), sizeof v);
+                return true;
+            }
+        }
+        return false;
+    };
+}
 
 }  // namespace
 
@@ -320,6 +347,55 @@ TEST_CASE("online hourglasses: a lost message costs nothing and no pickup counts
     CHECK(m.answers == 3);
     CHECK(m.told == Outcome::Taken);  // its own, taken already
     CHECK(m.arena().bonus_next.size() == 1);
+}
+
+// The user, 2026-12-23 (desk mission-hourglass-online): "if one of us takes 1 mission hourglass, all other ones say 'your partner
+// already took this one'". The pickup hook read the place from the item's ground part, not its unit: every pickup came "at 0 0 0",
+// so the first one taken was written down at 0 0 0, each later one matched it, and no copy on the partner's PC ever went.
+TEST_CASE("online hourglasses: one taken is known by its own place: its copy goes for the partner, the others stay to be taken",
+          "[online][online_bonus]") {
+    namespace gi = rmre5::ground_item;
+    FakeUnit first, second, third, hostPlayer, guestPlayer;
+    first.At({1000, 9, 0});
+    second.At({5000, 9, 0});
+    third.At({9000, 9, 0});
+    hostPlayer.At({1080, 0, 60});
+    guestPlayer.At({4920, 0, -90});
+    const auto read = Reader({&first, &second, &third, &hostPlayer, &guestPlayer});
+    bool own = false;
+    CHECK(gi::Unit(first.part()) == first.unit());
+    CHECK(gi::PickedFrom(first.part(), hostPlayer.unit(), read, &own) == bonus::Position{1000, 9, 0});
+    CHECK(own);
+
+    Match m(With(json::array({Card("m_a", "kills", 2), Card("m_b", "kills", 2, 50)})));
+    m.host.Place({{1000, 9, 0}, {5000, 9, 0}, {9000, 9, 0}});
+    m.Tick(1.0);
+    // The host's player takes the first, the guest's the second a moment later: its card waits, nobody had it first.
+    REQUIRE(m.HostTakes(gi::PickedFrom(first.part(), hostPlayer.unit(), read)) == Outcome::Started);
+    m.guest.PickedUp(gi::PickedFrom(second.part(), guestPlayer.unit(), read));
+    m.Tick(2.0);
+    CHECK(m.told == Outcome::Waits);
+    CHECK(m.arena().bonus_next.size() == 1);
+    CHECK(m.heard.siteCount == 3);       // each matched its own place: nothing new written down
+    CHECK(m.heard.sites[0].taken);       // the guest's PC takes its copy of the first away (online_arena_bonus.inc Glasses)
+    CHECK(m.heard.sites[1].taken);       // and the host's PC its copy of the second
+    CHECK_FALSE(m.heard.sites[2].taken);  // the third still stands on both
+    // The guest's copy of the first, taken before the host's word came: that one only is the partner's.
+    m.guest.PickedUp(gi::PickedFrom(first.part(), guestPlayer.unit(), read));
+    m.Tick(3.0);
+    CHECK(m.told == Outcome::Taken);
+    CHECK(m.arena().bonus_next.size() == 1);  // no card more for it
+
+    // An item whose place can't be read is where its player stands: always a place the messages carry, never another's.
+    FakeUnit broken;
+    broken.Put(gi::kPlace + 4, std::numeric_limits<float>::quiet_NaN());
+    CHECK(gi::PickedFrom(broken.part(), guestPlayer.unit(), Reader({&broken, &guestPlayer}), &own) == bonus::Position{4920, 0, -90});
+    CHECK_FALSE(own);
+    broken.At({-2.9e36f, 0, 1000});  // as the old reads came out now and then
+    CHECK(gi::PickedFrom(broken.part(), guestPlayer.unit(), Reader({&broken, &guestPlayer}), &own) == bonus::Position{4920, 0, -90});
+    CHECK_FALSE(own);
+    CHECK(gi::PickedFrom(broken.part(), 0, Reader({}), &own) == bonus::Position{});
+    CHECK(gi::Unit(0x10) == 0);
 }
 
 TEST_CASE("online hourglasses: a guest's taunt counts once, seen by the host or told by the guest", "[online][online_bonus]") {

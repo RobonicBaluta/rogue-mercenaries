@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "engine.h"
+#include "ground_item.h"
 #include "log.h"
 #include "memory.h"
 #include "re5_layout.h"
@@ -355,9 +356,9 @@ using ItemFromHandleFn = std::uintptr_t(__thiscall*)(std::uintptr_t itemManager,
 PickUpFn g_origPickUp = nullptr;
 std::mutex g_dropMutex;
 DropRules g_drops;
-constexpr std::size_t kGroundItemId = 0x76;     // uint16
-constexpr std::size_t kGroundItemCount = 0x78;  // int32 (-1: the item record's pickup amount)
-constexpr std::size_t kGroundItemPart = 0x1A80;  // what kFnItemFromHandle answers is its unit's +0x1A80 (0x007BEA20)
+constexpr std::size_t kGroundItemId = ground_item::kId;        // uint16
+constexpr std::size_t kGroundItemCount = ground_item::kCount;  // int32 (-1: the item record's pickup amount)
+constexpr std::size_t kGroundItemPart = ground_item::kPart;    // what kFnItemFromHandle answers is its unit's +0x1A80 (0x007BEA20)
 
 std::uintptr_t GroundItem(int handle) {
     const auto manager = ReadOr<std::uintptr_t>(re5::addr::kItemManager, 0);
@@ -404,6 +405,7 @@ std::mutex g_bonusMutex;
 std::vector<BonusPickup> g_bonusPickups;
 int g_bonusHandle = -1;
 DWORD g_bonusAt = 0;
+int g_bonusPlaceGuessed = 0;
 
 int __fastcall PickUpDetour(std::uintptr_t self, void*, std::uintptr_t player, int handle) {
     // Bonus Time picked up (its id before a rule could change it; one pickup of a handle within a second counts once).
@@ -415,7 +417,13 @@ int __fastcall PickUpDetour(std::uintptr_t self, void*, std::uintptr_t player, i
                 g_bonusHandle = handle;
                 g_bonusAt = tick;
                 BonusPickup taken{player};
-                for (std::size_t k = 0; k < 3; ++k) taken.at[k] = ReadOr<float>(item + re5::off::kUnitPosition + k * 4, 0.0f);
+                // The item's unit's place, not its ground part's (ground_item.h): online, the place says which one was taken.
+                bool own = false;
+                taken.at = ground_item::PickedFrom(item, player, [](std::uintptr_t a, float& v) { return SafeRead(a, v); }, &own);
+                if (!own && ++g_bonusPlaceGuessed <= 20) {
+                    RM_LOGW("world: the Bonus Time item %08X taken by %08X has no place to read; the player's taken for it (%.0f %.0f %.0f)",
+                            static_cast<unsigned>(ground_item::Unit(item)), static_cast<unsigned>(player), taken.at[0], taken.at[1], taken.at[2]);
+                }
                 if (g_bonusPickups.size() < 8) g_bonusPickups.push_back(taken);
             }
         }
