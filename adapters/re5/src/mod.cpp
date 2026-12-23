@@ -32863,11 +32863,20 @@ void ShakeView(float strength) {
     areacams::Shake(views[std::min(seat, views.size() - 1)].camera, strength, kUroShakeSeconds);
 }
 
-// `big` (the slam, the javelin, the eruption, the arm dance, the leap's landing, his blast): the camera shakes, harder the
-// more it reached; every hit flashes where it lands on each enemy (MOD SETTINGS' HIT SHAKE turns both off).
-void UroborosImpact(const std::vector<std::uintptr_t>& struck, bool blast, double now, float burst = 0.5f) {
-    for (const std::uintptr_t enemy : struck) HoldStill(enemy, now + kUroEnemyStop, "Uroboros's hit");
+// A hit's weight, nothing drawn: those it reached hold a moment (`why` in the log), his Uroboros form stops a shorter one, a
+// `big` one shakes the camera, harder the more it reached (MOD SETTINGS' HIT SHAKE turns it off), and the pad rumbles.
+// Krauser's Mutated Arm has this alone (the user, 2026-12-23: "Take out Krauser's effects").
+void ImpactWeight(const std::vector<std::uintptr_t>& struck, bool blast, double now, const char* why) {
+    for (const std::uintptr_t enemy : struck) HoldStill(enemy, now + kUroEnemyStop, why);
     if (!struck.empty()) g_uroStop.until = std::max(g_uroStop.until, now + kUroSelfStop);
+    if (g->settings.hitShake && blast) ShakeView(std::min(kUroShakeMost, kUroShakeBase + kUroShakeEach * static_cast<float>(struck.size())));
+    Rumble(PadUserOfSeat(g->run->ActiveSeat()), blast ? 1.0f : (struck.empty() ? 0.35f : 0.7f), blast ? 0.35 : 0.2, now);
+}
+
+// `big` (the slam, the javelin, the eruption, the arm dance, the leap's landing, his blast): the weight above, and every hit
+// shows on each enemy it reached: the blast look and a flash where it lands (MOD SETTINGS' HIT SHAKE turns the flash off).
+void UroborosImpact(const std::vector<std::uintptr_t>& struck, bool blast, double now, float burst = 0.5f) {
+    ImpactWeight(struck, blast, now, "Uroboros's hit");
     // The blast look on everyone it reached: full size on a big hit's, smaller on a small one's.
     for (const std::uintptr_t enemy : struck) UroborosBurst(enemy, blast ? 1.0f : burst);
     if (g->settings.hitShake) {
@@ -32877,9 +32886,7 @@ void UroborosImpact(const std::vector<std::uintptr_t>& struck, bool blast, doubl
             at[1] += 110.0f;  // its chest
             AddHitFlash(at, now, blast ? 130.0f : 90.0f);
         }
-        if (blast) ShakeView(std::min(kUroShakeMost, kUroShakeBase + kUroShakeEach * static_cast<float>(struck.size())));
     }
-    Rumble(PadUserOfSeat(g->run->ActiveSeat()), blast ? 1.0f : (struck.empty() ? 0.35f : 0.7f), blast ? 0.35 : 0.2, now);
 }
 
 // ---- Thrown bodies (the Uroboros Wesker Oomph workshop, 2026-12-10, "thrown") ------------------------------------------------
@@ -33285,8 +33292,10 @@ void UroborosEffect(int index) { UroborosEffect(g_uro, index); }
 // 237, which no player rig has: on his skeleton its lash comes down behind him (research/re5-engine-map.md "Krauser's Mutated
 // Arm"). So the user's other way: the boss Wesker's lunging arm thrust (em80 0xD0, played on a player rig as Midnight
 // Wesker's moves are), his arm driven straight ahead; at 45 percent of it, with the arm out, the strike lands: his power to
-// everyone ahead, thrown, a burst on each, the hit's stop and the pad's rumble; its kills are melee kills (his arrows back).
+// everyone ahead, thrown, the hit's stop and the pad's rumble; its kills are melee kills (his arrows back).
 // Without the boss's motions (uEm80 not loaded, the move refused): his forward dodge and the same strike at once.
+// Nothing drawn on those he hits (the user, 2026-12-23: "Take out Krauser's effects"): ImpactWeight, not UroborosImpact, so no
+// hand grenade's blast on each enemy and no flash; they are still thrown, held a moment, the view shakes as it lands.
 constexpr float kArmStrikeReach = 750.0f;   // ahead of him this far (within kArmStrikeCos of his facing)...
 constexpr float kArmStrikeAround = 250.0f;  // ... and anyone this close
 constexpr float kArmStrikeCos = 0.5f;       // 60 degrees either side
@@ -33327,7 +33336,7 @@ void MutatedArmRideStrikes(std::uintptr_t local, float along, double now) {
         hit.push_back(e.object);
     }
     if (hit.empty()) return;
-    UroborosImpact(hit, false, now, 0.6f);
+    ImpactWeight(hit, false, now, "the mutated arm's hit");
     RM_LOGI("special: the mutated arm's ride strikes (%d each):%s", power, results.c_str());
 }
 
@@ -33357,7 +33366,7 @@ int MutatedArmStrike(std::uintptr_t local, int power, double now) {
         hit.push_back(enemy);
         if (hit.size() >= kArmStrikeMost) break;
     }
-    UroborosImpact(hit, true, now, 0.8f);
+    ImpactWeight(hit, true, now, "the mutated arm's hit");
     RM_LOGI("special: the mutated arm comes down (%d each):%s", power, results.empty() ? " nobody in reach" : results.c_str());
     return static_cast<int>(hit.size());
 }
