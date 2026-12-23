@@ -419,6 +419,7 @@ struct OnlineStageCombat {
                 const auto allies = OnlineAllySlotsForHeartbeat(startup.epoch);
                 specials.ally = allies[0];
                 specials.ally2 = allies[1];
+                OnlineBackupRefusalsForHeartbeat(startup.epoch, specials);  // calls that brought nobody (josh-skill-online)
                 snapshot.hud->specials = specials;
                 // o-looks (2026-12-20): each seat's named guns, for both PCs to dress them in their mods' models. A seat
                 // whose run can't be read this tick keeps its last mask (g_hostNamedMasks), so no look comes off for one tick.

@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include "rm/economy.h"
 #include "rm/rarity.h"
 #include "online_champion.h"
@@ -70,12 +71,20 @@ struct ArenaClearScore {
 // computer partner, which the guest's game adds in the same slot as its network copy), 0 with none; the block's byte 3.
 // `ally2` (the Two Joshes workshop, 2026-12-23: "a second partner, right now", Jill): the second backup partner's slot, called
 // while Sheva is out; byte 3's high half (the low half is `ally`), so the packet stays as it was. Never the same slot as `ally`.
+// `refusedHost`, `refusedGuest`, `refusedSeat`, `refusedWhy` (desk josh-skill-online, 2026-12-23: the host's second call failed
+// and the guest's PC showed and logged nothing): a bit for each seat that flips with every backup call of that seat the host's
+// game answered with nobody this arena (two seats refused in one tick are both seen), and the last refusal's seat and why
+// (BackupWhyCode); the block's byte 0 beside its flag (bit 0): bit 1 the host's, 2 the guest's, 3 the seat, 4-7 the why.
 struct ArenaSpecials {
     static constexpr std::uint8_t kFirstAllySlot = 2, kLastAllySlot = 3;  // slots 0 and 1 are the two players'
     std::array<std::uint8_t, 2> stacks{};
     std::uint32_t guestAck = 0;
     std::uint8_t ally = 0;
     std::uint8_t ally2 = 0;
+    std::uint8_t refusedHost = 0;   // 0/1, flips with each of the host's own calls refused
+    std::uint8_t refusedGuest = 0;  // 0/1, the same for the guest's
+    std::uint8_t refusedSeat = 0;   // the last refusal's: 0 the host's own call, 1 the guest's
+    std::uint8_t refusedWhy = 0;    // the last refusal's, 0..15 (BackupWhyCode)
     bool operator==(const ArenaSpecials&) const = default;
 };
 inline bool ValidAllySlot(std::uint8_t slot) {
@@ -85,6 +94,37 @@ inline bool ValidAllies(std::uint8_t ally, std::uint8_t ally2) {
     return ValidAllySlot(ally) && ValidAllySlot(ally2) && (ally == 0 || ally != ally2);
 }
 inline std::uint8_t AlliesByte(std::uint8_t ally, std::uint8_t ally2) { return static_cast<std::uint8_t>((ally & 0x0F) | (ally2 << 4)); }
+inline bool ValidRefusals(const ArenaSpecials& s) {
+    return s.refusedHost <= 1 && s.refusedGuest <= 1 && s.refusedSeat <= 1 && s.refusedWhy <= 15;
+}
+inline std::uint8_t SpecialsFlagByte(const ArenaSpecials& s) {
+    return static_cast<std::uint8_t>(1u | (s.refusedHost & 1u) << 1 | (s.refusedGuest & 1u) << 2 | (s.refusedSeat & 1u) << 3 |
+                                     (s.refusedWhy & 15u) << 4);
+}
+// Why a backup call brought nobody (the screen's words, mod.cpp HostAddsAlly and AddPartner), as one half byte on the wire: 0
+// none, 15 words not in the list (BackupWhyWords names it THE HOST'S GAME REFUSED).
+inline constexpr std::array<const char*, 11> kBackupWhy = {"",
+                                                           "NO ONLINE ARENA",
+                                                           "THE ARENA IS NOT ON",
+                                                           "THE CALLER IS NOT KNOWN HERE",
+                                                           "BOTH ARE HERE",
+                                                           "NOT READY YET",
+                                                           "NOT LOADED HERE",
+                                                           "NO FREE SLOT",
+                                                           "THE GAME REFUSED",
+                                                           "NOT POSSIBLE HERE",
+                                                           "SHE IS HERE"};
+inline constexpr std::uint8_t kBackupWhyOther = 15;
+inline std::uint8_t BackupWhyCode(std::string_view words) {
+    if (words.empty()) return kBackupWhyOther;
+    for (std::size_t i = 1; i < kBackupWhy.size(); ++i) {
+        if (words == kBackupWhy[i]) return static_cast<std::uint8_t>(i);
+    }
+    return kBackupWhyOther;
+}
+inline const char* BackupWhyWords(std::uint8_t code) {
+    return code > 0 && code < kBackupWhy.size() ? kBackupWhy[code] : "THE HOST'S GAME REFUSED";
+}
 // A champion fight (2026-11-29, the user's pick for online runs until bosses are seen there): the champion (its index in
 // economy.json's champions), its phase of its phases, and its health on the host.
 // The online boss probe's boss (M11b B8, 2026-12-06) is no class of that list: this kind, named from the guest's probe.
@@ -653,7 +693,7 @@ inline bool Valid(const Message& m) {
         if (!ValidPerks(h.perks)) return false;
         if (h.traits && !ValidTraits(*h.traits)) return false;
         if (h.units && !ValidUnits(*h.units)) return false;
-        if (h.specials && !ValidAllies(h.specials->ally, h.specials->ally2)) return false;
+        if (h.specials && (!ValidAllies(h.specials->ally, h.specials->ally2) || !ValidRefusals(*h.specials))) return false;
         if (h.look && !wesker::Valid(*h.look)) return false;
         if (!skillcue::Valid(h.cue)) return false;
         if (h.nightmare && !ValidNightmare(*h.nightmare)) return false;
@@ -753,7 +793,7 @@ inline bool Encode(const Message& m, Packet& out) {
         }
         if (h.specials) {
             auto* p = out.data() + kSpecialsAt;
-            p[0] = 1;
+            p[0] = SpecialsFlagByte(*h.specials);
             p[1] = h.specials->stacks[0];
             p[2] = h.specials->stacks[1];
             p[3] = AlliesByte(h.specials->ally, h.specials->ally2);
@@ -1043,9 +1083,11 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         }
         if (bytes[93]) h.rating = static_cast<rm::Rating>(bytes[93] - 1);
         if (const auto* sp = bytes + kSpecialsAt;
-            sp[0] == 1 && ValidAllies(static_cast<std::uint8_t>(sp[3] & 0x0F), static_cast<std::uint8_t>(sp[3] >> 4))) {
+            (sp[0] & 1u) && ValidAllies(static_cast<std::uint8_t>(sp[3] & 0x0F), static_cast<std::uint8_t>(sp[3] >> 4))) {
             h.specials = ArenaSpecials{{sp[1], sp[2]}, Read32(sp + 4), static_cast<std::uint8_t>(sp[3] & 0x0F),
-                                       static_cast<std::uint8_t>(sp[3] >> 4)};
+                                       static_cast<std::uint8_t>(sp[3] >> 4), static_cast<std::uint8_t>(sp[0] >> 1 & 1u),
+                                       static_cast<std::uint8_t>(sp[0] >> 2 & 1u), static_cast<std::uint8_t>(sp[0] >> 3 & 1u),
+                                       static_cast<std::uint8_t>(sp[0] >> 4)};
         } else if (sp[0] || sp[1] || sp[2] || sp[3] || Read32(sp + 4)) {
             return false;
         }

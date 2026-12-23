@@ -19733,6 +19733,7 @@ void ForgetPartnerHeals();
 // backup partner `unit` is (-1: not her), and her player slot for the arena `epoch`'s heartbeat (0: none).
 int OnlineAllySeatOf(std::uintptr_t unit);
 std::array<std::uint8_t, 2> OnlineAllySlotsForHeartbeat(std::uint64_t epoch);  // Sheva's and Jill's (Two Joshes, 2026-12-23)
+void OnlineBackupRefusalsForHeartbeat(std::uint64_t epoch, netprobe::ArenaSpecials& specials);  // calls that brought nobody
 const char* BackupNameOf(std::uintptr_t unit);                                  // "Sheva" or "Jill"
 // A curse that charges for shooting (curse_toll.h; the Frailty Rework workshop, 2026-12-20; below with the stops): the health
 // each seat owes, taken by DriveCurseBlood (online only this PC's player's, in its own seat: the host's 0, the guest's 1), and
@@ -21731,6 +21732,7 @@ std::vector<const char*> BossArchivesForRun(const std::vector<rmre5::preloads::P
 bool UroborosFormPossible(const std::vector<rmre5::preloads::Player>& players);  // Midnight Wesker with the virus: Uroboros Wesker's
 const char* PartnerClassForRun(const std::vector<rmre5::preloads::Player>& players);  // Josh's backup partner
 const char* SecondPartnerClassForRun(const std::vector<rmre5::preloads::Player>& players);  // ... and the second (Two Joshes)
+void CheckAllyClasses();  // ... whose classes the game names as their files load (josh-skill-online)
 std::string PreloadPlayersLine(const std::vector<rmre5::preloads::Player>& players);  // the log's line of who needs what
 
 // The plaga a Majini of this type (descriptor mPlagaType) bursts into. The game's set-record
@@ -22249,7 +22251,10 @@ void UpdatePreloads() {
         if (bossLoads("uEm84")) addWeapon(0x70176);
         // The partner the build's backup calls in (E22): her class with its effects (0x007D5820
         // adds the uPl01 archive); her gear is among the run's guns and knives.
-        if (partnerClass != nullptr) extras.enemyClasses.push_back(partnerClass);
+        if (partnerClass != nullptr) {
+            extras.enemyClasses.push_back(partnerClass);
+            CheckAllyClasses();
+        }
         // The second backup partner (the Two Joshes workshop, 2026-12-23: Jill), only where two calls can meet in one arena; her
         // guns are among every gun above.
         if (secondPartnerClass != nullptr) {
@@ -26758,7 +26763,7 @@ bool BigFormTarget(std::uintptr_t enemy);                                       
 std::string HostAddsGuestAlly(double now);
 // Claire's Biker Charge online: whom it rode down burns on the host, with that seat's build's fire (below, with the charge).
 bool ChargeBurns(online_run::HostSession& session, std::uintptr_t enemy, int damage, int seat, double now);
-void GuestFollowsAlly(rm::RunController& shadow, std::array<std::uint8_t, 2> slots, std::uint32_t ack, std::uint64_t epoch, double now);
+void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& specials, std::uint64_t epoch, double now);
 
 // The host's: the charms in the guest's grid that the online run plays (seat 1's kill stacks), then the guest's next
 // uses, each once: its hits on the host's own enemies (a killing one blown away first), seat 1's credit for the kills.
@@ -26965,7 +26970,7 @@ void DriveOnlineSpecials(double now) {
         gs.out.Acknowledged(hud->specials->guestAck);
         if (hud->skills) GuestMirrorsSkill(*shadow, *hud->skills, now);  // the character skill as the host counts it
         // Josh's backup partners (desk josh-online; Two Joshes, 2026-12-23) and the answer to this PC's own call.
-        GuestFollowsAlly(*shadow, {hud->specials->ally, hud->specials->ally2}, hud->specials->guestAck, arena.snapshot.epoch, now);
+        GuestFollowsAlly(*shadow, *hud->specials, arena.snapshot.epoch, now);
         if (oldest && (!gs.out.count || gs.out.waiting[0].revision != oldest)) {
             static int told = 0;
             if (told++ < 40) RM_LOGI("online specials: the host applied up to use %u after %.2f s", hud->specials->guestAck,
@@ -30955,11 +30960,38 @@ struct Ally {
 };
 constexpr Ally kBackupAlly = {1, 0, "uPl01ShebaNormal"};
 // The second call while Sheva is out (the Two Joshes workshop, 2026-12-23: "a second partner, right now", "Jill"): Jill in her
-// BSAA outfit (character 2, costume 1: uPl02JillCos1.arc). Her class loads only where two calls can meet (SecondPartnerClassForRun).
-constexpr Ally kSecondAlly = {2, 1, "uPl02JillCos1"};
+// BSAA outfit, uPl02JillCos1.arc. Her class loads only where two calls can meet (SecondPartnerClassForRun).
+// Costume 0, not 1 (desk josh-skill-online, 2026-12-23: "You still can't use both Josh skill at the same time, only sheva
+// appears"): Jill has no Normal class, so her CosN is costume N-1 (the game's class ids, each DTI's +0x20: uPl02JillCos1
+// 0x01000200 at 0x01203658, uPl02JillCos2 0x01000201, uPl04JoshCos2 0x01000401). Costume 1 asked the game for the Battle
+// Suit, whose files no run loads, so every second call was refused NOT LOADED HERE on the PC that called. CheckAllyClasses
+// says so at the first stage load if the two ever part again.
+constexpr Ally kSecondAlly = {2, 0, "uPl02JillCos1"};
 const Ally& AllyOf(int which) { return which == 1 ? kSecondAlly : kBackupAlly; }
 const char* AllyName(int which) { return which == 1 ? "Jill" : "Sheva"; }
 const char* AllyCaps(int which) { return which == 1 ? "JILL" : "SHEVA"; }
+
+// Each backup partner's character and costume against the class whose files the run loads for her (the game's own class by
+// id, engine::PlayerClassName): a mismatch is a partner refused NOT LOADED HERE every time (josh-skill-online). Once a
+// process, when the game's class table answers.
+void CheckAllyClasses() {
+    static bool checked = false;
+    if (checked) return;
+    std::string line;
+    for (int which = 0; which < 2; ++which) {
+        const Ally& ally = AllyOf(which);
+        const std::string cls = engine::PlayerClassName(ally.character, ally.costume);
+        if (cls.empty()) return;  // the table not readable yet: asked again at the next load
+        if (cls != ally.cls) {
+            RM_LOGW("backup: %s (character %d, costume %d) is %s in the game, but her files load as %s: she can never come", AllyName(which),
+                    ally.character, ally.costume, cls.c_str(), ally.cls);
+        }
+        line += std::string(which ? ", " : "") + AllyName(which) + " " + std::to_string(ally.character) + "/" + std::to_string(ally.costume) +
+                " " + cls + (cls == ally.cls ? " ok" : " MISMATCH");
+    }
+    checked = true;
+    RM_LOGI("backup: partner classes: %s", line.c_str());
+}
 
 // What can call a backup partner in one of this run's arenas: every local player's build with the special
 // (LocalPreloadPlayers: a run's seats, or before it starts the builds of the skins picked in the menu), online the partner's
@@ -31224,6 +31256,37 @@ constexpr const char* kAllyWaits = "WAITS";  // HostAddsAlly: queued, not refuse
 constexpr int kAllyTries = 3;
 constexpr double kAllyRetry = 2.0;
 
+// The calls the host's game answered with nobody this arena (desk josh-skill-online, 2026-12-23: the host's own second call
+// was refused and the guest's PC neither showed nor logged it; the Two Joshes workshop had "both screens say what happened"):
+// a bit for each seat in the heartbeat that flips with each of its refused calls, and the last one's seat and why. The
+// guest's PC says the host's own on its screen and in its log, and gives its own call's charge back at once with the
+// host's why (GuestFollowsAlly).
+struct BackupRefusals {
+    std::uint64_t epoch = 0;  // the online arena
+    std::array<std::uint8_t, 2> flips{};
+    std::uint8_t seat = 0, why = 0;
+};
+BackupRefusals g_backupRefusals;
+void NoteBackupRefusal(int seat, const std::string& why) {
+    if (!g->onlineWave.isHost || !g_onlineStageStartup) return;
+    BackupRefusals& r = g_backupRefusals;
+    if (r.epoch != g_onlineStageStartup->epoch) r = {g_onlineStageStartup->epoch, {}, 0, 0};
+    r.seat = static_cast<std::uint8_t>(seat == 1 ? 1 : 0);
+    r.flips[r.seat] ^= 1u;
+    r.why = netprobe::BackupWhyCode(why);
+    g_onlineStageCombat.nextSnapshot = 0.0;  // the guest's PC hears it at once
+    RM_LOGI("online backup: host: seat %d's call brought nobody (%s): the heartbeat tells the guest's PC (code %u, flip %u)", seat,
+            why.c_str(), r.why, r.flips[r.seat]);
+}
+void OnlineBackupRefusalsForHeartbeat(std::uint64_t epoch, netprobe::ArenaSpecials& specials) {
+    const BackupRefusals& r = g_backupRefusals;
+    if (epoch == 0 || r.epoch != epoch) return;
+    specials.refusedHost = r.flips[0];
+    specials.refusedGuest = r.flips[1];
+    specials.refusedSeat = r.seat;
+    specials.refusedWhy = r.why;
+}
+
 int BackupIndexOf(std::uintptr_t unit) {
     for (int which = 0; which < 2; ++which) {
         if (unit != 0 && unit == g_partners[which].unit && PartnerOut(which)) return which;
@@ -31316,6 +31379,7 @@ std::string HostAddsGuestAlly(double now) {
         return " waits for the other partner to set up";
     }
     RM_LOGW("online backup: host: the guest's call brings nobody: %s (its PC gives the charge back)", why.c_str());
+    NoteBackupRefusal(1, why);
     g->notice = "YOUR PARTNER'S BACKUP CAN'T COME: " + why;
     g->noticeUntil = now + 2.5;
     return " refused: " + why;
@@ -31354,6 +31418,7 @@ void StepQueuedAllyCalls(double now) {
         }
         const std::string said = why == kAllyWaits ? std::string("NOT READY YET") : why;
         RM_LOGW("online backup: host: seat %d's queued call brings nobody after %.1f s: %s", seat, now - call.since, said.c_str());
+        if (sameArena) NoteBackupRefusal(seat, said);
         if (seat == 0 && sameArena) {
             WithSpecialsRun([&] { GiveBackBackup(SpecialsRun(), call.button, now, said, "online host"); });
         } else if (seat == 1) {
@@ -31388,8 +31453,25 @@ bool GuestCallsAlly(int button, double now) {
 // added here in its slot beside the player who called her; and its own call's answer, read from the host's acknowledgement
 // (`ack`) on: a partner new since the heartbeat before it is its call's (one the host's own call brought before it is not:
 // the second review, two Joshes pressing within a second), else, kAllyAfterAck after it, the charge back on `shadow`. No
-// acknowledgement: its use is still being sent, so it waits (the arena's end drops it).
-void GuestFollowsAlly(rm::RunController& shadow, std::array<std::uint8_t, 2> slots, std::uint32_t ack, std::uint64_t epoch, double now) {
+// acknowledgement: its use is still being sent, so it waits (the arena's end drops it). The host's refusals (josh-skill-online:
+// a seat's bit flipped in the heartbeat), read before the answer: the host's own call's on this screen and in this log, this
+// PC's call's as its charge back at once (and no partner arriving in the same heartbeat taken for its own); a call this PC
+// took as answered by a partner arriving with the host's acknowledgement (the host's own call's, its own queued behind
+// her) that the host then refuses gets its charge back too.
+struct GuestRefusalsSeen {
+    std::uint64_t epoch = 0;
+    std::array<std::uint8_t, 2> flips{};
+};
+GuestRefusalsSeen g_guestRefusalsSeen;
+struct GuestCallCame {  // this PC's last call settled as answered by an arrival, this arena
+    std::uint64_t epoch = 0;
+    std::uint32_t revision = 0;  // 0: none
+    int button = 0;
+};
+GuestCallCame g_guestCallCame;
+void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& specials, std::uint64_t epoch, double now) {
+    const std::array<std::uint8_t, 2> slots = {specials.ally, specials.ally2};
+    const std::uint32_t ack = specials.guestAck;
     GuestAllyCall& c = g_guestAllyCall;
     if (c.calledAt >= 0.0 && c.epoch != epoch) {
         RM_LOGW("online backup: guest: the arena ended before the host answered use %u; its charge stays spent", c.revision);
@@ -31407,7 +31489,35 @@ void GuestFollowsAlly(rm::RunController& shadow, std::array<std::uint8_t, 2> slo
             }
         }
     }
-    const bool answered = waiting && c.ackedAt >= 0.0;
+    GuestRefusalsSeen& seen = g_guestRefusalsSeen;
+    if (seen.epoch != epoch) seen = {epoch, {}};
+    const std::array<std::uint8_t, 2> flips = {specials.refusedHost, specials.refusedGuest};
+    for (int seat = 0; seat < 2; ++seat) {
+        const std::size_t si = static_cast<std::size_t>(seat);
+        if (flips[si] == seen.flips[si]) continue;
+        seen.flips[si] = flips[si];
+        // Two seats refused in one tick: the why is the last one's, the other says only that the host's game refused.
+        const std::string why = netprobe::BackupWhyWords(specials.refusedSeat == seat ? specials.refusedWhy : netprobe::kBackupWhyOther);
+        if (seat == 0) {
+            RM_LOGW("online backup: guest: the host's own call brought nobody: %s%s", why.c_str(),
+                    PartnerOut(0) ? " (a second call: Sheva is out here)" : "");
+            if (PartnerOut(0)) RM_LOGW("online backup: second call: guest: the host called while Sheva is out: nobody came (%s)", why.c_str());
+            g->notice = "YOUR PARTNER'S BACKUP CAN'T COME: " + why;
+            g->noticeUntil = now + 2.5;
+        } else if (c.calledAt >= 0.0) {
+            RM_LOGW("online backup: guest: the host's game says nobody comes for use %u: %s", c.revision, why.c_str());
+            c.calledAt = -1.0;
+            GiveBackBackup(shadow, c.button, now, why, "online guest");
+        } else if (g_guestCallCame.epoch == epoch && g_guestCallCame.revision != 0) {
+            RM_LOGW("online backup: guest: use %u was taken as answered by the partner who came with the host's answer, but the host's "
+                    "game says nobody came for it: %s", g_guestCallCame.revision, why.c_str());
+            GiveBackBackup(shadow, g_guestCallCame.button, now, why, "online guest");
+            g_guestCallCame = {};
+        } else {
+            RM_LOGI("online backup: guest: the host's game refused this PC's call (%s), already settled here", why.c_str());
+        }
+    }
+    const bool answered = c.calledAt >= 0.0 && c.ackedAt >= 0.0;
     for (int which = 0; which < 2; ++which) {
         OnlineAlly& a = g_onlineAllies[which];
         if (a.epoch != epoch) {
@@ -31447,6 +31557,7 @@ void GuestFollowsAlly(rm::RunController& shadow, std::array<std::uint8_t, 2> slo
         }
         if (came) {
             RM_LOGI("online backup: guest: the host answered use %u after %.1f s: she comes", c.revision, now - c.calledAt);
+            g_guestCallCame = {epoch, c.revision, c.button};
             c.calledAt = -1.0;
         } else if (now - c.ackedAt >= kAllyAfterAck) {
             RM_LOGW("online backup: guest: nobody came for use %u (the host applied it %.1f s ago, heartbeat slots %d %d)", c.revision,
@@ -35995,6 +36106,7 @@ void StartSpecial(double now, int slot, const char* source) {
                 return;
             }
             RM_LOGW("online backup: host: nobody added (%s)", why.c_str());
+            NoteBackupRefusal(0, why);
             GiveBackBackup(run, slot, now, why, "online host");
             return;
         }

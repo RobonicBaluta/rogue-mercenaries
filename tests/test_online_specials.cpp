@@ -259,6 +259,83 @@ TEST_CASE("the heartbeat carries both seats' charm stacks and the guest's applie
     CHECK_FALSE(aw::Decode(packet.data(), packet.size(), copy));
 }
 
+// Josh Skill online (2026-12-23, "You still can't use both Josh skill at the same time, only sheva appears"): the host's own
+// second call was refused and the guest's PC never knew. The block's byte 0 now carries, beside its flag, a bit for each seat
+// that flips with each of its calls the host's game answered with nobody, and the last one's seat and why; the same 652 bytes.
+TEST_CASE("the heartbeat tells the guest's PC which backup call brought nobody and why", "[online][online_specials][combat_hud]") {
+    namespace np = rmre5::netprobe;
+    auto m = ActiveArena();
+    np::ArenaHud hud;
+    hud.specials = np::ArenaSpecials{{0, 0}, 1, 2};
+    hud.specials->refusedHost = 1;
+    hud.specials->refusedGuest = 1;
+    hud.specials->refusedSeat = 1;
+    hud.specials->refusedWhy = np::BackupWhyCode("NOT LOADED HERE");
+    m.snapshot.hud = hud;
+    aw::Packet packet{};
+    aw::Message copy;
+    REQUIRE(aw::Encode(m, packet));
+    CHECK(packet.size() == 652);
+    CHECK(packet[aw::kSpecialsAt] == (1 | 1 << 1 | 1 << 2 | 1 << 3 | 6 << 4));
+    CHECK(packet[aw::kSpecialsAt + 3] == 2);  // Sheva's slot beside it, as before
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud->specials);
+    CHECK(*copy.snapshot.hud->specials == *hud.specials);
+    CHECK(std::string(np::BackupWhyWords(copy.snapshot.hud->specials->refusedWhy)) == "NOT LOADED HERE");
+    // The host's own call (seat 0), every why in turn.
+    for (std::uint8_t why = 0; why <= 15; ++why) {
+        hud.specials->refusedHost = static_cast<std::uint8_t>(why % 2);
+        hud.specials->refusedGuest = static_cast<std::uint8_t>(why / 2 % 2);
+        hud.specials->refusedSeat = static_cast<std::uint8_t>(why / 4 % 2);
+        hud.specials->refusedWhy = why;
+        m.snapshot.hud = hud;
+        REQUIRE(aw::Encode(m, packet));
+        REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+        CHECK(*copy.snapshot.hud->specials == *hud.specials);
+    }
+    // A flip past 1 or a seat past the guest is never sent; a block whose flag bit is off but holds refusals is refused.
+    hud.specials->refusedHost = 2;
+    m.snapshot.hud = hud;
+    CHECK_FALSE(aw::Encode(m, packet));
+    hud.specials->refusedHost = 0;
+    hud.specials->refusedGuest = 2;
+    m.snapshot.hud = hud;
+    CHECK_FALSE(aw::Encode(m, packet));
+    hud.specials->refusedGuest = 1;
+    hud.specials->refusedSeat = 2;
+    m.snapshot.hud = hud;
+    CHECK_FALSE(aw::Encode(m, packet));
+    hud.specials->refusedSeat = 0;
+    m.snapshot.hud = hud;
+    REQUIRE(aw::Encode(m, packet));
+    auto stray = packet;
+    stray[aw::kSpecialsAt] = static_cast<std::uint8_t>(stray[aw::kSpecialsAt] & ~1u);
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    // On a frame with no HUD the refusals are as refused as the flag.
+    auto ready = ActiveArena();
+    ready.snapshot.phase = np::ArenaPhase::Preparing;
+    REQUIRE(aw::Encode(ready, packet));
+    packet[aw::kSpecialsAt] = 0x6F;
+    CHECK_FALSE(aw::Decode(packet.data(), packet.size(), copy));
+}
+
+// The screen's words each refusal crosses as (mod.cpp HostAddsAlly, AddPartner): every one the host can say comes back the same;
+// none, or words not in the list, read as the host's game refusing.
+TEST_CASE("a backup refusal's words cross as a half byte", "[online][online_specials]") {
+    namespace np = rmre5::netprobe;
+    for (const char* words : {"NO ONLINE ARENA", "THE ARENA IS NOT ON", "THE CALLER IS NOT KNOWN HERE", "BOTH ARE HERE", "NOT READY YET",
+                              "NOT LOADED HERE", "NO FREE SLOT", "THE GAME REFUSED", "NOT POSSIBLE HERE", "SHE IS HERE"}) {
+        const std::uint8_t code = np::BackupWhyCode(words);
+        CHECK(code >= 1);
+        CHECK(code < 15);
+        CHECK(std::string(np::BackupWhyWords(code)) == words);
+    }
+    CHECK(np::BackupWhyCode("") == np::kBackupWhyOther);
+    CHECK(np::BackupWhyCode("SOMETHING NEW") == np::kBackupWhyOther);
+    CHECK(std::string(np::BackupWhyWords(np::kBackupWhyOther)) == "THE HOST'S GAME REFUSED");
+    CHECK(std::string(np::BackupWhyWords(0)) == "THE HOST'S GAME REFUSED");
+}
+
 // Desk josh-online (2026-12-20, the user: "Nothing spawned when he used the ability, he was a guest"): the guest's Josh calls
 // for Backup with a use of its own, nothing in it but the call; the host applies it once (adds Sheva) however often it rides.
 TEST_CASE("a guest's Call for Backup crosses as a use of its own, the call alone", "[online][online_specials]") {
