@@ -423,6 +423,7 @@ if(RM_BUILD_TESTS)
         tests/test_test_guide.cpp
         tests/test_run_questions.cpp
         tests/test_qol_ideas.cpp
+        tests/test_daily_menu.cpp
         tests/test_skill_keys.cpp
         tests/test_lobby_post.cpp
         tests/test_lobby_seats.cpp

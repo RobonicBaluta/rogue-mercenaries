@@ -97,6 +97,7 @@
 #include "loot_reel.h"
 #include "run_end.h"
 #include "daily_clock.h"
+#include "daily_menu.h"  // DAILY RUN's rows and cards (the Daily Run Menu workshop)
 #include "health_bar.h"
 #include "loot_cards.h"
 #include "stage_clear.h"
@@ -4645,6 +4646,48 @@ void AskBoard(int tab) {
     g_boards.boards[i].error.clear();
 }
 
+// Where today's daily stands on today's board, for DAILY RUN's card (the Daily Run Menu workshop's quick pick, 2026-12-23: "Your
+// place on today's board"): a call of its own (today's board, every character: the top row and the player's own), asked as
+// DAILY RUN opens with today's run finished, again after two minutes or on another day.
+struct DailyPlace {
+    std::string day;  // the day it is of
+    int call = 0;     // under way (0: none)
+    double at = -1.0;
+    std::optional<rm::leaderboard::Page> page;
+};
+DailyPlace g_dailyPlace;
+
+int DailyBoardTab() {
+    for (std::size_t i = 0; i < g_boards.tabs.size(); ++i) {
+        if (g_boards.tabs[i].today) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+bool DailyPlaceShown() { return g_boards.loaded && !g_boards.unlocked && g_boards.who.enabled && !g_boards.who.id.empty() && DailyBoardTab() >= 0; }
+
+void AskDailyPlace(double now) {
+    if (!DailyPlaceShown() || g_dailyPlace.call != 0) return;
+    const std::string today = DailyToday();
+    if (g_dailyPlace.day == today && g_dailyPlace.at >= 0.0 && now - g_dailyPlace.at < 120.0) return;
+    if (g_dailyPlace.day != today) g_dailyPlace = {};
+    g_dailyPlace.day = today;
+    const auto& tab = g_boards.tabs[static_cast<std::size_t>(DailyBoardTab())];
+    g_dailyPlace.call = boardnet::Post(rm::leaderboard::kViewPath, rm::leaderboard::ViewBody(tab, rm::leaderboard::Period::Today, "", today,
+                                                                                            g_boards.who.id, 1, 0));
+}
+
+// "14TH OF 230"; "ASKING..." before the first answer; "NOT ON IT YET" (its record still on its way, or held); "" no line.
+std::string DailyPlaceLine() {
+    if (!DailyPlaceShown() || g_dailyPlace.day != DailyToday()) return "";
+    if (g_dailyPlace.page) {
+        const rm::leaderboard::Row* mine = rm::leaderboard::Mine(*g_dailyPlace.page, g_boards.who.id);
+        return mine != nullptr ? Upper(rm::leaderboard::Ordinal(mine->place)) + " OF " + std::to_string(g_dailyPlace.page->entries)
+                               : std::string("NOT ON IT YET");
+    }
+    return g_dailyPlace.call != 0 ? "ASKING..." : "";
+}
+
 // Another period or character: every board is asked again (the calls under way are left: their answers no longer match).
 void ResetBoards() {
     for (std::size_t i = 0; i < g_boards.boards.size(); ++i) {
@@ -4918,6 +4961,19 @@ void DriveBoards(double now) {
             refresh = true;
         }
         if (board) continue;
+        // Today's place for DAILY RUN's card (AskDailyPlace).
+        if (g_dailyPlace.call != 0 && a.id == g_dailyPlace.call) {
+            g_dailyPlace.call = 0;
+            g_dailyPlace.at = now;
+            const auto page = a.status == 200 ? rm::leaderboard::ParsePage(a.body) : std::nullopt;
+            if (page) g_dailyPlace.page = page;
+            const rm::leaderboard::Row* mine = page ? rm::leaderboard::Mine(*page, g_boards.who.id) : nullptr;
+            RM_LOGI("daily: today's board for DAILY RUN: %s of %lld (%.1f s)",
+                    mine != nullptr ? ("place " + std::to_string(mine->place)).c_str() : page ? "not on it" : "no answer",
+                    page ? static_cast<long long>(page->entries) : 0LL, a.seconds);
+            refresh = true;
+            continue;
+        }
         // Where the run landed: its board before and after its record.
         if (a.id == g_boards.landing.call) {
             using Stage = BoardsState::Landing::Stage;
@@ -5034,6 +5090,7 @@ void DriveBoards(double now) {
         RM_LOGI("leaderboards: run %s %s (%s, %.1f s); %zu record(s) waiting", RecordRunId(g_boards.record).c_str(), what, why.c_str(),
                 a.seconds, g->run->profile().leaderboard_outbox.size());
         for (double& t : g_boards.boardTimes) t = -1.0;  // the boards it may be on load again
+        g_dailyPlace.at = -1.0;                           // and DAILY RUN's place (not NOT ON IT YET for two minutes)
         refresh = true;
     }
     if (refresh) nativemenu::RequestRefresh();
@@ -7863,131 +7920,99 @@ bool DailyResumable(rm::RunController& run, const std::string& day) {
     return resume.is_object() && resume.value("daily_date", std::string()) == day;
 }
 
-// A record's line: "4 of 8 arenas, run complete" / "3 of 8 arenas".
+// A record's line: "8 of 8 arenas" / "3 of 8 arenas" (all of them is the run complete; it fits the card's right side).
 std::string DailyReach(const rm::DailyRecord& r) {
-    return std::to_string(r.arenas_cleared) + " of " + Plural(r.arena_count, "arena") + (r.completed ? ", run complete" : "");
+    return std::to_string(r.arenas_cleared) + " of " + Plural(r.arena_count, "arena");
 }
 
+// A finished day's run as DAILY RUN shows it (daily_menu.h).
+dailymenu::Day DailyDay(const rm::DailyRecord& r, const std::string& today) {
+    dailymenu::Day d;
+    d.full = rm::DailyLabel(r.date);
+    d.label = r.date == today ? std::string("TODAY") : d.full.size() > 5 ? d.full.substr(0, d.full.size() - 5) : d.full;  // "21 DEC"
+    d.who = DailyWho(r.character_id, r.skin_id);
+    d.shortWho = Upper(Plain(r.character_id));  // CHARACTERS' short name: JILL
+    d.score = r.score;
+    d.points = rm::score::FormatPoints(r.score);
+    d.reach = DailyReach(r);
+    d.portrait = OutfitPortrait(r.character_id, r.skin_id);
+    return d;
+}
+
+// DAILY RUN (the Daily Run Menu workshop, 2026-12-23; daily_menu.h): PLAY TODAY'S RUN or TODAY, FOR TWO and YOUR DAYS, each
+// with its card, then BACK.
 nativemenu::Screen DailyScreen(rm::RunController& run) {
-    nativemenu::Screen screen;
     const std::string today = DailyToday();
+    const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
     const rm::DailyPlan plan = run.Daily(today);
     const rm::EconomyConfig::Daily& daily = g->content->economy().daily;
     const rm::Profile& profile = run.profile();
     const rm::DailyRecord* played = profile.DailyFor(today);
-    screen.header = "DAILY RUN   " + rm::DailyLabel(today);
-    screen.portrait = daily.fixed_character ? DailyPortrait(plan) : SelectedPortrait(run);
-    nativemenu::Item go;
-    go.key = "daily:play";
-    go.icon = "clock";
-    go.portrait = screen.portrait;
-    if (!plan.valid()) {
-        go.label = "NO DAILY RUN";
-        go.locked = true;
-        go.help = "The daily run is off in this install's\neconomy.json.";
-    } else if (!run.DailyOpen(today)) {
-        go.label = "PLAYED TODAY";
-        go.locked = true;
-        go.detail = DailyClockLine(run);  // "NEXT IN 8H 54M" (the QoL Ideas workshop)
-        go.help = DailyResumable(run, today) ? "Today's run can go on: CONTINUE RUN\non the Rogue Mercenaries menu."
-                                             : "A new daily run comes at midnight UTC.\nEveryone plays the same one.";
-    } else {
-        go.label = played != nullptr && played->attempts > 0 ? "PLAY AGAIN" : "PLAY TODAY'S RUN";
-        go.detail = Upper(DailyLength(plan.length_id));
-        const std::string who = daily.fixed_character ? DailyWho(plan.character_id, plan.skin_id) : std::string("Your pick in CHARACTERS");
-        go.help = who + ".\n" + (run.CanResumeRun() ? std::string("Banks the run you can continue.")
-                                  : daily.retries   ? std::string("As often as you like: your best counts.")
-                                                    : std::string("One try a day: it counts once it starts."));
-        if (played != nullptr && played->attempts > 0)
-            go.help += "\nToday's ends in " + dailyclock::Text(dailyclock::SecondsLeft(static_cast<std::int64_t>(std::time(nullptr)))) + ".";
+    dailymenu::Input in;
+    in.date = rm::DailyLabel(today);
+    in.valid = plan.valid();
+    in.open = run.DailyOpen(today);
+    in.retries = daily.retries;
+    in.banks = run.CanResumeRun();
+    in.resumable = DailyResumable(run, today);
+    in.attempts = played != nullptr ? played->attempts : 0;
+    in.who = daily.fixed_character ? DailyWho(plan.character_id, plan.skin_id) : std::string("Your pick in CHARACTERS");
+    in.length = Upper(DailyLength(plan.length_id));
+    // The day's perks (EconomyConfig::Daily::fixed_perks; the user's pick on the leaderboards plan, 2026-12-02), by slot.
+    for (const std::string& id : plan.perks) {
+        if (const rm::PerkDef* perk = run.content().FindPerk(id)) in.perks.emplace_back(Upper(std::string(rm::PerkCategoryName(perk->category))), Upper(Plain(perk->name)));
     }
-    screen.items.push_back(std::move(go));
-    const auto row = [&](std::string label, std::string detail, std::string help, const char* icon, int portrait) {
-        nativemenu::Item item;
-        item.label = std::move(label);
-        item.detail = std::move(detail);
-        item.help = std::move(help);
-        item.icon = icon;
-        item.portrait = portrait;
-        screen.items.push_back(std::move(item));
-    };
-    const auto portraitOf = [](const rm::DailyRecord& r) {
-        rm::DailyPlan p;
-        p.character_id = r.character_id;
-        p.skin_id = r.skin_id;
-        return DailyPortrait(p);
-    };
+    in.portrait = daily.fixed_character ? DailyPortrait(plan) : SelectedPortrait(run);
+    in.clock = DailyClockLine(run);  // ENDS IN / NEXT IN (the QoL Ideas workshop)
+    in.left = dailyclock::Text(dailyclock::SecondsLeft(now));
     if (played != nullptr && played->finished) {
-        row("TODAY", rm::score::FormatPoints(played->score), DailyWho(played->character_id, played->skin_id) + ".\n" + DailyReach(*played) + ".",
-            "star", portraitOf(*played));
-    } else if (played != nullptr && played->attempts > 0) {
-        row("TODAY", "UNDER WAY", DailyResumable(run, today) ? "Started, not finished: CONTINUE RUN\ngoes on with it." : "Started, not finished.",
-            "star", portraitOf(*played));
-    } else {
-        row("TODAY", DailyClockLine(run), "Not played yet. Everyone gets the same character,\noutfit, length and arenas today.", "star",
-            screen.portrait);
+        in.played = DailyDay(*played, today);
+        in.place = DailyPlaceLine();
     }
+    in.newBest = played != nullptr && played->finished && profile.daily_best && profile.daily_best->date == today;
     // A peek at tomorrow's once today's is played (the QoL Ideas workshop's quick pick): every day's draw is known ahead, the
     // same for everyone.
-    if (played != nullptr && played->attempts > 0) {
-        const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
+    if (in.attempts > 0) {
         const rm::DailyPlan next = run.Daily(rm::DailyDate(now + dailyclock::kDay));
         if (next.valid()) {
-            const std::string who = daily.fixed_character ? DailyWho(next.character_id, next.skin_id) : std::string("Your pick in CHARACTERS");
-            row("TOMORROW", Upper(DailyLength(next.length_id)),
-                who + ".\nIt comes at midnight UTC, in " + dailyclock::Text(dailyclock::SecondsLeft(now)) + ".", "clock",
-                daily.fixed_character ? DailyPortrait(next) : screen.portrait);
+            in.tomorrow = dailymenu::Tomorrow{daily.fixed_character ? DailyWho(next.character_id, next.skin_id) : std::string("Your pick in CHARACTERS"),
+                                              Upper(DailyLength(next.length_id)), daily.fixed_character ? DailyPortrait(next) : in.portrait};
         }
-    }
-    // The day's perks (EconomyConfig::Daily::fixed_perks; the user's pick on the leaderboards plan, 2026-12-02).
-    if (plan.valid() && !plan.perks.empty()) {
-        std::vector<std::string> names;
-        for (const std::string& id : plan.perks) {
-            if (const rm::PerkDef* perk = run.content().FindPerk(id)) {
-                std::string slot(rm::PerkCategoryName(perk->category));
-                if (!slot.empty()) slot[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(slot[0])));
-                names.push_back(Plain(perk->name) + " (" + slot + ")");
-            }
-        }
-        row("TODAY'S PERKS", Upper(Plural(static_cast<std::int64_t>(names.size()), "perk")),
-            metamenus::Join(names) + ".\nEveryone plays these today, whatever they picked.", "medal", screen.portrait);
     }
     // DAILY FOR TWO (online_daily_two.h): today's pair and this player's own try at it, then its best.
-    if (plan.has_partner()) {
-        const rm::DailyRecord* two = profile.CoopDailyFor(today);
-        const std::string pair = DailyWho(plan.character_id, plan.skin_id) + " (the host) and " +
-                                 DailyWho(plan.partner_character_id, plan.partner_skin_id) + " (the partner)";
-        if (two != nullptr && two->finished) {
-            row("FOR TWO TODAY", rm::score::FormatPoints(two->score), DailyWho(two->character_id, two->skin_id) + ", online.\n" + DailyReach(*two) + ".",
-                "person", OutfitPortrait(two->character_id, two->skin_id));
-        } else if (two != nullptr && two->attempts > 0 && !two->open) {
-            row("FOR TWO TODAY", "PLAYED", "Your co-op daily goes on or was cut off.\n" + pair + ".", "person",
-                OutfitPortrait(two->character_id, two->skin_id));
-        } else {
-            row("FOR TWO TODAY", "IN ONLINE CO-OP", pair + ".\nHost it with DAILY FOR TWO in ONLINE CO-OP: its own try.", "person",
-                OutfitPortrait(plan.partner_character_id, plan.partner_skin_id));
+    if (plan.has_partner() || profile.coop_daily_best) {
+        dailymenu::ForTwo two;
+        two.today = plan.has_partner();
+        if (two.today) {
+            two.host = DailyWho(plan.character_id, plan.skin_id);
+            two.partner = DailyWho(plan.partner_character_id, plan.partner_skin_id);
+            two.portrait = OutfitPortrait(plan.partner_character_id, plan.partner_skin_id);
+            if (const rm::DailyRecord* t = profile.CoopDailyFor(today)) {
+                if (t->finished) {
+                    two.state = dailymenu::ForTwo::Try::Finished;
+                    two.points = rm::score::FormatPoints(t->score);
+                    two.reach = DailyReach(*t);
+                    two.portrait = OutfitPortrait(t->character_id, t->skin_id);
+                } else if (t->attempts > 0 && !t->open) {
+                    two.state = dailymenu::ForTwo::Try::Used;
+                    two.portrait = OutfitPortrait(t->character_id, t->skin_id);
+                }
+            }
         }
+        if (profile.coop_daily_best) {
+            two.best = DailyDay(*profile.coop_daily_best, today);
+            if (!two.today) two.portrait = two.best->portrait;
+        }
+        in.two = std::move(two);
     }
-    if (profile.coop_daily_best) {
-        const rm::DailyRecord& b = *profile.coop_daily_best;
-        row("BEST FOR TWO", rm::score::FormatPoints(b.score), rm::DailyLabel(b.date) + ": " + DailyWho(b.character_id, b.skin_id) + ", online.\n" +
-            DailyReach(b) + ".", "trophy", portraitOf(b));
-    }
-    if (profile.daily_best) {
-        const rm::DailyRecord& b = *profile.daily_best;
-        row("BEST", rm::score::FormatPoints(b.score), rm::DailyLabel(b.date) + ": " + DailyWho(b.character_id, b.skin_id) + ".\n" + DailyReach(b) + ".",
-            "trophy", portraitOf(b));
-    }
-    // The days before, newest first (five).
-    int shown = 0;
-    for (auto it = profile.daily.rbegin(); it != profile.daily.rend() && shown < 5; ++it) {
+    // YOUR DAYS: the days before today, newest first (the card lists five), and the best.
+    for (auto it = profile.daily.rbegin(); it != profile.daily.rend() && static_cast<int>(in.days.size()) < dailymenu::kDaysShown; ++it) {
         if (it->date == today || !it->finished) continue;
-        row(rm::DailyLabel(it->date), rm::score::FormatPoints(it->score), DailyWho(it->character_id, it->skin_id) + ".\n" + DailyReach(*it) + ".",
-            "flag", portraitOf(*it));
-        ++shown;
+        in.days.push_back(DailyDay(*it, today));
     }
-    screen.items.push_back(nativemenu::Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
-    return screen;
+    if (profile.daily_best) in.best = DailyDay(*profile.daily_best, today);
+    in.boards = g_boards.loaded && DailyBoardTab() >= 0;  // Y: today's board
+    return dailymenu::Build(in);
 }
 
 // PLAY TODAY'S RUN: the day's first map (drawn by the day's seed from the maps START RUN draws from) armed in the day's
@@ -9372,6 +9397,25 @@ private:
             if (d.outcome != Outcome::Stay) RM_LOGI("music: View on screen %d", static_cast<int>(id));
             return d;
         }
+        if (id == ScreenId::Daily && button == "Y") {
+            // Today's board (the Daily Run Menu workshop's quick pick, 2026-12-23: "Y on DAILY RUN opens LEADERBOARDS on DAILY,
+            // TODAY"): every character's runs of today; B comes back here.
+            const int tab = DailyBoardTab();
+            if (!g_boards.loaded || tab < 0) {
+                d.outcome = Outcome::Denied;
+                return d;
+            }
+            if (g_boards.period != rm::leaderboard::Period::Today || !g_boards.character.empty()) {
+                g_boards.period = rm::leaderboard::Period::Today;
+                g_boards.character.clear();
+                ResetBoards();
+            }
+            g_boards.focusTab = tab;
+            RM_LOGI("daily: Y, today's board");
+            d.outcome = Outcome::Push;
+            d.next = BoardsNoticePending() ? ScreenId::LeaderboardWelcome : ScreenId::Leaderboards;
+            return d;
+        }
         if (id == ScreenId::MatchRoute && button == "Y" && run.HasActiveRun() && run.state().nightmares && run.SeatCount() <= 1) {
             // A boss arena's posters or the whole run map (the Boss Alternative workshop's look "posters").
             const bool on = !(g_routeFullMap.on && g_routeFullMap.layer == run.state().map_layer && g_routeFullMap.run == run.state().run_id);
@@ -10663,7 +10707,11 @@ private:
                 OwnFrame([&] { screen = RunLengthScreen(run); });
                 break;
             case ScreenId::Daily:
-                OwnFrame([&] { screen = DailyScreen(run); });
+                OwnFrame([&] {
+                    // Today's place on today's board for its card, once today's run is over (the Daily Run Menu workshop).
+                    if (const rm::DailyRecord* r = run.profile().DailyFor(DailyToday()); r != nullptr && r->finished) AskDailyPlace(Now());
+                    screen = DailyScreen(run);
+                });
                 break;
             case ScreenId::Style:
                 OwnFrame([&] { screen = StyleScreen(run); });
@@ -12165,7 +12213,7 @@ private:
                 break;
             }
             case ScreenId::Daily: {
-                // PLAY first, BACK last; the rows between are the day's and the best scores.
+                // PLAY (or TODAY) first, BACK last; FOR TWO and YOUR DAYS between are cards to read (daily_menu.h).
                 int count = 0;
                 OwnFrame([&] { count = static_cast<int>(DailyScreen(run).items.size()); });  // a whole Screen: its own frame
                 if (index == 0) {
