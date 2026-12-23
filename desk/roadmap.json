@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-23T10:00:17+01:00",
+ "updated": "2026-12-23T11:07:58+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -11918,10 +11918,10 @@
      "again": "0.3.9j"
     },
     {
-     "text": "Play past the first arena: both characters right on both screens. Afterwards on each PC DAILY RUN shows FOR TWO TODAY: PLAYED (or the score once the run is banked), ONLINE CO-OP's row says PLAYED TODAY, and the solo daily is still open",
+     "text": "Play past the first arena: both characters right on both screens. Afterwards on each PC DAILY RUN's FOR TWO row says PLAYED (or the score once the run is banked), ONLINE CO-OP's row says PLAYED TODAY, and the solo daily is still open",
      "result": "",
      "note": "",
-     "again": "0.3.9j"
+     "again": "0.3.9n"
     },
     {
      "text": "Same day, the other PC hosts a daily for this one: here READY does nothing and the note says You played today's co-op daily: LEAVE",
@@ -15136,9 +15136,10 @@
      "note": ""
     },
     {
-     "text": "DAILY screen: TODAY shows ENDS IN ...; once played, PLAYED TODAY shows NEXT IN ... and a TOMORROW row with tomorrow's character, its length and \"It comes at midnight UTC, in X.\"",
+     "text": "DAILY screen: PLAY TODAY'S RUN shows ENDS IN ...; once played, the first row is TODAY with your score, and its card ends with TOMORROW: tomorrow's character, its length and COMES IN X (the main menu's DAILY RUN row keeps its countdown)",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9n"
     },
     {
      "text": "A daily run's end screen: the daily chip ends \"Next daily in 8H 54M.\" (\"A new daily is out now.\" if the run ended past midnight UTC)",
@@ -23244,9 +23245,9 @@
    "area": "menus",
    "priority": "next",
    "rank": 115,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-22T23:06:40+01:00",
-   "updated": "2026-12-22T23:51:41+01:00",
+   "updated": "2026-12-23T11:07:46+01:00",
    "history": [
     {
      "at": "2026-12-22T23:06:40+01:00",
@@ -23265,14 +23266,96 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Five questions on a calmer DAILY RUN screen: the layout (A rows with a card, my pick; B tabs; C big numbers; D today's big card), where DAILY FOR TWO goes, how your past days show, where tomorrow's peek goes, and what today's spot shows once played; five quick picks (your place on today's board, Y opens today's board, NEW BEST, today's first map, days in a row). Pictures drawn by the mod's own menu code (offline preview). Nothing built."
+    },
+    {
+     "at": "2026-12-23T10:20:46+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-23T10:21:11+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All my picks: rows with a card (PLAY, FOR TWO, YOUR DAYS), FOR TWO its own row, the last five days and best, tomorrow in today's card, TODAY's score first once played; quick picks: your place on today's board, Y opens today's board, NEW BEST (do); today's first map, days in a row (later). No notes."
+    },
+    {
+     "at": "2026-12-23T10:22:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Rebuilding DAILY RUN as three rows with a card each (PLAY / TODAY, FOR TWO, YOUR DAYS), Y to today's board, your place and NEW BEST"
+    },
+    {
+     "at": "2026-12-23T10:37:20+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and unit-tested (6 new tests, negative control done); cards checked at all three MENU TEXT sizes in the offline preview; a second read is going, then the gate and the test install"
+    },
+    {
+     "at": "2026-12-23T10:56:04+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read done (four small things fixed: the place and the card with retries on, a stale NOT ON IT YET after a record posts, the game's own menu's help); landing through the gate (worktree commit ee43ee70)"
+    },
+    {
+     "at": "2026-12-23T11:07:46+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "DAILY RUN is now three rows with a card each, and BACK: PLAY TODAY'S RUN (TODAY and your score once played, with a NEW BEST tag when it beat your best daily), FOR TWO, YOUR DAYS. The right panel is the row's card. Y opens today's board, your place on it is in today's card, and tomorrow is inside that card. Landed b3f257e1; test DLL B800AF84 on this PC, desktop-rjc1qut and the Deck (which also got RANDOM's files and the cue sounds it had missed). The second read caught four small things, all fixed: with economy.json's retries on, your place never showed and the card overflowed; a place asked fo",
+     "commit": "b3f257e1"
     }
    ],
-   "progress": "Five questions on a calmer DAILY RUN screen: the layout (A rows with a card, my pick; B tabs; C big numbers; D today's big card), where DAILY FOR TWO goes, how your past days show, where tomorrow's peek goes, and what today's spot shows once played; five quick picks (your place on today's board, Y opens today's board, NEW BEST, today's first map, days in a row). Pictures drawn by the mod's own menu code (offline preview). Nothing built.",
+   "progress": "DAILY RUN is now three rows with a card each, and BACK: PLAY TODAY'S RUN (TODAY and your score once played, with a NEW BEST tag when it beat your best daily), FOR TWO, YOUR DAYS. The right panel is the row's card. Y opens today's board, your place on it is in today's card, and tomorrow is inside that card. Landed b3f257e1; test DLL B800AF84 on this PC, desktop-rjc1qut and the Deck (which also got RANDOM's files and the cue sounds it had missed). The second read caught four small things, all fixed: with economy.json's retries on, your place never showed and the card overflowed; a place asked fo",
    "workshop": {
     "url": "https://claude.ai/artifact/BT8pB5Q5rcsYA4oXaTwbuz",
     "title": "Daily Run Menu"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Layout A, rows with a card: three rows (PLAY TODAY'S RUN, FOR TWO, YOUR DAYS) and BACK; the right panel is the row's card (today's character, length and perks; the pair for two; your last days and best), as the RUN card",
+    "DAILY FOR TWO: its own FOR TWO row and card: today's pair (host and partner), where to host it, whether your try is used, your best for two",
+    "Past days: YOUR DAYS' card lists the five days before (score and character) and your best in gold; the row shows BEST <score>",
+    "Tomorrow: inside today's card once played (score, how far, then tomorrow's character, length and countdown); no TOMORROW row",
+    "Once played the first row is TODAY <score>; the countdown is in the card and stays on the main menu's DAILY RUN row",
+    "Quick picks do: your place on today's board in today's card (#14 OF 230); Y on DAILY RUN opens LEADERBOARDS on DAILY, TODAY; a NEW BEST tag on today's spot when today beat your best",
+    "Quick picks later: today's first map in the card; days in a row",
+    "Kept from 'decided without asking': only the layout changes (draw, one try, confirm card, 30 days kept, boards, DAILY FOR TWO's rules), the main menu row as is, the cursor on PLAY while open else on today's, CONTINUE RUN's hint in today's card, fits every MENU TEXT size, ONLINE CO-OP unchanged"
+   ],
+   "checks": [
+    {
+     "text": "Main menu > DAILY RUN: three rows and BACK, the cursor on PLAY TODAY'S RUN (ENDS IN ... on it), then FOR TWO and YOUR DAYS (BEST <score>, or NONE YET). On PLAY, the right panel shows TODAY: WHO, LENGTH, the day's three perks by slot (STYLE, SUPPLY, SUPPORT) and TRIES",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Down to FOR TWO: its card has HOST, PARTNER, WHERE (ONLINE CO-OP, DAILY FOR TWO), YOUR TRY (OPEN, USED, or your score in gold with REACHED under it) and YOUR BEST in gold",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Down to YOUR DAYS: its card lists the five days before today, each with its date, score and character; your best's day and the BEST line are in gold",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Y on DAILY RUN (the footer says Y Today's board): LEADERBOARDS opens on the DAILY tab with the period on TODAY and all characters; B comes back to DAILY RUN",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Play today's daily to its end, then open DAILY RUN: the first row reads TODAY and your score, with a NEW BEST tag if it beat your best daily. Its card: SCORE in gold, REACHED (N OF M ARENAS), ON TODAY'S BOARD (e.g. 14TH OF 230; ASKING... for a moment, or NOT ON IT YET until the record posts), then TOMORROW with WHO, LENGTH and COMES IN",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS > MENU TEXT at its biggest, then DAILY RUN: every card's lines fit above the portrait, none cut off (on TODAY once played too)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "b3f257e1"
+   ]
   },
   {
    "id": "you-should-be-able-to-go-back-from-the-m",
