@@ -38,16 +38,19 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   starts at its entrance. "campaign_arenas": false in the host's adapter.json keeps
   them out.
   Each stage and area brings its own enemies, as offline: the Majini and their
-  variants, the big ones (Executioner, Chainsaw Majini and the rest), elites.
+  variants, the big ones (Executioner, Chainsaw Majini and the rest), elites. Since
+  0.3.9n also the named Majini (Shield, Bomber, Brute, Runner, Leech), plagas, big ones
+  breaking in mid-arena and the host's mods\Enemies enemies.
   "online_more_enemies": false in the host's adapter.json keeps it to the basic Majini.
   Not there yet in public packages: bosses. A run of 4, 8 or 12 arenas is that many
   regular arenas; ENDLESS goes on until both of you fall. At the end each player banks
   the Credits they earned.
   Test builds (closed betas), or "online_bosses": true in adapter.json on both PCs,
-  bring real bosses: arena 4 is the Uroboros (later also U-8 or Popokarimu), arena 8
-  Uroboros Mkono, Uroboros Aheri or Jill, and arena 12 Uroboros Wesker (then Wesker, if
-  you beat both alternates), fought on both screens with the boss bar; a boss beaten
-  counts for both of you. Nightmares are for offline runs.
+  bring real bosses: each boss arena offers two, as solo runs do (arena 4 the Uroboros,
+  U-8 or Popokarimu, arena 8 Uroboros Mkono, Uroboros Aheri or Jill, arena 12 Uroboros
+  Wesker, then Wesker if you beat both alternates), fought on both screens with the boss
+  bar; a boss beaten counts for both of you. Once you have won a boss arena, one of its
+  two is its NIGHTMARE, online too since 0.3.9n.
   A test build's host can turn the bosses off with TEST BUILD in ONLINE CO-OP, and open
   a run at any of them with START AT (it banks and posts nothing).
   DAILY FOR TWO, in ONLINE CO-OP, hosts today's daily for two: the day picks both
@@ -92,8 +95,8 @@ THE LADDER
   level's score counts 10% more a level. Online co-op plays at the host's level; daily
   and style runs have none.
   Since 0.3.9d every boss arena offers two bosses; once you have won it, one of the two
-  is its NIGHTMARE, a harder fight that pays more (see New in 0.3.9d). Online runs have
-  no Nightmares yet.
+  is its NIGHTMARE, a harder fight that pays more (see New in 0.3.9d). Online runs with
+  bosses have them too since 0.3.9n.
 
 REQUIREMENTS
   - Resident Evil 5 on Steam, the current build (Steam build 11465250, re5dx9.exe 1.0.0.129).
@@ -1563,6 +1566,31 @@ ONLINE LEADERBOARDS
       one of you two carries, and an item your partner picked up with a full bag no
       longer stays on your ground. Holding a herb or a first aid spray no longer sends
       the next one to storage: it takes a free cell.
+    - New in 0.3.9n: NIGHTMARES online (with the online bosses of test builds). Each
+      boss arena offers two bosses as in solo runs, and once you have won it one of them
+      is its NIGHTMARE, on both PCs: Jill with her violet clone, two Popokarimu, U-8
+      with Lickers, Aheri with armed Majini (each one's death drops ammo for the player
+      nearest it), and the mutators (Swift, Burning, Vampiric, Escort, Last Stand,
+      Hunter). Beaten, it pays each of you an Epic or better reward, Naira x1.5, a key
+      and a run perk, and opens the next length and its achievement on each PC. Arena 4
+      can be U-8 or Popokarimu from your first run.
+    - New in 0.3.9n: the new enemies come online, the same on both PCs: from arena 2 the
+      Shield, Bomber, Brute, Runner and Leech Majini, heads bursting into plagas, big
+      ones breaking in mid-arena (an Executioner, a Giant, a Chainsaw Majini...),
+      enemies from other maps, and the host's mods\Enemies enemies (a PC without that
+      mod shows the base enemy and says so). Hunted's hunter is one of the big ones.
+    - New in 0.3.9n: the CUES are the game's own sounds: rising notes when your skill is
+      ready, a drum hit at the arena's last enemy, a glass chink at an hourglass's sign,
+      an Uroboros roar at a curse's card. The SOUND tab's samples too: EFFECTS an M92F
+      shot, AMBIENCE the Public Assembly's background.
+    - New in 0.3.9n: DAILY RUN is calmer: three rows, each with its card. PLAY TODAY'S
+      RUN shows who, the length, the day's perks and your tries; once played, your
+      score, how far you got, your place on today's board and tomorrow's run. FOR TWO
+      shows today's daily for two and your try, YOUR DAYS the five days before today and
+      your best. NEW BEST marks a daily that beat your best, and Y opens today's board.
+    - New in 0.3.9n: Krauser's mutated arm no longer draws an explosion and a white
+      flash on every enemy it hits. Its hits, throws, arrows and the shake as it lands
+      are as before.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
@@ -1808,3 +1836,4 @@ LICENSES
   2.0); no actor was copied. The Merchant (RE4)'s ten lines are Capcom's, from Resident
   Evil 4; The Duke's are Capcom's, from Resident Evil Village, and The Merchant (RE4R)'s
   from the Resident Evil 4 remake. No other file of those games is in this package.
+  The six cue sounds (RogueMercenaries\sounds\cues) are Capcom's, from Resident Evil 5.

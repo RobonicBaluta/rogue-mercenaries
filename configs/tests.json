@@ -1,6 +1,6 @@
 {
-  "version": "0.3.9m",
-  "made": "2026-12-23T09:51:35+01:00",
+  "version": "0.3.9n",
+  "made": "2026-12-23T13:26:18+01:00",
   "checks": [
     {
       "id": "online-shop-and-refine-as-solo-shows-the#1",
@@ -111,21 +111,21 @@
       "id": "online-bosses#1",
       "card": "online-bosses",
       "label": "BOSSES ONLINE #1",
-      "text": "Host a Short run with TEST BUILD ON (ONLINE CO-OP), a partner joins: arena 4 is the Uroboros, on its own stage on both PCs",
+      "text": "Host a Short run with TEST BUILD ON (ONLINE CO-OP), a partner joins: arena 4's vote offers two of the Uroboros, U-8 and Popokarimu, and the one you pick fights on its own stage on both PCs",
       "moment": "boss",
       "proof": "boss_stage_both",
-      "since": "0.3.9j"
+      "since": "0.3.9n"
     },
     {
       "id": "online-bosses#2",
       "card": "online-bosses",
       "label": "BOSSES ONLINE #2",
-      "text": "Arena 4: both screens show \"Boss: Uroboros\" and its boss bar, and on the guest's screen it moves and attacks (not frozen, not invisible)",
+      "text": "Arena 4: both screens show \"Boss: <its name>\" and its boss bar, and on the guest's screen it moves and attacks (not frozen, not invisible)",
       "moment": "boss",
       "proof": "boss_moves_guest",
       "eyes": true,
       "step": "{boss} moves and attacks on both screens",
-      "since": "0.3.9j"
+      "since": "0.3.9n"
     },
     {
       "id": "online-bosses#3",
@@ -149,19 +149,19 @@
       "id": "online-bosses#5",
       "card": "online-bosses",
       "label": "BOSSES ONLINE #5",
-      "text": "After a Short run won, a new Short run's arena 4 can also be U-8 or Popokarimu: that boss fights on both screens too",
+      "text": "U-8 and Popokarimu at arena 4 (either can be offered from the first Short run): that boss fights on both screens too",
       "moment": "boss",
       "proof": "alt_boss_moves_guest",
-      "since": "0.3.9i"
+      "since": "0.3.9n"
     },
     {
       "id": "online-bosses#6",
       "card": "online-bosses",
       "label": "BOSSES ONLINE #6",
-      "text": "A Long run: arena 8 is Uroboros Mkono, fighting on both screens",
+      "text": "A Long run: arena 8's vote offers two of Uroboros Mkono, Uroboros Aheri and Jill, and the one you pick fights on both screens",
       "moment": "boss",
       "proof": "arena8_boss_moves_guest",
-      "since": "0.3.9i"
+      "since": "0.3.9n"
     },
     {
       "id": "online-browse-hosts#1",
@@ -197,8 +197,8 @@
       "id": "online-more-enemies#4",
       "card": "online-more-enemies",
       "label": "MORE ENEMY TYPES ONLINE #4",
-      "text": "TEST BUILD < ON >: arena 4 is the Uroboros again, as in 0.3.7d",
-      "since": "0.3.9i"
+      "text": "TEST BUILD < ON >: arena 4 is a boss arena again (the Uroboros, U-8 or Popokarimu)",
+      "since": "0.3.9n"
     },
     {
       "id": "online-work#1",
@@ -479,41 +479,6 @@
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #12",
       "text": "Quit an online arena with a card open: nothing paid and no bigger arena after",
-      "since": "0.3.9i"
-    },
-    {
-      "id": "fewer-enemies-online#1",
-      "card": "fewer-enemies-online",
-      "label": "FEWER ENEMIES ONLINE #1",
-      "text": "Online, arena 1: 40 enemies (was 50), never more than 9 standing at once. The host's adapter.log reads 'online combat: started epoch=... enemies=40 at once 9'.",
-      "since": "0.3.9i"
-    },
-    {
-      "id": "fewer-enemies-online#2",
-      "card": "fewer-enemies-online",
-      "label": "FEWER ENEMIES ONLINE #2",
-      "text": "Online, later arenas: an Assault 60 (was 75), a Push 56 (70), up to 15 at once on most maps (18); a Siege 76 (95) and a Gauntlet 68 (85), up to 18 at once (22). Each arena should feel about a fifth smaller and end sooner, still busy.",
-      "since": "0.3.9i"
-    },
-    {
-      "id": "fewer-enemies-online#3",
-      "card": "fewer-enemies-online",
-      "label": "FEWER ENEMIES ONLINE #3",
-      "text": "Split screen, arena 1: also 40 enemies and up to 9 at once (rm_events.jsonl arena_started: \"budget\":40 and \"max_alive\":9).",
-      "since": "0.3.9i"
-    },
-    {
-      "id": "fewer-enemies-online#4",
-      "card": "fewer-enemies-online",
-      "label": "FEWER ENEMIES ONLINE #4",
-      "text": "Unchanged: a boss's health and its adds, champions, break-ins. Online Chela's Dream: still 5 Reapers at once (half the dream: 3, was 4).",
-      "since": "0.3.9i"
-    },
-    {
-      "id": "fewer-enemies-online#5",
-      "card": "fewer-enemies-online",
-      "label": "FEWER ENEMIES ONLINE #5",
-      "text": "A host at an Ascension level with Crowded still starts the online run: arena 1 has 50 (40 x 1.25), no 'Advertised enemy budget differs'.",
       "since": "0.3.9i"
     },
     {
@@ -832,6 +797,48 @@
       "since": "0.3.9l"
     },
     {
+      "id": "new-enemies-online#1",
+      "card": "new-enemies-online",
+      "label": "NEW ENEMIES ONLINE #1",
+      "text": "Both PCs on this build. In an online run from arena 2, an arena whose ARENA INTEL names a variant shows it the same on both screens: a Brute bigger and slower, a Runner small and fast, a Leech healed by its hits, a Shield with its shield, and a Bomber that blows up as it dies and hurts whoever is near, on either PC. Host log: 'online new enemies: host: uEm10 XXXXXXXX is Brute ...'. Guest log: 'onl",
+      "since": "0.3.9n"
+    },
+    {
+      "id": "new-enemies-online#2",
+      "card": "new-enemies-online",
+      "label": "NEW ENEMIES ONLINE #2",
+      "text": "Plagas online: Majini heads burst into a plaga on both screens, the same form on each (Cephalo first; Duvalia, Kipepeo or Bui Kichwa deeper in). Host log: 'online new enemies: host: the next arena (<map>) brings uEm0d ...'. Guest log: 'online new enemies: the next arena (stage N) loads uEm0d ... on this PC'.",
+      "since": "0.3.9n"
+    },
+    {
+      "id": "new-enemies-online#3",
+      "card": "new-enemies-online",
+      "label": "NEW ENEMIES ONLINE #3",
+      "text": "Big ones breaking in online: midway through an arena both PCs show 'X BREAKS IN' (an Executioner, a Giant, a Chainsaw Majini...), and it counts as one of the arena's kills. Hunted's hunter is now one of them. Host log: 'online new enemies: host: the big one uEmNN (...) breaks in'. Guest log: '... the host's enemy N is <name> here ..., breaking in'.",
+      "since": "0.3.9n"
+    },
+    {
+      "id": "new-enemies-online#4",
+      "card": "new-enemies-online",
+      "label": "NEW ENEMIES ONLINE #4",
+      "text": "Enemies from other maps come online on both PCs (the Executioner outside the Spencer Mansion, for example). The host's log has no 'is not in memory on the partner's PC' line; if one shows up, send both logs.",
+      "since": "0.3.9n"
+    },
+    {
+      "id": "new-enemies-online#5",
+      "card": "new-enemies-online",
+      "label": "NEW ENEMIES ONLINE #5",
+      "text": "An enemy from the host's mods folder (the Shrieker, Nemesis...): a PC with the mod shows its look, the other PC shows the base enemy with a toast saying so, and both show MOD BY. The Shrieker's call brings two of the arena's enemies at once on both PCs; ENEMIES LEFT does not jump up.",
+      "since": "0.3.9n"
+    },
+    {
+      "id": "new-enemies-online#6",
+      "card": "new-enemies-online",
+      "label": "NEW ENEMIES ONLINE #6",
+      "text": "The same map twice in a row: when the next arena brings enemies that map lacks, both PCs load it again (a short load) and the arena plays normally. Both logs: 'online new enemies: host|guest: <map> again, loaded again for the next arena's new enemies'.",
+      "since": "0.3.9n"
+    },
+    {
       "id": "online-moves-and-effects#1",
       "card": "online-moves-and-effects",
       "label": "ONLINE MOVES AND EFFECTS #1",
@@ -843,7 +850,7 @@
       "card": "online-moves-and-effects",
       "label": "ONLINE MOVES AND EFFECTS #2",
       "text": "Krauser: his arm's sweep shows on the partner's screen",
-      "since": "0.3.9k"
+      "since": "0.3.9n"
     },
     {
       "id": "online-moves-and-effects#3",
@@ -865,6 +872,48 @@
       "label": "ONLINE MOVES AND EFFECTS #5",
       "text": "On an online boss: no skill freezes, holds or throws it",
       "since": "0.3.9k"
+    },
+    {
+      "id": "nightmare-online#1",
+      "card": "nightmare-online",
+      "label": "NIGHTMARE ONLINE #1",
+      "text": "Online with BOSSES on: a boss arena's vote offers two bosses, one NIGHTMARE with the skull on the same node of both PCs' maps; pick it and its extra enemies load with the travel on both (log: nightmare: online travel to stage ... as a Nightmare)",
+      "since": "0.3.9n"
+    },
+    {
+      "id": "nightmare-online#2",
+      "card": "nightmare-online",
+      "label": "NIGHTMARE ONLINE #2",
+      "text": "Nightmare Jill online (TEST BUILD START AT: ARENA 8 NIGHTMARE JILL is quickest): her violet clone joins on both PCs with its own bar; the first to fall leaves in a burst, the other is enraged and faster; the arena ends only when both fell",
+      "since": "0.3.9n"
+    },
+    {
+      "id": "nightmare-online#3",
+      "card": "nightmare-online",
+      "label": "NIGHTMARE ONLINE #3",
+      "text": "Nightmare Popokarimu, U-8 and Aheri online: the second Popokarimu (two bars), U-8's Lickers (3 at a time) and Aheri's armed Majini (4 at a time) on both PCs; each crew death drops ammo for the player nearest it",
+      "since": "0.3.9n"
+    },
+    {
+      "id": "nightmare-online#4",
+      "card": "nightmare-online",
+      "label": "NIGHTMARE ONLINE #4",
+      "text": "A Nightmare with a mutator online: escort Majini at two thirds and one third of its health, the hunter Executioner breaking in, Swift/Last stand as fast on the guest, Burning sets the guest on fire, Vampiric heals it from hits on the guest",
+      "since": "0.3.9n"
+    },
+    {
+      "id": "nightmare-online#5",
+      "card": "nightmare-online",
+      "label": "NIGHTMARE ONLINE #5",
+      "text": "Beat a Nightmare online: Epic or better, Naira x1.5, a key and NIGHTMARE BEATEN PICK A RUN PERK for each player; at the run's end NIGHTMARE OPEN for the next length and its achievement on each PC",
+      "since": "0.3.9n"
+    },
+    {
+      "id": "nightmare-online#6",
+      "card": "nightmare-online",
+      "label": "NIGHTMARE ONLINE #6",
+      "text": "TEST BUILD START AT on ONLINE CO-OP steps through each boss and then its NIGHTMARE; the lobby chip ends NIGHTMARE; the run opens at that Nightmare on both PCs, never stuck preparing",
+      "since": "0.3.9n"
     },
     {
       "id": "stops-online#1",
