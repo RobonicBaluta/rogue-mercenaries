@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-23T17:15:14+01:00",
+ "updated": "2026-12-23T18:05:49+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -25644,9 +25644,9 @@
    "area": "online",
    "priority": "next",
    "rank": 122,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-23T16:46:58+01:00",
-   "updated": "2026-12-23T16:55:15+01:00",
+   "updated": "2026-12-23T18:05:27+01:00",
    "history": [
     {
      "at": "2026-12-23T16:46:58+01:00",
@@ -25671,10 +25671,53 @@
      "by": "claude",
      "stage": "building",
      "text": "Found it: with the mouse the footer says Click / Hold to sell, but a click is a tap and a tap never sells. Making the mouse's click sell (pad and Enter keep the hold); building and testing"
+    },
+    {
+     "at": "2026-12-23T17:38:05+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built: a mouse click on SELL sells (pad and Enter keep the hold). The second read caught a double-click sale in ORGANIZE (SELL slides under a still pointer when a stored item is picked): a click now sells only when the mouse was moved onto SELL. Final build and tests running"
+    },
+    {
+     "at": "2026-12-23T18:05:27+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "A mouse click on SELL sells again. Since SELL became a hold (2026-12-09), the mouse's footer read 'Click Hold to sell', but a click is a tap and a tap never sold. Now a click on SELL sells at once when you moved the pointer onto it; the pad's A and Enter/Space keep the short hold, and ABANDON RUN still needs the hold with the mouse. With the mouse the footer reads 'Click Sell' and the help 'Click to sell ...'. The second read caught a double-click sale (picking a stored item slides SELL under a still pointer): fixed, a click sells only after the mouse moved onto SELL. Solo and online, no wire ",
+     "commit": "15a1a8a7"
     }
    ],
-   "progress": "Found it: with the mouse the footer says Click / Hold to sell, but a click is a tap and a tap never sells. Making the mouse's click sell (pad and Enter keep the hold); building and testing",
-   "waiting": ""
+   "progress": "A mouse click on SELL sells again. Since SELL became a hold (2026-12-09), the mouse's footer read 'Click Hold to sell', but a click is a tap and a tap never sold. Now a click on SELL sells at once when you moved the pointer onto it; the pad's A and Enter/Space keep the short hold, and ABANDON RUN still needs the hold with the mouse. With the mouse the footer reads 'Click Sell' and the help 'Click to sell ...'. The second read caught a double-click sale (picking a stored item slides SELL under a still pointer): fixed, a click sells only after the mouse moved onto SELL. Solo and online, no wire ",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "A run's shop, ORGANIZE, with the mouse: click an item in your grid, move the pointer to SELL and click once: it sells at once (Naira goes up, 'Sold for' in the strip). On SELL the footer reads 'Click Sell' and the help 'Click to sell...'. Log: 'match ui: a click on sell: chosen without the hold (the mouse)'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The same SELL with the pad's A or Enter/Space: still the short hold (a tap does nothing, the bar fills, then it sells); the footer says 'Hold to sell'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "No double-click sale: in ORGANIZE click a stored item in the storage list, then click again at once without moving the mouse (SELL is now under the pointer): nothing sells; nudge the mouse on SELL and click: it sells",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (either PC): ORGANIZE, pick a stored or carried item, click SELL: it sells at once, the Naira changes on both screens (the host's log 'online shop: seat=N sold ...')",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The RUN card's ABANDON RUN with the mouse: a click does not end the run; holding the click fills the bar and ends it, as before",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "15a1a8a7"
+   ]
   }
  ],
  "workshops": [
