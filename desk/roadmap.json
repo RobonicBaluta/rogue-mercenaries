@@ -23523,9 +23523,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 117,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-23T10:59:08+01:00",
-   "updated": "2026-12-23T11:21:09+01:00",
+   "updated": "2026-12-23T12:17:48+01:00",
    "history": [
     {
      "at": "2026-12-23T10:59:08+01:00",
@@ -23544,14 +23544,74 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Which game sound each of the four cues gets (skill ready, last enemy, hourglass, curse: 4 game clips each to play, my pick marked, plus 23 more to try), whether the SOUND tab's EFFECTS and AMBIENCE samples become the game's too, three quick picks; I can't hear the clips, so the picks are by shape and an offline tagger"
+    },
+    {
+     "at": "2026-12-23T11:48:34+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-23T11:49:26+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "The four cues and the SOUND tab's two samples become RE5's own sounds, cut from the game's banks: rising notes, a drum hit, a glass chink, an Uroboros roar"
+    },
+    {
+     "at": "2026-12-23T11:51:10+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "A decoder of the mod's own for RE5's sound banks (SPAC/FWSE), checked sample for sample against vgmstream; then make_cues.py cuts the six sounds from the game"
+    },
+    {
+     "at": "2026-12-23T11:57:30+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "make_cues.py now cuts the six sounds from the game's banks (each pinned by its SHA-1); tests/check_cues.py passes 51 checks, including the picked waves against vgmstream, with a negative control; a fresh reviewer is reading it before the landing"
+    },
+    {
+     "at": "2026-12-23T12:17:48+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The four cues and the SOUND tab's two samples are now RE5's own sounds, cut from the game's banks by make_cues.py (rising notes, a drum hit, a glass chink, an Uroboros roar; an M92F shot and the Public Assembly's background for EFFECTS and AMBIENCE). The six files are in RogueMercenaries\\sounds\\cues on this PC, desktop-rjc1qut and the Deck (backups beside the others; no new DLL). The second read caught the decoder holding its history to 20 bits where vgmstream lets it run free (no picked sound reached it), a fade-in check that could not fail, untested refusals and a fixed list of Steam folders",
+     "commit": "177a8730"
     }
    ],
-   "progress": "Which game sound each of the four cues gets (skill ready, last enemy, hourglass, curse: 4 game clips each to play, my pick marked, plus 23 more to try), whether the SOUND tab's EFFECTS and AMBIENCE samples become the game's too, three quick picks; I can't hear the clips, so the picks are by shape and an offline tagger",
+   "progress": "The four cues and the SOUND tab's two samples are now RE5's own sounds, cut from the game's banks by make_cues.py (rising notes, a drum hit, a glass chink, an Uroboros roar; an M92F shot and the Public Assembly's background for EFFECTS and AMBIENCE). The six files are in RogueMercenaries\\sounds\\cues on this PC, desktop-rjc1qut and the Deck (backups beside the others; no new DLL). The second read caught the decoder holding its history to 20 bits where vgmstream lets it run free (no picked sound reached it), a fade-in check that could not fail, untested refusals and a fixed list of Steam folders",
    "workshop": {
     "url": "https://claude.ai/artifact/GdHiSCAKiUZYw745DEqUdo",
     "title": "Cue sounds from the game"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "SKILL READY: rising notes (the core bank's sound 38, 0.79 s), my pick",
+    "LAST ENEMY: a drum hit (the Bridge Deck's effects bank ef0020, sound 5, 1.17 s), my pick",
+    "HOURGLASS: a glass chink (the core bank's sound 13, 0.30 s), not the statue I picked",
+    "CURSE: an Uroboros roar (Uroboros' bank se_em40, sound 27, 1.28 s), not the stinger I picked",
+    "SOUND tab samples: the game's: EFFECTS an M92F shot (se_wp02, sound 1), AMBIENCE 1.6 s of the Public Assembly's background loop",
+    "No switch back to the made-up cues (leave); each cue on or off: later, its own card; cues on the Desk's Voices view: later, its own card",
+    "As the page decided: same four moments; shipped in sounds\\\\cues (cut at packaging from this PC's game, still swappable); the cue channel, CUES and MASTER as today; levelled as on the page; online unchanged; the cutter has its own decoder"
+   ],
+   "checks": [
+    {
+     "text": "MOD SETTINGS > SOUND: step CUES: rising notes instead of the old blip; step EFFECTS: an M92F shot; step AMBIENCE: a moment of the Public Assembly's background",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In a run: a skill ready after its recharge plays the rising notes, the arena's last enemy a drum hit, an hourglass's sign a glass chink, a curse's card an Uroboros roar; all about as loud as each other, none clipping",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "CUES at OFF (or MASTER at OFF): none of the four plays; adapter.log still says cues: skill_ready etc. and never 'did not load' or 'no sound for'",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "177a8730"
+   ]
   },
   {
    "id": "take-out-krauser-s-effects",
@@ -23625,6 +23685,46 @@
    "commits": [
     "f2b37353"
    ]
+  },
+  {
+   "id": "each-cue-on-or-off",
+   "title": "Each cue on or off",
+   "ask": "MOD SETTINGS' SOUND tab: turn each of the four cues (skill ready, last enemy, hourglass, curse) on or off by itself, not only CUES' one volume for all four. From the Cue sounds workshop (cue-sound, https://claude.ai/artifact/GdHiSCAKiUZYw745DEqUdo): you picked 'later, its own card'.",
+   "source": "The Cue sounds workshop (cue-sound), 2026-12-23",
+   "area": "menus",
+   "priority": "later",
+   "rank": 45,
+   "stage": "asked",
+   "created": "2026-12-23T11:58:09+01:00",
+   "updated": "2026-12-23T11:58:09+01:00",
+   "history": [
+    {
+     "at": "2026-12-23T11:58:09+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    }
+   ]
+  },
+  {
+   "id": "cues-on-the-desk-s-voices-view",
+   "title": "Cues on the Desk's Voices view",
+   "ask": "Rogue Desk's Voices view shows the four cues and the SOUND tab's two samples: hear each, and swap one for a sound file of your own, as with the voices' lines. From the Cue sounds workshop (cue-sound, https://claude.ai/artifact/GdHiSCAKiUZYw745DEqUdo): you picked 'later, its own card'.",
+   "source": "The Cue sounds workshop (cue-sound), 2026-12-23",
+   "area": "tools",
+   "priority": "later",
+   "rank": 46,
+   "stage": "asked",
+   "created": "2026-12-23T11:58:09+01:00",
+   "updated": "2026-12-23T11:58:09+01:00",
+   "history": [
+    {
+     "at": "2026-12-23T11:58:09+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    }
+   ]
   }
  ],
  "workshops": [
@@ -23632,7 +23732,7 @@
    "url": "https://claude.ai/artifact/GdHiSCAKiUZYw745DEqUdo",
    "title": "Cue sounds from the game",
    "date": "2026-12-23",
-   "state": "open",
+   "state": "answered",
    "about": "Which game sound each of the four cues gets (skill ready, last enemy, hourglass, curse: 4 game clips each to play, my pick marked, plus 23 more to try), whether the SOUND tab's EFFECTS and AMBIENCE samples become the game's too, three quick picks; I can't hear the clips, so the picks are by shape and an offline tagger"
   },
   {
