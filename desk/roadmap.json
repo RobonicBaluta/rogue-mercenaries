@@ -25718,6 +25718,44 @@
    "commits": [
     "15a1a8a7"
    ]
+  },
+  {
+   "id": "nightmare-version-of-el-gigante",
+   "title": "Nightmare version of El Gigante",
+   "ask": "Nightmare version of El Gigante",
+   "source": "You, 2026-12-23",
+   "area": "online",
+   "priority": "next",
+   "rank": 124,
+   "stage": "workshop",
+   "created": "2026-12-23T18:03:27+01:00",
+   "updated": "2026-12-23T18:13:48+01:00",
+   "history": [
+    {
+     "at": "2026-12-23T18:03:27+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-23T18:03:27+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-23T18:13:48+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "7 questions + 4 quick picks: what makes him a Nightmare (two of them, my pick; a third climb; Majini with him; a mutator), when the second comes, how tough, what the other does during a climb, his tint, when his Nightmare is drawn (after you beat him plain), online (with Project Bingo online)"
+    }
+   ],
+   "progress": "7 questions + 4 quick picks: what makes him a Nightmare (two of them, my pick; a third climb; Majini with him; a mutator), when the second comes, how tough, what the other does during a climb, his tint, when his Nightmare is drawn (after you beat him plain), online (with Project Bingo online)",
+   "workshop": {
+    "url": "https://claude.ai/artifact/3paz9Qk4NZfdNrP4QDM2aM",
+    "title": "Nightmare El Gigante"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
