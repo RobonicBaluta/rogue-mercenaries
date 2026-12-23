@@ -1126,6 +1126,10 @@ public:
     Status UseSpecial(double now, double cooldown_scale = 1.0, int slot = 0, double busy_seconds = 0.0);
     /// The move UseSpecial started on `slot` (`form`: a transformation's move) is over now: its recharge starts.
     void SpecialMoveOver(double now, int slot, bool form);
+    /// The use UseSpecial made on `slot` this arena gave nothing (Josh's Call for Backup with nobody able to come: the Two
+    /// Joshes workshop, 2026-12-23, "keep his charge"): it is ready again, its arena limit and clock as if unused. NotEligible
+    /// when that special was not used this arena, or holds counted charges (those are not given back).
+    Status GiveBackSpecial(double now, int slot = 0);
 
     // ---- The character skills (configs/skills.json; the Character Skills workshop, 2026-12-10) ----
     /// The button of the active seat's skill (-1: none) and its shop level (0..2).

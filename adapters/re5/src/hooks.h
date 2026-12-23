@@ -308,8 +308,9 @@ void SetToughUnit(std::uintptr_t unit, float scale);
 /// death asks for the story's "partner died").
 void SetRunMatchHooks(bool on);
 /// The computer partner of this arena (0: none): an execution of that player does not start the
-/// death camera that ends the match (2026-11-09: a chainsaw killed Josh's Sheva, game over).
-void SetPartnerUnit(std::uintptr_t unit);
+/// death camera that ends the match (2026-11-09: a chainsaw killed Josh's Sheva, game over). `which` 1: the second backup
+/// partner (Two Joshes, 2026-12-23: Jill, called while Sheva is out), the same rules.
+void SetPartnerUnit(std::uintptr_t unit, int which = 0);
 /// Online (desk josh-online, Josh's Call for Backup on both PCs): that partner's hits leave her above the game's dying line
 /// (re5::off::kPlayerDownAtHp), so she never falls on either machine. Off with no partner.
 void SetPartnerStaysUp(bool on);

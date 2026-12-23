@@ -213,6 +213,36 @@ TEST_CASE("the heartbeat carries both seats' charm stacks and the guest's applie
     CHECK(copy.snapshot.hud->specials->ally == 3);
     stray[aw::kSpecialsAt + 3] = 4;
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    // Two Joshes (2026-12-23): the second backup partner's slot in byte 3's high half, beside the first's; the same slot twice,
+    // or a player's, does not cross.
+    hud.specials->ally = 2;
+    hud.specials->ally2 = 3;
+    m.snapshot.hud = hud;
+    REQUIRE(aw::Encode(m, packet));
+    CHECK(packet.size() == 652);
+    CHECK(packet[aw::kSpecialsAt + 3] == 0x32);
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud->specials);
+    CHECK(copy.snapshot.hud->specials->ally == 2);
+    CHECK(copy.snapshot.hud->specials->ally2 == 3);
+    CHECK(*copy.snapshot.hud->specials == *hud.specials);
+    stray = packet;
+    stray[aw::kSpecialsAt + 3] = 0x23;  // Sheva in 3 (the Port's own Josh in 2), the second in 2
+    REQUIRE(aw::Decode(stray.data(), stray.size(), copy));
+    CHECK(copy.snapshot.hud->specials->ally == 3);
+    CHECK(copy.snapshot.hud->specials->ally2 == 2);
+    stray[aw::kSpecialsAt + 3] = 0x30;  // the second alone (Sheva gone first): it stands
+    REQUIRE(aw::Decode(stray.data(), stray.size(), copy));
+    CHECK(copy.snapshot.hud->specials->ally == 0);
+    CHECK(copy.snapshot.hud->specials->ally2 == 3);
+    stray[aw::kSpecialsAt + 3] = 0x33;
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    stray[aw::kSpecialsAt + 3] = 0x12;
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    hud.specials->ally2 = 2;  // the same slot as the first: the host never sends it
+    m.snapshot.hud = hud;
+    CHECK_FALSE(aw::Encode(m, packet));
+    hud.specials->ally2 = 0;
     hud.specials->ally = 1;
     m.snapshot.hud = hud;
     CHECK_FALSE(aw::Encode(m, packet));

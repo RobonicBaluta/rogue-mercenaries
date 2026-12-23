@@ -5947,6 +5947,26 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
     return Status::Success();
 }
 
+Status RunController::GiveBackSpecial(double now, int slot) {
+    constexpr std::string_view op = "give_back_special";
+    if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
+    if (slot < 0 || slot >= kSpecialSlots) return Fail(op, ErrorCode::InvalidArgument, "no special slot " + std::to_string(slot));
+    const SkinSpecial& sp = run_.character.build.Special(slot);
+    if (!sp.Any()) return Fail(op, ErrorCode::NotEligible, "this build has no special");
+    if (sp.charge.Counted()) return Fail(op, ErrorCode::NotEligible, sp.name + " holds counted charges");
+    SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
+    if (use.uses <= 0 || use.used_arena != run_.arena_index) return Fail(op, ErrorCode::NotEligible, sp.name + " was not used this arena");
+    use.used_arena = 0;  // as if never used: its arena limit lets it again now (and in every later arena)
+    use.ready_at = now;
+    use.active_until = std::min(use.active_until, now);
+    use.cooldown = 0.0;
+    --use.uses;
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "build").Add("trigger", "special_given_back").Add("kind", sp.kind).Add("slot", slot).Add("now", now);
+    Emit(std::move(e));
+    return Status::Success();
+}
+
 void RunController::SpecialMoveOver(double now, int slot, bool form) {
     if (!run_.active || slot < 0) return;
     RunState::SpecialUse* use = nullptr;

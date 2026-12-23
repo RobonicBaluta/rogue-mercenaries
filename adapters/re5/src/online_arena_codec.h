@@ -68,16 +68,23 @@ struct ArenaClearScore {
 // and the last of the guest's special uses the host has applied (online_specials::Message's actions).
 // `ally` (desk josh-online, 2026-12-20): the player slot of Josh's backup partner on the host's field (Sheva, the game's
 // computer partner, which the guest's game adds in the same slot as its network copy), 0 with none; the block's byte 3.
+// `ally2` (the Two Joshes workshop, 2026-12-23: "a second partner, right now", Jill): the second backup partner's slot, called
+// while Sheva is out; byte 3's high half (the low half is `ally`), so the packet stays as it was. Never the same slot as `ally`.
 struct ArenaSpecials {
     static constexpr std::uint8_t kFirstAllySlot = 2, kLastAllySlot = 3;  // slots 0 and 1 are the two players'
     std::array<std::uint8_t, 2> stacks{};
     std::uint32_t guestAck = 0;
     std::uint8_t ally = 0;
+    std::uint8_t ally2 = 0;
     bool operator==(const ArenaSpecials&) const = default;
 };
 inline bool ValidAllySlot(std::uint8_t slot) {
     return slot == 0 || (slot >= ArenaSpecials::kFirstAllySlot && slot <= ArenaSpecials::kLastAllySlot);
 }
+inline bool ValidAllies(std::uint8_t ally, std::uint8_t ally2) {
+    return ValidAllySlot(ally) && ValidAllySlot(ally2) && (ally == 0 || ally != ally2);
+}
+inline std::uint8_t AlliesByte(std::uint8_t ally, std::uint8_t ally2) { return static_cast<std::uint8_t>((ally & 0x0F) | (ally2 << 4)); }
 // A champion fight (2026-11-29, the user's pick for online runs until bosses are seen there): the champion (its index in
 // economy.json's champions), its phase of its phases, and its health on the host.
 // The online boss probe's boss (M11b B8, 2026-12-06) is no class of that list: this kind, named from the guest's probe.
@@ -646,7 +653,7 @@ inline bool Valid(const Message& m) {
         if (!ValidPerks(h.perks)) return false;
         if (h.traits && !ValidTraits(*h.traits)) return false;
         if (h.units && !ValidUnits(*h.units)) return false;
-        if (h.specials && !ValidAllySlot(h.specials->ally)) return false;
+        if (h.specials && !ValidAllies(h.specials->ally, h.specials->ally2)) return false;
         if (h.look && !wesker::Valid(*h.look)) return false;
         if (!skillcue::Valid(h.cue)) return false;
         if (h.nightmare && !ValidNightmare(*h.nightmare)) return false;
@@ -749,7 +756,7 @@ inline bool Encode(const Message& m, Packet& out) {
             p[0] = 1;
             p[1] = h.specials->stacks[0];
             p[2] = h.specials->stacks[1];
-            p[3] = h.specials->ally;
+            p[3] = AlliesByte(h.specials->ally, h.specials->ally2);
             Write32(p + 4, h.specials->guestAck);
         }
         if (h.champion) {
@@ -1035,8 +1042,10 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             h.seats[i].offense = {Read32(p), Read32(p + 4), Read16(p + 8), Read16(p + 10), Read16(p + 12)};
         }
         if (bytes[93]) h.rating = static_cast<rm::Rating>(bytes[93] - 1);
-        if (const auto* sp = bytes + kSpecialsAt; sp[0] == 1 && ValidAllySlot(sp[3])) {
-            h.specials = ArenaSpecials{{sp[1], sp[2]}, Read32(sp + 4), sp[3]};
+        if (const auto* sp = bytes + kSpecialsAt;
+            sp[0] == 1 && ValidAllies(static_cast<std::uint8_t>(sp[3] & 0x0F), static_cast<std::uint8_t>(sp[3] >> 4))) {
+            h.specials = ArenaSpecials{{sp[1], sp[2]}, Read32(sp + 4), static_cast<std::uint8_t>(sp[3] & 0x0F),
+                                       static_cast<std::uint8_t>(sp[3] >> 4)};
         } else if (sp[0] || sp[1] || sp[2] || sp[3] || Read32(sp + 4)) {
             return false;
         }

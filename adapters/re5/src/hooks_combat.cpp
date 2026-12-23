@@ -206,6 +206,11 @@ void __fastcall Em0bDieCatchBombDetour(std::uintptr_t self, void* edx) {
 using DeathEventFn = void(__fastcall*)(std::uintptr_t self, void* edx, int player);
 DeathEventFn g_origDeathEvent = nullptr;
 std::atomic<std::uintptr_t> g_partnerUnit{0};
+std::atomic<std::uintptr_t> g_partnerUnit2{0};  // SetPartnerUnit(unit, 1): the second backup partner (Two Joshes, 2026-12-23: Jill)
+// Either backup partner the mod added (SetPartnerUnit).
+bool BackupPartnerUnit(std::uintptr_t self) {
+    return self != 0 && (self == g_partnerUnit.load(std::memory_order_relaxed) || self == g_partnerUnit2.load(std::memory_order_relaxed));
+}
 std::atomic<bool> g_partnerStaysUp{false};  // SetPartnerStaysUp: online, PlayerSubHpDetour keeps her above the dying line
 std::atomic<int> g_partnerDeathLogged{0};
 std::atomic<bool> g_coopDeathHold{false};  // SetCoopDeathHold
@@ -442,7 +447,7 @@ bool HumanStands(std::uintptr_t self) {
 // player at this machine stands. Online the run-match checks are off (no solo run there), and on the guest's PC her copy is
 // the network's (control 2), which they never take for a computer partner: this is hers on both PCs.
 bool OnlineBackupFell(std::uintptr_t self) {
-    if (!self || !g_partnerStaysUp.load(std::memory_order_relaxed) || self != g_partnerUnit.load(std::memory_order_relaxed)) return false;
+    if (!self || !g_partnerStaysUp.load(std::memory_order_relaxed) || !BackupPartnerUnit(self)) return false;
     const auto hp = engine::ReadHp(self);
     if (!hp || !MarkedDead(self, hp->hp)) return false;
     for (const auto& p : engine::ReadPlayers().players) {
@@ -452,7 +457,7 @@ bool OnlineBackupFell(std::uintptr_t self) {
 }
 bool OnlineBackupFell() {
     if (!g_partnerStaysUp.load(std::memory_order_relaxed)) return false;
-    return OnlineBackupFell(g_partnerUnit.load(std::memory_order_relaxed));
+    return OnlineBackupFell(g_partnerUnit.load(std::memory_order_relaxed)) || OnlineBackupFell(g_partnerUnit2.load(std::memory_order_relaxed));
 }
 
 bool ComputerPartnerFall(std::uintptr_t self) {
@@ -990,7 +995,10 @@ void __fastcall DeathEventDetour(std::uintptr_t self, void* edx, int player) {
             return;
         }
     }
-    if (const std::uintptr_t partner = g_partnerUnit.load(std::memory_order_relaxed)) {
+    // Either backup partner (Two Joshes, 2026-12-23: Sheva and Jill).
+    for (const std::atomic<std::uintptr_t>* held : {&g_partnerUnit, &g_partnerUnit2}) {
+        const std::uintptr_t partner = held->load(std::memory_order_relaxed);
+        if (!partner) continue;
         const int number = ReadOr<std::uint8_t>(partner + re5::off::kPlayerNumber, 0xFF);
         const auto local = engine::LocalPlayer();
         const auto localHp = local ? engine::ReadHp(local) : std::nullopt;
@@ -1242,7 +1250,7 @@ void __fastcall PlayerSubHpDetour(std::uintptr_t self, void*, std::int16_t amoun
     // Josh's backup partner online (desk josh-online): no hit downs her, on either PC (her fall, its death camera and death
     // event are no PC's to settle between two machines): a hit leaves her above the game's dying line. An execution that
     // kills outside this hook leaves her lying there, the match going on (OnlineBackupFell).
-    if (amount > 0 && self != 0 && g_partnerStaysUp.load(std::memory_order_relaxed) && self == g_partnerUnit.load(std::memory_order_relaxed)) {
+    if (amount > 0 && self != 0 && g_partnerStaysUp.load(std::memory_order_relaxed) && BackupPartnerUnit(self)) {
         const auto hp = engine::ReadHp(self);
         const int take = hp ? std::clamp(hp->hp - (re5::off::kPlayerDownAtHp + 1), 0, static_cast<int>(amount)) : 0;
         static std::atomic<int> logged{0};
@@ -1932,8 +1940,8 @@ void KeepFlameStreamLook(int seat, bool firing) {
     RefreshStreamLookLocked(s, false);
 }
 
-void SetPartnerUnit(std::uintptr_t unit) {
-    g_partnerUnit = unit;
+void SetPartnerUnit(std::uintptr_t unit, int which) {
+    (which == 1 ? g_partnerUnit2 : g_partnerUnit) = unit;
     g_partnerDeathLogged = 0;
 }
 

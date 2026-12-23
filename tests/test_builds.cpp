@@ -525,6 +525,7 @@ TEST_CASE("a special keeps its cooldown, its arena limit and a dash's invulnerab
     test::Harness josh(test::Load(BuildSources(backup)));
     REQUIRE(josh.rc.StartRun("alpha", 5, "alpha_build").ok());
     REQUIRE(josh.rc.BeginArena(0.0).ok());
+    CHECK(josh.rc.GiveBackSpecial(0.5).code == ErrorCode::NotEligible);  // nothing used yet
     REQUIRE(josh.rc.UseSpecial(1.0).ok());
     CHECK(josh.rc.UseSpecial(2.0).code == ErrorCode::NotEligible);
     CHECK(josh.rc.Special(2.0).arenas_left == 2);
@@ -542,6 +543,15 @@ TEST_CASE("a special keeps its cooldown, its arena limit and a dash's invulnerab
     }
     CHECK(josh.rc.Special(t + 1.0).ready);  // arena 3: two arenas after its use
     CHECK(josh.rc.UseSpecial(t + 1.0).ok());
+    // The Two Joshes workshop (2026-12-23, "keep his charge"): a call nobody can answer gives its charge back, ready again at
+    // once; once only, and a use after it counts as before.
+    CHECK(josh.rc.GiveBackSpecial(t + 2.0).ok());
+    CHECK(josh.rc.Special(t + 2.0).ready);
+    CHECK(josh.rc.Special(t + 2.0).arenas_left == 0);
+    CHECK(josh.rc.GiveBackSpecial(t + 2.5).code == ErrorCode::NotEligible);
+    CHECK(josh.rc.UseSpecial(t + 3.0).ok());
+    CHECK(josh.rc.Special(t + 3.0).arenas_left == 2);
+    CHECK(josh.rc.GiveBackSpecial(t + 3.0, 7).code == ErrorCode::InvalidArgument);
 }
 
 // MrPatriot's report "Claire Biker Charge Problem" (2026-12-08): "The cooldown keeps ticking even when the game is paused"; the

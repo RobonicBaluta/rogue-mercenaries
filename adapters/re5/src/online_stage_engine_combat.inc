@@ -415,7 +415,10 @@ struct OnlineStageCombat {
                     });
                 }
                 if (const auto guest = netprobe::TakeGuestSpecials(startup.epoch)) specials.guestAck = guest->applied;
-                specials.ally = OnlineAllySlotForHeartbeat(startup.epoch);  // Josh's backup partner's slot (desk josh-online)
+                // Josh's backup partners' slots (desk josh-online; Two Joshes, 2026-12-23: Jill's beside Sheva's).
+                const auto allies = OnlineAllySlotsForHeartbeat(startup.epoch);
+                specials.ally = allies[0];
+                specials.ally2 = allies[1];
                 snapshot.hud->specials = specials;
                 // o-looks (2026-12-20): each seat's named guns, for both PCs to dress them in their mods' models. A seat
                 // whose run can't be read this tick keeps its last mask (g_hostNamedMasks), so no look comes off for one tick.
@@ -1680,7 +1683,10 @@ struct OnlineStageCombat {
             hers.attacker = 0;
             hers.attackerIsPlayer = hers.attackerIsLocal = false;
             static int told = 0;
-            if (told++ < 12) RM_LOGI("online backup: host: Sheva killed %s; seat %d's (who called her)", engine::ClassName(hit.enemy).c_str(), allySeat);
+            if (told++ < 12) {
+                RM_LOGI("online backup: host: %s killed %s; seat %d's (who called her)", BackupNameOf(hit.attacker), engine::ClassName(hit.enemy).c_str(),
+                        allySeat);
+            }
             CountDeath(startup, *session, enemy, NativeKillEvent(hers, now), "native hit, the backup partner's",
                        context.actors[static_cast<std::size_t>(allySeat)].object, true);
             return;
