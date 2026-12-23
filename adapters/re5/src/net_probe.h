@@ -49,6 +49,22 @@ HandshakeStatus GetHandshakeStatus();
 std::uintptr_t LiveSessionHandle();
 void ResetHandshake();
 
+// The partner's game, as far as the link shows it (steam_word.cpp, 2026-12-23): RE5's live session, whether a compatible Rogue
+// pair is bound on it, and when its last message of any kind (RE5's or ours) came (GetTickCount; 0: none on this session).
+struct PartnerWord {
+    bool paired = false;
+    std::uintptr_t manager = 0;
+    std::uintptr_t session = 0;
+    std::uint32_t at = 0;
+};
+PartnerWord LastPartnerWord();
+// The last message's time alone, without a lock (for code RE5 may run while this module holds its own).
+std::uint32_t PartnerWordAt();
+// RE5 ended a member: the pair's session is no longer a pair's (lock-free).
+void ForgetPair();
+// "Still here" to the partner (12 bytes, "RMV1"), each second while a Rogue pair shares RE5's live session (steam_word.cpp).
+bool SendAlive();
+
 // Scoped diagnostic single-arena exchange. The role is independently checked against
 // the game's current host/local fields and both peers' fresh handshake challenges.
 // Caller sends readiness every second and rechecks the actual local enemy resource each

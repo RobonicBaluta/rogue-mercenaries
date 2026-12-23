@@ -22,6 +22,7 @@
 #include "menu_mouse.h"
 #include "overlay.h"
 #include "re5_layout.h"
+#include "steam_word.h"
 #include "rm/common.h"
 #include "xinput_route.h"
 
@@ -736,6 +737,8 @@ void TickGame(const char* source) {
     last = now;
     FollowPadCalls(now);
     ++g_status.ticks;
+    // Steam's held words on the partner and this PC's own Steam (steam_word.h): before the mod's tick, which a fault can stop.
+    steamword::Tick();
     if (g_sink) {
         g_sink->GameTick();
     }

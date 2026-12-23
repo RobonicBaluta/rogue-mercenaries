@@ -86,6 +86,7 @@ set(RM_RE5_SOURCES
     src/stage_fixes.cpp
     src/online_sessions.cpp
     src/net_probe.cpp
+    src/steam_word.cpp
     dinput8.def)
 
 if(TARGET rm_core AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/src/mod.cpp)

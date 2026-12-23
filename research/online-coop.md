@@ -394,6 +394,28 @@ The `sNetwork` and `sNetworkLibraryWindows` singleton accessors are at `0x004010
 the active `NetworkSessionManagerSteam` instance and its peer table have not yet been tied back to
 those accessors.
 
+## When RE5 removes a member on Steam's word (2026-12-23)
+
+MrPatriot's report "Seemingly Timed Disconnection Between Players" (0.3.9m, the guest on Proton): twice, 82 and 112 s into
+arena 1, the host's RE5 removed the guest by itself (online flag +0x56C 0, the guest's seat status 3) while the guest's game
+had spoken 47 ms before and the host's queue held 1285 of 8192 bytes; the host's Steam lobby lost the guest in the same half
+second, the guest's own Steam listed both for 10 s more. Static reading of build 11465250:
+
+| What | Address | Static evidence |
+|---|---:|---|
+| `NetworkSessionManagerSteam::OnLobbyChatUpdate` | `0x00414420` | thiscall (the Steam transport), `ret 4`. State 1 (Entered) -> `0x00413200` (a new slot, connected); 2 (Left) -> `0x004144E0`; 4 (Disconnected) and the rest: nothing. |
+| `NetworkSessionManagerSteam::OnP2PSessionConnectFail` | `0x00414650` | thiscall, `ret 4`. `CloseP2PChannelWithUser(remote, 0x389)`, then error 1..3 -> `0x004144E0`; 4 (timeout) sends the 6-byte `Steam` hello again. Steam's current headers say 1 and 3 are never sent. |
+| `NetworkSessionManagerSteam::SteamDropConnection` | `0x004144E0` | Manager in EAX. Finds the member by Steam id, raises event 0x11 (`leave other`), removes it; the host's slot -> `0x00410F50`. Also called by `releaseSession` (`0x004134E0`, this PC leaving the lobby: every other member). |
+| RE5's network events | `0x00798E70` -> `0x00798100` | cdecl thunk (event, member, result, extra, info, the facade) to thiscall `ret 0x14`. 3 network drop, 0x0C session drop, 0x0D drop other, 0x11 leave other, 0x1F terminate other (online flag 0) end a member through `0x00797430`; 0x23/0x24 p2p drop are only logged; 0x16 kick. |
+| Member gone | `0x00797430` -> `0x00795460` | Count `+0x48` minus one; under two the online flag goes to 0; another's seat status `+0x620 + 4*seat` = 3. Callers: this PC's leave (`0x00787E00`), a received leave (`0x00785AF0`), the state-8 tick when `sNetwork` was not ticked for 500 ms with window flags (`0x00797FC0`, removes this PC), the events above. |
+
+The mod (steam_word.cpp, online_steam_word.h) holds a lobby Left or a P2P error 1..3 while a Rogue pair shares the session
+and the partner's game spoke in the last 3 s; a word of the partner's 1.5 s later keeps the session, 15 s of silence passes
+Steam's word on. Both games send "RMV1" (kind 15, protocol 25, 12 bytes) each second while paired, so the screens between
+arenas are not silence. It logs every Steam lobby update and P2P failure, RE5's network events, and `ISteamUser::BLoggedOn`
+(slot 1 of `SteamUser()`, the import `0x00F4A470`) once a second in an online session. Which Steam word removed the guest in
+the report is not in its logs; the next report's `online steam:` and `online event:` lines will say.
+
 ## Custom messages and the current gap
 
 The native parser handles kinds 1, 2, and 4 through 14, with game-specific payload handlers. It

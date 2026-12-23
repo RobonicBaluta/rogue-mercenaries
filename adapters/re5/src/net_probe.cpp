@@ -22,6 +22,7 @@
 #include "online_intermission_codec.h"
 #include "online_lobby_gate.h"
 #include "re5_layout.h"
+#include "steam_word.h"
 
 extern "C" void* g_RmNetProbeOriginal = nullptr;
 extern "C" void __cdecl RmNetProbeCaptureManager(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size);
@@ -53,6 +54,11 @@ static_assert(online_bonus::kProtocol == 22 && online_bonus::kPacketSize == 192,
 constexpr std::uint16_t kSupplyProtocol = online_supply::kProtocol;  // supply crates online (online_supply.h, 2026-12-19)
 static_assert(online_supply::kProtocol == 23 && online_supply::kPacketSize == 64, "Update the native supply packet check as well");
 constexpr std::uint16_t kStuckProtocol = online_stuck::kProtocol;  // an arena that does not start (online_stuck.h, 2026-12-20)
+// "Still here", each second while a Rogue pair shares RE5's session (steam_word.cpp, 2026-12-23): between arenas the two games
+// say little else for a while, and Steam's word that the partner is gone is weighed against their silence.
+constexpr std::uint16_t kAliveProtocol = 25;
+constexpr std::size_t kAliveSize = 12;
+constexpr std::uint32_t kAliveMagic = 0x31564D52;  // "RMV1"
 static_assert(online_stuck::kProtocol == 24 && online_stuck::kPacketSize == 64, "Update the native stuck arena packet check as well");
 static_assert(online_lobby_gate::kProtocol == 21 && online_lobby_gate::kPacketSize == 40, "Update the native lobby hello check as well");
 static_assert(online_runcard::kProtocol == 20 && online_runcard::kPacketSize == 80, "Update the native run card packet check as well");
@@ -216,6 +222,16 @@ struct LiveSession {
 constexpr std::uint8_t kNativeTerminateSession = 8;
 std::atomic<DWORD> g_nativeTerminateAt{0}, g_nativeMessageAt{0};
 std::atomic<int> g_nativeMessageKind{-1};
+
+// Any message from the partner's game, RE5's own or ours (2026-12-23, MrPatriot's report: Steam said the guest was gone while
+// its game still talked; steam_word.cpp weighs Steam's word against this).
+std::atomic<DWORD> g_partnerWordAt{0};
+std::atomic<std::uintptr_t> g_partnerWordManager{0};
+// The last session on which the two games' handshake was compatible: it outlives each arena's handshake, which is cleared
+// between arenas while RE5's session goes on. Forgotten when RE5's session is another one, none for 2 s, or RE5 ends a member
+// (ForgetPair). Atomics: RE5 may raise its network events while this module holds g_statusMutex.
+std::atomic<std::uintptr_t> g_pairedManager{0}, g_pairedSession{0};
+std::atomic<DWORD> g_noLiveSince{0};
 
 void NoteNativeMessage(const std::uint8_t* bytes, std::uint32_t size) {
     std::uint8_t kind = 0;
@@ -725,6 +741,10 @@ void ReceiveHandshake(std::uintptr_t manager, const std::uint8_t* bytes, std::ui
         g_handshake.compatibility = Compatibility::Compatible;
     else
         g_handshake.compatibility = Compatibility::Waiting;
+    if (g_handshake.compatibility == Compatibility::Compatible) {
+        g_pairedManager = g_handshakeManager;  // the session two compatible games share, until RE5's is another (LastPartnerWord)
+        g_pairedSession = g_handshakeSession;
+    }
     if (g_handshake.compatibility != Compatibility::Compatible && g_arena.armed) ResetArenaLocked();
     if (previousCompatibility != g_handshake.compatibility || previousSlot != hello.slot ||
         previousPeerChallenge != hello.nonce) {
@@ -830,6 +850,7 @@ void ReceivePing(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_
         ReceiveStuck(manager, bytes, size);
         return;
     }
+    if (protocol == kAliveProtocol) return;  // its arrival is the whole message (CaptureManagerFromDetour noted it)
     if (size != kPingSize) {
         RM_LOGW("online probe: malformed ping discarded (size=%u)", size);
         return;
@@ -858,6 +879,50 @@ void ReceivePing(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_
 void CaptureManagerFromDetour(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
     CaptureManager(manager);
     NoteNativeMessage(bytes, size);
+    if (manager >= 0x10000 && bytes && size) {
+        g_partnerWordManager.store(manager);
+        g_partnerWordAt.store(std::max<DWORD>(GetTickCount(), 1));
+    }
+}
+
+std::uint32_t PartnerWordAt() { return g_partnerWordAt.load(); }
+
+PartnerWord LastPartnerWord() {
+    PartnerWord word;
+    LiveSession live;
+    const DWORD now = std::max<DWORD>(GetTickCount(), 1);
+    if (!ReadLiveSession(live)) {
+        const DWORD since = g_noLiveSince.load();
+        if (!since) g_noLiveSince = now;
+        else if (now - since > 2000) g_pairedManager = g_pairedSession = 0;
+        return word;
+    }
+    g_noLiveSince = 0;
+    word.manager = live.manager;
+    word.session = live.session;
+    if (g_partnerWordManager.load() == live.manager) word.at = g_partnerWordAt.load();
+    const auto pairedManager = g_pairedManager.load(), pairedSession = g_pairedSession.load();
+    if (pairedSession && (pairedManager != live.manager || pairedSession != live.session)) g_pairedManager = g_pairedSession = 0;
+    word.paired = pairedSession && pairedManager == live.manager && pairedSession == live.session;
+    return word;
+}
+
+void ForgetPair() { g_pairedManager = g_pairedSession = 0; }
+
+bool SendAlive() {
+    LiveSession live;
+    if (!ReadLiveSession(live) || !g_pairedSession.load() || g_pairedSession.load() != live.session ||
+        g_pairedManager.load() != live.manager) return false;
+    static std::uint32_t sequence = 0;
+    std::array<std::uint8_t, kAliveSize> packet{};
+    packet[0] = kProbeMessageKind;
+    packet[1] = live.localMember;
+    packet[2] = static_cast<std::uint8_t>(kAliveProtocol);
+    packet[3] = 0;
+    std::memcpy(packet.data() + 4, &kAliveMagic, 4);
+    ++sequence;
+    std::memcpy(packet.data() + 8, &sequence, 4);
+    return SendToPartner(live, packet, online_wire::Say::Pulse);
 }
 
 void ReceivePingFromDetour(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
@@ -924,6 +989,8 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         je check_supply_size
         cmp word ptr [edi + 2], 24
         je check_stuck_size
+        cmp word ptr [edi + 2], 25
+        je check_alive_size
         cmp word ptr [edi + 2], 3
         jne forward_to_game
         cmp dword ptr [esp + 4], 152
@@ -995,6 +1062,12 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         cmp dword ptr [esp + 4], 64
         jne forward_to_game
         cmp dword ptr [edi + 4], 31514D52h  // "RMQ1": an online arena that does not start (2026-12-20)
+        jne forward_to_game
+        jmp consume_probe
+    check_alive_size:
+        cmp dword ptr [esp + 4], 12
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 31564D52h  // "RMV1": still here, each second while the pair shares RE5's session (2026-12-23)
         jne forward_to_game
         jmp consume_probe
     check_intermission_size:
@@ -1237,10 +1310,12 @@ void SayConnectionLostLocked(const char* what, bool liveNow, std::uintptr_t mana
     const auto ago = [now](DWORD at) { return at ? std::to_string(now - at) + " ms ago" : std::string("never"); };
     const auto root = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
     const auto gw = root ? ReadOr<std::uintptr_t>(root + re5::off::kGameWork, 0) : 0;
-    RM_LOGW("online connection: lost: %s; the partner's last word %s, RE5's last own message kind %d %s, its \"end the session\" %s; "
+    RM_LOGW("online connection: lost: %s; the partner's last word %s (any message of its game %s; Steam's last word on a player: %s), "
+            "RE5's last own message kind %d %s, its \"end the session\" %s; "
             "session %08X:%08X, now %s%08X:%08X; online flag %d, this PC's slot %d, the host's %d; game work +0x18 %d, seat statuses "
             "%d %d (+0x620, its seat +0x5DC %d); RE5's queue to the partner held %u of 8192 bytes %s",
-            what, ago(g_handshakeLastReceived).c_str(), g_nativeMessageKind.load(), ago(g_nativeMessageAt.load()).c_str(),
+            what, ago(g_handshakeLastReceived).c_str(), ago(g_partnerWordAt.load()).c_str(), steamword::LastWordText().c_str(),
+            g_nativeMessageKind.load(), ago(g_nativeMessageAt.load()).c_str(),
             ago(g_nativeTerminateAt.load()).c_str(), static_cast<unsigned>(g_handshakeManager), static_cast<unsigned>(g_handshakeSession),
             liveNow ? "" : "none ", static_cast<unsigned>(manager), static_cast<unsigned>(session),
             gw ? ReadOr<std::uint8_t>(gw + 0x56C, 0) : -1, gw ? ReadOr<std::int32_t>(gw + re5::off::kGameOwnSlot, -1) : -1,

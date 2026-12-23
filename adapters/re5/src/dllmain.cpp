@@ -27,6 +27,7 @@
 #include "menu_mouse.h"
 #include "menu_probe.h"
 #include "net_probe.h"
+#include "steam_word.h"
 #include "online_sessions.h"
 #include "autopilot.h"
 #include "native_menu.h"
@@ -172,7 +173,8 @@ DWORD StartMod() {
     }
     // The identity exchange is opt-in from Rogue's online flow, but both players need
     // the passive receiver, including a Deck using the player configuration.
-    if (engine::Caps().buildIdentity && (settings.nativeMenu || settings.developerMode)) netprobe::Install();
+    if (engine::Caps().buildIdentity && (settings.nativeMenu || settings.developerMode) && netprobe::Install())
+        steamword::Install();  // Steam's word that the partner is gone, against its game still talking (steam_word.h)
     if (settings.nativeMenu && engine::Caps().buildIdentity) {
         nativemenu::Install();
         menumouse::Install();
