@@ -223,6 +223,8 @@ struct Slot {
     bool held = false;            // the run holds it
     std::int32_t own = 0;         // the player's own value, put back when the run ends
     bool fileCheck = false;       // held in a run since EM's settings file was last checked (FileFix)
+    bool fileKnown = false;       // what the file had when the run took hold of it was read (NoteFileBefore)
+    std::optional<std::int32_t> fileBefore;  // and that was (nothing: the key was not there)
 };
 
 /// What a tick did, for the log.
@@ -235,6 +237,7 @@ struct TickReport {
     bool droneOff = false;         // the drone was on: turned off
     std::vector<int> leftChanged;  // at the end: changed meanwhile by something else, left as it was
     std::vector<int> checkFile;    // the grace after a run is over: EM's settings file is checked for these (FileFix)
+    std::vector<int> readFile;     // the run took hold of these: what EM's settings file has for them is noted (NoteFileBefore)
 };
 
 class Limiter {
@@ -277,6 +280,13 @@ public:
                 slot.own = v;
                 slot.held = mem.Write32(slot.at, slot.limited);
                 if (slot.held) {
+                    // The file as it was before: read once per check (a run that starts during the grace keeps the first
+                    // run's note, as its file may hold that run's value by now).
+                    if (!slot.fileCheck) {
+                        slot.fileKnown = false;
+                        slot.fileBefore.reset();
+                        r.readFile.push_back(s);
+                    }
                     slot.fileCheck = true;
                     r.taken.push_back(s);
                 }
@@ -346,11 +356,20 @@ public:
         return std::to_string(slot.own);
     }
 
+    /// When the run took hold of setting `s` (readFile): what EM's settings file had for it (nothing: the key was not there).
+    void NoteFileBefore(int s, std::optional<std::int32_t> inFile) {
+        Slot& slot = slots_[static_cast<std::size_t>(s)];
+        slot.fileKnown = true;
+        slot.fileBefore = inFile;
+    }
+
     /// After a run (checkFile): what EM's settings file should get for setting `s`, given what it has (`inFile`, nothing when
-    /// the key is not there). The run's value there with the player's own another: theirs. Nothing: the file is right.
+    /// the key is not there). The run's value there with the player's own another: theirs. Nothing: the file is right, or had
+    /// the run's value already before the run (a choice of EM's menu it never saved is not the run's doing: left as it is).
     [[nodiscard]] std::optional<std::int32_t> FileFix(int s, std::optional<std::int32_t> inFile) const {
         const Slot& slot = slots_[static_cast<std::size_t>(s)];
         if (slot.at == 0 || !inFile || *inFile != slot.limited || slot.own == slot.limited) return std::nullopt;
+        if (slot.fileKnown && slot.fileBefore == slot.limited) return std::nullopt;
         return slot.own;
     }
 

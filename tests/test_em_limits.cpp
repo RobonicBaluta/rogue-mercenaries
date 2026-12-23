@@ -354,6 +354,30 @@ TEST_CASE("EM limits: after the run its settings file is checked once", "[emlimi
     full.Tick(false, m);
     CHECK_FALSE(full.FileFix(kRunPad, 100));  // the player's controller running speed is EM's standard 100 already
     CHECK(full.FileFix(kRunKeyboard, 100) == std::optional<std::int32_t>(150));
+}
+
+TEST_CASE("EM limits: the check after a run changes only what the run changed in its settings file", "[emlimits]") {
+    FakeMemory m = PlayersEm();
+    Limiter lim(Em40Layout());
+    TickReport r = lim.Tick(true, m);
+    CHECK(r.readFile.size() == 6);  // the file read as the run takes hold
+    lim.NoteFileBefore(kDodge, 0);             // EM's menu turned its dodge on without saving: the file still says off
+    lim.NoteFileBefore(kGuns, 1);
+    lim.NoteFileBefore(kMoveKeyboard, std::nullopt);  // not in the file yet
+    lim.Tick(false, m);
+    CHECK_FALSE(lim.FileFix(kDodge, 0));  // off before the run too: left
+    CHECK(lim.FileFix(kGuns, 0) == std::optional<std::int32_t>(1));  // the run's value reached it: the player's back
+    CHECK(lim.FileFix(kMoveKeyboard, 100) == std::optional<std::int32_t>(130));  // written in the run: the player's
+    CHECK(lim.FileFix(kRunKeyboard, 100) == std::optional<std::int32_t>(150));   // not read (no file then): as before
+    // A run that starts during the grace does not read the file again (it may hold the first run's value by now).
+    r = lim.Tick(true, m);
+    CHECK(r.began);
+    CHECK(r.readFile.empty());
+    CHECK(lim.FileFix(kGuns, 0) == std::optional<std::int32_t>(1));
+    // After the check, the next run reads it afresh.
+    lim.Tick(false, m);
+    for (int i = 0; i < Limiter::kGraceTicks; ++i) lim.Tick(false, m);
+    CHECK(lim.Tick(true, m).readFile.size() == 6);
     CHECK(kFileKeys[kGuns].section == "Weapons");
     CHECK(kFileKeys[kGuns].key == "Enabled");
     for (int s = 0; s < kSettings; ++s) CHECK(Limiter::SettingOf(kFileKeys[static_cast<std::size_t>(s)].section, kFileKeys[static_cast<std::size_t>(s)].key) == s);

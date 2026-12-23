@@ -193,6 +193,27 @@ void Look(HMODULE module) {
 
 namespace {
 
+constexpr INT kMissing = -0x5EED;  // GetPrivateProfileIntW's answer for a key that is not there (not a value of EM's)
+
+std::optional<std::int32_t> ReadFileValue(int s) {
+    const FileKey& fk = kFileKeys[static_cast<std::size_t>(s)];
+    const std::wstring section(fk.section.begin(), fk.section.end()), key(fk.key.begin(), fk.key.end());
+    const INT inFile = static_cast<INT>(GetPrivateProfileIntW(section.c_str(), key.c_str(), kMissing, g_iniPath.c_str()));
+    if (inFile == kMissing) return std::nullopt;
+    return inFile;
+}
+
+// When a run takes hold (readFile): what EM's settings file has for those settings, so the check after the run changes only
+// what the run changed. Called without the lock.
+void NoteFile(const std::vector<int>& settings) {
+    if (settings.empty() || g_iniPath.empty()) return;
+    for (const int s : settings) {
+        const std::optional<std::int32_t> inFile = ReadFileValue(s);
+        std::lock_guard lock(g_mutex);
+        g_limiter.NoteFileBefore(s, inFile);
+    }
+}
+
 // After a run's grace (checkFile): EM's settings file read for the settings the run held, and a run's value found there put back
 // to the player's own (FileFix). Called without the lock: the file is written with the system's own function, not through EM's
 // import.
@@ -202,16 +223,15 @@ void CheckFile(const std::vector<int>& settings) {
         RM_LOGW("enhanced movement: after the run: its settings file was not found; not checked");
         return;
     }
-    constexpr INT kMissing = -0x5EED;  // not a value of EM's
     std::string fixed;
     for (const int s : settings) {
         const FileKey& fk = kFileKeys[static_cast<std::size_t>(s)];
         const std::wstring section(fk.section.begin(), fk.section.end()), key(fk.key.begin(), fk.key.end());
-        const INT inFile = static_cast<INT>(GetPrivateProfileIntW(section.c_str(), key.c_str(), kMissing, g_iniPath.c_str()));
+        const std::optional<std::int32_t> inFile = ReadFileValue(s);
         std::optional<std::int32_t> fix;
         {
             std::lock_guard lock(g_mutex);
-            fix = g_limiter.FileFix(s, inFile == kMissing ? std::nullopt : std::optional<std::int32_t>(inFile));
+            fix = g_limiter.FileFix(s, inFile);
         }
         if (!fix) continue;
         const std::wstring value = std::to_wstring(*fix);
@@ -262,6 +282,7 @@ TickReport DriveLocked(bool inRun) {
 
 TickReport Drive(bool inRun) {
     TickReport r = DriveLocked(inRun);
+    NoteFile(r.readFile);
     CheckFile(r.checkFile);
     return r;
 }

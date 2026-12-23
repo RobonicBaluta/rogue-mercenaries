@@ -350,6 +350,9 @@ TEST_CASE("Online run on the boards: Enhanced Movement in one arena's game marks
         CHECK_FALSE(h.rc.profile().online_run->enhanced_movement);
         auto saved = nlohmann::json::parse(SerializeProfile(h.rc.profile()));
         CHECK_FALSE(saved["online_run"].contains("enhanced_movement"));
+        const auto older = ParseProfile(Resealed(saved));
+        REQUIRE(older.ok());
+        CHECK_FALSE(older.value().profile.online_run->enhanced_movement);
         saved["online_run"]["enhanced_movement"] = true;
         const auto marked = ParseProfile(Resealed(saved));
         REQUIRE(marked.ok());
