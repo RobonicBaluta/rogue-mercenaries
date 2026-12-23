@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-23T13:35:19+01:00",
+ "updated": "2026-12-23T14:35:31+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -24597,6 +24597,89 @@
      "stage": "asked",
      "text": "Asked"
     }
+   ]
+  },
+  {
+   "id": "mission-hourglass-online",
+   "title": "mission hourglass online",
+   "ask": "if one of us takes 1 mission hourglass, all other ones say \"your partner already took this one\" or something like that.",
+   "source": "You, 2026-12-23",
+   "area": "online",
+   "priority": "next",
+   "rank": 120,
+   "stage": "testing",
+   "created": "2026-12-23T14:08:14+01:00",
+   "updated": "2026-12-23T14:35:31+01:00",
+   "history": [
+    {
+     "at": "2026-12-23T14:08:14+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-23T14:08:14+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-23T14:08:42+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the online hourglass code (online_arena_bonus.inc) and the latest online logs to see what the partner's PC does with a taken hourglass"
+    },
+    {
+     "at": "2026-12-23T14:12:45+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found it: the pickup hook reads a taken hourglass's place from the wrong part of the item (every take logged 'at 0 0 0'), so the host thinks every later hourglass is the one already taken and the partner's copy never goes. Fixing the read + a test"
+    },
+    {
+     "at": "2026-12-23T14:26:09+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Fixed and tested (8156f116): a taken hourglass is now known by where it stood, so the others stay free and the partner's copy goes. New test + negative controls, second read clean, all 2248 tests pass. In the gate now; then the install on all three"
+    },
+    {
+     "at": "2026-12-23T14:35:31+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Fixed a bug, nothing new added. When one of you took an hourglass, the game saved where it stood as '0 0 0'. That happened in every online log since 0.3.9j. So the host treated every later hourglass, for either of you, as the first one again and said YOUR PARTNER TOOK THAT ONE FIRST. The one your partner took also stayed on your screen. Now each hourglass is saved by where it really stands. The one taken disappears on the other PC, every other hourglass starts its own card (it waits under NEXT while one runs), and YOUR PARTNER TOOK THAT ONE FIRST only shows when you both grab the same one at t",
+     "commit": "8156f116"
+    }
+   ],
+   "progress": "Fixed a bug, nothing new added. When one of you took an hourglass, the game saved where it stood as '0 0 0'. That happened in every online log since 0.3.9j. So the host treated every later hourglass, for either of you, as the first one again and said YOUR PARTNER TOOK THAT ONE FIRST. The one your partner took also stayed on your screen. Now each hourglass is saved by where it really stands. The one taken disappears on the other PC, every other hourglass starts its own card (it waits under NEXT while one runs), and YOUR PARTNER TOOK THAT ONE FIRST only shows when you both grab the same one at t",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Online, a campaign map (three hourglasses): one of you takes one. On the other screen that same hourglass disappears within a second, and the other two stay",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "While that card runs, the other player takes a second hourglass: no YOUR PARTNER TOOK THAT ONE FIRST. Its card shows under NEXT and starts when the first one ends",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Both of you walk onto the same hourglass at the same moment: only one card, and the slower one reads YOUR PARTNER TOOK THAT ONE FIRST (the only time it should show)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A Mercenaries map online (The Mines, the Village...): each of its own hourglasses starts its own card, whoever takes it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A boss arena online: its one hourglass, taken by one of you, disappears on the other screen too",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "8156f116"
    ]
   }
  ],
