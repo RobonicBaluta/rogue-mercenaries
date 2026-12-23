@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-23T01:30:25+01:00",
+ "updated": "2026-12-23T01:53:07+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -22216,9 +22216,9 @@
    "area": "menus",
    "priority": "next",
    "rank": 113,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-22T22:19:48+01:00",
-   "updated": "2026-12-22T23:05:21+01:00",
+   "updated": "2026-12-23T01:53:07+01:00",
    "history": [
     {
      "at": "2026-12-22T22:19:48+01:00",
@@ -22249,9 +22249,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Building the SOUND tab first: the game's five sound kinds (effects, voices, ambience, menu sounds, music) on top of RE5 OPTIONS, MASTER, the mod's own sounds mixed live; the KEYS tab next"
+    },
+    {
+     "at": "2026-12-23T01:53:07+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built and landed (main 115a3a4d, test DLL 90F22712 on this PC and desktop-rjc1qut with the cue sounds; the Deck was offline): MOD SETTINGS has a KEYS tab after GAME and the SOUND tab's new rows, the RUN card has SOUND, four cues",
+     "commit": "115a3a4d"
     }
    ],
-   "progress": "Building the SOUND tab first: the game's five sound kinds (effects, voices, ambience, menu sounds, music) on top of RE5 OPTIONS, MASTER, the mod's own sounds mixed live; the KEYS tab next",
+   "progress": "Built and landed (main 115a3a4d, test DLL 90F22712 on this PC and desktop-rjc1qut with the cue sounds; the Deck was offline): MOD SETTINGS has a KEYS tab after GAME and the SOUND tab's new rows, the RUN card has SOUND, four cues",
    "workshop": {
     "url": "https://claude.ai/artifact/5KtvUaeGT1MtWtcUx1tLd7",
     "title": "Sound and keys in MOD SETTINGS"
@@ -22268,6 +22275,71 @@
     "Checked against the player's own RE5 keys, read from the game; RE5's defaults if they can't be read, and the tab says so (k-game: yours)",
     "Quick picks do: SOUND rows on the RUN card, a sample on each step, the mod's sounds quiet when alt-tabbed, music dips under the Merchant and announcer, mouse side buttons and wheel click as keys, a ! while keys clash, RESET rows; later: a next-song key; leave: a mute key, hold to use a skill",
     "Decided on the page, not questioned: rows only turn down from OPTIONS; saved in menu_settings.json (adapter.json's keys count until changed in the menu); every key shown is yours; keys named by the keyboard's layout; only same-moment uses clash (the form's 1-4 SHARED with the bag); Esc, Enter, Windows, Alt, Print Screen can't be picked; online nothing new on the wire; split screen: keyboard keys a"
+   ],
+   "checks": [
+    {
+     "text": "MOD SETTINGS: tabs HUD, GAME, KEYS, SOUND, ONLINE, MODS, HELP. SOUND lists MASTER, MUSIC, MUSIC VOLUME, EFFECTS, CHARACTER VOICES, AMBIENCE, MENU SOUNDS, MERCHANT VOICE, ANNOUNCER, STYLE VOICE, CUES, RESET SOUND, each OFF and 1 to 10",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A step on a SOUND row is heard at once: EFFECTS a shot, AMBIENCE a gust, CHARACTER VOICES Wesker's S, STYLE VOICE his call, CUES the skill cue, MASTER and MENU SOUNDS the menu's click",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In an arena with EFFECTS at OFF: no shots or steps, the music and voices as before (AMBIENCE, CHARACTER VOICES and MENU SOUNDS the same for their own); MASTER lower turns everything down",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Alt-tab out: the mod's songs, the Merchant, the announcer and the cues go quiet and come back when you return",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "While the announcer or the Merchant speaks the music dips to about half, then comes back",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "F7 in an arena (offline and online): the RUN card has SOUND with the same rows; left and right change them",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "CUES in a run: a short sound when your skill is ready again after its recharge, at the arena's last enemy, when an hourglass's sign shows, when a curse's card opens",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "KEYS: SKILL Q, SECOND X, THIRD C, FOURTH V and TAUNT T show a ! naming RE5's LOCATE PARTNER, TAUNT, QUICK TURN, PARTNER ACTION and QUICK SLASH (your own RE5 keys if you changed them in OPTIONS)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A on SKILL then G: G uses your skill in the next arena. A then 2: SKILL takes 2 and the rows that had 2 take Q (TOOK Q). A then F: a card asks KEEP IT or PICK ANOTHER. B or Esc while it waits keeps the old key",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A on SECOND SPECIAL then mouse 4: mouse 4 fires it in a fight. Wheel click on RUN CARD opens the RUN card in an arena, and the corner says PLAY MENU OR WHEEL CLICK",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "X on SKILL: the combo picker (LB + RB to LB + Y); LB + Y makes SKILL LB + Y and FORM ATTACK 4 takes LB + RB",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "RESET KEYS and RESET SOUND ask first and put everything back; every change is still there after restarting the game",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "115a3a4d"
    ]
   },
   {
