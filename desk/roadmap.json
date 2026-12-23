@@ -23450,6 +23450,44 @@
    "version": "0.3.9m"
   },
   {
+   "id": "cue-sound",
+   "title": "cue sound",
+   "ask": "Change the cue sounds to a sounds from the game.",
+   "source": "You, 2026-12-23",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 117,
+   "stage": "workshop",
+   "created": "2026-12-23T10:59:08+01:00",
+   "updated": "2026-12-23T11:21:09+01:00",
+   "history": [
+    {
+     "at": "2026-12-23T10:59:08+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-23T10:59:08+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-23T11:21:09+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Which game sound each of the four cues gets (skill ready, last enemy, hourglass, curse: 4 game clips each to play, my pick marked, plus 23 more to try), whether the SOUND tab's EFFECTS and AMBIENCE samples become the game's too, three quick picks; I can't hear the clips, so the picks are by shape and an offline tagger"
+    }
+   ],
+   "progress": "Which game sound each of the four cues gets (skill ready, last enemy, hourglass, curse: 4 game clips each to play, my pick marked, plus 23 more to try), whether the SOUND tab's EFFECTS and AMBIENCE samples become the game's too, three quick picks; I can't hear the clips, so the picks are by shape and an offline tagger",
+   "workshop": {
+    "url": "https://claude.ai/artifact/GdHiSCAKiUZYw745DEqUdo",
+    "title": "Cue sounds from the game"
+   },
+   "waiting": ""
+  },
+  {
    "id": "take-out-krauser-s-effects",
    "title": "Take out Krauser's effects",
    "ask": "Take out Krauser's effects",
@@ -23524,6 +23562,13 @@
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/GdHiSCAKiUZYw745DEqUdo",
+   "title": "Cue sounds from the game",
+   "date": "2026-12-23",
+   "state": "open",
+   "about": "Which game sound each of the four cues gets (skill ready, last enemy, hourglass, curse: 4 game clips each to play, my pick marked, plus 23 more to try), whether the SOUND tab's EFFECTS and AMBIENCE samples become the game's too, three quick picks; I can't hear the clips, so the picks are by shape and an offline tagger"
+  },
   {
    "url": "https://claude.ai/artifact/BT8pB5Q5rcsYA4oXaTwbuz",
    "title": "Daily Run Menu",
