@@ -55,7 +55,9 @@ When it needs something, the main menu's MOD SETTINGS row shows a "!" too.
 
 | It says | What it means and the one thing to do |
 |---|---|
-| RUNNING | It runs with Rogue Mercenaries. Its own page is in the game's OPTIONS menu |
+| LIMITED IN RUNS | It runs. In a Rogue run its dodge, its gun changes (fire rate, damage, range, reload), its movement and running speed changes and its drone (F8) are off; moving while shooting stays. Its own page is in the game's OPTIONS menu. After the run, in the story and in the game's own Mercenaries, all of it is back |
+| NEW VERSION | A version of it Rogue was not checked with. Rogue still finds and limits it in runs; when something of it could not be found, the line names it: ask for the `adapter.log` |
+| RUNNING | It runs with Rogue Mercenaries (shown until its code is read, the first moment of the game). Its own page is in the game's OPTIONS menu |
 | MOVES MISSING | It runs, but its moves are missing. Put its whole download into `mods\Enhanced Movement` |
 | TURNED ITSELF OFF | It started, then turned itself off: another mod had changed game code it needs. Send its `RE5EnhancedMovement.log` and the `adapter.log` |
 | RESTART THE GAME | It is there now. Restart the game to start it |
@@ -65,6 +67,8 @@ When it needs something, the main menu's MOD SETTINGS row shows a "!" too.
 | NOT INSTALLED | Only part of it is here, not the mod itself. Put its whole download into `mods\Enhanced Movement` |
 
 The log has the same in lines that start with `enhanced movement:`.
+
+**Enhanced Movement in runs** (the Enhanced Movement in runs workshop, 2026-12-23). In every Rogue run, solo and online (each PC limits its own player), from the first arena to the end screen: its dodge, gun changes, speed changes and drone are off, and the game's own dodges and Josh's PERFECT DODGE are untouched. Rogue holds EM's own switches during the run and puts the player's values back after; EM's settings file is never written with Rogue's values. The first arena with it shows one note (again after a new version of it). A run with Enhanced Movement in the game says so in its record (`enhanced_movement`) for the boards' WITH EM side; it posts and pays as any run. The log's lines: `enhanced movement: limits: ...` (what was found) and `enhanced movement: in run: ...` (each run).
 
 ### The KEYS tab's checks
 

@@ -74,6 +74,7 @@ RunReceipt MakeReceipt(const RunSummary& s, const ReceiptContext& context, int p
     r.save_mismatch = s.save_mismatch;
     r.rules_changed = s.rules_changed;
     r.marks = s.marks;
+    r.enhanced_movement = s.enhanced_movement;
     return r;
 }
 
@@ -159,7 +160,8 @@ std::string SerializeReceipt(const RunReceipt& r) {
                     {"redos", r.redos},
                     {"save_mismatch", r.save_mismatch},
                     {"rules_changed", r.rules_changed},
-                    {"marks", r.marks}};
+                    {"marks", r.marks},
+                    {"enhanced_movement", r.enhanced_movement}};
     if (!r.online) return j.dump();
     json online = j;  // an online run's pair (2026-12-21)
     online["pair"] = {{"host", r.pair_host}, {"partner", r.partner}};
@@ -206,6 +208,7 @@ std::optional<RunReceipt> ParseReceipt(std::string_view text) {
     }
     if (j.contains("save_mismatch") && !flag(j, "save_mismatch", r.save_mismatch)) return std::nullopt;
     if (j.contains("rules_changed") && !flag(j, "rules_changed", r.rules_changed)) return std::nullopt;
+    if (j.contains("enhanced_movement") && !flag(j, "enhanced_movement", r.enhanced_movement)) return std::nullopt;
     if (const auto it = j.find("marks"); it != j.end()) {
         if (!it->is_object()) return std::nullopt;
         for (const auto& [kind, n] : it->items()) {

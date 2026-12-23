@@ -60,5 +60,6 @@
   "redos": 0,
   "save_mismatch": false,
   "rules_changed": false,
-  "marks": {}
+  "marks": {},
+  "enhanced_movement": false
 }

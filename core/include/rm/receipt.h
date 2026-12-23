@@ -70,6 +70,9 @@ struct RunReceipt {
     bool save_mismatch = false;
     bool rules_changed = false;
     std::map<std::string, int> marks;
+    // Played with Enhanced Movement in the game (the Enhanced Movement in runs workshop, 2026-12-23: limited in runs, its runs
+    // on a board of their own). It posts as any run; the boards split by it. A record from before it has none.
+    bool enhanced_movement = false;
     // An online run's pair (2026-12-21, the "Online: the same run as solo" workshop's L, L1 "pair": one CO-OP row for the
     // two, the host's name first, both busts). Each PC posts its own record under the run's id (its first arena's epoch,
     // which only the two PCs know), saying whether it hosted and naming its partner's leaderboards id when it knows it; the

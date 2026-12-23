@@ -44,6 +44,14 @@ test("an unknown version, the unlocked package and developer settings never post
   assert.match(refusal("text", NOW, VERSIONS)!, /not a record/);
 });
 
+test("a run with Enhanced Movement posts as any run; its flag is a yes or no (the Enhanced Movement in runs workshop)", () => {
+  assert.equal(refusal(record({ enhanced_movement: true }), NOW, VERSIONS), null);
+  assert.equal(refusal(record({ enhanced_movement: false }), NOW, VERSIONS), null);
+  assert.equal(refusal(record(), NOW, VERSIONS), null);  // a record from before it
+  assert.match(refusal(record({ enhanced_movement: "yes" }), NOW, VERSIONS)!, /bad flags/);
+  assert.match(refusal(record({ enhanced_movement: 1 }), NOW, VERSIONS)!, /bad flags/);
+});
+
 test("an online run's pair: its side and its partner's id, on an online record for two only", () => {
   const P = "0f8fad5b-d9cb-469f-a165-70867728950e";
   const online = { players: 2, online: true };

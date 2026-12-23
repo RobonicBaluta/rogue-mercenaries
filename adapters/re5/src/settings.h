@@ -232,6 +232,9 @@ struct Settings {
     // Reunion Music answers, 2026-12-22: MERCENARIES REUNION "on, taking turns"), so one switched off stays off. A build from
     // before it rewrites menu_settings.json without it: a Reunion switched off comes on once more after such a build saved.
     std::vector<std::string> musicOffered;
+    // The Enhanced Movement version the run's note told about (em_limits.h VersionId; the Enhanced Movement in runs workshop,
+    // 2026-12-23: "one note at the first run with EM, and again after a new EM version"). "" never told.
+    std::string emLimitsTold;
     // Voices (rm/voices.h; the Merchant and announcer workshop, 2026-12-20): the packs picked in the SHOP's VOICES tab
     // ("" the kind's starter) and MOD SETTINGS' VOICES rows, 0 (off) to 10.
     std::string voiceMerchant;

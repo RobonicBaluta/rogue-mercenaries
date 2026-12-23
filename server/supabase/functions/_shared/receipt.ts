@@ -45,6 +45,10 @@ export interface Receipt {
   save_mismatch?: boolean;         // an older save was put back during the run
   rules_changed?: boolean;         // played with rule files that are not the shipped ones
   marks?: Record<string, number>;  // what the game noted that a trainer does (hits that took no health, ...): kind -> count
+  // Played with Enhanced Movement in the game (the "Enhanced Movement in runs" workshop, 2026-12-23): Rogue limits it in runs
+  // (no dodge, gun or speed changes, drone) and its runs get a board of their own (WITH EM / WITHOUT EM). It posts as any run.
+  // A record from before it has none.
+  enhanced_movement?: boolean;
   // An online run's pair (2026-12-21, the "Online: the same run as solo" workshop's L, L1 "pair"): each PC posts its own record
   // under the run's id, saying whether it hosted and its partner's player id ("" not known). The CO-OP board (board_view3)
   // shows the two as one row. Only on an online record.
@@ -123,6 +127,7 @@ export function refusal(r: unknown, now: number, versions: ReadonlySet<string>):
   // The Cheaters workshop: a run with changed rule files, or one an older save was put back in, plays on but never posts.
   if (x.rules_changed !== undefined && typeof x.rules_changed !== "boolean") return "bad flags";
   if (x.save_mismatch !== undefined && typeof x.save_mismatch !== "boolean") return "bad flags";
+  if (x.enhanced_movement !== undefined && typeof x.enhanced_movement !== "boolean") return "bad flags";
   if (x.rules_changed === true) return "played with changed rule files";
   if (x.save_mismatch === true) return "an older save was put back during the run";
   if (x.redos !== undefined && (!isInt(x.redos) || x.redos < 0 || x.redos > LIMITS.arenas)) return "bad redos";

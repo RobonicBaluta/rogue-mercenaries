@@ -638,6 +638,7 @@ std::string SerializeRunResume(const RunState& run) {
     if (run.redo_carried) j["redo_carried"] = true;
     if (run.save_mismatch) j["save_mismatch"] = true;
     if (run.rules_changed) j["rules_changed"] = true;
+    if (run.enhanced_movement) j["enhanced_movement"] = true;
     if (run.random_seats != 0) j["random_seats"] = run.random_seats;  // RANDOM (rm/random_pick.h)
     if (!run.marks.empty()) j["marks"] = run.marks;
     j["bosses_beaten_new"] = run.bosses_beaten_new;
@@ -782,6 +783,7 @@ Status ParseRunResume(std::string_view text, RunState& out) {
         r.redo_carried = Get(j, "redo_carried", false);
         r.save_mismatch = Get(j, "save_mismatch", false);
         r.rules_changed = Get(j, "rules_changed", false);
+        r.enhanced_movement = Get(j, "enhanced_movement", false);
         r.random_seats = std::max(0, Get(j, "random_seats", 0));
         r.marks = Get(j, "marks", std::map<std::string, int>{});
         r.bosses_beaten_new = Get(j, "bosses_beaten_new", std::vector<std::string>{});

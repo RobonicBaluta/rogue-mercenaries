@@ -209,6 +209,7 @@
 #include "version.h"
 #include "plugin_host.h"
 #include "plugin_mods.h"
+#include "em_limits.h"
 #include "late_hooks.h"
 #include "boss_armor.h"
 #include "boss_entrance.h"
@@ -2662,6 +2663,11 @@ pluginmods::Status EmStatus() {
         const std::string emLog = latehooks::ModuleLog(std::wstring(pluginmods::kEmDll).c_str(), std::wstring(pluginmods::kEmLog).c_str());
         f.hooks = pluginmods::EmHookState(emLog);
         f.arc = pluginmods::EmArcState(emLog);
+        // Rogue's limits in runs (em_limits.h): LIMITED IN RUNS, or NEW VERSION for one Rogue was not checked with.
+        const emlimits::State limits = emlimits::Current();
+        f.limitsRead = limits.loaded;
+        f.newVersion = limits.loaded && !limits.known;
+        f.notLimited = limits.notFound;
     }
     const pluginmods::Status s = pluginmods::Judge(f);
     if (s.value != last.value) {
@@ -2671,6 +2677,39 @@ pluginmods::Status EmStatus() {
     }
     last = s;
     return s;
+}
+
+// Enhanced Movement limited in Rogue runs (em_limits.h; the Enhanced Movement in runs workshop, the user's answers of 2026-12-23):
+// each frame its switches held off while `inRun`, the player's own values back after; the runs of a game with it marked for the
+// boards' WITH EM side; and one note in the first arena with it (again after a new version of it).
+void DriveEnhancedMovementLimits(bool inRun) {
+    const emlimits::TickReport r = emlimits::Drive(inRun);
+    static bool marked = false;
+    static bool notePending = false;
+    const emlimits::State st = emlimits::Current();
+    if (!st.loaded) return;
+    if (!marked) {
+        marked = true;
+        g->run->SetEnhancedMovement(true);
+        RM_LOGI("enhanced movement: in the game (version %s): this game's runs are marked for the boards' WITH EM side", st.version.c_str());
+    }
+    if (r.began && g->settings.emLimitsTold != st.version) notePending = true;
+    if (r.ended) notePending = false;
+    if (!notePending || !st.holding || !g->match.inMatch) return;
+    notePending = false;
+    const std::string what = st.hasDrone ? "its dodge, gun and speed changes and drone are off" : "its dodge and its gun and speed changes are off";
+    std::string line;
+    if (st.known) {
+        line = "Enhanced Movement in Rogue runs: " + what + ". Moving while shooting stays.";
+    } else if (st.notFound.empty()) {
+        line = "A new Enhanced Movement version: in Rogue runs " + what + " as before.";
+    } else {
+        line = "A new Enhanced Movement version: in Rogue runs " + st.notFound + " could not be turned off.";
+    }
+    g->toasts.Push(line, 9.0);
+    g->settings.emLimitsTold = st.version;
+    if (!SaveMenuSettings(g->paths, g->settings)) RM_LOGW("enhanced movement: the note's version could not be saved in menu_settings.json");
+    RM_LOGI("enhanced movement: in run: the note (version %s): %s", st.version.c_str(), line.c_str());
 }
 
 #include "project_bingo_status.inc"
@@ -42715,6 +42754,9 @@ private:
             const bool runWanted = g->run->HasActiveRun() || now - runStartArmedAt < 90.0 || onlineRun;
             stagefix::SetInRun(g->run->HasActiveRun() || onlineCampaign, runWanted, g->match.inMatch);
         }
+        // Enhanced Movement in a run (em_limits.h): from the first arena to the end screen, solo and online (this PC's own
+        // player: an online arena on either PC, the guest's too).
+        { ProfileScope p("tick:DriveEnhancedMovementLimits"); DriveEnhancedMovementLimits(g->run->HasActiveRun() || RunEndWaits() || OnlineArenaOwnsMatch() || onlineCampaign); }
         // The run's boss takes gunfire where its own check would refuse it (Uroboros Wesker); online (2026-12-20) the host's
         // boss and the guest's copy of it (OnlineGunfireBoss).
         SetBossTakesGunfire(g->boss.unit ? g->boss.unit : OnlineGunfireBoss());

@@ -769,6 +769,11 @@ void RunController::SetRulesChanged(std::vector<std::string> files) {
     if (run_.active && !rules_changed_.empty()) run_.rules_changed = true;
 }
 
+void RunController::SetEnhancedMovement(bool running) {
+    enhanced_movement_ = running;
+    if (run_.active && running) run_.enhanced_movement = true;
+}
+
 void RunController::NoteMark(std::string_view kind) {
     if (!run_.active || kind.empty()) return;
     const int n = ++run_.marks[std::string(kind)];
@@ -1533,6 +1538,7 @@ Result<std::string> RunController::ResumeRun() {
     const bool fightKept = saved.fight_arena > 0 || !saved.fight_marks.empty();
     if (saved.save_mismatch) r.save_mismatch = true;
     if (!rules_changed_.empty()) r.rules_changed = true;
+    if (enhanced_movement_) r.enhanced_movement = true;
     std::string adapter = redo && !saved.fight_adapter.empty() ? saved.fight_adapter : saved.resume_adapter;
     run_ = std::move(r);
     if (!BingoHas(bingo::kGiant)) ReplaceGiant(run_);
@@ -2051,6 +2057,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     fresh.route_id = start->id;
     fresh.route_chosen = true;  // the first arena uses the starting route
     fresh.rules_changed = !rules_changed_.empty();  // the Cheaters workshop: changed rule files keep it off the boards
+    fresh.enhanced_movement = enhanced_movement_;   // Enhanced Movement in the game: the boards' WITH EM side
     // RANDOM (rm/random_pick.h): the seats it drew for this start, and the next draw's "not this one again".
     fresh.random_seats = std::exchange(next_random_seats_, 0);
     if (fresh.random_seats != 0 && !next_random_drawn_.empty()) profile_.random_last = next_random_drawn_;
@@ -8222,6 +8229,7 @@ Result<RunSummary> RunController::EndRun() {
     s.save_mismatch = run_.save_mismatch;
     s.rules_changed = run_.rules_changed || !rules_changed_.empty();
     s.marks = run_.marks;
+    s.enhanced_movement = run_.enhanced_movement || enhanced_movement_;
     s.random_seats = run_.random_seats;
     RecordDaily(s);
     RecordStyle(s);

@@ -277,6 +277,7 @@ achievements::RunFacts RunController::OnlineRunFeatFacts(const OnlineRunCheckpoi
 
 void RunController::QueueOnlineReceipt(RunSummary& s, bool host, std::string_view partner, bool developer) {
     s.rules_changed = s.rules_changed || !rules_changed_.empty();
+    s.enhanced_movement = s.enhanced_movement || enhanced_movement_;  // this PC's own (each PC posts its own record)
     s.receipt = MakeOnlineReceipt(s, receipt_context_, developer, host, partner);
     s.receipt_refusal = ReceiptRefusal(s.receipt);
     s.receipt_queued = false;

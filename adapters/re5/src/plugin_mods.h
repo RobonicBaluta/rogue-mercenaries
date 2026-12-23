@@ -131,6 +131,11 @@ struct Facts {
     int moves = 0;                 // its motion files the game reads (the game folder's, or a copy's own)
     bool moveArchive = false;      // its moves archive (4.0 on) beside the copy that runs
     EmArc arc = EmArc::NoLog;      // what its log says of that archive this start
+    // Rogue's limits in runs (em_limits.h; the Enhanced Movement in runs workshop, 2026-12-23): its code read, a version Rogue
+    // was not checked with, and what of it a run cannot limit ("" none).
+    bool limitsRead = false;
+    bool newVersion = false;
+    std::string notLimited;
 };
 
 /// MOD SETTINGS' line for it: shown only when something of Enhanced Movement is there.
@@ -161,6 +166,17 @@ inline Status Judge(const Facts& f) {
             s.problem = false;
             s.value = "RUNNING";
             s.help = "Enhanced Movement runs with Rogue Mercenaries.\nIts own page is in the game's OPTIONS menu.";
+            // In a run its dodge, gun and speed changes and drone are off (the user's answers, 2026-12-23); a version Rogue was
+            // not checked with is limited as far as its switches are found.
+            if (f.limitsRead && f.newVersion) {
+                s.value = "NEW VERSION";
+                s.help = f.notLimited.empty() ? "A version Rogue was not checked with. In runs\nits dodge, gun and speed changes and drone\nare off as before."
+                                              : "A version Rogue was not checked with. In runs\n" + f.notLimited +
+                                                    " could not be turned\noff. Send the adapter.log from the logs folder.";
+            } else if (f.limitsRead) {
+                s.value = "LIMITED IN RUNS";
+                s.help = "It runs. In a Rogue run its dodge, gun and\nspeed changes and drone are off. Its own\npage is in the game's OPTIONS menu.";
+            }
         } else {
             s.value = "MOVES MISSING";
             s.help = "It runs, but its moves are missing. Put its\nwhole download into mods\\Enhanced Movement.";

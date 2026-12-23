@@ -1093,6 +1093,10 @@ public:
     /// it pays Credits, never a board. `files`: their names, for the menu and the log.
     void SetRulesChanged(std::vector<std::string> files);
     [[nodiscard]] const std::vector<std::string>& RulesChanged() const { return rules_changed_; }
+    /// Enhanced Movement runs in this game (the adapter, once it sees its DLL): every run of it is marked
+    /// (RunState::enhanced_movement), for the boards' WITH EM side. It still posts and pays as any run.
+    void SetEnhancedMovement(bool running);
+    [[nodiscard]] bool EnhancedMovement() const { return enhanced_movement_; }
     /// A trainer's mark seen during the active run ("hit_no_health", "endless_magazine", "fast_fire"): counted in the run and
     /// its record; the server holds such a run for a look. Nothing outside the game is looked at.
     void NoteMark(std::string_view kind);
@@ -1592,6 +1596,7 @@ private:
     int next_random_seats_ = 0;       // SetNextRunRandom: for the next StartRun
     std::string next_random_drawn_;
     std::vector<std::string> rules_changed_;  // SetRulesChanged: the rule files that are not the shipped ones
+    bool enhanced_movement_ = false;          // SetEnhancedMovement: Enhanced Movement runs in this game
     int run_start_at_ = 0;            // StartAtArena: the arena this run opened at (0: its first)
     std::vector<std::string> ApplyCharacterUnlocks(std::vector<Event>& events);
     /// The active seat's carried charms, as the build defines them.

@@ -362,6 +362,46 @@ TEST_CASE("Changed rule files: the run plays and pays, and never posts", "[cheat
     CHECK(ReceiptRefusal(MakeReceipt(*s, ReceiptContext{"0.3.9b", false}, 1, false, false)) == "rules");
 }
 
+TEST_CASE("Enhanced Movement in the game: the run's record says so, and it posts as any run", "[cheaters][emlimits]") {
+    // The Enhanced Movement in runs workshop (2026-12-23): EM is limited in runs and its runs get a board of their own.
+    {
+        test::Harness h;  // the control: without it
+        h.rc.SetReceiptContext(ReceiptContext{"0.3.9b", false});
+        REQUIRE(h.rc.StartRun("alpha", 7).ok());
+        test::ClearArena(h.rc, 0.0);
+        CHECK(EndAfterArenaOne(h.rc, 10.0)["enhanced_movement"] == false);
+    }
+    {
+        // Its DLL seen only once the run is on (the adapter's first look): the run is marked from then.
+        test::Harness h;
+        h.rc.SetReceiptContext(ReceiptContext{"0.3.9b", false});
+        REQUIRE(h.rc.StartRun("alpha", 7).ok());
+        CHECK_FALSE(h.rc.state().enhanced_movement);
+        h.rc.SetEnhancedMovement(true);
+        CHECK(h.rc.EnhancedMovement());
+        CHECK(h.rc.state().enhanced_movement);
+        // Its point between arenas keeps it (a run continued in a later session).
+        RunState back;
+        REQUIRE(ParseRunResume(SerializeRunResume(h.rc.state()), back).ok());
+        CHECK(back.enhanced_movement);
+        test::ClearArena(h.rc, 0.0);
+        const json record = EndAfterArenaOne(h.rc, 10.0);
+        CHECK(record["enhanced_movement"] == true);
+        const auto parsed = ParseReceipt(record.dump());
+        REQUIRE(parsed.has_value());
+        CHECK(parsed->enhanced_movement);
+        CHECK(ReceiptRefusal(*parsed).empty());  // it posts
+    }
+    // A run begun with it in the game: marked from its start.
+    test::Harness h;
+    h.rc.SetReceiptContext(ReceiptContext{"0.3.9b", false});
+    h.rc.SetEnhancedMovement(true);
+    REQUIRE(h.rc.StartRun("alpha", 7).ok());
+    CHECK(h.rc.state().enhanced_movement);
+    test::ClearArena(h.rc, 0.0);
+    CHECK(EndAfterArenaOne(h.rc, 10.0)["enhanced_movement"] == true);
+}
+
 TEST_CASE("The rule files: the repository's are the shipped ones; a changed number is caught, line endings and the fan maps switch are not", "[cheaters]") {
     const ContentSources shipped = ReadContentSources(test::ConfigDir());
     CHECK(ChangedRuleFiles(shipped).empty());
@@ -511,13 +551,17 @@ TEST_CASE("A trainer's marks are counted in the run and its record", "[cheaters]
 TEST_CASE("The record's new fields: an older record reads, bad ones do not", "[cheaters]") {
     const std::string old = test::ReadText(test::ConfigDir().parent_path() / "server" / "supabase" / "tests" / "receipt_from_core.json");
     json j = json::parse(old);
-    for (const char* k : {"redos", "save_mismatch", "rules_changed", "marks"}) j.erase(k);
+    for (const char* k : {"redos", "save_mismatch", "rules_changed", "marks", "enhanced_movement"}) j.erase(k);
     const auto before = ParseReceipt(j.dump());
     REQUIRE(before.has_value());
     CHECK(before->redos == 0);
     CHECK_FALSE(before->save_mismatch);
     CHECK(before->marks.empty());
+    CHECK_FALSE(before->enhanced_movement);
     json bad = json::parse(old);
+    bad["enhanced_movement"] = "yes";
+    CHECK_FALSE(ParseReceipt(bad.dump()).has_value());
+    bad = json::parse(old);
     bad["marks"] = json::array();
     CHECK_FALSE(ParseReceipt(bad.dump()).has_value());
     bad = json::parse(old);

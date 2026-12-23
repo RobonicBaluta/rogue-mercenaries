@@ -394,6 +394,7 @@ if(RM_BUILD_TESTS)
         tests/test_kill_credit.cpp
         tests/test_style_call.cpp
         tests/test_plugin_mods.cpp
+        tests/test_em_limits.cpp
         tests/test_boss_armor.cpp
         tests/test_boss_entrance.cpp
         tests/test_jill_pair.cpp

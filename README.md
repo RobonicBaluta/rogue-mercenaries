@@ -119,6 +119,15 @@ whenever something of it is there: RUNNING, or MOVES MISSING / RESTART THE GAME 
 NOT UNPACKED / NOT INSTALLED (its loader or `.ini` alone), each with the one step that state needs; the main menu's MOD
 SETTINGS shows "!" then. The log says `enhanced movement: runs from ...; its moves: N file(s), read from ...`.
 
+**Enhanced Movement limited in runs** (desk `enhanced-movement`, the user's answers of 2026-12-23, `em_limits.h`): in every Rogue
+run, solo and online, from the first arena to the end screen, its dodge, gun changes (fire rate, damage, range, reload), movement
+and running speed changes and drone are off; moving while shooting stays, and the story, the game's own Mercenaries and its
+menus keep all of it. Rogue finds EM's own switches by the shape of the code that uses them (3.5 and 4.0 read statically: the
+gun stubs' master switch, the dodge defaults, the speed reads, the drone's F8), holds them for the run and puts the player's
+values back after; EM's writes to `RE5EnhancedMovement.ini` during a run get the player's own values (its import of
+`WritePrivateProfileStringW`). The MODS line says LIMITED IN RUNS (NEW VERSION for one Rogue was not checked with), the first
+arena with it shows one note, and the run's record carries `enhanced_movement` for the boards' WITH EM side.
+
 **Project Bingo (RE4 Enemies)** (since 0.3.9c; Nexus 1326, by Cixon64, Toukii and iZacky; desk `project-bingo-re4-enemies`, the user's
 answers of 2026-12-15): its own Zealots, Bella Sisters and Giant in our runs, from the player's own download in
 `RogueMercenaries\mods\Enemies\Project Bingo`, never in our package. `bingo_plugin.cpp` starts its `re4_enemies.dll` from there

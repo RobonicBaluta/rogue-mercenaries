@@ -55,6 +55,7 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                         if (id.is_string() && !id.get<std::string>().empty()) settings.musicOffered.push_back(id.get<std::string>());
                     }
                 }
+                settings.emLimitsTold = json.value("em_limits_told", settings.emLimitsTold);  // the EM version a run's note told about
                 settings.splitMenuTextSize = std::clamp(json.value("split_menu_text_size", settings.splitMenuTextSize), 0, 2);
                 settings.hudLook = ownhud::LookFromKey(json.value("hud", std::string()), settings.hudLook);
                 // Not there (a file from 0.3.9h or before): what MENU TEXT was, which sized the fight too.
@@ -181,6 +182,7 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
     };
     if (settings.musicOnSaved) json["music_on"] = settings.musicOn;  // the MUSIC screen's tiles on
     if (!settings.musicOffered.empty()) json["music_offered"] = settings.musicOffered;  // the new tiles switched on once
+    if (!settings.emLimitsTold.empty()) json["em_limits_told"] = settings.emLimitsTold;  // the EM version a run's note told about
     for (const rm::soundmix::Field& f : rm::soundmix::kFields) json[std::string(f.key)] = rm::soundmix::Clamp(settings.sound.*(f.level));
     // The keys changed in the KEYS tab alone: the others stay adapter.json's.
     const rm::keybinds::Keys keys = KeysOf(settings);
