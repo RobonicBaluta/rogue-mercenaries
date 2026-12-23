@@ -71,7 +71,7 @@ TEST_CASE("The host's elites cross in the heartbeat's own block", "[online][onli
     m.snapshot.hud->elites = elites;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(aw::kPacketSize == 640);  // 540 until the new enemies' units (2026-12-23)
+    CHECK(aw::kPacketSize == 652);  // 640 until the Nightmare block (2026-12-23), 540 until the new enemies' units (2026-12-23)
     CHECK(packet[aw::kElitesAt] == 1);
     CHECK(packet[aw::kElitesAt + 1] == 2);
     aw::Message copy;

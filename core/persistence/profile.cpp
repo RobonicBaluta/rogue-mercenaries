@@ -218,6 +218,7 @@ json Body(const Profile& p) {
             json row = {{"target", arena.target}, {"kills", arena.kills}, {"credits", arena.credits},
                         {"rating", arena.rating ? std::string(RatingName(*arena.rating)) : ""}, {"no_damage", arena.no_damage}};
             if (arena.boss >= 0) row["boss"] = arena.boss;  // real bosses online (2026-12-09)
+            if (arena.nightmare) row["nightmare"] = true;  // NIGHTMARE online (2026-12-23); absent in older saves
             if (arena.cut) row["cut"] = true;  // END THIS ARENA online (2026-12-09); absent in older saves
             if (arena.plus) row["plus"] = true;  // achievements (2026-12-10); absent in older saves
             if (arena.own_kills >= 0) row["own_kills"] = arena.own_kills;
@@ -236,6 +237,7 @@ json Body(const Profile& p) {
         j["online_run"] = {{"first_epoch", cp.first_epoch}, {"character", cp.character_id}, {"arenas", std::move(rows)}};
         if (cp.ascension > 0) j["online_run"]["ascension"] = cp.ascension;
         if (cp.ach_counted > 0) j["online_run"]["ach_counted"] = cp.ach_counted;
+        if (cp.nightmares) j["online_run"]["nightmares"] = true;  // NIGHTMARE online (2026-12-23); absent in older saves
         if (!cp.daily_date.empty()) j["online_run"]["daily"] = cp.daily_date;  // DAILY FOR TWO (2026-12-20)
         if (!cp.own.empty()) {
             j["online_run"]["continue"] = {{"host", cp.host}, {"partner", cp.partner}, {"resume", cp.resume}, {"own", cp.own}};
@@ -551,6 +553,13 @@ Result<ParsedProfile> ParseV1(const json& doc) {
                 }
                 a.boss = static_cast<int>(boss->get<std::int64_t>());
             }
+            // NIGHTMARE online (2026-12-23): the boss beaten was a Nightmare.
+            if (const auto nightmare = row.find("nightmare"); nightmare != row.end()) {
+                if (!nightmare->is_boolean() || (nightmare->get<bool>() && a.boss < 0)) {
+                    err = "invalid online arena nightmare"; return fail();
+                }
+                a.nightmare = nightmare->get<bool>();
+            }
             if (const auto cut = row.find("cut"); cut != row.end()) {
                 // END THIS ARENA online (2026-12-09): always a C, never with a boss beaten.
                 if (!cut->is_boolean() || (cut->get<bool>() && (a.rating != Rating::C || a.boss >= 0))) {
@@ -627,6 +636,13 @@ Result<ParsedProfile> ParseV1(const json& doc) {
         }
         if (const auto counted = online->find("ach_counted"); counted != online->end() && counted->is_number_integer())
             cp.ach_counted = static_cast<int>(std::clamp<std::int64_t>(counted->get<std::int64_t>(), 0, 100000));
+        if (const auto planned = online->find("nightmares"); planned != online->end()) {
+            if (!planned->is_boolean()) {
+                err = "invalid online run nightmares";
+                return fail();
+            }
+            cp.nightmares = planned->get<bool>();
+        }
         if (const auto day = online->find("daily"); day != online->end()) {
             if (!day->is_string() || !ValidDailyDate(day->get_ref<const std::string&>())) {
                 err = "invalid online run daily";

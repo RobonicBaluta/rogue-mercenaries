@@ -149,7 +149,10 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
     const bool stopPick = session.controller()->state().stop_pick;
     // The Signal Flare's crate broken open in the arena (2026-12-22, card E): each player's pick from it after their reward, on
     // this screen as a stop's pick is (RunState::crate_picking; the host's PickAtStop).
-    const bool cratePick = run->crate_pick;
+    // A Nightmare beaten (NIGHTMARE online, 2026-12-23): each player's pick of run-only perks after their reward, the same way
+    // (RunState::nightmare_picking).
+    const bool nightmarePick = run->nightmare_pick;
+    const bool cratePick = run->crate_pick || nightmarePick;
     const bool hasShop = run->phase == rm::Phase::Shop || (run->phase == rm::Phase::RewardSelection && run->reward_chosen && !stopPick);
     // After a stop (its bench's element re-pick): the gun's element before the route vote.
     const bool afterStop = session.LastStop().has_value() && run->phase == rm::Phase::RouteSelection && !session.RouteVoteForSeat(seat);
@@ -196,7 +199,9 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             PutGunTraits(row, o);
         }
         if (!view.count) return std::nullopt;
-        view.status = cratePick ? "Your pick from the chopper's crate." : "Your own pick from the stop.";
+        view.status = nightmarePick ? "NIGHTMARE BEATEN: pick a perk for this run."
+                      : cratePick   ? "Your pick from the chopper's crate."
+                                    : "Your own pick from the stop.";
     } else if (stopPick && run->phase == rm::Phase::RewardSelection) {
         view.phase = Phase::Waiting;
         view.status = "Your partner is making their pick.";
@@ -337,6 +342,8 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             view.destination = destination;
             // What the next arena brings beside its map's own enemies (2026-12-23, desk new-enemies-online): both PCs load it.
             view.extras = online_new_enemies::Planned(session.controller()->content(), *session.controller());
+            // A Nightmare's traits, for what the guest's PC loads with the stage (NIGHTMARE online, 2026-12-23).
+            view.destinationTraits = online_nightmare::TraitMask(session.controller()->PlannedNightmareTraits());
         } else if (loadedStage && destination != *loadedStage) {
             view.phase = Phase::Unavailable;
             view.partnerVote = -1;
@@ -356,7 +363,10 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             // A boss arena goes when the session fights that boss online (2026-12-09, real bosses online: HostSession::SetBosses).
             const bool enabled = !loadedStage || (online_maps::Supported(*loadedStage) && i < choices.size() &&
                 online_maps::Supported(choices[i].map_key) && (!offer.boss || session.PlaysBoss(choices[i].map_key)));
-            if (!add(Kind::VoteRoute, i, enabled, title, enabled ? offer.detail : "Outside the online test map pool."))
+            // A boss arena in a run with Nightmares: what it pays, as solo's poster says it (NIGHTMARE online, 2026-12-23).
+            const std::string detail = offer.boss && session.controller()->state().nightmares && !offer.pays.empty() ? online_nightmare::ShortPays(offer.pays)
+                                                                                                   : offer.detail;
+            if (!add(Kind::VoteRoute, i, enabled, title, enabled ? detail : "Outside the online test map pool."))
                 return std::nullopt;
             // A "?" stop's node (2026-12-09): both machines' maps show it.
             if (i < choices.size() && choices[i].node >= 0) {

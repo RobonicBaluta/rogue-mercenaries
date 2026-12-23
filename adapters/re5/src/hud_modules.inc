@@ -766,7 +766,7 @@ void DrawLootCards(const PanelReading& s, double now) {
         }
         // A boss's bar under them: the older cards that would reach it wait unseen (the counter has pushed them down).
         const bool bossBar = !s.split && g_hudLayout.boss.on && g_hudLayout.boss.anchor == m.anchor &&
-                             (s.champion || g->boss.unit || (!s.online && NightmareBars().second));
+                             (s.champion || g->boss.unit || NightmareBars().second);
         const float room = bossBar ? (g_hudLayout.boss.y - 4.0f - m.y) / (m.scale * c.text) : 1.0e6f;
         const float slide = (1.0f - lootcard::In(cards.front(), now)) * -10.0f;
         DrawHudModule(c, m, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
@@ -1225,8 +1225,8 @@ void DrawHudModules(const PanelReading& s, double now) {
         }
     }
     // A Nightmare boss: its name and mutators over its bar, its second boss's bar under it; the second's alone once the boss
-    // fell first.
-    if (!s.online) {
+    // fell first. Online too (2026-12-23, NIGHTMARE online): the host's fight on both PCs (OnlineNightmareBars).
+    {
         const NightmareBarsView nightmare = NightmareBars();
         if (!nightmare.title.empty()) {
             if (bossBar && nightmare.bossStanding) {

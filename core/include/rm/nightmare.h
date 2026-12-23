@@ -1,6 +1,6 @@
 // Nightmare bosses (EconomyConfig::Nightmare; the Boss Alternative workshop, desk boss-alternative, answered 2026-12-17): the
-// harder of a boss arena's two options. Offline runs only: the partner's PC knows nothing of a second boss, a crew or a
-// mutator (RunController::NightmareRuns).
+// harder of a boss arena's two options. Online too since 2026-12-23 where its real bosses are on (RunController::
+// NightmareRuns; the adapter's online arena carries its second boss, crew and mutators to the partner's PC).
 #pragma once
 
 #include <string>

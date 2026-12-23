@@ -60,7 +60,7 @@ static_assert(online_chest::Packet{}.size() == 88, "Update the native chest pack
 // The two messages that grow with the online fight: their sizes as the hook's assembly compares them (RmNetProbeCustomMessageDetour,
 // below; it takes a macro's number, not a constant's name), held to the packets' own here. A message whose size the hook does not
 // know goes to the game and never to the partner's mod (2026-12-21: the skills' cues made both longer, the hook still had 520 and 384).
-#define RM_NATIVE_ARENA_SIZE 640
+#define RM_NATIVE_ARENA_SIZE 652
 #define RM_NATIVE_SPECIALS_SIZE 404
 static_assert(arena_wire::kPacketSize == RM_NATIVE_ARENA_SIZE, "RM_NATIVE_ARENA_SIZE is what the hook compares: set it to the new size");
 static_assert(online_specials::kPacketSize == RM_NATIVE_SPECIALS_SIZE, "RM_NATIVE_SPECIALS_SIZE is what the hook compares: set it to the new size");
@@ -932,7 +932,7 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         jne forward_to_game
         jmp consume_probe
     check_arena_size:
-        cmp dword ptr [esp + 4], RM_NATIVE_ARENA_SIZE  // 540 until the new enemies' units (2026-12-23), 520 until the skills' cues, 480 until what the guest's traits did (2026-12-21); 308 until the host player's look, 316 until the guest's arrows, 320 until its rounds back, 340 until the elites (2026-11-30), 380 until the skills (2026-12-10), 388 until sixteen elites and the stop block (2026-12-20), 464 until the seats' named guns and 472 until the guest's perks at work (2026-12-20)
+        cmp dword ptr [esp + 4], RM_NATIVE_ARENA_SIZE  // 640 until the Nightmare's block (2026-12-23), 540 until the new enemies' units (2026-12-23), 520 until the skills' cues, 480 until what the guest's traits did (2026-12-21); 308 until the host player's look, 316 until the guest's arrows, 320 until its rounds back, 340 until the elites (2026-11-30), 380 until the skills (2026-12-10), 388 until sixteen elites and the stop block (2026-12-20), 464 until the seats' named guns and 472 until the guest's perks at work (2026-12-20)
         jne forward_to_game
         cmp dword ptr [edi + 4], 32414D52h  // "RMA2": arena readiness/snapshot
         jne forward_to_game

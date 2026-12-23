@@ -198,9 +198,11 @@ public:
     // arena's length among the online bosses (online_start_at::Fits; SetBosses first). Its length is the host's if it reaches
     // that arena, else the shortest that does (online_start_at::Length); it plans with online_start_at::PlanProfile (every
     // shorter length's bosses beaten, its own easy one too, so the run map offers its hard ones), never saved; the run itself
-    // is RunController::StartAtArena's. Arena 1 (or 0): a normal run. Before Start.
-    rm::Status SetStartAt(int arena, int stage) {
+    // is RunController::StartAtArena's. Arena 1 (or 0): a normal run. `nightmare` (NIGHTMARE online, 2026-12-23): the boss's
+    // Nightmare (the run plans its Nightmares: SetBosses' bosses on), else the boss as it is. Before Start.
+    rm::Status SetStartAt(int arena, int stage, bool nightmare = false) {
         if (run_) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set START AT before starting");
+        startNightmare_ = false;
         if (arena <= 1) {
             startAt_ = 0;
             startStage_ = -1;
@@ -212,9 +214,11 @@ public:
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "START AT needs arena 4, 8 or 12 on an online boss's stage");
         startAt_ = arena;
         startStage_ = stage;
+        startNightmare_ = nightmare;
         return rm::Status::Success();
     }
     int StartAt() const { return startAt_; }
+    bool StartsAtNightmare() const { return startAt_ > 1 && startNightmare_; }
 
     // DAILY FOR TWO (2026-12-20, the Online: Next Moves workshop's o-daily and D1 "pair"): Start begins that day's co-op
     // daily (RunController::StartCoopDailyRun: the day's seed and length, seat 0 the day's character, seat 1 the partner's,
@@ -355,7 +359,7 @@ public:
         if (!day) status = candidate->AddSeat(guest.character, guest.skin);
         if (!status.ok()) return status;
         if (startAt) {
-            status = candidate->StartAtArena(startAt_, stage);
+            status = candidate->StartAtArena(startAt_, stage, startNightmare_);
             if (!status.ok()) return status;
         }
         status = candidate->BeginArena(now);
@@ -906,6 +910,15 @@ public:
         return &*run_->director()->map().boss;
     }
     bool BossFellBack() const { return run_ && run_->BossFellBack(); }
+    // NIGHTMARE online (2026-12-23, desk nightmare-online): the arena's Nightmare while its boss's own fight runs
+    // (RunController::Nightmare), its others held through the boss's scenes, its escort called as the boss's health falls, and
+    // its second boss's state, as a solo run's (nightmare_drive.inc drives them on the host's arena).
+    const rm::RunController::NightmareView* Nightmare() const { return Boss() != nullptr ? run_->Nightmare() : nullptr; }
+    void HoldNightmareAdds(bool held) {
+        if (run_) run_->HoldNightmareAdds(held);
+    }
+    int NightmareHealth(double share, double now) { return Nightmare() != nullptr ? run_->NightmareHealth(share, now) : 0; }
+    rm::Director::SecondBoss NightmareSecond() const { return active() ? run_->NightmareSecond() : rm::Director::SecondBoss::None; }
     void ObserveBoss(int hp, int max) {
         if (Boss() != nullptr && max > 0 && hp >= 0) championHealth_ = {std::min(hp, max), max};
     }
@@ -1679,11 +1692,16 @@ public:
     }
 
     // Under the seat's scope: its reward chosen, the shop next; or chosen with the Signal Flare's thrown crate's pick next (the
-    // core's NextPickOrShop offers it at once: RewardSelection again, the seat's crate_picking bit set; 2026-12-22, card E).
+    // core's NextPickOrShop offers it at once: RewardSelection again, the seat's crate_picking bit set; 2026-12-22, card E), or
+    // a Nightmare's pick of run-only perks (nightmare_picking; NIGHTMARE online, 2026-12-23).
     bool RewardSettles() const {
         const auto& s = run_->state();
-        return run_->CanShop() ||
-               (s.active && s.phase == rm::Phase::RewardSelection && ((s.crate_picking >> std::clamp(s.active_seat, 0, 3)) & 1) != 0);
+        return run_->CanShop() || (s.active && s.phase == rm::Phase::RewardSelection && PickAfterReward(s));
+    }
+    // The active seat's pick that follows its reward: the Signal Flare's crate's, or a Nightmare's run-only perks.
+    static bool PickAfterReward(const rm::RunState& s) {
+        const int bit = 1 << std::clamp(s.active_seat, 0, 3);
+        return (s.crate_picking & bit) != 0 || (s.nightmare_picking & bit) != 0;
     }
 
     // Grants are selected by the core, but have not been applied to game
@@ -2116,7 +2134,8 @@ private:
     // The active seat's pick after the stop (its own offer), or from the Signal Flare's crate after its reward (2026-12-22,
     // card E: RunState::crate_picking, the core's NextPickOrShop).
     rm::Status PickAtStop(int seat, std::size_t choice) {
-        const bool crate = (run_->state().crate_picking >> std::clamp(run_->state().active_seat, 0, 3) & 1) != 0;
+        // The Nightmare's run-only perks after the reward as the crate's (NIGHTMARE online, 2026-12-23).
+        const bool crate = PickAfterReward(run_->state());
         if ((!run_->state().stop_pick && !crate) || run_->phase() != rm::Phase::RewardSelection)
             return rm::Status::Error(rm::ErrorCode::WrongPhase, "no pick after a stop is open");
         const auto status = run_->ChooseReward(choice);
@@ -2300,6 +2319,7 @@ private:
     }
     int startAt_ = 0;       // SetStartAt: the arena the run opens at (0: its first)
     int startStage_ = -1;   // and its boss's stage
+    bool startNightmare_ = false;  // and as its Nightmare
     std::string daily_;     // SetDaily: DAILY FOR TWO's day (empty: a normal run)
     // Real bosses online (SetBosses): their own classes and the champion fight a boss arena falls back to.
     std::vector<int> bossStages_;

@@ -3,8 +3,10 @@
 // name, mutators, own difficulty; the director brings its second boss, crew, escort and hunter as the boss's adds); here, in
 // the game: its traits (speed, last stand's enrage, vampiric's heals: TraitState), its burning hits and the clone's lighter
 // ones, the clone's tint, the one left going faster once the other fell, the crew's ammo on Aheri's deck, the boss bar's
-// title and the second boss's own bar. Offline runs only (the core never plans one online). Included in mod.cpp below
-// DriveTraits.
+// title and the second boss's own bar. Online too since 2026-12-23 (NIGHTMARE online, desk nightmare-online): the host's
+// arena drives its fight here as a solo run's (NightmareNow: its session's run, its boss fight, its tracker's units), and the
+// guest's PC plays its copies of the two bosses from the heartbeat's Nightmare block (the "guest" part below). Included in
+// mod.cpp below DriveTraits.
 
 struct NightmareFight {
     int generation = -1;
@@ -15,7 +17,8 @@ struct NightmareFight {
     bool bossFell = false, secondFell = false;
     double secondFellAt = -1.0;
     bool secondGone = false;  // its second never came (written off): the boss goes faster in its place
-    std::set<std::uintptr_t> crew;  // its crew alive (their deaths give ammo where the crew does)
+    std::uint16_t secondId = 0;  // its network id (online: the heartbeat's Nightmare block names it to the guest's PC)
+    std::map<std::uintptr_t, std::array<float, 3>> crew;  // its crew alive, where each last stood (their deaths give ammo there)
     int crewDeaths = 0;
     // Its scenes (boss_holds.h: kBossScenes, U-8's fall and grenade; a player in one of its events or on the floor from its
     // hit; U-8 out of reach, U8Away): the others held still.
@@ -91,10 +94,75 @@ const rm::RunController::NightmareView* NightmareNowOffline() {
     return g->run->Nightmare();
 }
 
+// The online host's side of it (NIGHTMARE online, 2026-12-23): its session while its arena's combat runs in this match.
+online_run::HostSession* NightmareHostSession() {
+    auto* s = OnlineHostSpecialsSession();
+    return s != nullptr && g_onlineStageCombat.started && g_onlineStageCombat.context.generation == g->matchGeneration ? s : nullptr;
+}
+// The Nightmare being fought here: a solo run's, or the online host's arena's.
+const rm::RunController::NightmareView* NightmareNow() {
+    if (const auto* view = NightmareNowOffline()) return view;
+    const auto* session = NightmareHostSession();
+    return session != nullptr ? session->Nightmare() : nullptr;
+}
+int NightmareArenaIndex() {
+    if (const auto* session = OnlineArenaOwnsMatch() ? NightmareHostSession() : nullptr) return session->controller()->state().arena_index;
+    return g->run->HasActiveRun() ? g->run->state().arena_index : -1;
+}
+// The arena's boss while it stands (solo: g->boss; online: the host's boss fight, 0 once beaten), and whether it was beaten.
+std::uintptr_t NightmareBossUnitNow() { return OnlineArenaOwnsMatch() ? g_onlineStageCombat.boss.unit : g->boss.unit; }
+bool NightmareBossBeaten() { return OnlineArenaOwnsMatch() ? g_onlineStageCombat.boss.beaten : g->boss.dead; }
+rm::Director::SecondBoss NightmareSecondState() {
+    if (OnlineArenaOwnsMatch()) {
+        const auto* session = NightmareHostSession();
+        return session != nullptr ? session->NightmareSecond() : rm::Director::SecondBoss::None;
+    }
+    return g->run->NightmareSecond();
+}
+void NightmareHoldAdds(bool held) {
+    if (!OnlineArenaOwnsMatch()) {
+        g->run->HoldNightmareAdds(held);
+    } else if (auto* session = NightmareHostSession()) {
+        session->HoldNightmareAdds(held);
+    }
+}
+// The fight's units: the director's (solo), the tracker's (the online host's).
+std::vector<std::uintptr_t> NightmareUnits() {
+    std::vector<std::uintptr_t> out;
+    if (!OnlineArenaOwnsMatch()) {
+        for (const auto& [unit, id] : g->directorUnits) out.push_back(unit);
+    } else if (g_onlineStageCombat.tracker) {
+        for (const auto& [unit, enemy] : g_onlineStageCombat.tracker->live()) out.push_back(unit);
+    }
+    return out;
+}
+bool NightmareUnitLive(std::uintptr_t unit) {
+    if (!OnlineArenaOwnsMatch()) return g->directorUnits.count(unit) != 0;
+    return g_onlineStageCombat.tracker && g_onlineStageCombat.tracker->Find(unit) != nullptr;
+}
+
+// Online: whether this PC's player stands nearer `at` than the partner (each PC gives its own player a crew's ammo).
+bool NightmareNearestIsLocal(const std::array<float, 3>& at) {
+    const std::uintptr_t local = engine::LocalPlayer();
+    if (!local) return false;
+    float p[3];
+    UnitPosition(local, p);
+    const float mine = (p[0] - at[0]) * (p[0] - at[0]) + (p[2] - at[2]) * (p[2] - at[2]);
+    for (int slot = 0; slot < 4; ++slot) {
+        const std::uintptr_t other = engine::HumanPlayerInSlot(slot);
+        if (!other || other == local) continue;
+        const auto hp = engine::ReadHp(other);
+        if (!hp || hp->hp <= 0) continue;
+        UnitPosition(other, p);
+        if ((p[0] - at[0]) * (p[0] - at[0]) + (p[2] - at[2]) * (p[2] - at[2]) < mine) return false;
+    }
+    return true;
+}
+
 // A new match or arena starts a new fight.
 NightmareFight& NightmareFightNow() {
     NightmareFight& f = g_nightmareFight;
-    const int arena = g->run->HasActiveRun() ? g->run->state().arena_index : -1;
+    const int arena = NightmareArenaIndex();
     if (f.generation != g->matchGeneration || f.arena != arena) {
         f = {};
         f.generation = g->matchGeneration;
@@ -105,20 +173,23 @@ NightmareFight& NightmareFightNow() {
 
 // Also after the arena (its fall still playing while the results come: TameAddDeaths).
 std::uintptr_t NightmareSecondEver() {
-    if (!g->run->HasActiveRun() || OnlineArenaOwnsMatch()) return 0;
+    if (OnlineArenaOwnsMatch() ? NightmareHostSession() == nullptr : !g->run->HasActiveRun()) return 0;
     return NightmareFightNow().second;
 }
 
+std::uintptr_t GuestNightmareSecondStanding();  // the guest's copy of it (below)
 std::uintptr_t NightmareSecondUnit() {
-    if (NightmareNowOffline() == nullptr) return 0;
+    if (NightmareNow() == nullptr) return GuestNightmareSecondStanding();
     const NightmareFight& f = NightmareFightNow();
     return f.secondFell ? 0 : f.second;
 }
 
+bool GuestNightmareTinted(std::uintptr_t unit);  // the guest's copy (below)
 // Its tint (rm EconomyConfig::Nightmare::Own::second_tint: Jill's clone wears one, so the two are told apart).
 bool NightmareTinted(std::uintptr_t unit) {
-    const auto* view = NightmareNowOffline();
-    return unit != 0 && view != nullptr && view->own != nullptr && view->own->second_tint && unit == NightmareSecondUnit();
+    const auto* view = NightmareNow();
+    if (view == nullptr) return GuestNightmareTinted(unit);
+    return unit != 0 && view->own != nullptr && view->own->second_tint && unit == NightmareSecondUnit();
 }
 
 // The traits of a Nightmare boss (or its second): its mutators' speed and enrage and heals, as a champion boss's are.
@@ -140,7 +211,7 @@ void NightmareTraits(std::uintptr_t unit, const rm::RunController::NightmareView
 }
 
 void RegisterNightmareUnit(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health) {
-    const auto* view = NightmareNowOffline();
+    const auto* view = NightmareNow();
     if (!unit || view == nullptr) return;
     NightmareFight& f = NightmareFightNow();
     if (r.boss) {
@@ -160,6 +231,7 @@ void RegisterNightmareUnit(std::uintptr_t unit, const rm::SpawnRequest& r, doubl
     }
     if (r.second_boss) {
         f.second = unit;
+        f.secondId = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(unit + 0xD80, 0) & 0xFFFFu);
         f.secondName = r.break_in_name;
         NightmareTraits(unit, *view, r.break_in_name, now);
         g->notice = Upper(Plain(r.break_in_name)) + " JOINS THE FIGHT";
@@ -171,7 +243,8 @@ void RegisterNightmareUnit(std::uintptr_t unit, const rm::SpawnRequest& r, doubl
         return;
     }
     if (r.crew) {
-        f.crew.insert(unit);
+        std::array<float, 3>& at = f.crew[unit];
+        UnitPosition(unit, at.data());
         static int logged = 0;
         if (logged++ < 6) RM_LOGI("nightmare: its crew %s %08X (%zu out)", r.unit_class.c_str(), static_cast<unsigned>(unit), f.crew.size());
     }
@@ -179,8 +252,10 @@ void RegisterNightmareUnit(std::uintptr_t unit, const rm::SpawnRequest& r, doubl
 
 // A hit on a player by the Nightmare or its second (IncomingImpl, the player's turn): the clone's hits are lighter, a
 // burning Nightmare's set the player on fire as an incendiary elite's do (DriveElites burns them).
+void GuestNightmareHitPlayer(std::uintptr_t attacker, int seat, double now, double& multiplier);  // the guest's (below)
 void NightmareHitPlayer(std::uintptr_t attacker, std::uintptr_t player, int seat, double now, double& multiplier) {
-    const auto* view = NightmareNowOffline();
+    const auto* view = NightmareNow();
+    if (view == nullptr && attacker != 0 && multiplier > 0.0) GuestNightmareHitPlayer(attacker, seat, now, multiplier);
     if (attacker == 0 || view == nullptr || multiplier <= 0.0) return;
     NightmareFight& f = NightmareFightNow();
     // The clone's gun's and its shots' hits are hers too (hooks HitComesFrom: attached to her, or their owner chain).
@@ -211,7 +286,9 @@ void NightmareHitPlayer(std::uintptr_t attacker, std::uintptr_t player, int seat
 }
 
 // The boss bar's words: the Nightmare's name and mutators; its second boss's own bar under it.
+NightmareBarsView OnlineNightmareBars();  // both PCs online (below)
 NightmareBarsView NightmareBars() {
+    if (OnlineArenaOwnsMatch()) return OnlineNightmareBars();
     NightmareBarsView out;
     const auto* view = NightmareNowOffline();
     if (view == nullptr) return out;
@@ -231,7 +308,7 @@ NightmareBarsView NightmareBars() {
 
 // One fell, the other goes on faster (EconomyConfig::Nightmare::Own::left_speed: Jill and her clone).
 void NightmareOneLeft(std::uintptr_t left, const std::string& name, const std::string& fallen, double now) {
-    const auto* view = NightmareNowOffline();
+    const auto* view = NightmareNow();
     const double speed = view != nullptr && view->own != nullptr ? view->own->left_speed : 1.0;
     RM_LOGI("nightmare: %s fell, %s fights on%s", fallen.c_str(), name.c_str(),
             speed > 1.0001 ? (" x" + std::to_string(speed).substr(0, 4) + " faster").c_str() : "");
@@ -321,7 +398,7 @@ void DriveNightmareScenes(NightmareFight& f, const rm::RunController::NightmareV
     std::string key, what;  // the scene (BossSceneHold::scene) and the log's words for it
     double longest = kBossSceneLongest;
     std::string cls, action;
-    if (f.boss != 0 && !f.bossFell && g->boss.unit == f.boss) {
+    if (f.boss != 0 && !f.bossFell && NightmareBossUnitNow() == f.boss) {
         cls = engine::ClassName(f.boss);
         action = engine::CurrentActionName(f.boss);
         if (BossSceneAction(cls, action)) key = what = action;
@@ -365,7 +442,7 @@ void DriveNightmareScenes(NightmareFight& f, const rm::RunController::NightmareV
         }
     }
     const bool held = BossSceneHolds(f.scene, key, dt, longest);
-    g->run->HoldNightmareAdds(held);
+    NightmareHoldAdds(held);
     constexpr int kSceneLines = 40;
     if (!held) {
         if (f.sceneFrom >= 0.0) {
@@ -387,7 +464,7 @@ void DriveNightmareScenes(NightmareFight& f, const rm::RunController::NightmareV
     }
     // One that fell or went is held no more.
     std::erase_if(f.sceneHeld, [](const auto& h) {
-        const auto hp = g->directorUnits.count(h.first) != 0 ? engine::ReadHp(h.first) : std::nullopt;
+        const auto hp = NightmareUnitLive(h.first) ? engine::ReadHp(h.first) : std::nullopt;
         return !hp || hp->hp <= 0;
     });
     std::map<std::uintptr_t, std::uintptr_t> grabbed;  // the grabber -> the player it has
@@ -396,8 +473,8 @@ void DriveNightmareScenes(NightmareFight& f, const rm::RunController::NightmareV
         if (const auto by = EventGrabber(p)) grabbed[by] = p;
     }
     const std::size_t before = f.sceneHeld.size();
-    for (const auto& [unit, id] : g->directorUnits) {
-        if (unit == f.boss || unit == f.second || unit == g->boss.unit) continue;
+    for (const std::uintptr_t unit : NightmareUnits()) {
+        if (unit == f.boss || unit == f.second || unit == NightmareBossUnitNow()) continue;
         const auto hp = engine::ReadHp(unit);
         if (!hp || hp->hp <= 0) continue;
         const auto has = grabbed.find(unit);
@@ -416,8 +493,9 @@ void DriveNightmareScenes(NightmareFight& f, const rm::RunController::NightmareV
 
 // A hit on a player by an enemy the Nightmare's scene holds: taken away (IncomingImpl, before the run counts it). Its tongue's
 // and its weapon's too, and a grab's damage (it names no one) while it has the player.
+bool GuestNightmareSceneShields(std::uintptr_t attacker, std::uintptr_t player, int damage);  // the guest's (below)
 bool NightmareSceneShields(std::uintptr_t attacker, std::uintptr_t player, int damage) {
-    if (NightmareNowOffline() == nullptr) return false;
+    if (NightmareNow() == nullptr) return GuestNightmareSceneShields(attacker, player, damage);
     NightmareFight& f = NightmareFightNow();
     if (f.sceneFrom < 0.0) return false;
     std::uintptr_t by = 0;
@@ -604,7 +682,7 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
                 tune("crossfire_every", 0.0), tune("split_players", 0.0), tune("pincer_every", 0.0));
     }
     SetCloneRules(clone, tune("flinch_only_explosives", 0.0) > 0.0, tune("no_rescue", 0.0) > 0.0);
-    const std::uintptr_t jill = !f.bossFell && f.boss != 0 && g->boss.unit == f.boss ? f.boss : 0;
+    const std::uintptr_t jill = !f.bossFell && f.boss != 0 && NightmareBossUnitNow() == f.boss ? f.boss : 0;
     SetJillPair(jill, jill ? clone : 0);
     const std::string action = engine::CurrentActionName(clone);
     const std::string jillAction = jill ? engine::CurrentActionName(jill) : std::string();
@@ -960,10 +1038,12 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
     c.last = action;
 }
 
+void DriveGuestNightmare(double now);  // the guest's (below)
 void DriveNightmareFight(double now) {
-    const auto* view = NightmareNowOffline();
+    DriveGuestNightmare(now);
+    const auto* view = NightmareNow();
     if (view == nullptr || !g->match.inMatch) {
-        g->run->HoldNightmareAdds(false);
+        NightmareHoldAdds(false);
         ReleaseJillClone();
         return;
     }
@@ -971,7 +1051,7 @@ void DriveNightmareFight(double now) {
     DriveNightmareScenes(f, *view, now);
     DriveJillClone(f, *view, now);
     // The second boss's fall (the director's: it counts dead at 1 health, then dives or falls: TameAddDeaths).
-    if (f.second != 0 && !f.secondFell && g->run->NightmareSecond() == rm::Director::SecondBoss::Fallen) {
+    if (f.second != 0 && !f.secondFell && NightmareSecondState() == rm::Director::SecondBoss::Fallen) {
         f.secondFell = true;
         f.secondFellAt = now;
         NightmareOneLeft(f.bossFell ? 0 : f.boss, view->name, f.secondName, now);
@@ -979,7 +1059,7 @@ void DriveNightmareFight(double now) {
     // Its second boss can't come (its class not loaded with the stage, no point for it): the boss alone, faster, so the
     // Nightmare is still harder than its simple fight.
     if (!f.secondGone && f.boss != 0 && !f.bossFell && view->own != nullptr && !view->own->second_class.empty() &&
-        g->run->NightmareSecond() == rm::Director::SecondBoss::Gone) {
+        NightmareSecondState() == rm::Director::SecondBoss::Gone) {
         f.secondGone = true;
         const double speed = g->content->economy().nightmare.swift_speed;
         if (const auto it = g_traits.find(f.boss); it != g_traits.end() && speed > 1.0) it->second.speed *= speed;
@@ -987,24 +1067,469 @@ void DriveNightmareFight(double now) {
         RM_LOGW("nightmare: its second boss %s never came (not loaded or no point): %s x%.2f faster instead",
                 view->own->second_class.c_str(), view->name.c_str(), speed);
     }
-    if (f.boss != 0 && !f.bossFell && g->boss.dead) {
+    if (f.boss != 0 && !f.bossFell && NightmareBossBeaten()) {
         f.bossFell = true;
         if (f.second != 0 && !f.secondFell) NightmareOneLeft(f.second, f.secondName, view->name, now);
     }
     // Its crew's deaths: the ammo they drop (Aheri's deck: "drop ammo").
     const double ammo = view->own != nullptr ? view->own->crew_ammo : 0.0;
     for (auto it = f.crew.begin(); it != f.crew.end();) {
-        const std::uintptr_t unit = *it;
-        const auto hp = g->directorUnits.count(unit) != 0 ? engine::ReadHp(unit) : std::nullopt;
+        const std::uintptr_t unit = it->first;
+        const auto hp = NightmareUnitLive(unit) ? engine::ReadHp(unit) : std::nullopt;
         if (hp && hp->hp > 0) {
+            UnitPosition(unit, it->second.data());
             ++it;
             continue;
         }
         ++f.crewDeaths;
-        if (ammo > 0.0) {
-            SeatTurn turn(NearestSeat(unit));
+        // Online each PC gives its own player theirs, when it stood nearest (the guest's: DriveGuestNightmare).
+        if (ammo > 0.0 && (!OnlineArenaOwnsMatch() || NightmareNearestIsLocal(it->second))) {
+            SeatTurn turn(OnlineArenaOwnsMatch() ? 0 : NearestSeat(unit));
             GiveAheriAmmo(ammo, "a Nightmare crew's death");
         }
         it = f.crew.erase(it);
     }
+}
+
+// The host's Nightmare for its heartbeat (online_arena_codec.h ArenaNightmare): its traits, who fell, the two bosses' network
+// ids and the second's health, for the guest's copies (DriveGuestNightmare) and both PCs' bars. None outside its fight.
+std::optional<netprobe::ArenaNightmare> HostNightmareBlock() {
+    auto* session = NightmareHostSession();
+    const auto* view = session != nullptr ? session->Nightmare() : nullptr;
+    if (view == nullptr) return std::nullopt;
+    netprobe::ArenaNightmare n;
+    n.traits = online_nightmare::TraitMask(view->traits);
+    if (!n.traits) return std::nullopt;
+    const NightmareFight& f = NightmareFightNow();
+    const auto bit = [&n](bool on, std::uint8_t b) {
+        if (on) n.state = static_cast<std::uint8_t>(n.state | b);
+    };
+    bit(f.bossFell || NightmareBossBeaten(), online_nightmare::kBossFell);
+    bit(f.second != 0 && (f.secondFell || session->NightmareSecond() == rm::Director::SecondBoss::Fallen), online_nightmare::kSecondFell);
+    bit(f.secondGone, online_nightmare::kSecondGone);
+    bit(f.sceneFrom >= 0.0, online_nightmare::kScene);
+    if (const auto it = f.boss != 0 ? g_traits.find(f.boss) : g_traits.end(); it != g_traits.end()) bit(it->second.enraged, online_nightmare::kEnraged);
+    n.boss = g_onlineStageCombat.boss.id;
+    if (f.second != 0 && f.secondId != 0) {
+        n.second = f.secondId;
+        if (const auto hp = !f.secondFell && NightmareUnitLive(f.second) ? engine::ReadHp(f.second) : std::nullopt; hp && hp->max > 0) {
+            n.secondMax = static_cast<std::uint16_t>(std::clamp(hp->max, 1, 65535));
+            n.secondHp = static_cast<std::uint16_t>(std::clamp(hp->hp, 0, static_cast<int>(n.secondMax)));
+        }
+    }
+    return n;
+}
+
+// The classes the host's Nightmare brings (its second boss, crew, escort, hunter), spawnable on its arena once in memory
+// (OnlineSpawnableClass; both PCs load them with the boss's stage: OnlineNightmareLoads).
+bool OnlineNightmareClass(const std::string& cls) {
+    auto* session = OnlineHostSpecialsSession();
+    const auto* view = session != nullptr ? session->Nightmare() : nullptr;
+    const rm::MapBoss* boss = view != nullptr ? session->Boss() : nullptr;
+    if (boss == nullptr || cls.empty()) return false;
+    const auto classes = rm::nightmare::Classes(g->content->economy().nightmare, boss->unit_class, view->traits);
+    return std::find(classes.begin(), classes.end(), cls) != classes.end();
+}
+
+// What a boss stage of an online run loads on this PC for its Nightmare (UpdatePreloads), the same on both: the traits of the
+// travel there both PCs heard (NoteOnlineNightmareTravel: the host's plan, the guest's from the host's view), else whatever
+// its Nightmare could bring (START AT, a saved run going on), so the guest's PC never lacks a class the host spawns.
+struct OnlineNightmareTravel {
+    int stage = -1;
+    std::uint8_t traits = 0;
+};
+OnlineNightmareTravel g_onlineNightmareTravel;
+void NoteOnlineNightmareTravel(int stage, std::uint8_t traits) {
+    if (g_onlineNightmareTravel.stage == stage && g_onlineNightmareTravel.traits == traits) return;
+    g_onlineNightmareTravel = {stage, traits};
+    if (traits) RM_LOGI("nightmare: online travel to stage %d as a Nightmare (traits %02X): its classes load with it", stage, traits);
+}
+// Not this PC's own boss settings: a guest's are usually off (its host's choice rules), and its boss stage loads all the same.
+std::vector<std::string> OnlineNightmareLoads(int stage) {
+    if (stage < 0 || !g->content || !online_bosses::SupportedOnline(stage)) return {};
+    const rm::MapDef* map = g->content->FindMapByStage(stage);
+    if (map == nullptr || !map->boss) return {};
+    const std::optional<std::uint8_t> mask =
+        g_onlineNightmareTravel.stage == stage ? std::optional<std::uint8_t>(g_onlineNightmareTravel.traits) : std::nullopt;
+    return online_nightmare::Loads(g->content->economy().nightmare, map->boss->unit_class, mask);
+}
+
+// ---- the guest's PC (NIGHTMARE online, desk nightmare-online, 2026-12-23) ----------------------------------------------------
+// The host drives the fight (above, on its arena). Its heartbeat's Nightmare block (ArenaNightmare) says the traits, the two
+// bosses' network ids, the second's health and who fell; this PC finds its copies of the two and gives them the traits' speed
+// and the one left's (DriveTraits plays them, as the champion's copy's: TraitState::remote), the clone's tint, the burning and
+// the clone's lighter hits on its own player, the names, notices and bars. It keeps each copy's last point while the host's
+// fight needs it (a Jill's own death here would stop every brain on this PC: NightmareFallSafe), plays the second's fall or a
+// burst as the host's, takes away its player's hits by the fight's others while the host's scene holds them, and gives its
+// own player a fallen crew's ammo when it stood nearest.
+struct GuestNightmare {
+    int generation = -1;
+    int stage = -1;
+    int arena = -1;  // the run's arena (g->onlineWave.arenaNumber): an arena going on on the same stage starts afresh
+    std::uint8_t traits = 0, state = 0;
+    std::uint16_t bossId = 0, secondId = 0;
+    int secondHp = 0, secondMax = 0;
+    std::uintptr_t boss = 0, second = 0;  // this PC's copies (0: not here yet)
+    const rm::EconomyConfig::Nightmare::Own* own = nullptr;
+    std::string bossClass, name, title, secondName, hunterName;
+    double speed = 1.0, enrageSpeed = 1.0;
+    bool burning = false, vampiric = false;
+    bool over = false;  // the host's arena is over: what still stands goes as the host's did
+    bool secondTold = false, enragedTold = false, goneTold = false, hunterTold = false, bossLeft = false, secondLeft = false;
+    double bossBurstAt = -1.0, secondFellAt = -1.0;
+    std::set<std::uintptr_t> hidden;  // copies out of sight after their burst (the host's removal did not reach this PC)
+    std::map<std::uintptr_t, std::array<float, 3>> crew;  // its crew's copies standing, where each last stood
+    int crewDeaths = 0;
+};
+GuestNightmare g_guestNightmare;
+// The Nightmare this match's boss fight was on the guest's PC (its banking: CheckpointOnlineArena), kept past the fight's end.
+struct GuestNightmareFought {
+    int generation = -1, stage = -1;
+};
+GuestNightmareFought g_guestNightmareFought;
+// The guest's PC fought a Nightmare on this stage: its heartbeat's block seen there, or (none seen, as when the arena ended
+// before its first heartbeat reached this PC) the vote's travel to it naming its traits (NoteOnlineNightmareTravel).
+bool OnlineGuestNightmareFought(int stage) {
+    return (g_guestNightmareFought.generation == g->matchGeneration && g_guestNightmareFought.stage == stage) ||
+           (stage >= 0 && g_onlineNightmareTravel.stage == stage && g_onlineNightmareTravel.traits != 0);
+}
+
+// This PC's copy of the host's enemy with this network id (0: none here).
+std::uintptr_t GuestNightmareCopy(const std::vector<engine::EnemyState>& states, std::uint16_t id) {
+    if (!id) return 0;
+    for (const engine::EnemyState& e : states) {
+        if (g_onlineRoomUnits.Own(e.object)) continue;
+        if ((ReadOr<std::uint32_t>(e.object + 0xD80, 0) & 0xFFFFu) == id) return e.object;
+    }
+    return 0;
+}
+
+bool GuestNightmareListed(const std::vector<engine::EnemyState>& states, std::uintptr_t unit) {
+    return unit != 0 && std::any_of(states.begin(), states.end(), [unit](const engine::EnemyState& e) { return e.object == unit; });
+}
+
+// The guest's Nightmare while its arena fights it (nullptr: none, or the host's PC).
+const GuestNightmare* GuestNightmareNow() {
+    const GuestNightmare& n = g_guestNightmare;
+    return !g->onlineWave.isHost && g->match.inMatch && n.generation == g->matchGeneration && n.traits ? &n : nullptr;
+}
+
+// The host's second boss's network id as its heartbeat names it (the guest's boss watch leaves that copy out: two Popokarimus
+// share a class).
+std::uint16_t GuestNightmareSecondId() {
+    if (g->onlineWave.isHost) return 0;
+    const auto hud = OnlineCombatHud();
+    return hud && hud->nightmare ? hud->nightmare->second : 0;
+}
+
+// The guest's copy of the second boss while it stands (its bar, a perk's "the boss" rules: NightmareSecondUnit).
+std::uintptr_t GuestNightmareSecondStanding() {
+    const GuestNightmare* n = GuestNightmareNow();
+    return n != nullptr && !n->secondLeft && !n->over ? n->second : 0;
+}
+
+// The guest's copy of the boss whose last point this PC keeps (OnlineKeepsLastHealth), as the host keeps its own: any
+// Nightmare boss while its second is still to come (no id from the host yet), then while the second stands one whose own
+// death would end the fight (a Jill's), and after its burst while this PC still lists it.
+std::uintptr_t GuestNightmareKeepsBoss() {
+    const GuestNightmare* n = GuestNightmareNow();
+    if (n == nullptr || !n->boss || n->over) return 0;
+    const bool secondStands = n->own != nullptr && !n->own->second_class.empty() && (n->state & online_nightmare::kSecondFell) == 0 &&
+                              (n->state & online_nightmare::kSecondGone) == 0;
+    if (secondStands && !n->secondId && !n->bossLeft) return n->boss;
+    if (online_nightmare::FallSafe(n->bossClass)) return 0;
+    return secondStands || n->bossLeft ? n->boss : 0;
+}
+
+// The guest's copy of the second boss (OnlineBossAddUnits: its last point kept here as the host's, standing or fallen while
+// this PC still lists it).
+std::uintptr_t GuestNightmareSecondCopy() {
+    const GuestNightmare* n = GuestNightmareNow();
+    return n != nullptr ? n->second : 0;
+}
+
+bool GuestNightmareTinted(std::uintptr_t unit) {
+    const GuestNightmare* n = GuestNightmareNow();
+    return n != nullptr && unit != 0 && unit == n->second && n->own != nullptr && n->own->second_tint && !n->secondLeft;
+}
+
+void GuestNightmareHitPlayer(std::uintptr_t attacker, int seat, double now, double& multiplier) {
+    const GuestNightmare* n = GuestNightmareNow();
+    if (n == nullptr || attacker == 0) return;
+    const bool second = n->second != 0 && HitComesFrom(attacker, n->second);
+    const bool boss = !second && n->boss != 0 && attacker == n->boss;
+    if (!second && !boss) return;
+    if (second && n->own != nullptr && n->own->second_damage > 0.0 && n->own->second_damage != 1.0) {
+        multiplier *= n->own->second_damage;
+        static int logged = 0;
+        if (logged++ < 3) RM_LOGI("nightmare: guest: %s's hit on this player x%.2f", n->secondName.c_str(), n->own->second_damage);
+    }
+    if (n->burning && seat >= 0 && seat < static_cast<int>(g_playerElements.size())) {
+        PlayerElementState& st = g_playerElements[static_cast<std::size_t>(seat)];
+        if (now >= st.burnUntil) st.nextBurn = now + 0.5;
+        st.burnUntil = std::max(st.burnUntil, now + g->content->economy().nightmare.burn_seconds);
+        static int logged = 0;
+        if (logged++ < 3) RM_LOGI("nightmare: guest: a burning hit on this player (%.0f s)", g->content->economy().nightmare.burn_seconds);
+    }
+}
+
+// The host's scene holds the fight's others still: a hit on this PC's player by one of them (its crew, escort or hunter, never
+// the two bosses or the game's own units) is taken away here too.
+bool GuestNightmareSceneShields(std::uintptr_t attacker, std::uintptr_t player, int damage) {
+    const GuestNightmare* n = GuestNightmareNow();
+    if (n == nullptr || (n->state & online_nightmare::kScene) == 0) return false;
+    std::vector<std::string> others = rm::nightmare::Classes(g->content->economy().nightmare, n->bossClass, online_nightmare::TraitsOf(n->traits));
+    if (n->own != nullptr) std::erase(others, n->own->second_class);
+    if (others.empty()) return false;
+    const auto theirs = [&others](std::uintptr_t unit) {
+        return std::find(others.begin(), others.end(), engine::ClassName(unit)) != others.end();
+    };
+    std::uintptr_t by = 0;
+    if (attacker == 0) {
+        const std::uintptr_t grabber = EventGrabber(player);
+        if (grabber && grabber != n->boss && grabber != n->second && theirs(grabber)) by = grabber;
+    } else {
+        for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+            if (e.object == n->boss || e.object == n->second || !theirs(e.object)) continue;
+            const bool tongue = engine::ClassName(e.object) == "uEm32" && ReadOr<std::uintptr_t>(e.object + re5::off::kLickerTongue, 0) == attacker;
+            if (tongue || HitComesFrom(attacker, e.object)) by = e.object;
+        }
+    }
+    if (by == 0) return false;
+    static int logged = 0;
+    if (logged++ < 6) {
+        RM_LOGI("nightmare: guest: a hit of %d by %s %08X on this player in the host's scene taken away", damage, engine::ClassName(by).c_str(),
+                static_cast<unsigned>(by));
+    }
+    return true;
+}
+
+// A copy the host took away in a burst: the burst here, and out of sight a moment later if this PC still lists it (the host's
+// removal did not reach it; its last point stays kept, so it never begins its own death here).
+void GuestNightmareBurst(GuestNightmare& n, const std::vector<engine::EnemyState>& states, std::uintptr_t unit, double since, double now,
+                         const char* who) {
+    if (!unit || n.hidden.count(unit) || now - since < 1.0) return;
+    if (!GuestNightmareListed(states, unit)) {
+        n.hidden.insert(unit);  // gone: nothing more to do (and nothing written to its memory)
+        RM_LOGI("nightmare: guest: %s's copy is gone from this PC %.1f s after its burst (the host's removal reached it)", who, now - since);
+        return;
+    }
+    n.hidden.insert(unit);
+    for (int k = 0; k < 3; ++k) SafeStore<float>(unit + re5::off::kUnitScale + k * 4, kHiddenScale);
+    RM_LOGI("nightmare: guest: %s's copy %08X is still here %.1f s after its burst: out of sight (its last point kept)", who,
+            static_cast<unsigned>(unit), now - since);
+}
+
+void GuestNightmareTraits(GuestNightmare& n, std::uintptr_t unit, const std::string& name, double now) {
+    ResetTraitsFor(g->matchGeneration);
+    TraitState t;
+    t.name = name;
+    t.nightmare = true;
+    t.remote = true;
+    t.bornAt = t.lastHurt = now;
+    t.speed = n.speed;
+    t.enrageSpeed = n.enrageSpeed;  // enraged as the host's state says (no share of its own: remote)
+    if (n.vampiric) t.vampiric = g->content->economy().elites.vampiric_heal;  // its hits on this player heal the host's
+    UnitPosition(unit, t.at);
+    g_traits[unit] = std::move(t);
+}
+
+void DriveGuestNightmare(double now) {
+    GuestNightmare& n = g_guestNightmare;
+    const rm::MapDef* map = !g->onlineWave.isHost && g->match.inMatch && OnlineArenaOwnsMatch() && g->content ? OnlineBossMap() : nullptr;
+    if (n.generation != g->matchGeneration || !map || n.stage != map->stage || n.arena != g->onlineWave.arenaNumber) {
+        if (n.traits) {
+            RM_LOGI("nightmare: guest: %s's fight left (%d of its crew fell here%s)", n.name.c_str(), n.crewDeaths,
+                    n.hidden.empty() ? "" : ", copies out of sight after their bursts");
+        }
+        n = {};
+        n.generation = g->matchGeneration;
+        n.stage = map ? map->stage : -1;
+        n.arena = g->onlineWave.arenaNumber;
+    }
+    if (!map) return;
+    const auto hud = OnlineCombatHud();
+    n.over = n.over || (!hud && g->onlineWave.displayPhase == 2 && g->onlineWave.generation == g->matchGeneration);
+    if (hud && hud->nightmare) {
+        const netprobe::ArenaNightmare& b = *hud->nightmare;
+        if (!n.traits) {
+            const auto& cfg = g->content->economy().nightmare;
+            const std::vector<std::string> traits = online_nightmare::TraitsOf(b.traits);
+            n.traits = b.traits;
+            g_guestNightmareFought = {g->matchGeneration, map->stage};
+            n.bossClass = map->boss->unit_class;
+            n.own = (b.traits & online_nightmare::kOwnBit) ? cfg.OwnOf(n.bossClass) : nullptr;
+            n.name = rm::nightmare::Name(cfg, map->boss->name);
+            n.title = Upper(Plain(n.name));
+            for (const std::string& m : rm::nightmare::MutatorNames(cfg, traits)) n.title += "   " + Upper(Plain(m));
+            n.secondName = n.own != nullptr ? n.own->second_name : std::string();
+            if (rm::nightmare::Has(traits, rm::nightmare::kSwift)) n.speed = cfg.swift_speed;
+            if (rm::nightmare::Has(traits, rm::nightmare::kLastStand)) n.enrageSpeed = cfg.last_stand_speed;
+            n.burning = rm::nightmare::Has(traits, rm::nightmare::kBurning);
+            n.vampiric = rm::nightmare::Has(traits, rm::nightmare::kVampiric);
+            if (rm::nightmare::Has(traits, rm::nightmare::kHunter)) {
+                for (const auto& c : g->content->economy().champions.classes)
+                    if (c.unit_class == cfg.hunter_class) n.hunterName = c.name;
+            }
+            g->notice = n.title;
+            g->noticeUntil = now + 4.0;
+            g->toasts.Push(Plain(n.name) + ": " + Plain(rm::nightmare::Text(cfg, n.bossClass, traits)));
+            RM_LOGI("nightmare: guest: the host's %s (%s, traits %02X)%s%s%s", n.name.c_str(), n.bossClass.c_str(), b.traits,
+                    n.own != nullptr ? ", its own difficulty" : "", n.speed > 1.0 ? ", swift" : "", n.burning ? ", burning hits" : "");
+        }
+        n.state = b.state;
+        n.bossId = b.boss;
+        n.secondId = b.second;
+        n.secondHp = b.secondHp;
+        n.secondMax = b.secondMax;
+    }
+    if (!n.traits) return;
+    const bool bossFell = n.over || (n.state & online_nightmare::kBossFell) != 0;
+    const bool secondFell = n.over || (n.state & online_nightmare::kSecondFell) != 0;
+    // A copy this PC no longer lists is gone (the host's removal): no pointer to it is kept, kept at its last point or written.
+    const std::vector<engine::EnemyState> states = engine::ReadEnemyStates();
+    for (std::uintptr_t* copy : {&n.boss, &n.second}) {
+        if (*copy && !GuestNightmareListed(states, *copy)) {
+            RM_LOGI("nightmare: guest: the copy %08X (%s) is gone from this PC", static_cast<unsigned>(*copy),
+                    copy == &n.boss ? n.name.c_str() : n.secondName.c_str());
+            n.hidden.erase(*copy);
+            *copy = 0;
+        }
+    }
+    // The two copies, by the host's network ids (the boss's never the second's: two Popokarimus share a class).
+    if (!n.boss && n.bossId && !bossFell && !n.bossLeft) {
+        if ((n.boss = GuestNightmareCopy(states, n.bossId)) != 0) {
+            GuestNightmareTraits(n, n.boss, n.name, now);
+            RM_LOGI("nightmare: guest: the boss's copy is %08X (enemy %u)", static_cast<unsigned>(n.boss), static_cast<unsigned>(n.bossId));
+        }
+    }
+    if (!n.second && n.secondId && !secondFell && !n.secondLeft) {
+        if ((n.second = GuestNightmareCopy(states, n.secondId)) != 0) {
+            GuestNightmareTraits(n, n.second, n.secondName, now);
+            if (!n.secondTold) {
+                n.secondTold = true;
+                g->notice = Upper(Plain(n.secondName)) + " JOINS THE FIGHT";
+                g->noticeUntil = now + 4.0;
+            }
+            RM_LOGI("nightmare: guest: its second boss %s is %08X here (enemy %u): its last point kept as the host's%s", n.secondName.c_str(),
+                    static_cast<unsigned>(n.second), static_cast<unsigned>(n.secondId), GuestNightmareTinted(n.second) ? ", tinted" : "");
+        }
+    }
+    // Enraged (last stand), as the host's state says.
+    if ((n.state & online_nightmare::kEnraged) && !n.enragedTold && n.boss) {
+        n.enragedTold = true;
+        if (const auto it = g_traits.find(n.boss); it != g_traits.end()) it->second.enraged = true;
+        g->notice = Upper(Plain(n.name)) + " IS ENRAGED";
+        g->noticeUntil = now + 3.0;
+        RM_LOGI("nightmare: guest: the host's %s is enraged (x%.2f here)", n.name.c_str(), n.enrageSpeed);
+    }
+    // Its second never came: the boss faster in its place, as the host's.
+    if ((n.state & online_nightmare::kSecondGone) && !n.goneTold) {
+        n.goneTold = true;
+        const double speed = g->content->economy().nightmare.swift_speed;
+        if (const auto it = n.boss ? g_traits.find(n.boss) : g_traits.end(); it != g_traits.end() && speed > 1.0) it->second.speed *= speed;
+        if (n.own != nullptr) g->toasts.Push(Plain(n.own->second_name) + " never came: " + Plain(n.name) + " is faster instead");
+        RM_LOGI("nightmare: guest: its second boss never came on the host: the boss's copy x%.2f faster", speed);
+    }
+    // One fell, the other goes on faster.
+    const double leftSpeed = n.own != nullptr ? n.own->left_speed : 1.0;
+    if (secondFell && !n.secondLeft && n.second) {
+        n.secondLeft = true;
+        n.secondFellAt = now;
+        if (const auto it = g_traits.find(n.second); it != g_traits.end()) it->second.dead = true;
+        if (online_nightmare::FallSafe(engine::ClassName(n.second))) {
+            // Its own fall (the second Popokarimu's), as the host's (TameAddDeaths), if the host's action has not reached it yet.
+            const std::string action = engine::CurrentActionName(n.second);
+            const bool ok = action.find("Die") != std::string::npos || StartActionSpec(n.second, "cEm44ActDie");
+            RM_LOGI("nightmare: guest: %s fell on the host: its fall here (%s)", n.secondName.c_str(), ok ? "playing" : "REFUSED");
+        } else {
+            PlayEliteLook("explosive", n.second);  // Jill's clone: a burst, gone on the host
+            RM_LOGI("nightmare: guest: %s fell on the host: a burst here", n.secondName.c_str());
+        }
+        if (!bossFell && n.boss && leftSpeed > 1.0001) {
+            if (const auto it = g_traits.find(n.boss); it != g_traits.end()) it->second.alone = leftSpeed;
+            g->notice = Upper(Plain(n.name)) + " IS ENRAGED";
+            g->noticeUntil = now + 3.0;
+        }
+    }
+    if (bossFell && !n.bossLeft && n.boss) {
+        n.bossLeft = true;
+        // A boss whose own death would end the fight (a Jill's) left in a burst on the host while its second stood.
+        if (!secondFell && !online_nightmare::FallSafe(n.bossClass) && n.own != nullptr && !n.own->second_class.empty()) {
+            n.bossBurstAt = now;
+            PlayEliteLook("explosive", n.boss);
+            RM_LOGI("nightmare: guest: %s fell first on the host: a burst here, %s fights on", n.name.c_str(), n.secondName.c_str());
+        } else {
+            n.bossLeft = false;  // its own fall, as the guest's boss watch plays it (WatchOnlineBoss)
+            n.boss = 0;
+        }
+        if (!secondFell && n.second && leftSpeed > 1.0001) {
+            if (const auto it = g_traits.find(n.second); it != g_traits.end()) it->second.alone = leftSpeed;
+            g->notice = Upper(Plain(n.secondName)) + " IS ENRAGED";
+            g->noticeUntil = now + 3.0;
+        }
+    }
+    if (n.bossBurstAt >= 0.0) GuestNightmareBurst(n, states, n.boss, n.bossBurstAt, now, n.name.c_str());
+    if (n.secondLeft && n.second && !online_nightmare::FallSafe(engine::ClassName(n.second)))
+        GuestNightmareBurst(n, states, n.second, n.secondFellAt, now, n.secondName.c_str());
+    // Its hunter's banner, as the host's.
+    if (!n.hunterName.empty() && !n.hunterTold) {
+        const std::string& cls = g->content->economy().nightmare.hunter_class;
+        for (const engine::EnemyState& e : states) {
+            if (e.hp <= 0 || g_onlineRoomUnits.Own(e.object) || engine::ClassName(e.object) != cls) continue;
+            n.hunterTold = true;
+            g->notice = Upper(Plain(n.hunterName)) + " BREAKS IN";
+            g->noticeUntil = now + 4.0;
+            RM_LOGI("nightmare: guest: its hunter %s is here (%08X)", n.hunterName.c_str(), static_cast<unsigned>(e.object));
+            break;
+        }
+    }
+    // Its crew's deaths: their ammo for this PC's player when it stood nearest (Aheri's deck), as the host gives its own.
+    const double ammo = n.own != nullptr ? n.own->crew_ammo : 0.0;
+    if (ammo > 0.0 && !n.own->crew_class.empty()) {
+        std::set<std::uintptr_t> standing;
+        for (const engine::EnemyState& e : states) {
+            if (e.hp <= 0 || g_onlineRoomUnits.Own(e.object) || engine::ClassName(e.object) != n.own->crew_class) continue;
+            standing.insert(e.object);
+            UnitPosition(e.object, n.crew[e.object].data());
+        }
+        for (auto it = n.crew.begin(); it != n.crew.end();) {
+            if (standing.count(it->first)) {
+                ++it;
+                continue;
+            }
+            ++n.crewDeaths;
+            if (!n.over && NightmareNearestIsLocal(it->second)) GiveAheriAmmo(ammo, "a Nightmare crew's death (guest)");
+            it = n.crew.erase(it);
+        }
+    }
+}
+
+// The boss bar's words and the second boss's bar online, on both PCs: the host's from its fight, the guest's from the heartbeat.
+NightmareBarsView OnlineNightmareBars() {
+    NightmareBarsView out;
+    if (const auto* view = NightmareNow(); view != nullptr && OnlineArenaOwnsMatch()) {
+        out.title = Upper(Plain(view->name));
+        for (const std::string& m : view->mutators) out.title += "   " + Upper(Plain(m));
+        const NightmareFight& f = NightmareFightNow();
+        if (f.second != 0 && !f.secondFell) {
+            if (const auto hp = NightmareUnitLive(f.second) ? engine::ReadHp(f.second) : std::nullopt; hp && hp->max > 0 && hp->hp > 0) {
+                out.second = true;
+                out.secondShare = static_cast<float>(std::clamp(static_cast<double>(hp->hp) / hp->max, 0.0, 1.0));
+                out.secondName = Upper(Plain(f.secondName));
+            }
+        }
+        out.bossStanding = !f.bossFell && NightmareBossUnitNow() != 0;
+        return out;
+    }
+    const GuestNightmare* n = GuestNightmareNow();
+    if (n == nullptr || n->over) return out;
+    out.title = n->title;
+    if (n->secondId && n->secondMax > 0 && n->secondHp > 0 && (n->state & online_nightmare::kSecondFell) == 0) {
+        out.second = true;
+        out.secondShare = static_cast<float>(std::clamp(static_cast<double>(n->secondHp) / n->secondMax, 0.0, 1.0));
+        out.secondName = Upper(Plain(n->secondName));
+    }
+    out.bossStanding = (n->state & online_nightmare::kBossFell) == 0;
+    return out;
 }

@@ -673,6 +673,12 @@ public:
     /// The enemy classes the arena ahead needs for its Nightmare, besides the boss (nightmare::Classes): the adapter loads
     /// them with the stage.
     [[nodiscard]] std::vector<std::string> PlannedNightmareClasses() const;
+    /// The planned node's Nightmare traits (RunMapNode::nightmare; empty: the boss as it is, or no boss): what the online
+    /// partner's PC loads with the stage (NIGHTMARE online).
+    [[nodiscard]] std::vector<std::string> PlannedNightmareTraits() const {
+        const RunMapNode* node = NodeNow();
+        return node != nullptr ? node->nightmare : std::vector<std::string>{};
+    }
     /// Whether boss arenas are a simple boss and a Nightmare here (EconomyConfig::Nightmare, offline runs): the menus' words.
     [[nodiscard]] bool NightmareRuns() const;
     /// A skin's gate: its challenge, then (a mod skin) whether its mod is installed.
@@ -713,7 +719,9 @@ public:
     /// RunState::ladder_beaten, so a 12-arena run's finale can follow); every seat gets a rocket launcher (kStartAtLauncher) if
     /// it has none and its guns are made ready (ReadyStartAtGuns), the team's Naira gets StartAtNaira; the run is marked a developer run (nothing of it posts). The next BeginArena plays
     /// it. Refused (nothing changed) for any other phase, an arena outside the run, or a stage its layer does not hold.
-    Status StartAtArena(int arena, int stage);
+    /// With Nightmares (NIGHTMARE online, 2026-12-23), `nightmare` picks the boss's Nightmare node or its plain one; a boss of
+    /// that arena's length the layer's offer did not draw takes the place of the layer's node of that kind.
+    Status StartAtArena(int arena, int stage, bool nightmare = false);
     /// The active seat's guns at StartAtGunLevel and refined as far as the run refines a gun (MaxRefineRarity), their elements
     /// drawn, for a run StartAtArena opened: again after its starting gun is swapped (SwapStartingWeapon). Never lowers one.
     Status ReadyStartAtGuns();

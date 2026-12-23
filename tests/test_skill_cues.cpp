@@ -97,7 +97,7 @@ TEST_CASE("a skill's cue crosses both ways as it was made", "[skills][online][cu
     CHECK(kCues[3].amount == 7);
     CHECK(kCues[3].Seconds() == 10.0);
     CHECK(sp::kPacketSize == 404);
-    CHECK(aw::kPacketSize == 640);  // 540 until the new enemies' units (2026-12-23)
+    CHECK(aw::kPacketSize == 652);  // 640 until the Nightmare block (2026-12-23), 540 until the new enemies' units (2026-12-23)
     CHECK(aw::kCueAt == 520);
 
     // A stray byte in either block is refused.

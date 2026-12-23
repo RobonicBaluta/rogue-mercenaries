@@ -85,15 +85,23 @@ TEST_CASE("START AT's row: a normal run, then each online boss at its own arena,
     REQUIRE(loaded.ok());
     const auto& eco = loaded.content->economy();
     const auto choices = sa::Choices(eco, ob::SupportedStages());
-    // Every online boss at its arena, easy first; Wesker's finale is no value of its own (it follows Uroboros Wesker at 12).
-    const std::vector<sa::Choice> want{{1, -1}, {4, 103}, {4, 304}, {4, 108}, {8, 308}, {8, 511}, {8, 309}, {12, 508}};
+    // Every online boss at its arena, easy first, each followed by its Nightmare (NIGHTMARE online, 2026-12-23); Wesker's
+    // finale is no value of its own (it follows Uroboros Wesker at 12).
+    const std::vector<sa::Choice> want{{1, -1},        {4, 103},       {4, 103, true}, {4, 304},       {4, 304, true},
+                                       {4, 108},       {4, 108, true}, {8, 308},       {8, 308, true}, {8, 511},
+                                       {8, 511, true}, {8, 309},       {8, 309, true}, {12, 508},      {12, 508, true}};
     CHECK(choices == want);
-    // With the bosses off (the public packages): arena 1 alone.
+    // With the bosses off (the public packages): arena 1 alone; with the Nightmares off, each boss as it is.
     CHECK(sa::Choices(eco, {}) == std::vector<sa::Choice>{{1, -1}});
+    auto plain = eco;
+    plain.nightmare.enabled = false;
+    CHECK(sa::Choices(plain, ob::SupportedStages()) ==
+          std::vector<sa::Choice>{{1, -1}, {4, 103}, {4, 304}, {4, 108}, {8, 308}, {8, 511}, {8, 309}, {12, 508}});
     // Stepping: right from the last wraps to arena 1, left from arena 1 to the last; a value no longer listed is arena 1's.
-    CHECK(sa::Step(choices, {12, 508}, 1) == sa::Choice{1, -1});
-    CHECK(sa::Step(choices, {1, -1}, -1) == sa::Choice{12, 508});
-    CHECK(sa::Step(choices, {8, 308}, 1) == sa::Choice{8, 511});
+    CHECK(sa::Step(choices, {12, 508, true}, 1) == sa::Choice{1, -1});
+    CHECK(sa::Step(choices, {1, -1}, -1) == sa::Choice{12, 508, true});
+    CHECK(sa::Step(choices, {8, 308}, 1) == sa::Choice{8, 308, true});
+    CHECK(sa::Step(choices, {8, 308, true}, 1) == sa::Choice{8, 511});
     CHECK(sa::Step(choices, {8, 999}, 1) == sa::Choice{4, 103});
     CHECK(sa::Step({}, {8, 511}, 1) == sa::Choice{});
     // Fits: a boss of that arena's length that an online run fights.
@@ -108,6 +116,7 @@ TEST_CASE("START AT's row: a normal run, then each online boss at its own arena,
     CHECK(sa::Label({8, 511}, "Uroboros Aheri") == "ARENA 8   UROBOROS AHERI");
     CHECK(sa::Label({7, 511}, "Uroboros Aheri") == "ARENA 1");
     CHECK(sa::LobbyChip(12) == "TEST BUILD \xC2\xB7 BOSSES \xC2\xB7 START AT ARENA 12");
+    CHECK(sa::LobbyChip(8, true) == "TEST BUILD \xC2\xB7 BOSSES \xC2\xB7 START AT ARENA 8 NIGHTMARE");
     CHECK(sa::kBudget == 1);
 }
 
@@ -310,6 +319,38 @@ TEST_CASE("RunController::StartAtArena: only before the first arena, inside the 
     CHECK(h.rc.state().phase == Phase::RouteSelection);
     CHECK(h.rc.DeveloperRun());
     CHECK_FALSE(h.rc.StartAtArena(8, stage).ok());  // once
+}
+
+TEST_CASE("RunController::StartAtArena as a Nightmare (NIGHTMARE online, 2026-12-23): the boss asked for, of the kind asked for",
+          "[online][online_start_at][nightmare]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& eco = loaded.content->economy();
+    for (const int stage : {511, 309, 308}) {
+        for (const bool nightmare : {true, false}) {
+            for (const std::uint64_t seed : {3u, 7u, 11u}) {
+                INFO("stage " << stage << " nightmare " << nightmare << " seed " << seed);
+                test::Harness h(loaded.content, sa::PlanProfile({}, eco, 8), Capabilities::All());
+                REQUIRE(h.rc.StartRun("chris", seed, "", "long").ok());
+                REQUIRE(h.rc.state().nightmares);
+                REQUIRE(h.rc.StartAtArena(8, stage, nightmare).ok());
+                const auto& node = h.rc.state().run_map.layers.at(7).at(static_cast<std::size_t>(h.rc.state().map_node));
+                CHECK(node.map_key == stage);
+                CHECK(node.nightmare.empty() != nightmare);
+                // A boss with its own difficulty is always its own Nightmare: Jill with her clone (the second boss).
+                if (nightmare && stage == 309) CHECK(std::find(node.nightmare.begin(), node.nightmare.end(), "own") != node.nightmare.end());
+                h.rc.SetMapStage(h.rc.PlannedMapKey());
+                REQUIRE(h.rc.BeginArena(0.0).ok());
+                CHECK(h.rc.RemainingEnemies() == (nightmare && stage == 309 ? 2 : 1));
+                CHECK((h.rc.Nightmare() != nullptr) == nightmare);
+            }
+        }
+    }
+    // Not a boss of that arena's length, as before.
+    test::Harness h(loaded.content, sa::PlanProfile({}, eco, 8), Capabilities::All());
+    REQUIRE(h.rc.StartRun("chris", 7, "", "long").ok());
+    CHECK_FALSE(h.rc.StartAtArena(8, 103, true).ok());
+    CHECK_FALSE(h.rc.StartAtArena(8, 108, true).ok());
 }
 
 TEST_CASE("The host's phases: down at the last point with a phase left, kept down, up again; dead at it with none left",

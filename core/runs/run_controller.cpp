@@ -5039,7 +5039,9 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
         if (run_.arena_index < run_.arena_count) {
             if (eco.keys.enabled) run_.keys += pay.keys;  // past the most one carries too: it is a prize
             if (pay.run_perks > 0) run_.nightmare_owed = (1 << std::clamp(SeatCount(), 1, 4)) - 1;
-        } else if (pay.last_credits_mult > 1.0) {
+        } else if (pay.last_credits_mult > 1.0 && !online_run_) {
+            // Not online (NIGHTMARE online, 2026-12-23): each PC banks the arena's own Credits, checked against the economy
+            // (RecordOnlineEarnings), which knows nothing of the run's; there the win is the length's hard one alone.
             result.nightmare_credits = RoundAmount(static_cast<double>(run_.credits_pending) * (pay.last_credits_mult - 1.0));
             run_.credits_pending += result.nightmare_credits;
             a.credits_accrued += result.nightmare_credits;
@@ -7858,21 +7860,48 @@ Status RunController::ReadyStartAtGuns() {
     return Status::Success();
 }
 
-Status RunController::StartAtArena(int arena, int stage) {
+Status RunController::StartAtArena(int arena, int stage, bool nightmare) {
     constexpr std::string_view op = "start_at_arena";
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
     if (run_.phase != Phase::Idle || run_.arena_index != 0 || !run_.arenas.empty())
         return Fail(op, ErrorCode::WrongPhase, "a run opens at a later arena before its first arena begins");
-    const auto& layers = run_.run_map.layers;
+    auto& layers = run_.run_map.layers;
     if (arena < 2 || arena > run_.arena_count || static_cast<std::size_t>(arena) > layers.size())
         return Fail(op, ErrorCode::InvalidArgument, "arena " + std::to_string(arena) + " is not in this run of " +
                                                         std::to_string(run_.arena_count));
-    const auto& nodes = layers[static_cast<std::size_t>(arena - 1)];
-    const auto node = std::find_if(nodes.begin(), nodes.end(), [stage](const RunMapNode& n) { return n.map_key == stage && !n.stop; });
-    if (node == nodes.end()) return Fail(op, ErrorCode::InvalidEncounter, "arena " + std::to_string(arena) + " has no stage " + std::to_string(stage));
+    if (nightmare && !run_.nightmares) return Fail(op, ErrorCode::InvalidArgument, "this run has no Nightmare bosses");
+    const EconomyConfig& eco = content_->economy();
+    auto& nodes = layers[static_cast<std::size_t>(arena - 1)];
+    // With Nightmares, the node of the kind asked for: the boss as it is, or its Nightmare.
+    const auto kind = [&](const RunMapNode& n) { return !run_.nightmares || n.nightmare.empty() != nightmare; };
+    auto node = std::find_if(nodes.begin(), nodes.end(), [&](const RunMapNode& n) { return n.map_key == stage && !n.stop && kind(n); });
+    // NIGHTMARE online (2026-12-23): the layer's offer drew two of its length's bosses (BossOfferAt), maybe not this one: its
+    // node of that kind is made this boss, a Nightmare's traits drawn as MarkNightmares draws them. Only a boss of that arena's
+    // length an online run may fight (BossAllowed).
+    const MapDef* bossMap = content_->FindMapByStage(stage);
+    const auto* arenaTier = eco.ladder.enabled ? eco.ladder.TierAt(run_.length_id, arena) : nullptr;
+    const std::vector<int> tierBosses = arenaTier != nullptr ? NightmarePool(*arenaTier) : std::vector<int>{};
+    const bool ofTier = bossMap != nullptr && bossMap->boss && BossAllowed(stage) &&
+                        std::find(tierBosses.begin(), tierBosses.end(), stage) != tierBosses.end();
+    if (node == nodes.end() && run_.nightmares && ofTier) {
+        node = std::find_if(nodes.begin(), nodes.end(), [&](const RunMapNode& n) {
+            const MapDef* m = content_->FindMapByStage(n.map_key);
+            return !n.stop && m != nullptr && m->boss && kind(n);
+        });
+        if (node != nodes.end()) {
+            node->map_key = stage;
+            node->nightmare.clear();
+            if (nightmare) {
+                Rng rng = Rng::Derive(run_.seed, "nightmare_" + std::to_string(arena));
+                node->nightmare = nightmare::DrawTraits(eco.nightmare, rng, bossMap->boss->unit_class, false);
+            }
+        }
+    }
+    if (node == nodes.end())
+        return Fail(op, ErrorCode::InvalidEncounter, "arena " + std::to_string(arena) + " has no stage " + std::to_string(stage) +
+                                                         (nightmare ? " as a Nightmare" : ""));
     const RouteDef* route = content_->FindRoute(node->route_id);
     if (route == nullptr || !route->enabled) return Fail(op, ErrorCode::InvalidEncounter, "the arena's route is not playable");
-    const EconomyConfig& eco = content_->economy();
     // Each shorter length's boss, beaten for the plan (its hard one: the finale's needs_hard).
     std::string beaten;
     if (eco.ladder.enabled) {
@@ -7908,6 +7937,11 @@ Status RunController::StartAtArena(int arena, int stage) {
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "start_at").Add("trigger", "start_at").Add("arena", arena).Add("map", stage).Add("route", route->id)
         .Add("gun_level", level).Add("naira", paid ? naira : 0).Add("beaten", beaten);
+    if (!node->nightmare.empty()) {
+        std::string traits;
+        for (const auto& t : node->nightmare) traits += (traits.empty() ? "" : ",") + t;
+        e.Add("nightmare", traits);
+    }
     Emit(std::move(e));
     return Status::Success();
 }

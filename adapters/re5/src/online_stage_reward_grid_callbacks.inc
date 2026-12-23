@@ -73,7 +73,8 @@ online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGrid
                                     const std::optional<online_run::GrantBatch>& grants) {
         // Chosen; or chosen with the Signal Flare's crate's pick next (2026-12-22, card E: the core's NextPickOrShop offers it
         // at once, on the shop's screen online).
-        if (seat < 0 || seat > 1 || (!selected.reward_chosen && !selected.crate_pick)) return false;
+        // A Nightmare's pick of run-only perks next the same way (NIGHTMARE online, 2026-12-23).
+        if (seat < 0 || seat > 1 || (!selected.reward_chosen && !selected.crate_pick && !selected.nightmare_pick)) return false;
         // The stock run can queue an item from a perk or arena clear before
         // the reward is chosen. Those items use the same owner delivery as
         // the reward's own item and must stay in the pending batch until ACK.

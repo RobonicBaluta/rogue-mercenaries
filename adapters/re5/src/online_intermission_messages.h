@@ -178,6 +178,9 @@ struct View {
     std::array<Row, kMaxRows> rows{};
     std::string owner;
     int destination = -1;  // confirmed physical map when both votes resolve
+    // Its Nightmare's traits (online_nightmare::TraitMask; 0: none), so the guest's PC loads what it brings with the stage (NIGHTMARE
+    // online, view format 18, 2026-12-23).
+    std::uint8_t destinationTraits = 0;
     double healFraction = 0; // owner's last accepted shop heal, tied to acknowledged
     std::uint8_t gunStepCount = 0;             // the seat's guns with SHOP upgrades
     std::array<GunStep, kMaxGunSteps> gunSteps{};

@@ -171,6 +171,8 @@ struct Callbacks {
     // the boss's stage both machines loaded; 0 or 1: its first), the host's from its menu, the guest's from the host's lobby.
     // Both expect online_start_at::kBudget (its boss alone); the host's session opens there (HostSession::SetStartAt).
     int startAt = 0;
+    // ... as its boss's Nightmare (NIGHTMARE online, 2026-12-23): both expect its second boss too (online_nightmare::StartBudget).
+    bool startAtNightmare = false;
     // DAILY FOR TWO (online_daily_two.h): the day a new run plays as the co-op daily ("" a normal run); the host's session
     // starts it with the day's pair, seed, length and perks (HostSession::SetDaily).
     std::string daily;
@@ -190,8 +192,12 @@ public:
             !std::isfinite(now) || now < 0 || !online_selection::Valid(local) || !callbacks_.validateSelection ||
             !callbacks_.readOwnGrid || !callbacks_.applyOwn || local.capabilities != CapabilityMask(caps) ||
             !callbacks_.validateSelection(local, false, caps)) return false;
-        const auto budget = callbacks_.startAt > 1 ? std::optional<std::uint32_t>(online_start_at::kBudget)
-                                                   : FirstCoopBudget(*content, callbacks_.ascension);
+        const rm::MapDef* startMap = callbacks_.startAt > 1 ? content->FindMapByStage(loadedStage) : nullptr;
+        const auto budget = callbacks_.startAt > 1
+                                ? std::optional<std::uint32_t>(online_nightmare::StartBudget(
+                                      content->economy().nightmare, startMap && startMap->boss ? startMap->boss->unit_class : std::string(),
+                                      callbacks_.startAtNightmare))
+                                : FirstCoopBudget(*content, callbacks_.ascension);
         if ((!callbacks_.continued && (!budget || *budget != expectedBudget)) || !online_maps::Supported(loadedStage)) return false;
         const auto arena = wire_.Arena();
         if (callbacks_.continued && arena.localIsHost && callbacks_.resume.empty()) return false;
@@ -544,7 +550,7 @@ private:
             refused("the online bosses", session_->SetBosses(callbacks_.bossStages)) ||
             refused("elites", session_->SetElites(callbacks_.elites)) ||
             refused("the wallets", session_->SetOwnWallets(callbacks_.ownWallets)) ||
-            refused("START AT", session_->SetStartAt(callbacks_.continued ? 0 : callbacks_.startAt, loadedStage_)) ||
+            refused("START AT", session_->SetStartAt(callbacks_.continued ? 0 : callbacks_.startAt, loadedStage_, callbacks_.startAtNightmare)) ||
             refused("DAILY FOR TWO", session_->SetDaily(callbacks_.continued ? std::string() : callbacks_.daily))) {
             return false;
         }

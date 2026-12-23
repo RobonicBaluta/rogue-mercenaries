@@ -983,3 +983,68 @@ TEST_CASE("The team's score and the clear's tally cross the wire intact and only
     packet[kScoreAt + 1] = 3;  // a clear's block has no marks byte
     CHECK_FALSE(Decode(packet.data(), packet.size(), copy));
 }
+
+// NIGHTMARE online (2026-12-23, desk nightmare-online): the host's Nightmare fight rides in the active heartbeat (bytes
+// 640..651): its traits, who fell, the two bosses' network ids and the second's health.
+TEST_CASE("The host's Nightmare fight crosses the heartbeat intact and only when it makes sense", "[online][combat_hud][nightmare]") {
+    namespace on = rmre5::online_nightmare;
+    auto m = Active();
+    ArenaHud hud;
+    ArenaNightmare n;
+    n.traits = on::TraitMask({"own", "burning"});
+    n.state = on::kBossFell | on::kEnraged;
+    n.boss = 0x0123;
+    n.second = 0x0456;
+    n.secondHp = 900;
+    n.secondMax = 12000;
+    hud.nightmare = n;
+    m.snapshot.hud = hud;
+    Packet packet{};
+    Message copy;
+    REQUIRE(Encode(m, packet));
+    CHECK(kNightmareAt == 640);
+    CHECK(kPacketSize == 652);
+    CHECK(packet[kNightmareAt] == 1);
+    REQUIRE(Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud);
+    REQUIRE(copy.snapshot.hud->nightmare == n);
+
+    // No second boss (a mutator alone): its id and health stay zero.
+    auto alone = n;
+    alone.traits = on::TraitMask({"swift"});
+    alone.second = alone.secondHp = alone.secondMax = 0;
+    m.snapshot.hud->nightmare = alone;
+    REQUIRE(Encode(m, packet));
+    REQUIRE(Decode(packet.data(), packet.size(), copy));
+    CHECK(copy.snapshot.hud->nightmare == alone);
+
+    // Without it the bytes stay zero, and a heartbeat of the old size is not one of ours.
+    m.snapshot.hud->nightmare.reset();
+    REQUIRE(Encode(m, packet));
+    for (std::size_t i = kNightmareAt; i < kNightmareAt + kNightmareSize; ++i) CHECK(packet[i] == 0);
+    REQUIRE(Decode(packet.data(), packet.size(), copy));
+    CHECK_FALSE(copy.snapshot.hud->nightmare);
+    CHECK_FALSE(Decode(packet.data(), kNightmareAt, copy));
+
+    // No traits, bits that name nothing, more health than its most, health without a second boss: neither sent nor taken.
+    for (const auto bad : std::initializer_list<void (*)(ArenaNightmare&)>{
+             [](ArenaNightmare& v) { v.traits = 0; }, [](ArenaNightmare& v) { v.traits = 0x80; },
+             [](ArenaNightmare& v) { v.state = 0x20; }, [](ArenaNightmare& v) { v.secondHp = 13000; },
+             [](ArenaNightmare& v) { v.second = 0; }}) {
+        ArenaNightmare wrong = n;
+        bad(wrong);
+        m.snapshot.hud->nightmare = wrong;
+        CHECK_FALSE(Encode(m, packet));
+    }
+    m.snapshot.hud->nightmare = n;
+    REQUIRE(Encode(m, packet));
+    auto forged = packet;
+    forged[kNightmareAt + 3] = 1;  // the spare byte
+    CHECK_FALSE(Decode(forged.data(), forged.size(), copy));
+    forged = packet;
+    forged[kNightmareAt + 2] = 0x40;  // a state past the known ones
+    CHECK_FALSE(Decode(forged.data(), forged.size(), copy));
+    forged = packet;
+    forged[kNightmareAt] = 0;  // its bytes without its flag
+    CHECK_FALSE(Decode(forged.data(), forged.size(), copy));
+}

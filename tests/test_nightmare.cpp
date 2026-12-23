@@ -700,7 +700,50 @@ TEST_CASE("Nightmares: endless has the same two every 4 arenas, a mutator more p
     }
 }
 
-TEST_CASE("Nightmares: online, and a run saved before them, keep the bosses as they were", "[nightmare]") {
+TEST_CASE("Nightmares online (2026-12-23, desk nightmare-online): with its real bosses on, each offer drawn from them alone",
+          "[nightmare][online]") {
+    RunControllerOptions online;
+    online.capabilities = Capabilities::All();
+    online.online = true;
+    online.champions = true;
+    online.boss_stages = {103, 304, 308, 309, 508};  // Aheri (511) and Popokarimu (108) left out
+    Profile p;
+    p.stats.bosses_beaten = {"short:easy", "short:hard", "long:easy"};
+    std::set<int> seen8;
+    int nightmares8 = 0;
+    for (std::uint64_t seed = 1; seed <= 30; ++seed) {
+        RunController host(Shipped(), p, online);
+        host.SetArenaPool(Pool(*Shipped()), 0);
+        REQUIRE(host.StartRun(kWho, seed, "", "long").ok());
+        CHECK(host.NightmareRuns());
+        CHECK(host.state().nightmares);
+        const auto& layers = host.state().run_map.layers;
+        REQUIRE(layers.size() >= 8);
+        for (const std::size_t layer : {std::size_t{3}, std::size_t{7}}) {
+            const auto& nodes = layers[layer];
+            REQUIRE(nodes.size() == 2);  // the boss as it is, and a Nightmare
+            CHECK(nodes[0].nightmare.empty());
+            CHECK_FALSE(nodes[1].nightmare.empty());
+            for (const RunMapNode& n : nodes) {
+                INFO("seed " << seed << " arena " << layer + 1 << " stage " << n.map_key);
+                CHECK(std::find(online.boss_stages.begin(), online.boss_stages.end(), n.map_key) != online.boss_stages.end());
+                if (layer == 7) seen8.insert(n.map_key);
+            }
+            if (layer == 7) ++nightmares8;
+        }
+    }
+    CHECK(seen8 == std::set<int>{308, 309});  // never Aheri
+    CHECK(nightmares8 == 30);
+    // The boss probe (every boss its champion): none.
+    RunControllerOptions probe = online;
+    probe.boss_champion = Shipped()->economy().champions.classes.front();
+    RunController probed(Shipped(), p, probe);
+    probed.SetArenaPool(Pool(*Shipped()), 0);
+    REQUIRE(probed.StartRun(kWho, 5, "", "long").ok());
+    CHECK_FALSE(probed.state().nightmares);
+}
+
+TEST_CASE("Nightmares: online without its real bosses, and a run saved before them, keep the bosses as they were", "[nightmare]") {
     RunControllerOptions online;
     online.capabilities = Capabilities::All();
     online.online = true;

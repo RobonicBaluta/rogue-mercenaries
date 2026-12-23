@@ -333,6 +333,9 @@ std::atomic<bool> g_hostTestBuild{false};
 // A test build's START AT (2026-12-11): the arena the host's runs open at, published only past arena 1 ("4", "8" or "12").
 constexpr char kLobbyStartAtKey[] = "RogueMercenariesStartAt";
 std::atomic<int> g_hostStartAt{1};
+// ... as its boss's Nightmare (NIGHTMARE online, 2026-12-23): "1"; absent: the boss as it is.
+constexpr char kLobbyStartAtNightmareKey[] = "RogueMercenariesStartAtNightmare";
+std::atomic<bool> g_hostStartAtNightmare{false};
 // DAILY FOR TWO (2026-12-20, online_daily_two.h): the day this host's runs play as the co-op daily, as digits ("20261220"),
 // published only while ONLINE CO-OP's DAILY FOR TWO row is on.
 constexpr char kLobbyDailyKey[] = "RogueMercenariesDaily";
@@ -646,6 +649,10 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
         if (set(matchmaking, lobby, kLobbyStartAtKey, arena.c_str()))
             RM_LOGI("start at: the lobby says the run opens at arena %d for the guest", startAt);
         else RM_LOGW("start at: the lobby's START AT could not be published (%d)", startAt);
+        if (g_hostStartAtNightmare.load()) {
+            if (set(matchmaking, lobby, kLobbyStartAtNightmareKey, "1")) RM_LOGI("start at: ... as its boss's Nightmare");
+            else RM_LOGW("start at: the lobby's START AT Nightmare could not be published");
+        }
     }
     if (const std::uint32_t day = g_hostDaily.load()) {
         const std::string value = std::to_string(day);
@@ -685,7 +692,7 @@ std::string ReadLobbyDigits(std::uint64_t lobby, const char* key) {
 }
 
 constexpr const char* kInviteValueKeys[] = {kLobbyMapKey, kLobbyArenasKey, kLobbyContinueKey, kLobbyContinueArenaKey, kLobbyContinueFightKey, kLobbyBossProbeKey,
-                                            kLobbyAscensionKey, kLobbyTestBuildKey, kLobbyStartAtKey, kLobbyDailyKey};
+                                            kLobbyAscensionKey, kLobbyTestBuildKey, kLobbyStartAtKey, kLobbyStartAtNightmareKey, kLobbyDailyKey};
 
 std::string ReadLobbyTag(std::uint64_t lobby) {
     const auto matchmaking = Matchmaking();
@@ -1581,11 +1588,19 @@ bool HostLobbyTestBuild() {
     return on && *on == 1;
 }
 
-void SetHostStartAt(int arena) { g_hostStartAt = online_start_at::Valid(arena) ? arena : 1; }
+void SetHostStartAt(int arena, bool nightmare) {
+    g_hostStartAt = online_start_at::Valid(arena) ? arena : 1;
+    g_hostStartAtNightmare = nightmare && g_hostStartAt.load() > 1;
+}
 
 int HostLobbyStartAt() {
     const auto arena = Digits(HostLobbyValue(kLobbyStartAtKey), 2);
     return arena && online_start_at::Valid(static_cast<int>(*arena)) ? static_cast<int>(*arena) : 1;
+}
+
+bool HostLobbyStartAtNightmare() {
+    const auto on = Digits(HostLobbyValue(kLobbyStartAtNightmareKey), 1);
+    return on && *on == 1 && HostLobbyStartAt() > 1;
 }
 
 void SetHostDaily(const std::string& date) { g_hostDaily = online_daily::LobbyValue(date); }

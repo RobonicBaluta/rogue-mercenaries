@@ -97,7 +97,7 @@ TEST_CASE("The heartbeat carries a champion fight's champion for both players' b
     m.snapshot.hud = hud;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 640);  // 540 until the new enemies' units (2026-12-23), 520 until the skill cues, 480 until the traits block (2026-12-21), 244 until the statuses (2026-11-30), 308 until his look, 316 until the guest's arrows, 320 until its rounds back, 340 until the elites, 380 until the skills, 388 until the stop block, 464 until the named guns, 472 until the perks at work
+    CHECK(packet.size() == 652);  // 640 until the Nightmare block (2026-12-23), 540 until the new enemies' units (2026-12-23), 520 until the skill cues, 480 until the traits block (2026-12-21), 244 until the statuses (2026-11-30), 308 until his look, 316 until the guest's arrows, 320 until its rounds back, 340 until the elites, 380 until the skills, 388 until the stop block, 464 until the named guns, 472 until the perks at work
     CHECK(packet[aw::kChampionAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
@@ -347,7 +347,7 @@ TEST_CASE("The heartbeat carries the enemies the host's elements hold for the gu
     m.snapshot.hud = hud;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 640);  // 540 until the new enemies' units (2026-12-23)
+    CHECK(packet.size() == 652);  // 640 until the Nightmare block (2026-12-23), 540 until the new enemies' units (2026-12-23)
     CHECK(packet[aw::kStatusAt] == 1);
     CHECK(packet[aw::kStatusAt + 1] == 3);
     aw::Message copy;

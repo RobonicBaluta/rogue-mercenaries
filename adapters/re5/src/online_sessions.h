@@ -78,9 +78,11 @@ void SetHostTestBuild(bool on);
 bool HostLobbyTestBuild();
 // START AT (test builds, the Online: Next Moves workshop's B1, 2026-12-11): the arena this player's hosted runs open at (1: a
 // normal run; 4, 8 or 12: that boss, its stage the lobby's arena), and the joined lobby's as its host published it (1 when it
-// published none), for the guest's lobby card and its start (online_start_at.h).
-void SetHostStartAt(int arena);
+// published none), for the guest's lobby card and its start (online_start_at.h). `nightmare` (NIGHTMARE online, 2026-12-23):
+// the boss as its Nightmare (online_start_at::Choice::nightmare), the joined lobby's as its host published it.
+void SetHostStartAt(int arena, bool nightmare = false);
 int HostLobbyStartAt();
+bool HostLobbyStartAtNightmare();
 // DAILY FOR TWO (2026-12-20, online_daily_two.h): the day this player's hosted runs play as the co-op daily ("2026-12-20";
 // "" off), and the joined lobby's as its host published it ("" when it published none).
 void SetHostDaily(const std::string& date);

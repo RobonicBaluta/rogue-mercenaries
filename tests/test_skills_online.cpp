@@ -130,7 +130,7 @@ TEST_CASE("the guest's skill comes back in the heartbeat's skills block", "[skil
     aw::Message m = Heartbeat(hud);
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 640);  // 540 until the new enemies' units (2026-12-23), 520 until the skill cues, 480 until the traits block (2026-12-21), 380 until the skills (2026-12-10), 388 until the stop block (2026-12-20), 464 until the named guns, 472 until the perks at work
+    CHECK(packet.size() == 652);  // 640 until the Nightmare block (2026-12-23), 540 until the new enemies' units (2026-12-23), 520 until the skill cues, 480 until the traits block (2026-12-21), 380 until the skills (2026-12-10), 388 until the stop block (2026-12-20), 464 until the named guns, 472 until the perks at work
     CHECK(aw::kSkillsAt == 440);  // after sixteen elites (2026-12-20; 380 with six)
     CHECK(packet[aw::kSkillsAt] == 1);
     aw::Message copy;
@@ -164,8 +164,9 @@ TEST_CASE("the guest's skill comes back in the heartbeat's skills block", "[skil
     CHECK(aw::kPerksAt == aw::kGunsAt + aw::kGunsSize);      // the guest's perks at work (2026-12-20)
     CHECK(aw::kTraitsAt == aw::kPerksAt + aw::kPerksSize);   // what its traits did (2026-12-21)
     CHECK(aw::kCueAt == aw::kTraitsAt + aw::kTraitsSize);    // what the host's last skill shows (2026-12-21)
-    CHECK(aw::kUnitsAt == aw::kCueAt + rmre5::skillcue::kSize);  // the host's new enemies (2026-12-23), the packet's last
-    CHECK(aw::kPacketSize == aw::kUnitsAt + aw::kUnitsSize);
+    CHECK(aw::kUnitsAt == aw::kCueAt + rmre5::skillcue::kSize);  // the host's new enemies (2026-12-23)
+    CHECK(aw::kNightmareAt == aw::kUnitsAt + aw::kUnitsSize);    // the host's Nightmare fight (2026-12-23), the packet's last
+    CHECK(aw::kPacketSize == aw::kNightmareAt + aw::kNightmareSize);
 }
 
 TEST_CASE("the skills' chains play on the partner's copy by name", "[skills][online][wesker]") {

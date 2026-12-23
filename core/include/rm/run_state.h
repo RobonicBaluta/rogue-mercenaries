@@ -858,6 +858,7 @@ struct RunMapNodeView {
     std::string cult_name;            // Los Iluminados' arena (RunMapNode::bingo "cult"): their name; empty otherwise
     std::string look;                 // its look's name ("Night", EconomyConfig::MapLooks); empty: the map as it is
     bool nightmare = false;           // its boss is a Nightmare (rm/nightmare.h): boss_name is the boss's own
+    std::vector<std::string> nightmare_traits;  // ... what makes it one (RunMapNode::nightmare: "own", mutators' ids)
 };
 
 /// Plain data for UI rendering; never references internal state.

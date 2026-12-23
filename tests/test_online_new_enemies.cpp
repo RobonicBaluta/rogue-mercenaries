@@ -299,7 +299,7 @@ TEST_CASE("Online new enemies: the next arena's extras cross with the destinatio
     im::wire::Body body{};
     REQUIRE(im::wire::EncodeBody(view, body));
     CHECK(body[3] == im::wire::kViewFormat);
-    CHECK(im::wire::kViewFormat == 18);
+    CHECK(im::wire::kViewFormat == 19);  // 18 with the extras alone; 19 since the Nightmare's traits byte before them (2026-12-23)
     CHECK(body[im::wire::kExtrasOffset] == 1);
     im::View got;
     REQUIRE(im::wire::DecodeBody(body, 10, 1, got));
@@ -342,7 +342,7 @@ TEST_CASE("Online new enemies: a readiness pulse says what the sender's PC holds
     pulse.loads = ne::Extras{0x0007'0101u, 0x1F, 4};
     aw::Packet packet{};
     REQUIRE(aw::Encode(pulse, packet));
-    CHECK(packet.size() == 640);
+    CHECK(packet.size() == 652);  // 640 until the Nightmare block (2026-12-23)
     CHECK(packet[aw::kLoadsAt] == 1);
     aw::Message got;
     REQUIRE(aw::Decode(packet.data(), packet.size(), got));
@@ -378,8 +378,8 @@ TEST_CASE("Online new enemies: the heartbeat names the host's variants, mod enem
     const aw::Message m = Heartbeat(hud);
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 640);
-    CHECK(aw::kUnitsAt + aw::kUnitsSize == aw::kPacketSize);
+    CHECK(packet.size() == 652);  // 640 until the Nightmare block (2026-12-23)
+    CHECK(aw::kUnitsAt + aw::kUnitsSize == aw::kNightmareAt);
     CHECK(packet[aw::kUnitsAt] == 1);
     CHECK(packet[aw::kUnitsAt + 1] == 3);
     aw::Message got;

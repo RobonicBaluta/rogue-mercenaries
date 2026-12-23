@@ -61,6 +61,7 @@ bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
     // END THIS ARENA online (2026-12-09, N2 "agree"): the kills pay, no clear part, a C (CompleteArena's ArenaEnd::Cut),
     // and a cut arena's boss was not beaten.
     if (a.cut && (a.rating != Rating::C || a.boss >= 0)) return false;
+    if (a.nightmare && a.boss < 0) return false;  // a Nightmare beaten is a boss beaten (NIGHTMARE online, 2026-12-23)
     const auto& credits = content.economy().credits;
     const double base = static_cast<double>(credits.per_kill) * a.kills +
         (a.rating && !a.cut ? static_cast<double>(credits.per_arena_clear) * credits.rating_mult[RatingIndex(*a.rating)] : 0);
@@ -115,6 +116,7 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
         // DAILY FOR TWO: that day's co-op daily, with no level ("The daily and style runs have no levels").
         cp->daily_date = std::string(daily);
         cp->ascension = daily.empty() ? std::clamp(ascension, 0, std::max(0, AscensionLevels())) : 0;
+        cp->nightmares = content_->economy().nightmare.enabled;  // NIGHTMARE online (2026-12-23): the run plans them
     }
     cp->arenas.push_back(award);
     // The co-op daily's first arena is over, cleared or wiped: its try is used (CountCoopDaily).
@@ -402,9 +404,14 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
         const bool ladderCounts = cp->daily_date.empty() || economy.daily.ladder;
         for (const auto& tier : economy.ladder.lengths) {
             if (!economy.ladder.enabled || !ladderCounts || tier.arenas != static_cast<int>(i) + 1) continue;
-            if (stage == tier.easy_boss) keys.push_back(tier.id + ":easy");
+            // A Nightmare is the length's hard win, whoever its boss, and in a run that plans them any other boss of it its easy
+            // one (NIGHTMARE online, 2026-12-23: as solo's RecordBossBeaten; an online run with its bosses plans Nightmares as
+            // solo's does, RunController::NightmareRuns). A run begun before them: the boss says which.
+            if (cp->arenas[i].nightmare) keys.push_back(tier.id + ":hard");
+            else if (stage == tier.easy_boss || (cp->nightmares && tier.IsHard(stage))) keys.push_back(tier.id + ":easy");
             else if (tier.IsHard(stage)) keys.push_back(tier.id + ":hard");
         }
+        if (cp->arenas[i].nightmare) keys.push_back(nightmare::BeatenKey(map->boss->unit_class));  // the achievements'
         for (auto& key : keys) {
             if (profile_.stats.bosses_beaten.insert(key).second) fresh.push_back(std::move(key));
         }

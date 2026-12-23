@@ -300,7 +300,7 @@ TEST_CASE("Online stop fights: the stop block crosses in the heartbeat", "[onlin
     m.snapshot.hud->stop = st;
     aw::Packet packet{};
     REQUIRE(aw::Encode(m, packet));
-    CHECK(aw::kPacketSize == 640);  // 540 until the new enemies' units (2026-12-23), 464 until the named guns, 472 until the perks at work (o-looks)
+    CHECK(aw::kPacketSize == 652);  // 640 until the Nightmare block (2026-12-23), 540 until the new enemies' units (2026-12-23), 464 until the named guns, 472 until the perks at work (o-looks)
     CHECK(packet[aw::kStopAt] == 1);
     aw::Message copy;
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));

@@ -131,12 +131,15 @@ struct OnlineExperimentalStartup {
         // A saved co-op daily going on: its saved seat, lent as the day's was (this profile may not have it open).
         const auto savedDailySeat = going ? OnlineSavedDailySeat() : std::nullopt;
         const int opensAt = going || !dailyHere.empty() ? 0 : OnlineStartAtHere(arena.localIsHost, loadedStage);
+        // ... as its boss's Nightmare (NIGHTMARE online, 2026-12-23): the host's row, the guest's host's lobby; its second boss
+        // with it in the budget both expect (online_nightmare::StartBudget).
+        const bool opensNightmare = opensAt > 1 && OnlineStartAtNightmareHere(arena.localIsHost);
         int ascension = 0;
         std::optional<std::uint32_t> expectedBudget;
         if (going) {
             expectedBudget = 1;
         } else if (opensAt > 1) {
-            expectedBudget = online_start_at::kBudget;
+            expectedBudget = OnlineStartBudget(loadedStage, opensNightmare);
             ascension = arena.localIsHost ? g->run->AscensionPick() : online_sessions::HostLobbyAscension();
         } else if (arena.localIsHost) {
             ascension = dailyHere.empty() ? g->run->AscensionPick() : 0;  // a daily plays at none
@@ -306,6 +309,7 @@ struct OnlineExperimentalStartup {
             callbacks.prepareOwnInventory = std::move(restoreOwn);
         }
         callbacks.startAt = opensAt;
+        callbacks.startAtNightmare = opensNightmare;
         callbacks.daily = dailyHere;
         auto candidate = std::make_unique<online_startup::Bridge<online_startup::NetProbePort>>(transport, std::move(callbacks));
         const auto bind = [&] { return candidate->Begin(g->content, localCaps, *localSelection, epoch, budget, now, stage,
@@ -374,9 +378,10 @@ struct OnlineExperimentalStartup {
         if (opensAt > 1) {
             g->onlineWave.arenaNumber = opensAt;
             const rm::MapDef* map = g->content->FindMapByStage(loadedStage);
-            RM_LOGI("start at: %s: the run opens at arena %d on %s (%s); guns at level %d and fully refined, a rocket launcher each, "
-                    "Naira for one shop (%lld); it posts nothing",
+            RM_LOGI("start at: %s: the run opens at arena %d on %s (%s%s, budget %u); guns at level %d and fully refined, a rocket "
+                    "launcher each, Naira for one shop (%lld); it posts nothing",
                     host ? "host" : "guest", opensAt, online_maps::Name(stage), map && map->boss ? map->boss->name.c_str() : "?",
+                    opensNightmare ? " as its Nightmare" : "", budget,
                     rm::StartAtGunLevel(g->content->economy()),
                     static_cast<long long>(rm::StartAtNaira(g->content->economy(), 2)));
         }

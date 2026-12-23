@@ -188,7 +188,7 @@ TEST_CASE("the heartbeat carries both seats' charm stacks and the guest's applie
     aw::Packet packet{};
     aw::Message copy;
     REQUIRE(aw::Encode(m, packet));
-    CHECK(packet.size() == 640);  // 540 until the new enemies' units (2026-12-23), 520 until the skill cues, 480 until the traits block (2026-12-21), 232 until a champion fight's block (2026-11-29), 244 until the statuses, 308 until his look, 316 until the arrows, 320 until the rounds back, 340 until the elites, 380 until the skills, 388 until the stop block, 464 until the named guns, 472 until the perks at work
+    CHECK(packet.size() == 652);  // 640 until the Nightmare block (2026-12-23), 540 until the new enemies' units (2026-12-23), 520 until the skill cues, 480 until the traits block (2026-12-21), 232 until a champion fight's block (2026-11-29), 244 until the statuses, 308 until his look, 316 until the arrows, 320 until the rounds back, 340 until the elites, 380 until the skills, 388 until the stop block, 464 until the named guns, 472 until the perks at work
     CHECK(packet[aw::kSpecialsAt] == 1);
     REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
     REQUIRE(copy.snapshot.hud);

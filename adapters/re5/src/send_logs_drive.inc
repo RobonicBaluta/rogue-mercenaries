@@ -921,10 +921,14 @@ std::vector<online_start_at::Choice> StartAtChoices() {
     if (!g->content) return {online_start_at::Choice{}};
     return online_start_at::Choices(g->content->economy(), OnlineBossStages());
 }
-online_start_at::Choice StartAtNow() { return {g->onlineStartAt, g->onlineStartAt > 1 ? g->onlineStartAtBoss : -1}; }
+online_start_at::Choice StartAtNow() {
+    return {g->onlineStartAt, g->onlineStartAt > 1 ? g->onlineStartAtBoss : -1, g->onlineStartAt > 1 && g->onlineStartAtNightmare};
+}
 std::string StartAtLabel(const online_start_at::Choice& c) {
     const rm::MapDef* map = c.arena > 1 && g->content ? g->content->FindMapByStage(c.stage) : nullptr;
-    return online_start_at::Label(c, map && map->boss ? map->boss->name : std::string());
+    const std::string name = map && map->boss ? map->boss->name : std::string();
+    // A Nightmare's (NIGHTMARE online, 2026-12-23): "ARENA 8   NIGHTMARE JILL".
+    return online_start_at::Label(c, c.nightmare && !name.empty() ? rm::nightmare::Name(g->content->economy().nightmare, name) : name);
 }
 // The row's choice made (`why` for the log): the HOST ARENA follows it (the boss's own stage, both machines load it; arena 1
 // puts back the HOST ARENA from before) and the host's lobby publishes the arena for the guest (online_sessions).
@@ -947,7 +951,8 @@ void ChooseStartAt(const online_start_at::Choice& c, const char* why) {
     }
     g->onlineStartAt = c.arena > 1 ? c.arena : 1;
     g->onlineStartAtBoss = c.arena > 1 ? c.stage : -1;
-    online_sessions::SetHostStartAt(g->onlineStartAt);
+    g->onlineStartAtNightmare = c.arena > 1 && c.nightmare;
+    online_sessions::SetHostStartAt(g->onlineStartAt, g->onlineStartAtNightmare);
     RM_LOGI("start at: START AT %s (%s); the HOST ARENA is %s (stage %d)", StartAtLabel(StartAtNow()).c_str(), why,
             online_maps::Name(autopilot::OnlineHostStage()), autopilot::OnlineHostStage());
 }
@@ -961,6 +966,7 @@ void KeepStartAtWithHostArena() {
     g->onlineStartAt = 1;
     g->onlineStartAtBoss = -1;
     g->onlineStartAtWas = -1;
+    g->onlineStartAtNightmare = false;
     online_sessions::SetHostStartAt(1);
 }
 
@@ -979,7 +985,8 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
             if (!on) return;
             // B1: a START AT run says so on both cards, in place of MORE ENEMIES.
             const int startAt = host ? (g->onlineStartAt > 1 ? g->onlineStartAt : 1) : online_sessions::HostLobbyStartAt();
-            screen.lobby.chips.push_back(startAt > 1 ? online_start_at::LobbyChip(startAt) : std::string(testbuild::kLobbyChip));
+            const bool nightmare = host ? startAt > 1 && g->onlineStartAtNightmare : online_sessions::HostLobbyStartAtNightmare();
+            screen.lobby.chips.push_back(startAt > 1 ? online_start_at::LobbyChip(startAt, nightmare) : std::string(testbuild::kLobbyChip));
             if (const std::uint64_t lobby = online_sessions::CurrentLobbyId(); !host && lobby != g_sendLogs.chipLobby) {
                 g_sendLogs.chipLobby = lobby;
                 RM_LOGI("test build: the host's lobby says TEST BUILD ON: bosses and champion fights");

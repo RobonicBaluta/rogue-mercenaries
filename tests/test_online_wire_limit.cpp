@@ -222,13 +222,14 @@ TEST_CASE("Online messages: a waiting view is left its room, the pair's pulses w
     CHECK(gate.Takes(3000, 0x2000, 524, 2, 11010));
     CHECK_FALSE(gate.Takes(3000, 0x2000, 464, 1, 11020));
     // Near the end: the others stop first, then the pulses, then the last word; the queue's very end is the game's. (The
-    // arena's messages are 640 bytes since 2026-12-23, the new enemies' units: the marks 200 bytes lower than with 540.)
-    CHECK(gate.Takes(5400, 0x2000, 464, 1, 20000));
-    CHECK_FALSE(gate.Takes(5401, 0x2000, 464, 1, 20000));
-    CHECK(gate.Takes(6520, 0x2000, 640, 1, 20000, Say::Pulse));
-    CHECK_FALSE(gate.Takes(6521, 0x2000, 640, 1, 20000, Say::Pulse));
-    CHECK(gate.Takes(7288, 0x2000, 640, 1, 20000, Say::Last));
-    CHECK_FALSE(gate.Takes(7289, 0x2000, 640, 1, 20000, Say::Last));
+    // arena's messages are 652 bytes since 2026-12-23, the new enemies' units and the Nightmare block: the marks 224 bytes lower
+    // than with 540.)
+    CHECK(gate.Takes(5376, 0x2000, 464, 1, 20000));
+    CHECK_FALSE(gate.Takes(5377, 0x2000, 464, 1, 20000));
+    CHECK(gate.Takes(6508, 0x2000, 652, 1, 20000, Say::Pulse));
+    CHECK_FALSE(gate.Takes(6509, 0x2000, 652, 1, 20000, Say::Pulse));
+    CHECK(gate.Takes(7276, 0x2000, 652, 1, 20000, Say::Last));
+    CHECK_FALSE(gate.Takes(7277, 0x2000, 652, 1, 20000, Say::Last));
 }
 
 TEST_CASE("Online messages: something long goes at once after a change, then every 3 seconds", "[online][online_wire]") {

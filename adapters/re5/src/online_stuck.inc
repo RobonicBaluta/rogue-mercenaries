@@ -167,6 +167,7 @@ const char* BeginOnlineReload(bool host, int stuck, int stage, double now) {
     g_onlineStageRewardGuard.reset();
     g_onlineStageCombat = {};
     g_onlineStageStartup.reset();
+    NoteOnlineNightmareTravel(-1, 0);  // as StopOnlineStage's
     g_onlineStageUiLost = false;
     g_onlineStageNextTerminalSnapshot = 0;
     g_onlineStageResultsFailureLogged = false;

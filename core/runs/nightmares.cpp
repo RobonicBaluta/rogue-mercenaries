@@ -1,6 +1,6 @@
 // RunController's Nightmare bosses (rm/nightmare.h, EconomyConfig::Nightmare; the Boss Alternative workshop, desk
 // boss-alternative, answered 2026-12-17): each boss arena's two options, what comes with the Nightmare while it is fought,
-// and its pick of run-only perks. Offline runs only.
+// and its pick of run-only perks. Online too where its real bosses are on (NightmareRuns).
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -17,9 +17,11 @@ int SeatBitOf(const RunState& run) { return 1 << std::clamp(run.active_seat, 0, 
 
 bool RunController::NightmareRuns() const {
     const EconomyConfig& eco = content_->economy();
-    // Not online (nor where a champion is fought in a boss's place, or only some bosses are allowed: both online's), and a
+    // Online too since 2026-12-23 (NIGHTMARE online, desk nightmare-online; the Online: same run as solo workshop's
+    // o-nightmare: "Second bosses, crews and mutators on both PCs"): where its real bosses are on (RunControllerOptions::
+    // boss_stages), each offer drawn from those (BossOfferAt). Never where the boss probe makes every boss its champion, and a
     // style run has no bosses.
-    return eco.nightmare.enabled && eco.ladder.enabled && bosses_ && !online_run_ && !champions_ && !boss_champion_ && boss_stages_.empty() &&
+    return eco.nightmare.enabled && eco.ladder.enabled && bosses_ && !boss_champion_ && (!online_run_ || !boss_stages_.empty()) &&
            !(run_.active && run_.style);
 }
 
@@ -42,10 +44,12 @@ nightmare::Offer RunController::BossOfferAt(int arena) const {
     std::vector<int> pool, can_be_hard;
     // A length's bosses; those of one whose boss was beaten once can be the Nightmare (the answer "ladder"; a hard boss beaten
     // before there were any counts too). El Gigante never is (the answer "wait").
+    // Online, only the bosses made to work there (BossAllowed: RunControllerOptions::boss_stages); a length with none of them
+    // has no boss there (an empty offer: a regular arena, its champion fight with champions).
     const auto add = [&](const EconomyConfig::Ladder::Length& length) {
         const bool open = daily || Beaten(length.id + ":easy") || Beaten(length.id + ":hard");
         for (const int key : NightmarePool(length)) {
-            if (In(pool, key)) continue;
+            if (In(pool, key) || !BossAllowed(key)) continue;
             pool.push_back(key);
             if (open && !eco.project_bingo.IsGiant(key)) can_be_hard.push_back(key);
         }
@@ -67,7 +71,8 @@ nightmare::Offer RunController::BossOfferAt(int arena) const {
         for (std::size_t i = 0; i < open.size(); ++i) {
             if (every_boss || i == turn) add(*open[i]);
         }
-        if (finale && (every_boss || turn == open.size()) && !In(pool, ladder.finale.boss)) pool.push_back(ladder.finale.boss);
+        if (finale && (every_boss || turn == open.size()) && !In(pool, ladder.finale.boss) && BossAllowed(ladder.finale.boss))
+            pool.push_back(ladder.finale.boss);
         simple_gone = eco.nightmare.only_from > 0 && arena >= eco.nightmare.only_from;
     } else {
         const auto* length = ladder.TierAt(run_.length_id, arena);
@@ -270,6 +275,7 @@ std::string RunController::BossPays(bool nightmare, const RouteDef* route) const
         return RewardsAfterNextArena() ? buf : std::string("The end of the run");
     }
     if (!RewardsAfterNextArena()) {  // the run's last arena: no reward follows (CompleteArena)
+        if (online_run_) return "The length's hard win";  // online its Credits are the arena's own (CompleteArena)
         std::snprintf(buf, sizeof buf, "Your run's Credits x%.2g", pay.last_credits_mult);
         return buf;
     }

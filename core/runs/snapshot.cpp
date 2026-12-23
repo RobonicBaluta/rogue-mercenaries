@@ -375,6 +375,7 @@ RunSnapshot RunController::Snapshot(double now) const {
             v.arena_name = ArenaName(c, node.map_key);
             v.boss_name = BossName(c, node.map_key);
             v.nightmare = !node.nightmare.empty();
+            v.nightmare_traits = node.nightmare;
             if (node.champion) {
                 if (const MapDef* m = c.FindMapByStage(node.map_key)) {
                     if (const auto* champion = ChampionFor(*m)) v.champion_name = champion->name;

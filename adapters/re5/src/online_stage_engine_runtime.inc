@@ -358,7 +358,10 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
             // The arena's row on the boards (L), in whole seconds as the clear sends it: the guest's record has the same.
             award->seconds = static_cast<double>(static_cast<std::uint32_t>(std::max(0.0, result.time_seconds)));
             award->hits = result.hits;
-            if (result.boss && !result.cut) award->boss = host::OnlineStageKey();  // real bosses online (2026-12-09): its own boss beaten
+            if (result.boss && !result.cut) {
+                award->boss = host::OnlineStageKey();  // real bosses online (2026-12-09): its own boss beaten
+                award->nightmare = !result.nightmare.empty();  // ... as a Nightmare (NIGHTMARE online, 2026-12-23)
+            }
             // Achievements (rm/achievements.h): S+ and this player's own kills (the host's seat 0).
             award->plus = result.plus;
             if (const auto* run = session->controller()) {
@@ -376,7 +379,11 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
         }
     } else if (!startup.host) {
         award = startup.bridge->GuestEarnings(exchange);
-        if (award && award->rating && !award->cut) award->boss = OnlineGuestBossBeaten();  // real bosses online (2026-12-09)
+        if (award && award->rating && !award->cut) {
+            award->boss = OnlineGuestBossBeaten();  // real bosses online (2026-12-09)
+            // ... as a Nightmare, the host's heartbeat said (NIGHTMARE online, 2026-12-23).
+            award->nightmare = award->boss >= 0 && OnlineGuestNightmareFought(award->boss);
+        }
         // The arena's row on the boards (L): its time and the team's hits as the host's clear or wipe says them.
         if (award && exchange.snapshot.result) {
             award->seconds = exchange.snapshot.result->seconds;
@@ -1337,6 +1344,7 @@ void DriveOnlineStage(double now) {
         g_onlineStageRewardGuard.reset();
         g_onlineStageCombat = {};
         g_onlineStageStartup.reset();
+        NoteOnlineNightmareTravel(-1, 0);  // the next session's first arena knows no travel (its loads: everything it could bring)
         g_onlineStageUiLost = false;
         g_onlineStageStopRequested = false;
         g_onlineStageNextTerminalSnapshot = 0;
@@ -1811,6 +1819,8 @@ void DriveOnlineStage(double now) {
                         if (std::exchange(told, startup.epoch) != startup.epoch)
                             RM_LOGI("online new enemies: guest: %s again, loaded again for the next arena's new enemies", online_maps::Name(startup.stage));
                     }
+                    // A Nightmare's traits with the stage (NIGHTMARE online, 2026-12-23): what loads with it (OnlineNightmareLoads).
+                    NoteOnlineNightmareTravel(view->destination, view->destinationTraits);
                     BeginOnlineMapRematch(startup, view->destination, now);
                 }
             }
@@ -1830,7 +1840,11 @@ void DriveOnlineStage(double now) {
                 // The core advances its route, RNG, quota and director normally.
                 bool hostRole = false;
                 std::vector<rm::PlayerSpot> players;
-                if (stage != startup.stage || exchange.snapshot.fallenSeats || reload) { BeginOnlineMapRematch(startup, stage, now); return; }
+                if (stage != startup.stage || exchange.snapshot.fallenSeats || reload) {
+                    NoteOnlineNightmareTravel(stage, online_nightmare::TraitMask(session->controller()->PlannedNightmareTraits()));
+                    BeginOnlineMapRematch(startup, stage, now);
+                    return;
+                }
                 if (startup.epoch == UINT64_MAX) {
                     StopOnlineStage("The next arena could not be identified.");
                     return;

@@ -5,6 +5,8 @@
 #include <catch_amalgamated.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <functional>
 #include <set>
 
 #include "../adapters/re5/src/online_arena_codec.h"
@@ -14,6 +16,7 @@
 #include "../adapters/re5/src/online_run_session.h"
 #include "../adapters/re5/src/online_specials_codec.h"
 #include "rm/content.h"
+#include "rm/nightmare.h"
 #include "test_support.h"
 
 using namespace rm;
@@ -121,6 +124,19 @@ std::set<int> StagesAt(const HostSession& host, std::size_t arena) {
     return keys;
 }
 
+// A boss arena's offer since the Nightmares came online (NIGHTMARE online, 2026-12-23: solo's draw, RunController::BossOfferAt):
+// `count` of the length's bosses `of`, the second of two its Nightmare.
+void CheckOffer(const HostSession& host, std::size_t arena, const std::set<int>& of, std::size_t count) {
+    INFO("arena " << arena);
+    const auto& nodes = host.controller()->state().run_map.layers.at(arena - 1);
+    REQUIRE(nodes.size() == count);
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        INFO(nodes[i].map_key);
+        CHECK(of.count(nodes[i].map_key) == 1);
+        CHECK(nodes[i].nightmare.empty() == (i + 1 < count || count == 1));
+    }
+}
+
 // The boss's spawn request (a trigger's wait, Uroboros Mkono's, may hold it a minute and a half).
 SpawnRequest BossRequest(HostSession& host, double& now) {
     std::vector<SpawnRequest> first;
@@ -181,9 +197,19 @@ TEST_CASE("An online marathon plans the bosses at 4, 8 and 12 and Wesker's final
     for (const auto& node : layers[7]) eight.insert(node.map_key);
     for (const auto& node : layers[11]) twelve.insert(node.map_key);
     for (const auto& node : layers[12]) finale.insert(node.map_key);
-    CHECK(four == std::set<int>{103, 304, 108});   // Short's easy and hard bosses, all online
-    CHECK(eight == std::set<int>{308, 511, 309});  // Long's Mkono, Aheri and Jill (Aheri 2026-12-20)
-    CHECK(twelve == std::set<int>{508});           // Uroboros Wesker (2026-12-20)
+    // Since the Nightmares came online (2026-12-23) each boss arena offers two of its length's bosses, drawn as solo's: one as
+    // it is and a Nightmare (every length beaten here); over runs each of them.
+    CheckOffer(*host, 4, {103, 304, 108}, 2);  // Short's easy and hard bosses, all online
+    CheckOffer(*host, 8, {308, 511, 309}, 2);  // Long's Mkono, Aheri and Jill (Aheri 2026-12-20)
+    CheckOffer(*host, 12, {508}, 2);           // Uroboros Wesker (2026-12-20), as he is and as his Nightmare
+    for (std::uint64_t seed = 1; seed <= 24; ++seed) {
+        auto other = OnlineRun(loaded.content, "marathon", profile, ob::SupportedStages(), seed);
+        for (const auto& node : other->controller()->state().run_map.layers[3]) four.insert(node.map_key);
+        for (const auto& node : other->controller()->state().run_map.layers[7]) eight.insert(node.map_key);
+    }
+    CHECK(four == std::set<int>{103, 304, 108});
+    CHECK(eight == std::set<int>{308, 511, 309});
+    CHECK(twelve == std::set<int>{508});
     CHECK(finale == std::set<int>{506});           // Wesker
     for (const std::size_t i : {std::size_t{3}, std::size_t{7}, std::size_t{11}, std::size_t{12}}) {
         for (const auto& node : layers[i]) {
@@ -473,7 +499,7 @@ TEST_CASE("An online short run fights the real Uroboros at arena 4, its bar on b
           "[online][online_bosses]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
-    auto host = OnlineRun(loaded.content, "short");
+    auto host = OnlineRun(loaded.content, "short", {}, {103});  // the Short's offer drawn from Uroboros alone (BossOfferAt)
     double now = 2.0;
     for (int arena = 1; arena < 3; ++arena) PlayArena(*host, now);
     // Arena 3's vote offers the boss (its route row is enabled: PlaysBoss), which the pool alone would refuse.
@@ -796,12 +822,14 @@ TEST_CASE("An online long run fights Mkono at 8 until it is beaten, then Mkono, 
     for (const char* key : {"short:easy", "short:hard"}) open.stats.bosses_beaten.insert(key);
     auto first = OnlineRun(loaded.content, "long", open);
     REQUIRE(first->controller()->state().run_map.layers.size() == 8);  // no finale after a Long
-    CHECK(StagesAt(*first, 4) == std::set<int>{103, 304, 108});
-    CHECK(StagesAt(*first, 8) == std::set<int>{308});  // its easy boss first, as solo's ladder
+    // Drawn as solo's since the Nightmares came online (2026-12-23): the Short beaten, a boss of it and a Nightmare at 4; the
+    // Long not yet, one of its bosses as it is at 8.
+    CheckOffer(*first, 4, {103, 304, 108}, 2);
+    CheckOffer(*first, 8, {308, 511, 309}, 1);
     Profile mkono = open;
     mkono.stats.bosses_beaten.insert("long:easy");
     auto second = OnlineRun(loaded.content, "long", mkono);
-    CHECK(StagesAt(*second, 8) == std::set<int>{308, 511, 309});
+    CheckOffer(*second, 8, {308, 511, 309}, 2);  // and its Nightmare once a boss of the Long was beaten
     for (const std::size_t arena : {std::size_t{4}, std::size_t{8}}) {
         for (const auto& node : second->controller()->state().run_map.layers[arena - 1]) CHECK_FALSE(node.champion);
     }
@@ -812,7 +840,7 @@ TEST_CASE("An online long run fights Mkono at 8 until it is beaten, then Mkono, 
     CHECK(StagesAt(*solo, 8) == StagesAt(*second, 8));
 }
 
-TEST_CASE("An online long run fights the real Jill at arena 8, her bar on both machines, and her win opens the Marathon",
+TEST_CASE("An online long run fights the real Jill at arena 8, her bar on both machines; the Long's hard win opens the Marathon",
           "[online][online_bosses]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
@@ -852,14 +880,105 @@ TEST_CASE("An online long run fights the real Jill at arena 8, her bar on both m
     CHECK_FALSE(host->BossFellBack());
     const auto& beaten = host->controller()->profile().stats.bosses_beaten;
     CHECK(beaten.count("boss:uEm84") == 1);
-    CHECK(beaten.count("long:hard") == 1);  // the Long's hard boss: the Marathon opens (unlocked_by long:hard)
-    // That Marathon online: Mkono, Aheri or Jill at 8, Uroboros Wesker at 12 and Wesker's finale after him (2026-12-20).
-    auto marathon = OnlineRun(loaded.content, "marathon", host->controller()->profile());
+    // With the Nightmares on (online too since 2026-12-23) a boss as it is is its length's easy win, as solo's; the Long's hard
+    // win is its Nightmare's ("An online long run's Nightmare at arena 8", below).
+    CHECK(beaten.count("long:easy") == 1);
+    CHECK(beaten.count("long:hard") == 0);
+    // The Marathon online, once open (unlocked_by long:hard): Mkono, Aheri or Jill at 8, Uroboros Wesker at 12 and Wesker's
+    // finale after him (2026-12-20).
+    Profile opened = host->controller()->profile();
+    opened.stats.bosses_beaten.insert("long:hard");
+    auto marathon = OnlineRun(loaded.content, "marathon", opened);
     REQUIRE(marathon->controller()->state().run_map.layers.size() == 13);
-    CHECK(StagesAt(*marathon, 8) == std::set<int>{308, 511, 309});
+    CheckOffer(*marathon, 8, {308, 511, 309}, 2);
     CHECK(StagesAt(*marathon, 12) == std::set<int>{508});
     CHECK(StagesAt(*marathon, 13) == std::set<int>{506});
     for (const auto& node : marathon->controller()->state().run_map.layers[11]) CHECK_FALSE(node.champion);
+}
+
+// NIGHTMARE online (desk nightmare-online, 2026-12-23): the run's own Nightmare at a boss arena, voted to and fought on the
+// host's session: Jill with her clone, the second boss a boss itself; both have to fall, then the Long's hard win.
+TEST_CASE("An online long run's Nightmare at arena 8: Jill and her clone both fall, the Long's hard win and the Marathon open",
+          "[online][online_bosses][nightmare]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& cfg = loaded.content->economy().nightmare;
+    Profile profile;
+    for (const char* key : {"short:easy", "short:hard", "long:easy"}) profile.stats.bosses_beaten.insert(key);
+    // A run whose arena 8 offers Jill as its Nightmare, reached through fought arenas alone (no "?" stop on the way).
+    using Layers = std::vector<std::vector<RunMapNode>>;
+    const std::function<bool(const Layers&, std::size_t, int)> leads = [&](const Layers& layers, std::size_t layer, int node) {
+        const RunMapNode& n = layers[layer][static_cast<std::size_t>(node)];
+        if (n.stop || n.map_key < 0) return false;
+        if (layer == 7) return node == 1;
+        return std::any_of(n.next.begin(), n.next.end(), [&](int next) { return leads(layers, layer + 1, next); });
+    };
+    std::uint64_t seed = 0;
+    for (std::uint64_t s = 1; s < 300 && !seed; ++s) {
+        auto probe = OnlineRun(loaded.content, "long", profile, ob::SupportedStages(), s);
+        const Layers& layers = probe->controller()->state().run_map.layers;
+        const auto& nodes = layers[7];
+        if (nodes.size() == 2 && nodes[1].map_key == 309 && !nodes[1].nightmare.empty() && leads(layers, 0, 0)) seed = s;
+    }
+    REQUIRE(seed);
+    INFO("seed " << seed);
+    auto host = OnlineRun(loaded.content, "long", profile, ob::SupportedStages(), seed);
+    double now = 2.0;
+    const Layers& layers = host->controller()->state().run_map.layers;
+    for (std::size_t next = 1; next < 8; ++next) {
+        std::set<int> toward;
+        for (std::size_t i = 0; i < layers[next].size(); ++i)
+            if (leads(layers, next, static_cast<int>(i))) toward.insert(static_cast<int>(i));
+        REQUIRE_FALSE(toward.empty());
+        PlayArenaToward(*host, now, toward);
+    }
+    REQUIRE(host->controller()->state().arena_index == 8);
+    REQUIRE(host->Boss() != nullptr);
+    CHECK(host->Boss()->unit_class == "uEm84");
+    const auto* nightmare = host->Nightmare();
+    REQUIRE(nightmare != nullptr);
+    REQUIRE(nightmare->own != nullptr);  // her own difficulty: the clone
+    CHECK(nightmare->own->second_class == "uEm83");
+    CHECK(host->remaining() == 2);  // both have to fall
+    // Jill first, then her clone: a boss itself (its health its share of hers), named, an add of the boss's.
+    std::optional<SpawnRequest> jill, clone;
+    for (const double until = now + 120.0; now < until && !(jill && clone); now += 1.0) {
+        for (const auto& r : host->Tick(now, kPlayers)) {
+            REQUIRE(host->Spawned(r.ticket));
+            if (r.boss) jill = r;
+            if (r.second_boss) clone = r;
+        }
+    }
+    REQUIRE(jill);
+    REQUIRE(clone);
+    CHECK(jill->unit_class == "uEm84");
+    CHECK(clone->unit_class == "uEm83");
+    CHECK(clone->add);
+    CHECK(clone->break_in_name == "Jill's Clone");
+    CHECK(std::abs(clone->hp - jill->hp * cfg.OwnOf("uEm84")->second_hp) <= jill->hp * 0.05 + 1);
+    host->ObserveBoss(jill->hp, jill->hp);
+    CHECK(host->NightmareSecond() == Director::SecondBoss::Standing);
+    // Her clone falls first: she is left, the arena goes on.
+    KillEvent kill;
+    kill.now = now + 1.0;
+    kill.by_player = true;
+    kill.enemy_class = "uEm83";
+    REQUIRE(host->Killed(clone->ticket, 0, kill).counted);
+    CHECK(host->remaining() == 1);
+    CHECK(host->NightmareSecond() == Director::SecondBoss::Fallen);
+    kill.now = now + 2.0;
+    kill.enemy_class = "uEm84";
+    REQUIRE(host->Killed(jill->ticket, 1, kill).counted);
+    CHECK(host->remaining() == 0);
+    REQUIRE(host->FinishArena(now + 3.0).ok());
+    const auto& beaten = host->controller()->profile().stats.bosses_beaten;
+    CHECK(beaten.count("boss:uEm84") == 1);
+    CHECK(beaten.count("long:hard") == 1);  // the Nightmare is the length's hard win: the Marathon opens
+    CHECK(beaten.count(rm::nightmare::BeatenKey("uEm84")) == 1);
+    auto marathon = OnlineRun(loaded.content, "marathon", host->controller()->profile());
+    REQUIRE(marathon->controller()->state().run_map.layers.size() == 13);
+    CheckOffer(*marathon, 12, {508}, 1);  // his Nightmare once the Marathon's boss was beaten
+    CHECK(StagesAt(*marathon, 13) == std::set<int>{506});
 }
 
 TEST_CASE("Jill's arena falls back to its champion fight as any boss's", "[online][online_bosses]") {
@@ -898,11 +1017,11 @@ TEST_CASE("An online endless run turns through the online bosses: Short's at 4, 
     Profile profile;  // Endless opened by Mkono (unlocked_by long:easy); the Marathon not yet
     for (const char* key : {"short:easy", "short:hard", "long:easy"}) profile.stats.bosses_beaten.insert(key);
     auto host = OnlineRun(loaded.content, "endless", profile);
-    CHECK(StagesAt(*host, 4) == std::set<int>{103, 304, 108});
+    CheckOffer(*host, 4, {103, 304, 108}, 2);  // drawn as solo's, a Nightmare beside (2026-12-23)
     double now = 2.0;
     for (int arena = 1; arena <= 4; ++arena) PlayArena(*host, now);
     REQUIRE(host->controller()->state().run_map.layers.size() >= 8);  // grown past its first boss
-    CHECK(StagesAt(*host, 8) == std::set<int>{308, 511, 309});  // the Long's turn, Aheri too (2026-12-20)
+    CheckOffer(*host, 8, {308, 511, 309}, 2);  // the Long's turn, Aheri too (2026-12-20)
 }
 
 TEST_CASE("The dead boss: its fall if it fights on at zero, again when it attacks, its story flags while the match lasts",
@@ -972,7 +1091,7 @@ TEST_CASE("The soldier's gift online: each player's spray and grenades at the bo
     REQUIRE(content.stops().gifts.size() == 1);
     const StopGift& gift = content.stops().gifts.front();
     CHECK(rm::OnlineStops(content, content.stops()).gifts.size() == 1);  // online keeps it now
-    auto host = OnlineRun(loaded.content, "short");
+    auto host = OnlineRun(loaded.content, "short", {}, {103});  // the Short's offer drawn from Uroboros alone (BossOfferAt)
     double now = 2.0;
     for (int arena = 1; arena < 3; ++arena) PlayArena(*host, now);
     KillAll(*host, now);
@@ -1074,7 +1193,7 @@ TEST_CASE("CONTINUE after a drop mid-fight online: the host's session plays the 
     const auto& content = *loaded.content;
     REQUIRE(content.stops().gifts.size() == 1);
     const StopGift& gift = content.stops().gifts.front();
-    auto host = OnlineRun(loaded.content, "short");
+    auto host = OnlineRun(loaded.content, "short", {}, {103});  // the Short's offer drawn from Uroboros alone (BossOfferAt)
     double now = 2.0;
     for (int arena = 1; arena < 3; ++arena) PlayArena(*host, now);
     KillAll(*host, now);

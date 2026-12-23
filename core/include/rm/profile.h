@@ -119,6 +119,9 @@ struct OnlineArenaEarnings {
     int stage = -1;
     double seconds = 0.0;
     int hits = 0;
+    /// NIGHTMARE online (2026-12-23, desk nightmare-online): the boss beaten here (`boss`) was a Nightmare, banked as solo's
+    /// RecordBossBeaten keeps one (the length's hard win, nightmare::BeatenKey). Only with `boss`. Set by name.
+    bool nightmare = false;
     [[nodiscard]] static OnlineArenaEarnings Stop() {
         OnlineArenaEarnings a;
         a.stop = true;
@@ -166,6 +169,10 @@ struct OnlineRunCheckpoint {
     std::string fight;
     /// Achievements (rm/achievements.h): arenas 1..N of this run counted already (a replayed arena never counts again).
     int ach_counted = 0;
+    /// NIGHTMARE online (2026-12-23): made by a build whose online runs plan Nightmares with their bosses (the economy's on):
+    /// a boss beaten as it is banks as its length's easy win, a Nightmare as the hard one (BankOnlineEarnings, as solo's).
+    /// False: a run begun before (resumed on this build), its boss's own rule.
+    bool nightmares = false;
 };
 
 /// A day's daily run (rm/daily.h), as the profile keeps it: who it was, its best score (bonuses in), and how far that

@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "online_nightmare.h"
 #include "rm/content.h"
 #include "rm/routes.h"
 #include "rm/run_state.h"
@@ -36,6 +37,9 @@ struct MapNode {
     std::uint8_t look = 0;    // its look's place in economy.json's map_looks from 1 (0: the map as it is)
     std::uint8_t next = 0;    // bit i: it leads to node i of the next layer
     std::uint8_t choice = 0;  // the vote's row that leads here, plus one (0: none)
+    // A Nightmare's traits (online_nightmare::TraitMask; NIGHTMARE online, view format 18, 2026-12-23), with kNodeNightmare: each PC
+    // names its mutators and says what it does from its own content. 0: none.
+    std::uint8_t traits = 0;
     bool operator==(const MapNode&) const = default;
 };
 struct MapLayer {
@@ -53,10 +57,11 @@ struct RunMap {
     bool operator==(const RunMap&) const = default;
 };
 
+constexpr std::size_t kNodeBytes = 8;  // 7 until the Nightmare's traits (format 18)
 inline std::size_t MapBytes(const RunMap& m) {
     if (m.layers.empty()) return 1;
     std::size_t n = 4;
-    for (const MapLayer& l : m.layers) n += 4 + l.nodes.size() * 7;
+    for (const MapLayer& l : m.layers) n += 4 + l.nodes.size() * kNodeBytes;
     return n;
 }
 
@@ -74,7 +79,8 @@ inline bool ValidMap(const RunMap& m, std::size_t rows) {
         const std::size_t after = l + 1 < m.layers.size() ? m.layers[l + 1].nodes.size() : 0;
         for (const MapNode& node : layer.nodes) {
             if (node.stage < -1 || node.stage >= kNoStage || (node.flags & ~(kNodeStop | kNodeNightmare | kNodeCult)) ||
-                node.choice > rows || (after < 8 && (node.next >> after) != 0)) return false;
+                node.choice > rows || (after < 8 && (node.next >> after) != 0) || !online_nightmare::ValidMask(node.traits) ||
+                (node.traits != 0 && !(node.flags & kNodeNightmare))) return false;
         }
     }
     return true;
@@ -90,7 +96,7 @@ inline bool PutMap(std::uint8_t*& t, const std::uint8_t* end, const RunMap& m) {
         for (const MapNode& n : l.nodes) {
             const auto stage = static_cast<std::uint16_t>(n.stage < 0 ? kNoStage : n.stage);
             *t++ = static_cast<std::uint8_t>(stage & 0xFF); *t++ = static_cast<std::uint8_t>(stage >> 8);
-            *t++ = n.tier; *t++ = n.flags; *t++ = n.look; *t++ = n.next; *t++ = n.choice;
+            *t++ = n.tier; *t++ = n.flags; *t++ = n.look; *t++ = n.next; *t++ = n.choice; *t++ = n.traits;
         }
     }
     return true;
@@ -109,13 +115,13 @@ inline bool GetMap(const std::uint8_t*& t, const std::uint8_t* end, RunMap& m) {
         MapLayer layer;
         const std::size_t count = *t++;
         layer.played = *t++; layer.letter = *t++; layer.stop = *t++;
-        if (!count || count > kMapWidth || static_cast<std::size_t>(end - t) < count * 7) return false;
+        if (!count || count > kMapWidth || static_cast<std::size_t>(end - t) < count * kNodeBytes) return false;
         for (std::size_t i = 0; i < count; ++i) {
             MapNode n;
             const auto stage = static_cast<std::uint16_t>(t[0] | (t[1] << 8));
             n.stage = stage == kNoStage ? -1 : stage;
-            n.tier = t[2]; n.flags = t[3]; n.look = t[4]; n.next = t[5]; n.choice = t[6];
-            t += 7;
+            n.tier = t[2]; n.flags = t[3]; n.look = t[4]; n.next = t[5]; n.choice = t[6]; n.traits = t[7];
+            t += kNodeBytes;
             layer.nodes.push_back(n);
         }
         m.layers.push_back(std::move(layer));
@@ -312,6 +318,7 @@ inline RunMap MapOf(const rm::Content& c, const std::vector<std::vector<rm::RunM
             node.flags = static_cast<std::uint8_t>((v.stop ? kNodeStop : 0) | (v.nightmare ? kNodeNightmare : 0) |
                                                    (!v.cult_name.empty() ? kNodeCult : 0));
             node.look = LookCode(c, v.look);
+            if (v.nightmare) node.traits = online_nightmare::TraitMask(v.nightmare_traits);
             for (const int next : v.next) {
                 if (next >= 0 && next < static_cast<int>(kMapWidth)) node.next = static_cast<std::uint8_t>(node.next | (1u << next));
             }
@@ -429,6 +436,7 @@ inline MapInputs InputsOf(const RunMap& m, const rm::Content& c) {
             v.tier = node.tier;
             v.stop = (node.flags & kNodeStop) != 0;
             v.nightmare = (node.flags & kNodeNightmare) != 0;
+            if (v.nightmare) v.nightmare_traits = online_nightmare::TraitsOf(node.traits);
             if (node.flags & kNodeCult) v.cult_name = c.economy().project_bingo.cult.name;
             v.look = LookName(c, node.look);
             for (std::size_t i = 0; i < kMapWidth; ++i) {

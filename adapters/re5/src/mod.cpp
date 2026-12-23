@@ -489,6 +489,7 @@ struct ModState {
     int onlineStartAt = 1;
     int onlineStartAtBoss = -1;
     int onlineStartAtWas = -1;
+    bool onlineStartAtNightmare = false;  // ... as its boss's Nightmare (NIGHTMARE online, 2026-12-23)
     // M11b B9: CONTINUE ONLINE RUN armed (the menu on either machine, or a guest's lobby finding its saved run): the run's
     // id (its first epoch), this player's own part and, the host, its session's save, all from the profile's checkpoint.
     // The next online startup takes it; leaving online play drops it.
@@ -11920,6 +11921,7 @@ private:
                         RM_LOGI("start at: START AT back to ARENA 1 (HOST ARENA %s chosen)", online_maps::Name(stages[index]));
                         g->onlineStartAt = 1;
                         g->onlineStartAtBoss = g->onlineStartAtWas = -1;
+                        g->onlineStartAtNightmare = false;
                         online_sessions::SetHostStartAt(1);
                     }
                 }
@@ -18608,6 +18610,14 @@ double NightmareLastFall(double bossDiedAt, double now);  // the later of the bo
 bool NightmareTinted(std::uintptr_t unit);
 void NightmareHitPlayer(std::uintptr_t attacker, std::uintptr_t player, int seat, double now, double& multiplier);
 void DriveNightmareFight(double now);
+// NIGHTMARE online (desk nightmare-online, 2026-12-23; nightmare_drive.inc): the host's heartbeat block, the classes its
+// Nightmare brings and what a boss stage loads for one on both PCs, the travel both PCs heard, the guest's copy of the second.
+std::optional<netprobe::ArenaNightmare> HostNightmareBlock();
+bool OnlineNightmareClass(const std::string& cls);
+std::vector<std::string> OnlineNightmareLoads(int stage);
+void NoteOnlineNightmareTravel(int stage, std::uint8_t traits);
+std::uintptr_t GuestNightmareSecondCopy();
+bool OnlineGuestNightmareFought(int stage);  // this match's boss fight on the guest's PC was the host's Nightmare
 std::uintptr_t HoldGrabber(std::uintptr_t action, std::uintptr_t player);  // with the grab log, below
 bool ThrowOffGrabber(std::uintptr_t player, std::uintptr_t grabber);       // with grab immunity, below
 
@@ -19667,6 +19677,8 @@ bool OnlineSpawnableClass(const std::string& cls) {
     if (cls == "uEm10") return true;
     // Real bosses online (2026-12-09): a planned boss and the champion fight it falls back to, once in memory.
     if (OnlineBossClass(cls)) return !resources::Available() || resources::ArchiveLoaded(cls.c_str());
+    // NIGHTMARE online (2026-12-23): what the host's Nightmare brings, once in memory (both PCs load it: OnlineNightmareLoads).
+    if (OnlineNightmareClass(cls)) return !resources::Available() || resources::ArchiveLoaded(cls.c_str());
     if (const auto boss = OnlineBossChampion(); boss && cls == boss->unit_class)
         return !resources::Available() || resources::ArchiveLoaded(cls.c_str());
     if (!g->settings.onlineMoreEnemies) return false;
@@ -20082,6 +20094,9 @@ std::vector<std::uintptr_t> OnlineBossAddUnits() {
         out.assign(g_onlineBossAddCopies.begin(), g_onlineBossAddCopies.end());
         for (const auto& [unit, beaten] : g_onlineBeatenAddCopies) out.push_back(unit);
     }
+    // A Nightmare's second boss (NIGHTMARE online, 2026-12-23): its copy, standing or fallen while this PC lists it.
+    if (const std::uintptr_t second = GuestNightmareSecondCopy(); second && std::find(out.begin(), out.end(), second) == out.end())
+        out.push_back(second);
     return out;
 }
 
@@ -22046,8 +22061,13 @@ void UpdatePreloads() {
     if (onlineExtras)
         guests.push_back("online " + online_new_enemies::Line(*g->content, g_onlineNextExtras->extras) + " (for stage " +
                          std::to_string(g_onlineNextExtras->stage) + ")");
-    // A Nightmare boss's own (the Boss Alternative workshop): its second boss, crew, escort and hunter.
-    const std::vector<std::string> nightmareClasses = planned && !onlineLoads ? g->run->PlannedNightmareClasses() : std::vector<std::string>{};
+    // An online run's campaign area: its archives, roster and ladders load as an offline run's do (2026-12-06).
+    const int onlineCampaign = onlineLoads ? OnlineCampaignArea() : -1;
+    // A Nightmare boss's own (the Boss Alternative workshop): its second boss, crew, escort and hunter. Online (2026-12-23) a boss
+    // stage's on both PCs alike (OnlineNightmareLoads).
+    const std::vector<std::string> nightmareClasses = onlineLoads ? OnlineNightmareLoads(onlineCampaign)
+                                                      : planned  ? g->run->PlannedNightmareClasses()
+                                                                 : std::vector<std::string>{};
     for (const std::string& c : nightmareClasses) guests.push_back(c + " (nightmare)");
     if (!bingoPart.empty()) guests.push_back("project bingo " + bingoPart);
     // Every local player's borrowed moves (split screen's player 2 too).
@@ -22063,8 +22083,6 @@ void UpdatePreloads() {
     const bool uroboros = runLoads && (UroborosFormPossible(players) || partnerTurns);
     // M11b B8's probe (the host's own; a guest's from its host's lobby): its boss with every online stage.
     const int bossProbe = onlineLoads ? OnlineBossProbeStage() : -1;
-    // An online run's campaign area: its archives, roster and ladders load as an offline run's do (2026-12-06).
-    const int onlineCampaign = onlineLoads ? OnlineCampaignArea() : -1;
     static int lastOnlineCampaign = -2;
     static int lastProbe = -2;
     static int lastStage = -2;
@@ -22301,6 +22319,7 @@ void UpdatePreloads() {
             for (const std::string& c : nightmareClasses) {
                 const rm::BossAddSource source = rm::FindBossAdd(*g->content, c);
                 enemies.push_back(source.enemy);
+                enemies.back().offline = false;  // its class online too (the entry it was found in may be an offline run's)
                 if (source.boss && source.home != nullptr) {
                     for (const std::string& archive : source.home->preload) {
                         if (std::find(extras.enemyArchives.begin(), extras.enemyArchives.end(), archive) == extras.enemyArchives.end()) {
@@ -29029,6 +29048,8 @@ void DriveEnemyTints(double now) {
                 want[e.object] = it->second == 3 ? "frozen" : it->second == 1 ? "burn" : "poison";
             } else if (const auto elite = g_elites.find(e.object); elite != g_elites.end() && !elite->second.dead) {
                 want[e.object] = "elite_" + (elite->second.affix.empty() ? elite->second.element : elite->second.affix);  // the host's (M11b B6)
+            } else if (NightmareTinted(e.object)) {
+                want[e.object] = "nightmare_clone";  // the host's Nightmare Jill's clone (NIGHTMARE online, 2026-12-23)
             }
             continue;
         }

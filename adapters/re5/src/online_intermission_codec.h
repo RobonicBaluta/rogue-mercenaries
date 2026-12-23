@@ -1,5 +1,7 @@
 #pragma once
 
+// View format 19 (2026-12-23, NIGHTMARE online, desk nightmare-online): each run map node's Nightmare traits (online_screens::
+// MapNode::traits, a byte more a node) and the destination's (View::destinationTraits, the byte before the next arena's extras).
 // View format 16 (2026-12-21, the "Online: the same run as solo" workshop's K1 "own"): the player's own storage after the run's
 // end, sixteen guns' steps and tiers (a tier's top bit: the gun lies in the storage), the Keep and SellKept actions, a Purchase
 // without a grid for the storage. Format 15: each player's own Naira.
@@ -59,16 +61,18 @@ constexpr std::size_t kTraitsOffset = kWalletsOffset + 10;
 // The rows' traits, in row order: each row's mask (1 its gun, 2 its refined gun), then those guns (online_traits::Put); then
 // the run map (online_screens::PutMap: one zero byte without one), the run's end (PutEnd: one zero byte without one) and the own
 // storage (its count, then its entries: kOwnItemSize a consumable, kOwnGunSize a gun); zero after them up to the destination byte.
-// The next arena's extras (format 18): a flag, then online_new_enemies::Extras, just before the destination byte.
+// The next arena's extras (format 18): a flag, then online_new_enemies::Extras, just before the destination byte; before them
+// the destination's Nightmare traits (format 19, View::destinationTraits).
 constexpr std::size_t kExtrasSize = 1 + online_new_enemies::kBytes;
 constexpr std::size_t kExtrasOffset = kBodySize - 1 - kExtrasSize;
-constexpr std::size_t kTraitsRoom = kExtrasOffset - kTraitsOffset;
+constexpr std::size_t kNightmareOffset = kExtrasOffset - 1;
+constexpr std::size_t kTraitsRoom = kNightmareOffset - kTraitsOffset;
 constexpr std::uint8_t kTraitGun = 1, kTraitRefined = 2;
 constexpr std::size_t kOwnItemSize = 5, kOwnGunSize = 14;
 constexpr std::uint8_t kKeptGun = 0x80;  // GunTier::kept, in its rarity's byte
-constexpr std::uint8_t kViewFormat = 18;  // 17 until the next arena's extras (2026-12-23), 16 until the run map's way back to the shop (Kind::ReturnToShop, 2026-12-22)
-static_assert(kTraitsOffset + 512 + 1 + kOwnGuns * kOwnGunSize + (kOwnSlots - kOwnGuns) * kOwnItemSize <= kExtrasOffset,
-              "room for the rows' traits and a full storage before the extras and the destination byte");
+constexpr std::uint8_t kViewFormat = 19;  // 18 until the destination's Nightmare traits (2026-12-23), 17 until the next arena's extras (2026-12-23), 16 until the run map's way back to the shop (Kind::ReturnToShop, 2026-12-22)
+static_assert(kTraitsOffset + 512 + 1 + kOwnGuns * kOwnGunSize + (kOwnSlots - kOwnGuns) * kOwnItemSize <= kNightmareOffset,
+              "room for the rows' traits and a full storage before the destination's Nightmare byte, the extras and the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
 using Packet = std::array<std::uint8_t, kPacketSize>;
 using Body = std::array<std::uint8_t, kBodySize>;
@@ -208,6 +212,7 @@ inline bool ValidView(const View& v) {
         (v.healFraction > 0 && v.receipt != Receipt::Accepted)) return false;
     if (v.destination != -1 && (v.phase != Phase::Chosen || !online_maps::Supported(v.destination))) return false;
     if (v.extras && (v.destination == -1 || v.extras->mod > online_new_enemies::kMaxMods)) return false;  // with the destination alone
+    if (v.destinationTraits && (v.destination == -1 || !online_nightmare::ValidMask(v.destinationTraits))) return false;
     // The partner's vote: one of the route's choices, only while the route is voted on or chosen.
     if (v.partnerVote < -1 || v.partnerVote >= 0xFF ||
         (v.partnerVote >= 0 && v.phase != Phase::Route && v.phase != Phase::Waiting && v.phase != Phase::Chosen)) return false;
@@ -341,7 +346,7 @@ inline bool EncodeBody(const View& v, Body& body) {
     Write64(body.data() + kWalletsOffset + 2, v.partnerSupplies);
     {
         std::uint8_t* t = body.data() + kTraitsOffset;
-        const std::uint8_t* end = body.data() + kExtrasOffset;
+        const std::uint8_t* end = body.data() + kNightmareOffset;
         for (std::size_t i = 0; i < v.count; ++i) {
             const auto& row = v.rows[i];
             if (t >= end) return false;
@@ -370,6 +375,7 @@ inline bool EncodeBody(const View& v, Body& body) {
         online_new_enemies::Put(body.data() + kExtrasOffset + 1, *v.extras);
     }
     body.back() = code(v.destination);
+    body[kNightmareOffset] = v.destinationTraits;
     Write64(body.data() + 4, v.supplies); Write32(body.data() + 12, v.acknowledged);
     PutText(body.data() + 16, v.status, kStatusLimit);
     PutText(body.data() + 17 + kStatusLimit, v.owner, kOwnerLimit);
@@ -392,6 +398,7 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
     // -2 for a code that names no map, which ValidView refuses.
     const auto stageOf = [](std::uint8_t b) { return b == 0 ? -1 : online_maps::FromWire(b - 1) >= 0 ? online_maps::FromWire(b - 1) : -2; };
     v.destination = stageOf(body.back());
+    v.destinationTraits = body[kNightmareOffset];
     v.partnerVote = static_cast<int>(body[kPartnerVoteOffset]) - 1;
     for (std::size_t i = 0; i < 2; ++i) v.voteStages[i] = stageOf(body[kVoteStagesOffset + i]);
     {
@@ -436,7 +443,7 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
     v.partnerSupplies = Read64(body.data() + kWalletsOffset + 2);
     {
         const std::uint8_t* t = body.data() + kTraitsOffset;
-        const std::uint8_t* end = body.data() + kExtrasOffset;
+        const std::uint8_t* end = body.data() + kNightmareOffset;
         for (std::size_t i = 0; i < v.count; ++i) {
             if (t >= end) return false;
             const std::uint8_t mask = *t++;

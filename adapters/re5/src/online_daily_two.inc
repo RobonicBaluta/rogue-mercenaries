@@ -84,6 +84,7 @@ bool SetOnlineDaily(rm::RunController& run, bool on, const char* why) {
             RM_LOGI("start at: START AT back to ARENA 1 (DAILY FOR TWO)");
             g->onlineStartAt = 1;
             g->onlineStartAtBoss = g->onlineStartAtWas = -1;
+            g->onlineStartAtNightmare = false;
             online_sessions::SetHostStartAt(1);
         }
         if (!g_onlineDaily.on) g_onlineDaily.stageWas = was;

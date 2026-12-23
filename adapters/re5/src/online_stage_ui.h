@@ -189,7 +189,26 @@ public:
             auto& item = screen.items[i];
             item.stage = node->stop ? -1 : node->stage;
             if (!view.rows[i].enabled) continue;  // its reason stays ("Outside the online test map pool.")
-            std::string detail = node->stop ? std::string("?") : node->boss ? std::string("BOSS")
+            // A boss arena of a run with Nightmares (NIGHTMARE online, 2026-12-23): NIGHTMARE in solo's red, and as solo's row's help
+            // what makes it one (this PC's content, from the node's traits) and what it pays (the host's row).
+            if (node->boss && view.map.layers.size() > at && in.layers.size() > at) {
+                const rm::RunMapNodeView* v = nullptr;
+                if (i < in.choices.size() && in.choices[i].node >= 0 && static_cast<std::size_t>(in.choices[i].node) < in.layers[at].size())
+                    v = &in.layers[at][static_cast<std::size_t>(in.choices[i].node)];
+                const rm::MapDef* m = v ? content.FindMapByStage(v->map_key) : nullptr;
+                std::string help;
+                if (v && v->nightmare && m && m->boss) {
+                    const auto& cfg = content.economy().nightmare;
+                    help = rm::nightmare::Text(cfg, m->boss->unit_class, v->nightmare_traits);
+                    std::string chips;
+                    for (const std::string& name : rm::nightmare::MutatorNames(cfg, v->nightmare_traits)) chips += (chips.empty() ? "" : ", ") + name;
+                    if (!chips.empty()) help = chips + ". " + help;
+                }
+                if (!item.detail.empty() && item.detail != "VOTE SENT" && item.detail != "PARTNER VOTED")
+                    help += (help.empty() ? "" : "\n") + item.detail;
+                if (!help.empty()) item.help = intermission::PlainText(help);
+            }
+            std::string detail = node->stop ? std::string("?") : node->nightmare ? std::string("NIGHTMARE") : node->boss ? std::string("BOSS")
                                  : node->tier > 0 ? "TIER " + std::to_string(node->tier) : std::string();
             if (!node->stop && !node->look.empty()) detail = runmapview::LookDetail(detail, node->look);
             if (node->fresh) detail = runmapview::NewDetail(detail);
@@ -198,6 +217,7 @@ public:
             if (node->stop) item.icon = "star";
             if (node->tier == 2) item.color = 0xFFFFD27Fu;
             if (node->tier >= 3 || node->boss) item.color = 0xFFFF7A5Cu;
+            if (node->nightmare) item.color = 0xFFC41C3Au;  // solo's Nightmare red
         }
         if (view.partnerVote >= 0 && static_cast<std::size_t>(view.partnerVote) < view.count) {
             const int local = view.owner.size() > 1 && view.owner[0] == 'P' && view.owner[1] == '2' ? 1 : 0;

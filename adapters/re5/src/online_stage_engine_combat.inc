@@ -68,10 +68,12 @@ struct OnlineStageCombat {
     // the last hit a player gave it (the kill's, when it is counted dead at its last point with no phase left).
     online_bosses::HostPhases bossPhases;
     std::optional<EnemyHitResult> lastBossHit;
-    // The boss counted dead with its phases' adds alive (Wesker's finale): its adds go first, then it counts (CountDeath).
+    // The boss counted dead with its phases' adds alive (Wesker's finale): its adds go first, then it counts (CountDeath). A
+    // Nightmare's second boss as the last of the two to fall too (NIGHTMARE online, 2026-12-23): the ticket that falls.
     bool bossFalling = false;
     double bossFellAt = -1.0;
     double bossAddsSince = -1.0;  // its fall's first try at its adds (online_bosses::TakeStuckAdd)
+    std::uint64_t bossFallTicket = 0;
     // A boss's add that is a boss itself (Uroboros Mkono in Wesker's finale, 2026-12-22: online_bosses::BossAdd): its ticket,
     // its spawn and the last hit a player gave it, while it stands; counted dead at its last point (DriveBossAdds), then its
     // dive into the floor and its removal (mod.cpp QueueAddFall, TameAddDeaths). OnlineBossAddUnits gives the hooks its unit.
@@ -81,6 +83,8 @@ struct OnlineStageCombat {
         std::string cls;
         std::optional<EnemyHitResult> hit;
         double hitAt = -1.0e9;
+        bool second = false;  // a Nightmare's second boss (NIGHTMARE online): in the arena's count, both have to fall
+        std::string name;     // ... its name
     };
     std::map<std::uintptr_t, BossAddUnit> bossAdds;
     std::uintptr_t bossKiller = 0;
@@ -444,6 +448,8 @@ struct OnlineStageCombat {
                 // Its champion's enrage, armor and network id (2026-12-21, the workshop's B), for the guest's copy and both bars.
                 if (snapshot.hud->champion && championUnit && snapshot.hud->champion->kind != netprobe::kRealBossKind)
                     HostChampionBlock(*snapshot.hud->champion, championUnit, championId);
+                // Its Nightmare (2026-12-23, NIGHTMARE online): the guest's copies of its two bosses and both PCs' bars.
+                snapshot.hud->nightmare = HostNightmareBlock();
                 // What the guest's perks and outfit earned it here (2026-12-21): its own PC gives it to its player.
                 snapshot.hud->traits = OnlineTraitsForHeartbeat(*session, startup.sittingEpoch);
                 // The guest's character skill as its seat counts it, and the host's Field Surgery on the guest (2026-12-10).
@@ -925,10 +931,19 @@ struct OnlineStageCombat {
                 // Real bosses online (2026-12-09): the arena's own boss, its health its own; one this PC cannot make turns
                 // its arena into a champion fight at once.
                 const rm::MapBoss* ownBoss = session->Boss();
+                // NIGHTMARE online (2026-12-23, desk nightmare-online): a Nightmare boss's second boss (Jill's clone, the second
+                // Popokarimu) is a boss's add that is a boss itself, as Mkono (its last point kept on both PCs, counted dead there,
+                // then its own fall: TameAddDeaths); its hunter (an Executioner at a champion's health) a big add at its own
+                // health, as solo's break-in; its crew and escort plain adds.
+                const bool nightmare = ownBoss != nullptr && session->Nightmare() != nullptr;
+                const bool nightmareSecond = nightmare && request.add && !request.boss && request.hp > 0 && request.second_boss;
+                const bool nightmareHunter = nightmare && request.add && !request.boss && request.hp > 0 && request.break_in && !request.second_boss;
                 // A champion's adds, and a real boss's phase adds (2026-12-20, Wesker's: the director's AddWave as solo's); a phase's
                 // add that is a boss itself at its own health (2026-12-22, Uroboros Mkono: online_bosses::BossAdd).
-                const bool bossAdd = request.add && !request.boss && request.hp > 0 && ownBoss != nullptr && online_bosses::BossAdd(request.unit_class);
-                const bool isAdd = request.add && !request.boss && (request.hp <= 0 || bossAdd) && (champion != nullptr || ownBoss != nullptr);
+                const bool bossAdd = request.add && !request.boss && request.hp > 0 && ownBoss != nullptr &&
+                                     (online_bosses::BossAdd(request.unit_class) || nightmareSecond);
+                const bool bigAdd = bossAdd || nightmareHunter;  // an add at a health of its own
+                const bool isAdd = request.add && !request.boss && (request.hp <= 0 || bigAdd) && (champion != nullptr || ownBoss != nullptr);
                 const bool isBoss = request.boss && ownBoss != nullptr && request.unit_class == ownBoss->unit_class && request.hp > 0;
                 // A big one breaking in, its health its own (ObserveHunter): Hunted's online since 2026-12-20 (then the map's own
                 // heavyweight), every one the host's run planned since 2026-12-23 (desk new-enemies-online), from another map too
@@ -999,7 +1014,7 @@ struct OnlineStageCombat {
                     BossFallBack(startup, *session, now, "its archive is not in memory on the host");
                     break;
                 }
-                if (request.add && !request.boss && (request.hp <= 0 || bossAdd) && ownBoss != nullptr && !OnlineSpawnableClass(request.unit_class)) {
+                if (request.add && !request.boss && (request.hp <= 0 || bigAdd) && ownBoss != nullptr && !OnlineSpawnableClass(request.unit_class)) {
                     // A boss phase's add this stage cannot make here (not in memory, or no class of this online run): left out
                     // for this arena, as solo's director drops a class whose archive is not loaded.
                     session->SpawnFailed(request.ticket);
@@ -1018,7 +1033,7 @@ struct OnlineStageCombat {
                 }
                 // An elite (M11b B6) is a regular enemy only, as the director makes them.
                 if (!OnlineSpawnableClass(request.unit_class) || (request.boss && !isChampion && !isBoss) || (request.add && !isAdd) ||
-                    (request.hp > 0 && !isChampion && !isBoss && !isBreakIn && !bossAdd) ||
+                    (request.hp > 0 && !isChampion && !isBoss && !isBreakIn && !bigAdd) ||
                     (!request.elite.empty() && (request.boss || request.add || request.hp > 0))) {
                     session->SpawnFailed(request.ticket);
                     Stop(startup, isChampion ? "The champion's class is not in memory on this stage." : "The director requested an unverified enemy variant.");
@@ -1069,7 +1084,7 @@ struct OnlineStageCombat {
                     // stage ends as before.
                     const bool tracked = unit && tracker->Find(unit) != nullptr;
                     // A boss's add that is a boss itself is taken away: its own death is the story's scene (2026-12-22).
-                    if (unit && !tracked) (void)(bossAdd ? engine::DeleteUnit(unit) : director::Kill(unit));
+                    if (unit && !tracked) (void)(bigAdd ? engine::DeleteUnit(unit) : director::Kill(unit));
                     if (!tracked) session->SpawnFailed(request.ticket);
                     RM_LOGW("online combat: spawn failed ticket=%llu unit=%08X id=%u announcement=%d: %s (%d in a row)",
                             static_cast<unsigned long long>(request.ticket), static_cast<unsigned>(unit),
@@ -1106,10 +1121,20 @@ struct OnlineStageCombat {
                     // Its own health as it settles (its update's refill lifted on both PCs: OnlineBossAddUnits), as solo's g_addHealth.
                     const int want = std::clamp(request.hp, 1, 32000);
                     eliteHealth.push_back({unit, request.ticket, want, now, false, request.unit_class});
-                    bossAdds[unit] = BossAddUnit{request.ticket, now, request.unit_class, std::nullopt};
-                    RM_LOGI("online boss: host: the %s's add %s is a boss itself: health %d, its refill lifted and its last point kept "
-                            "on both PCs, counted dead there", ownBoss->name.c_str(), request.unit_class.c_str(), want);
+                    bossAdds[unit] = BossAddUnit{request.ticket, now, request.unit_class, std::nullopt, -1.0e9, nightmareSecond,
+                                                 nightmareSecond ? request.break_in_name : request.unit_class};
+                    RM_LOGI("online boss: host: the %s's %s %s is a boss itself: health %d, its last point kept on both PCs, counted dead "
+                            "there", ownBoss->name.c_str(), nightmareSecond ? "second boss" : "add", request.unit_class.c_str(), want);
                 }
+                if (nightmareHunter) {
+                    // Its own health as it settles, and its banner (solo's break-in); the guest's PC names it from the traits.
+                    const int want = std::clamp(request.hp, 1, 32000);
+                    eliteHealth.push_back({unit, request.ticket, want, now, false, request.unit_class});
+                    OnlinePickupNotice(Upper(request.break_in_name) + " BREAKS IN", now);
+                    RM_LOGI("nightmare: host: its hunter %s (%s) breaks in, health %d", request.break_in_name.c_str(), request.unit_class.c_str(), want);
+                }
+                // Its traits, its name, the second's banner, its crew (nightmare_drive.inc drives the fight on this arena).
+                if (nightmare && (isBoss || nightmareSecond || request.crew)) RegisterNightmareUnit(unit, request, now, std::clamp(request.hp, 0, 32767));
                 if (isBoss) boss.Spawned(unit, id, request.ticket, request.hp, request.unit_class, ownBoss->name, now);
                 if (isBoss) SayBoss();  // the announcer's warning on the host's PC (the guest's from the boss bar)
                 if (isBreakIn) {
@@ -1258,6 +1283,13 @@ struct OnlineStageCombat {
             return;
         }
         session.ObserveBoss(std::max(0, hp->hp), hp->max);
+        // A Nightmare's escort (NIGHTMARE online, 2026-12-23): Majini as its health falls past its shares, as solo's.
+        if (const auto* nightmare = session.Nightmare(); nightmare != nullptr && hp->hp > 0 && now - boss.spawnedAt >= 3.0) {
+            if (const int called = session.NightmareHealth(static_cast<double>(hp->hp) / hp->max, now); called > 0) {
+                RM_LOGI("nightmare: host: the %s at %d of %d health calls in its escort, %d", nightmare->name.c_str(), hp->hp, hp->max, called);
+                OnlinePickupNotice(Plain(nightmare->name) + " calls its escort", now);
+            }
+        }
         WakeUroborosUnit(boss.unit);
         DriveBossPhases(startup, session, hp->hp, hp->max, now);
         if (aborted || cleared || !boss.unit) return;
@@ -1281,8 +1313,26 @@ struct OnlineStageCombat {
     bool BossKeepsLastPoint(const online_run::HostSession& session) const {
         const rm::MapBoss* own = session.Boss();
         if (!own) return false;
-        if (online_bosses::CountsAtLastPoint(boss.cls)) return true;
+        if (online_bosses::CountsAtLastPoint(boss.cls) || NightmareLastPoint(session) || NightmareSecondComing(session)) return true;
         return !own->phases.empty() && (session.BossPhasesLeft() > 0 || bossPhases.down());
+    }
+
+    // NIGHTMARE online (2026-12-23): its second boss stands, or is still to come (both have to fall: the arena counts both).
+    static bool NightmareSecondHolds(const online_run::HostSession& session) {
+        const auto second = session.NightmareSecond();
+        return session.Nightmare() != nullptr && (second == rm::Director::SecondBoss::Standing || second == rm::Director::SecondBoss::Coming);
+    }
+    // ... still to come (the director waits for a point for it): every Nightmare boss keeps its last point, never counted or
+    // gone, so the arena never stands empty waiting for it (the 30 s stall's stop) nor ends without a kill once it is written
+    // off (Gone: the boss may fall again as the game has it).
+    static bool NightmareSecondComing(const online_run::HostSession& session) {
+        return session.Nightmare() != nullptr && session.NightmareSecond() == rm::Director::SecondBoss::Coming;
+    }
+    // ... and, once it stands, a boss whose own death would end the fight for everyone (a Jill's: NightmareFallSafe) counts at
+    // its last point, then leaves in a burst (CountDeath), as solo's.
+    bool NightmareLastPoint(const online_run::HostSession& session) const {
+        return session.Nightmare() != nullptr && session.NightmareSecond() == rm::Director::SecondBoss::Standing &&
+               online_nightmare::KeepsLastPoint(boss.cls, true);
     }
 
     // A boss's phases online (2026-12-20, the Online: Next Moves workshop's o-bosses: "Uroboros Wesker at 12 (his
@@ -1296,7 +1346,7 @@ struct OnlineStageCombat {
     void DriveBossPhases(OnlineExperimentalStartup& startup, online_run::HostSession& session, int hp, int maxHp, double now) {
         const rm::MapBoss* own = session.Boss();
         const bool phased = own && !own->phases.empty();
-        const bool lastPoint = online_bosses::CountsAtLastPoint(boss.cls);
+        const bool lastPoint = online_bosses::CountsAtLastPoint(boss.cls) || NightmareLastPoint(session);
         g_onlineHostKeep = BossKeepsLastPoint(session) ? boss.unit : 0;
         g_onlineHostKeepGeneration = g->matchGeneration;
         const int refusals = TakeDeathRefusals();
@@ -1444,8 +1494,10 @@ struct OnlineStageCombat {
             if (!event.enemy_class || event.enemy_class->empty()) event.enemy_class = it->second.cls;
             if (event.target_hp_max <= 0) event.target_hp_max = hp->max;
             const std::uintptr_t attacker = byPlayer ? it->second.hit->attacker : 0;
-            RM_LOGI("online boss: host: the boss's add %s is at its last point (%d of %d): counted dead, %s", it->second.cls.c_str(), hp->hp,
-                    hp->max, byPlayer ? (attacker == context.actors[0].object ? "the host's hit" : "the guest's hit") : "no player's hit known");
+            if (!(bossFalling && bossFallTicket == it->second.ticket))  // a falling second boss is asked again each tick, said once
+                RM_LOGI("online boss: host: the boss's %s %s is at its last point (%d of %d): counted dead, %s",
+                        it->second.second ? "second boss" : "add", it->second.name.c_str(), hp->hp, hp->max,
+                        byPlayer ? (attacker == context.actors[0].object ? "the host's hit" : "the guest's hit") : "no player's hit known");
             CountDeath(startup, session, copy, std::move(event), "a boss's add at its last point", attacker, byPlayer);
             return;  // the map changed (CountDeath erased it); the next tick looks again
         }
@@ -1456,9 +1508,9 @@ struct OnlineStageCombat {
     void TakeStuckFallAdds(OnlineExperimentalStartup& startup, online_run::HostSession& session, double now) {
         if (!tracker || tracker->size() < 2) return;
         const bool champion = championTicket && online_bosses::TakeStuckAdd(championAddsSince, now);
-        const bool ofBoss = !champion && boss.unit && bossFalling && online_bosses::TakeStuckAdd(bossAddsSince, now);
+        const bool ofBoss = !champion && bossFalling && bossFallTicket && online_bosses::TakeStuckAdd(bossAddsSince, now);
         if (!champion && !ofBoss) return;
-        const std::uint64_t keep = champion ? championTicket : boss.ticket;
+        const std::uint64_t keep = champion ? championTicket : bossFallTicket;
         std::vector<online_combat::Enemy> left;
         for (const auto& [unit, other] : tracker->live())
             if (other.ticket != keep) left.push_back(other);
@@ -1708,28 +1760,35 @@ struct OnlineStageCombat {
         }
         // The arena's own boss counted with its phases' adds alive (2026-12-20, Wesker's finale): as a champion's, its adds go
         // first (their deaths counted by the scans), then it counts (DriveBossPhases asks again each tick, the scan finds it dead):
-        // its arena's clear wants none left.
-        if (boss.unit && enemy.ticket == boss.ticket && tracker->size() > 1) {
+        // its arena's clear wants none left. A Nightmare's (NIGHTMARE online, 2026-12-23): the last of its two bosses to fall,
+        // the boss or its second (DriveBossAdds asks again each tick); the first goes alone, its crew fights on with the other.
+        const auto fallAdd = bossAdds.find(enemy.object);
+        const bool secondFalls = fallAdd != bossAdds.end() && fallAdd->second.ticket == enemy.ticket && fallAdd->second.second && !boss.unit &&
+                                 session.remaining() <= 1;
+        const bool bossFalls = boss.unit && enemy.ticket == boss.ticket && !NightmareSecondHolds(session);
+        if ((bossFalls || secondFalls) && tracker->size() > 1) {
             if (attackerIsPlayer && attacker && !bossKiller) {
                 bossKiller = attacker;
                 bossKill = event;
                 bossOwn = ownKill;
             }
             bossFalling = true;
+            bossFallTicket = enemy.ticket;
             if (bossFellAt < 0.0 || event.now - bossFellAt >= 2.0) {
                 if (bossFellAt < 0.0) {
-                    RM_LOGI("online boss: host: the %s fell; its %zu adds go with it", boss.name.c_str(), tracker->size() - 1);
+                    RM_LOGI("online boss: host: the %s fell; its %zu adds go with it", secondFalls ? fallAdd->second.name.c_str() : boss.name.c_str(),
+                            tracker->size() - 1);
                     bossAddsSince = event.now;
                 }
                 bossFellAt = event.now;
                 for (const auto& [unit, other] : tracker->live()) {
-                    if (other.ticket == boss.ticket) continue;
+                    if (other.ticket == enemy.ticket) continue;
                     if (const auto hp = engine::ReadHp(unit); hp && hp->hp > 0) (void)director::Damage(unit, hp->hp);
                 }
             }
             return;
         }
-        if (boss.unit && enemy.ticket == boss.ticket && bossKiller && bossKill && !attackerIsPlayer) {
+        if (bossFallTicket && enemy.ticket == bossFallTicket && bossKiller && bossKill && !attackerIsPlayer) {
             const double when = event.now;
             event = *bossKill;
             event.now = when;
@@ -1787,7 +1846,19 @@ struct OnlineStageCombat {
         }
         // The arena's own boss counted (2026-12-10, the order's NEXT): its arena ends here, and the host keeps it in its fall
         // and clears its death's story flags while the match lasts (OnlineBossFight::Beaten, DriveOnlineBossFall).
-        if (boss.unit && enemy.ticket == boss.ticket) boss.Beaten(event.now);
+        if (boss.unit && enemy.ticket == boss.ticket) {
+            const std::uintptr_t fell = boss.unit;
+            const bool burst = NightmareLastPoint(session);  // its second stands: it leaves in a burst, no death of its own
+            boss.Beaten(event.now);
+            if (burst) {
+                PlayEliteLook("explosive", fell);
+                ClearBossEventFlags(fell, "a Nightmare boss fell before its second (online host)");
+                g_onlineDeadBoss.Clear();  // no fall of its own to keep it in
+                const bool gone = engine::DeleteUnit(fell);
+                RM_LOGI("nightmare: host: the %s fell first, its second still stands: it leaves in a burst, no death of its own (%s)",
+                        boss.name.c_str(), gone ? "removed" : "removal FAILED");
+            }
+        }
         // M11b B6: the kill's procs (a Cryo kill's chill around, a shatter, a blast) from where it fell, its killer's.
         if (decision.seat >= 0 && !result.procs.empty()) QueueProcs(enemy.object, result.procs, decision.seat);
         if (event.by_player) personal[decision.seat].Kill(event.now);

@@ -15,6 +15,7 @@
 #include "online_elites.h"
 #include "online_extras.h"
 #include "online_maps.h"
+#include "online_nightmare.h"
 #include "skill_cues.h"
 #include "wesker_moves.h"
 
@@ -93,6 +94,19 @@ struct ArenaChampion {
     std::uint16_t enemy = 0;
     bool operator==(const ArenaChampion&) const = default;
 };
+// NIGHTMARE online (2026-12-23, online_nightmare.h): the host's Nightmare boss fight, for the guest's copies of its two bosses:
+// its traits (online_nightmare::TraitMask), its states (kBossFell, kSecondFell, kSecondGone, kScene, kEnraged), the boss's and
+// the second boss's network ids (0: not known, none), the second's health and its most.
+struct ArenaNightmare {
+    std::uint8_t traits = 0, state = 0;
+    std::uint16_t boss = 0, second = 0;
+    std::uint16_t secondHp = 0, secondMax = 0;
+    bool operator==(const ArenaNightmare&) const = default;
+};
+inline bool ValidNightmare(const ArenaNightmare& n) {
+    return n.traits && online_nightmare::ValidMask(n.traits) && (n.state & ~online_nightmare::kAllStates) == 0 && n.secondHp <= n.secondMax &&
+           (n.second || (!n.secondHp && !n.secondMax));
+}
 // M11b B6 (2026-11-30): the enemies the host's elements hold, for the guest's tints (the host applies the elements): each
 // one's network id (the same on both machines), its status and the tenths of a second it has left when sent.
 struct ArenaStatus {
@@ -338,6 +352,8 @@ struct ArenaHud {
     skillcue::Cue cue{};
     // 2026-12-23 (desk new-enemies-online): the host's variants, mod enemies and break-ins (ArenaUnits).
     std::optional<ArenaUnits> units;
+    // 2026-12-23 (NIGHTMARE online): the host's Nightmare boss fight (ArenaNightmare).
+    std::optional<ArenaNightmare> nightmare;
     bool operator==(const ArenaHud&) const = default;
 };
 
@@ -474,8 +490,10 @@ constexpr std::size_t kTraitsSize = 16 + ArenaTraits::kMax * 4;  // flag, count,
 constexpr std::size_t kCueAt = kTraitsAt + kTraitsSize;  // 520 until 2026-12-21; then what the host's last skill shows (skill_cues.h):
 constexpr std::size_t kUnitsAt = kCueAt + skillcue::kSize;  // 540 until 2026-12-23; then the host's new enemies (ArenaUnits):
 constexpr std::size_t kUnitsSize = 4 + ArenaUnits::kMax * 6;   // flag, count, 0, 0; each enemy 2, variant, mod, flags (1 breaks in), kind
-constexpr std::size_t kPacketSize = kUnitsAt + kUnitsSize;
-static_assert(kPacketSize == 640, "the arena packet's size (net_probe.cpp checks it)");
+constexpr std::size_t kNightmareAt = kUnitsAt + kUnitsSize;  // 640 until 2026-12-23 (NIGHTMARE online); then the host's Nightmare (ArenaNightmare):
+constexpr std::size_t kNightmareSize = 12;  // flag, traits, state, 0; the boss's id 2, the second's 2; its health 2, its most 2
+constexpr std::size_t kPacketSize = kNightmareAt + kNightmareSize;
+static_assert(kPacketSize == 652, "the arena packet's size (net_probe.cpp checks it)");
 // A readiness pulse's (phase Ready: no HUD, no result) loads since 2026-12-23 (desk new-enemies-online): flag 1 at kLoadsAt, then
 // what the sender's PC holds of the new enemies (online_new_enemies::Extras, 8 bytes) at kLoadsAt + 4.
 constexpr std::size_t kLoadsAt = 48;
@@ -631,6 +649,7 @@ inline bool Valid(const Message& m) {
         if (h.specials && !ValidAllySlot(h.specials->ally)) return false;
         if (h.look && !wesker::Valid(*h.look)) return false;
         if (!skillcue::Valid(h.cue)) return false;
+        if (h.nightmare && !ValidNightmare(*h.nightmare)) return false;
         if (h.guestSupplies && (*h.guestSupplies < 0 || *h.guestSupplies > kMostOwnNaira || h.supplies > kMostOwnNaira)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
@@ -841,6 +860,16 @@ inline bool Encode(const Message& m, Packet& out) {
                 q[4] = u.breakIn ? 1 : 0;
                 q[5] = u.kind;
             }
+        }
+        if (h.nightmare) {
+            auto* p = out.data() + kNightmareAt;
+            p[0] = 1;
+            p[1] = h.nightmare->traits;
+            p[2] = h.nightmare->state;
+            Write16(p + 4, h.nightmare->boss);
+            Write16(p + 6, h.nightmare->second);
+            Write16(p + 8, h.nightmare->secondHp);
+            Write16(p + 10, h.nightmare->secondMax);
         }
         if (h.look) {
             auto* p = out.data() + kLookAt;
@@ -1103,6 +1132,18 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             }
             if (!ValidUnits(units)) return false;
         } else if (std::any_of(up, up + kUnitsSize, [](std::uint8_t b) { return b != 0; })) {
+            return false;
+        }
+        if (const auto* np = bytes + kNightmareAt; np[0] == 1 && !np[3]) {
+            auto& n = h.nightmare.emplace();
+            n.traits = np[1];
+            n.state = np[2];
+            n.boss = Read16(np + 4);
+            n.second = Read16(np + 6);
+            n.secondHp = Read16(np + 8);
+            n.secondMax = Read16(np + 10);
+            if (!ValidNightmare(n)) return false;
+        } else if (std::any_of(np, np + kNightmareSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
         if (const auto* lp = bytes + kLookAt; lp[0] == 1 && !lp[5] && !lp[6] && !lp[7]) {

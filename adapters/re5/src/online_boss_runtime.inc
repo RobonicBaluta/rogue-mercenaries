@@ -36,6 +36,18 @@ int OnlineStartAtHere(bool host, int loadedStage) {
     return fits ? arena : 1;
 }
 
+// ... as its boss's Nightmare (NIGHTMARE online, 2026-12-23): the host's row, the guest's host's lobby.
+bool OnlineStartAtNightmareHere(bool host) {
+    return host ? g->settings.TestBuild() && g->onlineStartAt > 1 && g->onlineStartAtNightmare : online_sessions::HostLobbyStartAtNightmare();
+}
+// The budget both machines expect at a START AT arena on `stage` (online_nightmare::StartBudget: its boss alone, a
+// Nightmare's second boss with it).
+std::uint32_t OnlineStartBudget(int stage, bool nightmare) {
+    const rm::MapDef* map = g->content ? g->content->FindMapByStage(stage) : nullptr;
+    if (!map || !map->boss) return online_start_at::kBudget;
+    return online_nightmare::StartBudget(g->content->economy().nightmare, map->boss->unit_class, nightmare);
+}
+
 // A class the online director may ask for in a boss arena: a planned boss's own, and the champion fight it falls back to.
 bool OnlineBossClass(const std::string& cls) {
     const auto stages = OnlineBossStages();
@@ -68,12 +80,26 @@ std::uintptr_t OnlineBossUnit() {
 // The rest of the bosses (2026-12-10, the order's NEXT): the host's online boss with its map's boss, for solo's tuning and
 // flinch (mod.cpp DriveBossTuning, DriveBossFlinch), which run on it as on a solo run's boss: Jill's tables, armour, kicks,
 // sweeps, dodges and jumps down. nullptr (and `unit` 0) when the host fights no boss of its own now.
+// A Nightmare's own difficulty (NIGHTMARE online, 2026-12-23) tunes its run's copy of the boss (RunController::BeginNightmare):
+// the host's session's boss, when it is this one.
+online_run::HostSession* OnlineHostSpecialsSession();  // mod.cpp, below the online combat
 const rm::MapBoss* OnlineTunedBoss(std::uintptr_t& unit) {
     unit = OnlineBossUnit();
     const rm::MapDef* map = unit ? OnlineBossMap() : nullptr;
     if (!map || engine::ClassName(unit) != map->boss->unit_class) {
         unit = 0;
         return nullptr;
+    }
+    if (const auto* session = OnlineHostSpecialsSession(); session != nullptr && session->Nightmare() != nullptr) {
+        if (const rm::MapBoss* run = session->Boss(); run != nullptr && run->unit_class == map->boss->unit_class) {
+            static std::uintptr_t told = 0;
+            if (told != unit) {
+                told = unit;
+                RM_LOGI("online boss: host: the %s's fight runs on its Nightmare's tuning (%zu settings) on unit %08X", run->name.c_str(),
+                        run->tuning.size(), static_cast<unsigned>(unit));
+            }
+            return run;
+        }
     }
     static std::uintptr_t logged = 0;
     if (logged != unit && !map->boss->tuning.empty()) {
@@ -257,6 +283,7 @@ void WatchOnlineBossPhases(OnlineBossWatch& w, const rm::MapBoss& boss) {
     }
 }
 
+std::uint16_t GuestNightmareSecondId();  // nightmare_drive.inc: the host's Nightmare's second boss's network id
 void WatchOnlineBoss(double now) {
     DriveOnlineBossFall(now);  // the host's dead boss (both machines call this tick; it acts on the host only)
     auto& w = g_onlineBossWatch;
@@ -307,9 +334,11 @@ void WatchOnlineBoss(double now) {
     std::array<float, 3> at{};
     std::string action;
     std::uintptr_t unit = 0;
+    const std::uint16_t secondId = GuestNightmareSecondId();  // a Nightmare's second boss of the same class (two Popokarimus)
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
         if (engine::ClassName(e.object) != map->boss->unit_class) continue;
         if (g_onlineRoomUnits.Own(e.object)) continue;  // the room's own (online_room_units.h), not the host's boss
+        if (secondId && (ReadOr<std::uint32_t>(e.object + 0xD80, 0) & 0xFFFFu) == secondId) continue;
         id = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(e.object + 0xD80, 0) & 0xFFFFu);
         for (int k = 0; k < 3; ++k) at[static_cast<std::size_t>(k)] = ReadOr<float>(e.object + re5::off::kUnitPosition + k * 4, 0.0f);
         action = engine::CurrentActionName(e.object);
@@ -444,6 +473,7 @@ std::uintptr_t OnlineLastPointBoss() {
 // The boss whose last health point the hooks keep (hooks_combat SetBossKeepsLastHealth; solo's: the run's boss with a phase
 // left): the host's phased boss with a phase left or down, the guest's copy while its bar shows one (WatchOnlineBossPhases),
 // and on both a boss that counts at its last point (OnlineLastPointBoss).
+std::uintptr_t GuestNightmareKeepsBoss();  // nightmare_drive.inc
 std::uintptr_t OnlineKeepsLastHealth() {
     if (!g->match.inMatch) return 0;
     std::uintptr_t keep = 0;
@@ -455,6 +485,10 @@ std::uintptr_t OnlineKeepsLastHealth() {
     }
     if (keep) return keep;
     if (const std::uintptr_t last = OnlineLastPointBoss()) return last;
+    // The guest's copy of a Nightmare boss whose own death would end the fight (a Jill's) while its second stands
+    // (NIGHTMARE online, 2026-12-23; the host keeps its own through g_onlineHostKeep).
+    if (!g->onlineWave.isHost)
+        if (const std::uintptr_t nightmare = GuestNightmareKeepsBoss()) return nightmare;
     // The guest's copy of the host's champion while the host's bar shows it alive (online_champion::GuestKeepsLastPoint).
     if (!g->onlineWave.isHost) {
         const auto hud = OnlineCombatHud();

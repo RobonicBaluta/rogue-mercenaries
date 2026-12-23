@@ -25,11 +25,13 @@ namespace rmre5::online_start_at {
 inline constexpr std::array<int, 4> kArenas{1, 4, 8, 12};
 inline bool Valid(int arena) { return std::find(kArenas.begin(), kArenas.end(), arena) != kArenas.end(); }
 
-// One value of the row: arena 1 (stage -1), or a boss's stage at its length's arena.
+// One value of the row: arena 1 (stage -1), or a boss's stage at its length's arena; `nightmare` (NIGHTMARE online, 2026-12-23,
+// desk nightmare-online): that boss as its Nightmare (RunController::StartAtArena's), right after the boss as it is.
 struct Choice {
     int arena = 1;
     int stage = -1;
-    bool operator==(const Choice& o) const { return arena == o.arena && stage == o.stage; }
+    bool nightmare = false;
+    bool operator==(const Choice& o) const { return arena == o.arena && stage == o.stage && nightmare == o.nightmare; }
 };
 
 // Whether `stage` is a boss the ladder fights at `arena` (a length of that many arenas: its easy boss or one of its hard ones)
@@ -46,7 +48,7 @@ inline bool Fits(const rm::EconomyConfig& economy, int arena, int stage, const s
 }
 
 // The row's values in order: a normal run, then for arena 4, 8 and 12 each length's easy boss and then its hard ones, those
-// an online run fights.
+// an online run fights, each followed by its Nightmare (with the Nightmares on).
 inline std::vector<Choice> Choices(const rm::EconomyConfig& economy, const std::vector<int>& online) {
     std::vector<Choice> out{Choice{}};
     for (const int arena : kArenas) {
@@ -57,7 +59,10 @@ inline std::vector<Choice> Choices(const rm::EconomyConfig& economy, const std::
             stages.insert(stages.end(), length.hard_bosses.begin(), length.hard_bosses.end());
             for (const int stage : stages) {
                 const Choice c{arena, stage};
-                if (Fits(economy, arena, stage, online) && std::find(out.begin(), out.end(), c) == out.end()) out.push_back(c);
+                if (Fits(economy, arena, stage, online) && std::find(out.begin(), out.end(), c) == out.end()) {
+                    out.push_back(c);
+                    if (economy.nightmare.enabled) out.push_back(Choice{arena, stage, true});
+                }
             }
         }
     }
@@ -78,7 +83,8 @@ inline Choice Step(const std::vector<Choice>& choices, const Choice& current, in
     return choices[static_cast<std::size_t>(((at + step) % n + n) % n)];
 }
 
-// The row's value: "ARENA 1" or "ARENA 8   UROBOROS AHERI" (the boss's name in capitals, as the menus show names).
+// The row's value: "ARENA 1" or "ARENA 8   UROBOROS AHERI" (the boss's name in capitals, as the menus show names; a Nightmare's
+// its Nightmare's name: "ARENA 8   NIGHTMARE JILL").
 inline std::string Label(const Choice& c, std::string_view bossName) {
     const bool boss = c.arena > 1 && Valid(c.arena);
     std::string out = "ARENA " + std::to_string(boss ? c.arena : 1);
@@ -112,12 +118,12 @@ inline rm::Profile PlanProfile(rm::Profile profile, const rm::EconomyConfig& eco
 }
 
 // Both machines' expected enemy budget at the start: a boss arena's is its boss alone (Director: "its death is the whole
-// budget"), whatever its route.
+// budget"), whatever its route; a Nightmare's its second boss with it (online_nightmare::StartBudget).
 inline constexpr std::uint32_t kBudget = 1;
 
 // The lobby's chip on both cards (testbuild::kLobbyChip's words, the arena in place of more enemies).
-inline std::string LobbyChip(int arena) {
-    return "TEST BUILD \xC2\xB7 BOSSES \xC2\xB7 START AT ARENA " + std::to_string(arena);
+inline std::string LobbyChip(int arena, bool nightmare = false) {
+    return "TEST BUILD \xC2\xB7 BOSSES \xC2\xB7 START AT ARENA " + std::to_string(arena) + (nightmare ? " NIGHTMARE" : "");
 }
 
 }  // namespace rmre5::online_start_at
