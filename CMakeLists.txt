@@ -488,6 +488,10 @@ if(RM_BUILD_TESTS)
         # game on this PC, Wesker's whole list too.
         add_test(NAME rm_lmt_python_reader
             COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_lmt_read.py)
+        # The cue sounds' bank reader and ADPCM decoder (scripts/cues/re5_sound.py) on a bank the check builds itself and
+        # make_cues.py's cuts; with the game on this PC, the picked waves against vgmstream's decode and the six files.
+        add_test(NAME rm_cues_python_reader
+            COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_cues.py)
         # The shipped economy against the user's targets (guns built all the way a run pays for).
         add_test(NAME rm_economy_math COMMAND ${Python3_EXECUTABLE} -I scripts/economy_math.py --check
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})

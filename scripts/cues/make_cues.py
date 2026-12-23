@@ -1,132 +1,159 @@
-"""The mod's four cue sounds and two SOUND-tab samples, synthesized (no recording, nobody's sound but ours).
+"""The mod's four cue sounds and the SOUND tab's two samples, cut from the player's own Resident Evil 5.
 
-MOD SETTINGS' SOUND tab (desk add-options-for-sound-in-game-in-the-rog, the user's workshop answers, 2026-12-22: four cues,
-"your skill is ready, the arena's last enemy, a Bonus Time hourglass shows up, a curse lands on you", kept in a sounds\\cues
-folder the player can swap; and a sample on each volume step). The game reads <game>\\RogueMercenaries\\sounds\\cues\\<id>.ogg
-or .wav (voice_out.cpp CueClip); this writes the .wav files (16-bit PCM, mono, 22050 Hz, peaks at -1 dBFS):
+MOD SETTINGS' SOUND tab (desk add-options-for-sound-in-game-in-the-rog, 2026-12-22) gave the mod four cues, "your skill is
+ready, the arena's last enemy, a Bonus Time hourglass shows up, a curse lands on you", and a sample on each EFFECTS and
+AMBIENCE step, kept in a sounds\\cues folder the player can swap. They were synthesized until the user asked (desk
+cue-sound, 2026-12-23): "Change the cue sounds to a sounds from the game." Their picks on the Cue sounds workshop, each
+heard there: rising notes, a drum hit, a glass chink, an Uroboros roar, and the game's own shot and stage loop for the two
+samples. The game reads <game>\\RogueMercenaries\\sounds\\cues\\<id>.ogg or .wav (voice_out.cpp CueClip, SoundClip); this
+writes the .wav files: 16-bit PCM, mono, 48 kHz, the four levelled alike (the loud part's RMS at -18 dBFS, the peak at most
+-1 dBFS), as the workshop played them.
 
-    skill_ready.wav      a bright rising two-note chime
-    last_enemy.wav       a low knock and a falling tone
-    hourglass.wav        three quick rising sparkles
-    curse.wav            a dark, detuned low swell
-    sample_effects.wav   EFFECTS' sample: a shot (a noise burst and a thump)
-    sample_ambience.wav  AMBIENCE's sample: a gust of wind
+The game's banks hold no names, so each sound is named by its bank, its number and the SHA-1 of its ADPCM bytes: a game
+whose bank differs is refused, never guessed (re5_sound.py reads them).
 
-Usage: python scripts/cues/make_cues.py [OUT_DIR]   (default build\\cues; scripts\\package_release.ps1 copies it)
+Usage: python scripts/cues/make_cues.py [OUT_DIR] [--game "<RE5 folder>"]
+       (default build\\cues; scripts\\package_release.ps1 writes straight into the package's sounds\\cues)
 """
+from __future__ import annotations
 
+import argparse
+import hashlib
 import math
-import os
-import random
+import re
 import struct
 import sys
 import wave
+from pathlib import Path
 
-RATE = 22050
-PEAK = 10 ** (-1 / 20)  # -1 dBFS
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import re5_sound  # noqa: E402
 
-
-def env(t, attack, length, curve=4.0):
-    """0 at the start, 1 after `attack` seconds, falling to 0 at `length` (an exponential-ish tail)."""
-    if t < 0 or t >= length:
-        return 0.0
-    if t < attack:
-        return t / attack
-    x = (t - attack) / max(1e-6, length - attack)
-    return (1.0 - x) ** curve
-
-
-def bell(t, freq, length, attack=0.004):
-    """A bell-like note: the tone, two softer partials, its own tail."""
-    e = env(t, attack, length, 3.0)
-    return e * (math.sin(2 * math.pi * freq * t) + 0.35 * math.sin(2 * math.pi * freq * 2.01 * t) +
-                0.15 * math.sin(2 * math.pi * freq * 3.02 * t))
-
-
-def render(seconds, fn):
-    return [fn(i / RATE) for i in range(int(seconds * RATE))]
-
-
-def normalize(samples):
-    top = max(1e-9, max(abs(s) for s in samples))
-    return [s / top * PEAK for s in samples]
+# id -> (bank under nativePC_MT, wave number, SHA-1 of its ADPCM bytes (first 16 hex), start s, end s or None, fade-in s,
+#        fade-out s at a cut, what it is)
+CUTS = {
+    "skill_ready": ("sound/se/core/se_core00.spc", 38, "e1b95b953789d91e", 0.0, None, 0.0, 0.0,
+                    "rising notes (the core bank's sound 38)"),
+    "last_enemy": ("sound/se/ef/se_ef0020.spc", 5, "4425984b33d28a3d", 0.0, None, 0.0, 0.0,
+                   "a drum hit (the Bridge Deck's effects bank, sound 5)"),
+    "hourglass": ("sound/se/core/se_core00.spc", 13, "b527e2564b26952e", 0.0, None, 0.0, 0.0,
+                  "a glass chink (the core bank's sound 13)"),
+    "curse": ("sound/se/em/se_em40.spc", 27, "552c15d62c7e493b", 0.0, None, 0.0, 0.0,
+              "an Uroboros roar (Uroboros' bank, sound 27)"),
+    "sample_effects": ("sound/se/wp/se_wp02.spc", 1, "90c454b049f1a726", 0.0, None, 0.0, 0.0,
+                       "EFFECTS' sample: an M92F shot (its bank, sound 1)"),
+    "sample_ambience": ("stage/s400/se/se_s400.spc", 2, "a1163c63d32e86e4", 3.0, 4.6, 0.25, 0.12,
+                        "AMBIENCE's sample: 1.6 s of the Public Assembly's background loop (its bank, sound 2)"),
+}
+RMS_DB, PEAK_DB, FLOOR_DB = -18.0, -1.0, -50.0
+STEAM = [Path(r"G:\SteamLibrary"), Path(r"D:\Steam"), Path(r"C:\Program Files (x86)\Steam"), Path(r"D:\SteamLibrary"),
+         Path(r"E:\SteamLibrary"), Path.home() / ".steam" / "steam"]
 
 
-def lowpass(samples, cutoff):
-    """One-pole low-pass at `cutoff` Hz (a float or a function of the sample's index)."""
-    out, y = [], 0.0
-    for i, s in enumerate(samples):
-        c = cutoff(i) if callable(cutoff) else cutoff
-        a = 1.0 - math.exp(-2 * math.pi * c / RATE)
-        y += a * (s - y)
-        out.append(y)
-    return out
+def wave_sha(data: bytes) -> str:
+    return hashlib.sha1(data).hexdigest()[:16]
 
 
-def skill_ready():
-    return render(0.42, lambda t: bell(t, 880.0, 0.22) + bell(t - 0.09, 1318.5, 0.33))
+def steam_libraries() -> list[Path]:
+    """Steam's own folder (the registry) and every library its libraryfolders.vdf lists, then the usual places."""
+    roots: list[Path] = []
+    try:
+        import winreg  # noqa: PLC0415 - Windows only
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
+            roots.append(Path(winreg.QueryValueEx(k, "SteamPath")[0]))
+    except (ImportError, OSError):
+        pass
+    for steam in roots + STEAM:
+        vdf = steam / "steamapps" / "libraryfolders.vdf"
+        try:
+            text = vdf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        roots += [Path(m.group(1).replace("\\\\", "\\")) for m in re.finditer(r'"path"\s+"([^"]+)"', text)]
+    return roots + STEAM
 
 
-def last_enemy():
-    def f(t):
-        knock = env(t, 0.002, 0.12, 6.0) * math.sin(2 * math.pi * (95 - 40 * t) * t)
-        tone = 0.6 * bell(t - 0.06, 659.3 - 220.0 * min(1.0, max(0.0, t - 0.06) / 0.3), 0.36)
-        return 1.4 * knock + tone
-    return render(0.45, f)
+def find_game(given: str | None) -> Path:
+    marker = Path("nativePC_MT") / "sound" / "se" / "core" / "se_core00.spc"
+    if given:
+        if not (Path(given) / marker).is_file():
+            raise SystemExit(f"{given} is not Resident Evil 5's folder (no {marker} in it)")
+        return Path(given)
+    for lib in steam_libraries():
+        p = lib / "steamapps" / "common" / "Resident Evil 5"
+        if (p / marker).is_file():
+            return p
+    raise SystemExit("Resident Evil 5 is not found in Steam's libraries: give its folder with --game")
 
 
-def hourglass():
-    return render(0.5, lambda t: 0.8 * bell(t, 1046.5, 0.18) + 0.8 * bell(t - 0.07, 1318.5, 0.18) + bell(t - 0.14, 1568.0, 0.34))
+def level(x: list[float]) -> list[float]:
+    """The loud part's RMS (samples above FLOOR_DB under the peak) to RMS_DB, the peak no higher than PEAK_DB."""
+    top = max((abs(v) for v in x), default=0.0)
+    if top <= 0:
+        return list(x)
+    floor = top * 10 ** (FLOOR_DB / 20)
+    loud = [v for v in x if abs(v) > floor]
+    rms = math.sqrt(sum(v * v for v in loud) / len(loud))
+    g = min(10 ** (RMS_DB / 20) / rms, 10 ** (PEAK_DB / 20) / top)
+    return [v * g for v in x]
 
 
-def curse(rng):
-    def f(t):
-        swell = env(t, 0.18, 0.62, 2.0)
-        tone = math.sin(2 * math.pi * 110.0 * t) + math.sin(2 * math.pi * 116.5 * t) + 0.5 * math.sin(2 * math.pi * 164.8 * t)
-        return swell * (tone + 0.25 * (rng.random() * 2 - 1))
-    return lowpass(render(0.65, f), 900.0)
+def cut(samples: list[int], rate: int, start: float, end: float | None, fade_in: float, fade_out: float) -> list[float]:
+    """Samples start..end (None: the end) as floats, a fade-in over fade_in s and, at a cut, a fade-out over fade_out s."""
+    x = [s / 32768.0 for s in samples[int(start * rate):(int(end * rate) if end is not None else len(samples))]]
+    if end is not None and fade_out > 0:
+        f = min(len(x), max(1, int(fade_out * rate)))
+        for i in range(f):  # 1 down to 0 over the last f samples
+            x[len(x) - f + i] *= 1 - i / (f - 1) if f > 1 else 0.0
+    if fade_in > 0:
+        f = min(len(x), int(fade_in * rate))
+        for i in range(f):
+            x[i] *= i / (f - 1) if f > 1 else 1.0
+    return x
 
 
-def sample_effects(rng):
-    noise = render(0.4, lambda t: env(t, 0.001, 0.25, 5.0) * (rng.random() * 2 - 1))
-    noise = lowpass(noise, lambda i: 6000.0 * math.exp(-i / (RATE * 0.05)) + 300.0)
-    thump = render(0.4, lambda t: env(t, 0.001, 0.18, 4.0) * math.sin(2 * math.pi * (70 - 50 * t) * t))
-    return [n + 0.9 * h for n, h in zip(noise, thump)]
+def make(cid: str, nativepc: Path, banks: dict) -> tuple[list[float], int]:
+    bank, index, sha, start, end, fin, fout, _ = CUTS[cid]
+    if bank not in banks:
+        try:
+            banks[bank] = re5_sound.read_bank(nativepc / bank)
+        except (OSError, ValueError) as e:
+            raise SystemExit(f"{bank} could not be read: {e}") from e
+    waves = banks[bank]
+    if index >= len(waves):
+        raise SystemExit(f"{bank} has {len(waves)} sounds, not {index + 1}: not the game these cues were picked from")
+    w = waves[index]
+    got = wave_sha(w.data)
+    if got != sha:
+        raise SystemExit(f"{bank} sound {index} is not the one picked for {cid} (SHA-1 {got}, expected {sha})")
+    if w.channels != 1:
+        raise SystemExit(f"{bank} sound {index} has {w.channels} channels, not 1")
+    return level(cut(re5_sound.decode(w.data, w.samples), w.rate, start, end, fin, fout)), w.rate
 
 
-def sample_ambience(rng):
-    length = 1.6
-    raw = render(length, lambda t: rng.random() * 2 - 1)
-    gust = lambda i: 250.0 + 500.0 * math.sin(math.pi * i / (length * RATE)) ** 2
-    wind = lowpass(lowpass(raw, gust), gust)
-    return [s * math.sin(math.pi * i / len(wind)) ** 1.5 for i, s in enumerate(wind)]
+def write_wav(path: Path, x: list[float], rate: int) -> None:
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(rate)
+        f.writeframes(b"".join(struct.pack("<h", max(-32768, min(32767, round(v * 32767)))) for v in x))
 
 
-def write(path, samples):
-    with wave.open(path, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(RATE)
-        w.writeframes(b"".join(struct.pack("<h", int(max(-1.0, min(1.0, s)) * 32767)) for s in normalize(samples)))
-
-
-def main():
-    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join("build", "cues")
-    os.makedirs(out, exist_ok=True)
-    rng = random.Random(5)  # the same sounds each time
-    made = {
-        "skill_ready": skill_ready(),
-        "last_enemy": last_enemy(),
-        "hourglass": hourglass(),
-        "curse": curse(rng),
-        "sample_effects": sample_effects(rng),
-        "sample_ambience": sample_ambience(rng),
-    }
-    for name, samples in made.items():
-        path = os.path.join(out, name + ".wav")
-        write(path, samples)
-        print(f"{path}: {len(samples) / RATE:.2f} s")
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("out", nargs="?", default=str(Path("build") / "cues"))
+    ap.add_argument("--game", help="the game's folder (the one holding nativePC_MT)")
+    a = ap.parse_args()
+    nativepc = find_game(a.game) / "nativePC_MT"
+    banks: dict = {}
+    made = {cid: make(cid, nativepc, banks) for cid in CUTS}  # every sound is the one expected before any file is written
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    for cid, (x, rate) in made.items():
+        write_wav(out / f"{cid}.wav", x, rate)
+        print(f"{out / (cid + '.wav')}: {len(x) / rate:.2f} s, {CUTS[cid][7]}")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -229,8 +229,9 @@ foreach ($line in 'transform', 'end') {
     }
     Copy-Item -LiteralPath $clip -Destination (Join-Path (Join-Path $modFiles 'sounds\uroboros') "$line.wav")
 }
-# The four cue sounds and the SOUND tab's two samples (voice_out.cpp CueClip; the Sound and keys workshop, 2026-12-22): ours,
-# synthesized by scripts\cues\make_cues.py straight into sounds\cues (the player may swap them for their own).
+# The four cue sounds and the SOUND tab's two samples (voice_out.cpp CueClip; the Sound and keys workshop, 2026-12-22): RE5's
+# own sounds since the Cue sounds workshop (desk cue-sound, 2026-12-23), cut by scripts\cues\make_cues.py from this PC's game
+# banks straight into sounds\cues; it stops when a bank isn't the one they were picked from (the player may swap them).
 & python (Join-Path $repoRoot 'scripts\cues\make_cues.py') (Join-Path $modFiles 'sounds\cues')
 if ($LASTEXITCODE -ne 0) { throw 'scripts\cues\make_cues.py failed' }
 # The Merchant's and the announcer's voices (configs\voices.json, voice_out.cpp; the Merchant and announcer workshop,

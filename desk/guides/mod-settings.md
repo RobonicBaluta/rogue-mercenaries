@@ -37,7 +37,7 @@ Open the Rogue menu and pick **MOD SETTINGS**. Its rows are in tabs (since 2026-
 | | **EFFECTS**, **CHARACTER VOICES**, **AMBIENCE**, **MENU SOUNDS** | OFF, 1 to 10 | Each of RE5's other sound kinds alone, on top of its sound effects volume in OPTIONS. A step plays a sample of it (the menus' own click for MENU SOUNDS) |
 | | **MERCHANT VOICE**, **ANNOUNCER** | OFF, 1 to 10 | How loud the two voices are; a step lets the voice say a line |
 | | **STYLE VOICE** | OFF, 1 to 10 | Wesker's D-to-S calls in Style Run |
-| | **CUES** | OFF, 1 to 10 | Four short sounds (`sounds\cues`): your skill is ready, the arena's last enemy, an hourglass's sign shows, a curse lands |
+| | **CUES** | OFF, 1 to 10 | Four short sounds, RE5's own (`sounds\cues`): rising notes when your skill is ready, a drum hit at the arena's last enemy, a glass chink when an hourglass's sign shows, an Uroboros roar when a curse lands |
 | | **RESET SOUND** | | Every SOUND row as the mod came. It asks first |
 | **ONLINE** | **NAME** | your name | Opens **YOUR NAME ON THE BOARDS**, an on-screen keyboard; a real keyboard types into it too |
 | | **LEADERBOARDS** | ON / OFF | Whether your finished runs go to the online leaderboards |
