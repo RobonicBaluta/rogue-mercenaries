@@ -104,6 +104,10 @@ thread_local std::uintptr_t t_lobbyMenu = 0;  // the ready lobby's menu object w
 std::atomic<bool> g_rogueReady{false};
 std::atomic<bool> g_hostStartHeld{false};  // the host's partner has not said its Rogue hello (online_lobby_gate.h)
 std::atomic<int> g_lobbyPartner{-1};
+std::atomic<DWORD> g_lobbyRanAt{0};  // RE5's ready lobby last ran in a managed Duo setup (GetTickCount; 0 never)
+std::atomic<int> g_lobbyRanState{-1};  // ... and its state and substate after that frame's move
+std::atomic<int> g_lobbyRanSubstate{-1};
+std::atomic<DWORD> g_tripReturnAt{0};  // a stopped trip's way back to ONLINE CO-OP began (EndOnlineRematch; 0 none)
 std::atomic<int> g_lobbyPartnerCostume{-1};  // the partner seat's costume slot in RE5's ready lobby (Lobby B)
 std::atomic<int> g_wornCostume{-1};           // the costume slot this machine's READY wore (sent again when a partner comes)
 // The seat-rank function's own start (kFnLobbySeatCostume), read before LobbySeatRankDetour covers it with its jump: the
@@ -184,6 +188,9 @@ using SplitSetupFn = void(__fastcall*)(std::uintptr_t ctx, void*);
 SplitSetupFn g_origSplitSetup = nullptr;
 std::atomic<DWORD> g_toTitleAt{0};
 constexpr DWORD kToTitleTimeoutMs = 180000;  // never left set into plain Mercenaries play
+// A stopped trip's way back to ONLINE CO-OP: the lobby's error box to ONLINE CO-OP took under a second on 2026-12-21
+// (14:10:14.6 to 14:10:15.4); a slow load (the Deck's SD card) is given a minute before the menus are left as RE5 has them.
+constexpr DWORD kTripReturnMs = 60000;
 
 std::uint32_t DecideMask() {
     const auto pad = ReadOr<std::uintptr_t>(re5::addr::kPadInstance, 0);
@@ -814,6 +821,9 @@ void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
             g_ownSeatCostume = costumeOf(seat);
         }
         DriveEntry(self, g_origReadyLobby, entry::Screen::Lobby);
+        g_lobbyRanState = ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0xff);
+        g_lobbyRanSubstate = ReadOr<std::uint8_t>(self + re5::off::kMenuState + 1, 0xff);
+        g_lobbyRanAt = std::max<DWORD>(GetTickCount(), 1);
         if (const auto driver = g_lobbyDriver.load(); driver && RogueLobbyActive()) {
             t_lobbyMenu = self;
             driver(self);
@@ -1381,11 +1391,35 @@ int OnlineRematchStage() {
 
 bool OnlineRematchArmed() { return g_rematchSession.load() != 0; }
 
-void EndOnlineRematch() {
-    if (g_rematchSession.exchange(0)) {
-        g_rematchStage = -1;
-        FinishOnlineEntry();
+bool LobbyLeavableNow() {
+    const DWORD at = g_lobbyRanAt.load();
+    return at && GetTickCount() - at <= 500 && entry::LobbyLeavable(g_lobbyRanState.load(), g_lobbyRanSubstate.load());
+}
+
+bool ReplayLobbyUp() {
+    const DWORD at = g_lobbyRanAt.load();
+    return g_rematchSession.load() && at && GetTickCount() - at <= 1000;
+}
+
+bool EndOnlineRematch(bool toMenus) {
+    if (!g_rematchSession.exchange(0)) return false;
+    g_rematchStage = -1;
+    const auto phase = OnlineEntryStatus();
+    if (toMenus && phase == OnlineEntryPhase::Returning) {
+        // The player's own press on RE5's error box began it already (MenuInputDetour): it goes on.
+        RM_LOGI("online entry: the trip stopped in RE5's lobby on its way back to ONLINE CO-OP already (state %d)", g_lobbyRanState.load());
+        g_tripReturnAt = std::max<DWORD>(GetTickCount(), 1);
+        return true;
     }
+    if (toMenus && phase != OnlineEntryPhase::Idle && LobbyLeavableNow()) {
+        RM_LOGI("online entry: the trip stopped in RE5's lobby (state %d/%d, phase %d): back to ONLINE CO-OP", g_lobbyRanState.load(),
+                g_lobbyRanSubstate.load(), static_cast<int>(phase));
+        CancelOnlineEntry();
+        g_tripReturnAt = std::max<DWORD>(GetTickCount(), 1);
+        return true;
+    }
+    FinishOnlineEntry();
+    return false;
 }
 
 bool BeginOnlineMatchReturn(bool hostRole, bool afterDefeat) {
@@ -1488,6 +1522,7 @@ void FailOnlineEntry() {
 }
 
 void FinishOnlineEntry() {
+    g_tripReturnAt = 0;
     g_onlineMatchReturn = OnlineReturnScreen::Idle;
     g_partyOverlayRequested = false;
     SetEntryPhase(OnlineEntryPhase::Idle);
@@ -1603,6 +1638,13 @@ void OnGameTick() {
     if (g_armed.load() && GetTickCount() - g_armedAt.load() > kTimeoutMs) Disarm("timed out");
     const auto phase = OnlineEntryStatus();
     if (phase == OnlineEntryPhase::Returning && nativemenu::IsShowing(nativemenu::ScreenId::OnlineCoop)) {
+        FinishOnlineEntry();
+    } else if (const DWORD trip = g_tripReturnAt.load();
+               phase == OnlineEntryPhase::Returning && trip && GetTickCount() - trip > kTripReturnMs) {
+        // A stopped trip's way back (EndOnlineRematch) that never reached ONLINE CO-OP: the menus as RE5 has them.
+        RM_LOGW("online entry: the stopped trip's way back did not reach ONLINE CO-OP in %u s (RE5's lobby last at state %d/%d); the "
+                "menus are RE5's", kTripReturnMs / 1000, g_lobbyRanState.load(), g_lobbyRanSubstate.load());
+        nativemenu::CancelOpenOnPlayMenu();
         FinishOnlineEntry();
     } else if (ReturningFromOnlineMatch() && GetTickCount() - g_entryPhaseAt.load() > kToTitleTimeoutMs) {
         RM_LOGW("online return: native Duo did not reach the Rogue menu before timeout");

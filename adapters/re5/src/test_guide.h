@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "majini_loads.h"
 #include "native_menu.h"
 #include "test_checks.h"
 
@@ -88,6 +89,16 @@ inline std::string ProofLine(std::string_view key, bool pass, std::string_view d
     line += pass ? " pass" : " fail";
     if (!clean.empty()) line += " " + clean;
     return line;
+}
+
+/// online-work#2: an enemy on the guest's screen that is neither a Majini of any kind (majini_loads.h's list, the Town
+/// Majini uEm10 among them) nor a plaga out of one (uEm0b..0e, RE5's plaga types 8, 4, 1 and 2). 2026-12-23: the proof
+/// passed on uEm11 and on uEm0d, a plaga, while the tester saw Majini only and marked DIDN'T.
+inline bool OtherThanMajini(std::string_view unitClass) {
+    if (unitClass.empty() || IsMajiniClass(unitClass)) return false;
+    for (const std::string_view plaga : {"uEm0b", "uEm0c", "uEm0d", "uEm0e"})
+        if (unitClass == plaga) return false;
+    return true;
 }
 
 /// online-work#11: a start that stopped names the side that stopped it. "timed out" fails; a message naming the host or the

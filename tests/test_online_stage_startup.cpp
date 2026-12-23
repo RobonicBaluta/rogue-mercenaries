@@ -89,6 +89,37 @@ TEST_CASE("The travel's end passes a player down on the guest at the host's end 
     CHECK_FALSE(TravelEndPasses(true, false, true, kOwnGame));
 }
 
+TEST_CASE("A trip sees the partner gone once RE5 removed it or the Steam lobby holds this player alone for a second", "[online][online_continuation]") {
+    // 2026-12-23, lobby 109775244189015183: the host's Steam lobby went to 1 member 13.2 s into the trip and stayed so.
+    online_maps::PartnerGone gone;
+    CHECK_FALSE(gone.Seen(2, false, true, 10.0));
+    CHECK_FALSE(gone.Seen(1, false, false, 13.25));
+    CHECK_FALSE(gone.Seen(1, false, false, 14.125));
+    CHECK(gone.Seen(1, false, false, 14.25));
+    // A count back to 2 (or not known) starts the second again; so does the partner's game speaking.
+    online_maps::PartnerGone flicker;
+    CHECK_FALSE(flicker.Seen(2, false, true, 0.5));
+    CHECK_FALSE(flicker.Seen(1, false, false, 1.0));
+    CHECK_FALSE(flicker.Seen(2, false, false, 1.5));
+    CHECK_FALSE(flicker.Seen(1, false, false, 1.9));
+    CHECK_FALSE(flicker.Seen(-1, false, false, 2.5));
+    CHECK_FALSE(flicker.Seen(1, false, false, 2.75));
+    CHECK_FALSE(flicker.Seen(1, false, true, 3.0));
+    CHECK_FALSE(flicker.Seen(1, false, false, 3.5));
+    CHECK_FALSE(flicker.Seen(1, false, false, 4.25));
+    CHECK(flicker.Seen(1, false, false, 4.5));
+    // A lobby at one since before the trip (an earlier Steam flap, the partner kept and talking): never "gone" by the count.
+    online_maps::PartnerGone flapped;
+    CHECK_FALSE(flapped.Seen(1, false, true, 1.0));
+    CHECK_FALSE(flapped.Seen(1, false, false, 5.0));
+    CHECK_FALSE(flapped.Seen(1, false, false, 9.0));
+    // No lobby (0, -1) is not "alone": the guest whose own game left has none. RE5's removal is seen at once.
+    online_maps::PartnerGone none;
+    CHECK_FALSE(none.Seen(0, false, false, 1.0));
+    CHECK_FALSE(none.Seen(0, false, false, 9.0));
+    CHECK(none.Seen(2, true, true, 9.1));
+}
+
 TEST_CASE("The first online wave can use an enemy manager with no allocated list", "[online_startup]") {
     const auto canReadZeroCount = [](std::uintptr_t, std::uint32_t& count) { count = 0; return true; };
     const auto canReadTwoEnemies = [](std::uintptr_t, std::uint32_t& count) { count = 2; return true; };

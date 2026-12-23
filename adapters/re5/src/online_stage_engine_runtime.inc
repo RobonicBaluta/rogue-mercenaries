@@ -31,8 +31,12 @@ struct OnlineRematch {
     double startedAt, readyAt = -1, nextReady = 0;
     bool ending = false, freshExchange = false;
     bool left = false;  // the match being left ended on this PC (TickOnlineMapRematch's Loading)
+    online_maps::PartnerGone partnerGone;  // the partner's game left during the trip (its Steam lobby, RE5's removal)
+    std::uint32_t removals = 0;            // RE5's removals of the other member as the trip began (steamword::Removals)
+    bool goneTold = false;
 };
 std::optional<OnlineRematch> g_onlineMapRematch;
+bool g_onlineStopOnTrip = false;  // the last stop came during a trip between arenas (the proofs': the next arena's start)
 // An arena that did not start loads again (online_stuck.inc), the same one or another in its place.
 struct OnlineReload {
     online_maps::Replay replay;
@@ -606,6 +610,7 @@ void StopOnlineStage(const char* reason) {
     // A stop on the way is the match's this player is in now: with the old one's number the stage's clean-up would take the
     // way back with it, and the player stayed alone in a plain Duo match.
     const bool onTheWay = g_onlineMapRematch || g_onlineReload;
+    g_onlineStopOnTrip = static_cast<bool>(g_onlineMapRematch);
     if (onTheWay && g->match.inMatch) wave.generation = g->matchGeneration;
     if (g_onlineStageStartup && !g_onlineStageStartup->host)
         CheckpointOnlineArena(*g_onlineStageStartup, netprobe::GetArenaExchangeStatus());
@@ -616,7 +621,10 @@ void StopOnlineStage(const char* reason) {
     g_onlineBonus.Clear(true);
     ClearOnlineSupply(true);
     if (g_onlineMapRematch) {
-        autopilot::EndOnlineRematch();
+        // Outside a match with RE5's lobby still to leave (its error box, or before the start), back to ONLINE CO-OP, where a
+        // kept run's rejoin starts by itself (2026-12-23, lobby 109775244189015183: the guest's stop left RE5's error box to
+        // RE5, which went to the title screen, and its rejoin never started).
+        autopilot::EndOnlineRematch(!g->match.inMatch);
         ClearMercMatchEnd();
         g_onlineMapRematch.reset();
         host::CancelEarlyOnlineGate();
@@ -1120,6 +1128,7 @@ void BeginOnlineMapRematch(OnlineExperimentalStartup& startup, int stage, double
     if (!startup.host) SaveOnlineContinuation(startup, gear, stage);
     g_onlineMapRematch.emplace(OnlineRematch{{live, startup.generation, stage, now + 95, startup.stage, host::MatchSetups()},
         std::move(gear), startup.epoch, a.localSlot, a.peerSlot, now});
+    g_onlineMapRematch->removals = steamword::Removals();
     g->onlineWave.message = std::string("Traveling to ") + online_maps::Name(stage) + ".";
     if (startup.host && g_onlineStageIntermission) g_onlineStageIntermission->HostTravelArmed();  // the guest's receipt can go now
     RM_LOGI("online map: %s captured equipment and armed native replay %d -> %d (%s%s)", startup.host ? "host" : "guest", startup.stage, stage,
@@ -1134,6 +1143,31 @@ void TickOnlineMapRematch(double now) {
     const int destination = transfer.replay.destination;
     const auto state = transfer.replay.Observe(netprobe::LiveSessionHandle(), g->match.inMatch, g->matchGeneration,
                                                host::OnlineStageKey(), now);
+    // The partner's game gone during the trip (2026-12-23, lobby 109775244189015183: the guest's game gave the match up and
+    // left; the host loaded the arena with the guest frozen in it and stopped on "a different arena"). The stop waits while
+    // RE5 is loading the next match (its lobby past the start): the match it loads is left by the stop's own return, also
+    // when it is the voted arena (the partner frozen in it would hold the arena's start until the trip's time-out). Each
+    // stop says which PC's game it was (online-work#11), this PC's own refusal of the match first.
+    const char* const goneText = steamword::MatchRefusedWithin(20000)
+        ? (startup.host ? "The host's game refused the match and left the session while the next arena loaded."
+                        : "The guest's game refused the match and left the session while the next arena loaded.")
+        : startup.host ? "The guest's game left the session while the next arena loaded."
+                       : "The host's game left the session while the next arena loaded.";
+    const int members = online_sessions::LobbyMembers();
+    const std::uint32_t spoke = netprobe::PartnerWordAt();
+    const bool talks = spoke && GetTickCount() - spoke < static_cast<std::uint32_t>(online_maps::PartnerGone::kAloneSeconds * 1000);
+    const bool gone = transfer.partnerGone.Seen(members, steamword::Removals() != transfer.removals, talks, now);
+    if (gone && !transfer.goneTold) {
+        transfer.goneTold = true;
+        RM_LOGW("online map: the partner's game left during the trip to %s (%.1f s in; the Steam lobby holds %d, RE5 removed the "
+                "other member %u time(s) since the trip began)%s", online_maps::Name(destination), now - transfer.startedAt, members,
+                static_cast<unsigned>(steamword::Removals() - transfer.removals),
+                g->match.inMatch || autopilot::LobbyLeavableNow() ? "" : "; the stop waits for the match RE5 is loading");
+    }
+    if (gone && (g->match.inMatch || autopilot::LobbyLeavableNow())) {
+        StopOnlineStage(goneText);
+        return;
+    }
     // The match being left coming back for a moment as it ends is not the next map (Replay::StaleOrigin).
     if (state == Transfer::WrongStage && transfer.replay.StaleOrigin(g->matchGeneration, host::OnlineStageKey())) {
         static int told = 0;
@@ -1162,9 +1196,16 @@ void TickOnlineMapRematch(double now) {
     if (state == Transfer::WrongSession || state == Transfer::WrongStage || state == Transfer::TimedOut ||
         autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::Failed ||
         autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::Returning) {
-        StopOnlineStage(state == Transfer::TimedOut ? "Duo timed out loading the selected arena." :
-            state == Transfer::WrongStage ? "Duo loaded a different arena than the route vote." :
-            "Duo left the original party while loading the next arena."); return;
+        // Each says which PC's game it was (online-work#11: a stopped start names its side).
+        const bool host = startup.host;
+        StopOnlineStage(gone || steamword::MatchRefusedWithin(20000) ? goneText
+                        : state == Transfer::TimedOut ? "Duo timed out loading the selected arena."
+                        : state == Transfer::WrongStage
+                            ? (host ? "The host's game loaded a different arena than the route vote."
+                                    : "The guest's game loaded a different arena than the route vote.")
+                            : (host ? "The host's game left the Duo session while the next arena loaded."
+                                    : "The guest's game left the Duo session while the next arena loaded."));
+        return;
     }
     if (state == Transfer::OldMatch) {
         // Once the match being left ended here, its coming back is only waited out: its intermission and readiness are

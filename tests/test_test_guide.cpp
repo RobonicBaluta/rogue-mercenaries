@@ -71,6 +71,21 @@ TEST_CASE("A stopped start passes when its message names the host or the guest, 
     CHECK_FALSE(tg::StopNamesSide("Online startup timed out or the session changed."));
     CHECK_FALSE(tg::StopNamesSide("Inventory preparation timed out."));
     CHECK_FALSE(tg::StopNamesSide("The prepared inventory or arena could not be verified."));  // no side named
+    // A trip's stops (2026-12-23, lobby 109775244189015183: "Duo loaded a different arena than the route vote." named none).
+    CHECK_FALSE(tg::StopNamesSide("Duo loaded a different arena than the route vote."));
+    CHECK(tg::StopNamesSide("The guest's game left the session while the next arena loaded."));
+    CHECK(tg::StopNamesSide("The guest's game refused the match and left the session while the next arena loaded."));
+    CHECK(tg::StopNamesSide("The host's game loaded a different arena than the route vote."));
+}
+
+TEST_CASE("Other enemies on the guest's screen are neither Majini of any kind nor their plagas", "[test-guide]") {
+    // 2026-12-23: the proof passed on uEm11 (a Majini) and uEm0d (a plaga) while the tester saw Majini only.
+    for (const char* majini : {"uEm10", "uEm11", "uEm12", "uEm13", "uEm14", "uEm15", "uEm1d", "uEm1e", "uEm1f", "uEm21", "uEm92"})
+        CHECK_FALSE(tg::OtherThanMajini(majini));
+    for (const char* plaga : {"uEm0b", "uEm0c", "uEm0d", "uEm0e"}) CHECK_FALSE(tg::OtherThanMajini(plaga));
+    CHECK_FALSE(tg::OtherThanMajini(""));
+    // Dogs, Lickers, the chainsaw man, the Gatling man: other enemies.
+    for (const char* other : {"uEm30", "uEm32", "uEm20", "uEm26", "uEm23", "uEm24"}) CHECK(tg::OtherThanMajini(other));
 }
 
 TEST_CASE("The guide's fields come with each check from tests.json, and a sheet without them reads as before", "[test-guide]") {

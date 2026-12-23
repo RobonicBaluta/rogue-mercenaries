@@ -73,6 +73,11 @@ TEST_CASE("Steam's word: held only in a Rogue pair's session while the partner's
     CHECK_FALSE(sw::Hold(true, Kind::P2PFail, 4, now, now - 47));
     CHECK_FALSE(sw::Hold(true, Kind::LobbyUpdate, sw::kLobbyEntered, now, now - 47));
     CHECK_FALSE(sw::Hold(true, Kind::LobbyUpdate, 4, now, now - 47));
+    // A trip between arenas: never held (2026-12-23, lobby 109775244189015183: the guest's game left while the next arena
+    // loaded, 187 ms after its last word).
+    CHECK(sw::Hold(true, Kind::LobbyUpdate, sw::kLobbyLeft, now, now - 187, false));
+    CHECK_FALSE(sw::Hold(true, Kind::LobbyUpdate, sw::kLobbyLeft, now, now - 187, true));
+    CHECK_FALSE(sw::Hold(true, Kind::P2PFail, 3, now, now - 187, true));
 }
 
 TEST_CASE("Steam's word: the partner's word after it keeps the session; one still on its way does not", "[online][online_steam_word]") {

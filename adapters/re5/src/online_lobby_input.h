@@ -30,6 +30,16 @@ inline bool ErrorPrompt(const ScreenState& s) {
     return s.screen != Screen::Stage && s.state == 0x1E;
 }
 
+// RE5's ready lobby at a state the return to ONLINE CO-OP leaves by itself, one Input(Returning) presses at: its error
+// boxes (0x46; 12 with substate 10, the countdown's) take OK, choosing (3), the start prompt (10) and the guest's ready wait
+// (30) take Back. Not its other states (the start under way, 11..14 and 0x50..0x52, loads the match whatever is pressed;
+// others wait for RE5 and nothing would be pressed). A trip between arenas that stops in the lobby goes back to ONLINE
+// CO-OP from here (2026-12-23, lobby 109775244189015183: the guest's stop left RE5's error box to RE5, which went to the
+// title screen, and its rejoin never started).
+inline bool LobbyLeavable(int state, int substate) {
+    return ErrorPrompt({Screen::Lobby, state, substate, 0}) || state == 3 || state == 10 || state == 30;
+}
+
 // The ready lobby reads its locally owned seat at +0x188. On the host only
 // +0x670 == 2 enables Start. RE5 sends and acknowledges each ready message.
 // `localReady` (the Rogue lobby, 2026-11-29): the guest's ready and the host's start wait until this player has chosen

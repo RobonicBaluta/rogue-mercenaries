@@ -146,6 +146,7 @@
 #include "menu_probe.h"
 #include "net_probe.h"
 #include "online_sessions.h"
+#include "steam_word.h"
 #include "online_identity.h"
 #include "online_inventory_journal.h"
 #include "online_inventory_plan.h"

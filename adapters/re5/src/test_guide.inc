@@ -210,9 +210,13 @@ void TestGuideArenaProofs(double now) {
         } else if (phase == 3 && wave.message != kOrcLeaveReason) {
             const std::string& msg = wave.message;
             if (!t.fought) {
+                // A stop during a trip between arenas is the next arena's start, never arena 1's: the arena's number counts
+                // up once that arena begins (2026-12-23: the trip to arena 2 stopped and arena 1, begun and run 15 s on both
+                // PCs, was told as "stopped before it began").
+                const int stopped = g_onlineStopOnTrip ? n + 1 : n;
                 TestGuideProve("stop_named_side", tg::StopNamesSide(msg),
-                               Fmt("arena %d's start stopped on the %s's PC: \"%s\"", n, side, msg.c_str()), scope);
-                if (n == 1)
+                               Fmt("arena %d's start stopped on the %s's PC: \"%s\"", stopped, side, msg.c_str()), scope);
+                if (stopped == 1)
                     TestGuideProve("arena1_began", false, Fmt("arena 1 stopped before it began on the %s's PC: \"%s\" (%s)", side, msg.c_str(),
                                                               TestGuideWho().c_str()), scope);
             } else if (n == 1 && now - t.fightAt < 15.0) {
@@ -237,12 +241,12 @@ void TestGuideArenaProofs(double now) {
         for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
             if (e.hp <= 0) continue;
             const std::string cls = engine::ClassName(e.object);
-            if (!cls.empty() && cls != "uEm10") others.insert(cls);
+            if (tg::OtherThanMajini(cls)) others.insert(cls);
         }
         if (!others.empty()) {
             std::string list;
             for (const auto& c : others) list += (list.empty() ? "" : ", ") + c;
-            TestGuideProve("more_enemies_guest", true, Fmt("the guest's PC shows %s besides the Town Majini (arena %d)", list.c_str(), n), scope);
+            TestGuideProve("more_enemies_guest", true, Fmt("the guest's PC shows %s besides the Majini and their plagas (arena %d)", list.c_str(), n), scope);
         }
     }
     // END THIS ARENA agreed: both screens end the arena (the guest is told, the host cuts it).

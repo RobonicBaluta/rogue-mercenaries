@@ -443,6 +443,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_supply.cpp
         tests/test_online_named.cpp
         tests/test_online_steam_word.cpp
+        tests/test_match_check.cpp
         tests/test_curse_card.cpp
         tests/test_curse_toll.cpp
     )

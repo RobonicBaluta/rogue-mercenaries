@@ -74,7 +74,14 @@ bool ArmOnlineRematch(bool host, int stage, std::uintptr_t session);
 int OnlineRematchStage();
 /// A map travel's replay is armed (its stage may read -1 while the session handle is checked): not a session's first match.
 bool OnlineRematchArmed();
-void EndOnlineRematch();
+/// Ends the replay's arming. `toMenus`: a stop during the trip; while RE5's ready lobby can still be left (LobbyLeavableNow:
+/// its error box or before the start) the entry goes back to ONLINE CO-OP, where a kept run's rejoin starts by itself;
+/// else the entry ends as it is (a match the stop's own return leaves). True when the return to ONLINE CO-OP began.
+bool EndOnlineRematch(bool toMenus = false);
+/// RE5's ready lobby ran within the last half second at a state the return leaves by itself (entry::LobbyLeavable).
+bool LobbyLeavableNow();
+/// A trip's replay is armed and RE5's ready lobby for it ran within the last second (Steam's word is not held then).
+bool ReplayLobbyUp();
 bool BeginOnlineMatchReturn(bool host, bool afterDefeat = false);
 bool ReturningFromOnlineMatch();
 /// Seconds since the online entry's phase last changed.

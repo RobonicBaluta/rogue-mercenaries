@@ -58,6 +58,17 @@ void __cdecl SetupDetour() {
     // Campaign areas online (2026-12-06): the campaign area this online setup loads in place of its carrier row, on both
     // machines (-1: a Duo stage, as RE5 negotiated it).
     int onlineCampaign = -1;
+    // Why an online setup loads no campaign area (2026-12-23, lobby 109775244189015183: the host's setup on the way to The
+    // Gorge chose stage 400 and loaded it as it was, and nothing said why).
+    std::string noCampaign;
+    if (autopilot::OnlineEntryRole() < 0 && autopilot::OnlineRematchArmed()) {
+        noCampaign = "the online entry is over (phase " + std::to_string(static_cast<int>(autopilot::OnlineEntryStatus())) +
+                     ") while a trip is armed";
+    } else if (autopilot::OnlineEntryRole() >= 0) {
+        if (!before || !before->object) noCampaign = "no game work read";
+        else if (before->mercMode != 1) noCampaign = "not a Duo setup (Mercenaries mode " + std::to_string(before->mercMode) + ")";
+        else if (ReadOr<std::uint8_t>(before->object + 0x56C, 0) == 0) noCampaign = "RE5's online flag (game work +0x56C) is off";
+    }
     if (before && before->object && before->mercMode == 1 && autopilot::OnlineEntryRole() >= 0 &&
         ReadOr<std::uint8_t>(before->object + 0x56C, 0) != 0) {
         // This PC's player slot and the host's (online_costume::SeatsAtSetup).
@@ -71,6 +82,8 @@ void __cdecl SetupDetour() {
             if (voted >= 0 && SafeStore<int>(before->object + re5::off::kGameWorkStage, online_maps::NativeRow(voted)) && host)
                 ArmEarlyOnlineGate(voted);
             if (const int stage = OnlineSetupStage(host); online_maps::IsCampaign(stage)) onlineCampaign = stage;
+            else if (autopilot::OnlineRematchArmed() && stage < 0) noCampaign = "the trip's replay is armed on another Duo session than RE5's live one";
+            else noCampaign = "its online key " + std::to_string(stage) + " is not a campaign area";
             // Both seats load the match in what their players readied in the lobby (online_costume_watch.h, 2026-12-20): RE5
             // had put the host's seat back to Chris after its READY as Jill. A map travel's seats are the running match's.
             if (const auto seats = online_costume::SeatsAtSetupIn(slot, host); voted < 0) {
@@ -87,6 +100,9 @@ void __cdecl SetupDetour() {
                                 seat, seat == seats.local ? "player" : "partner", costume, held);
                 }
             }
+        } else {
+            noCampaign = "the seats read wrong (this PC's " + std::to_string(localSeat) + ", the host's " + std::to_string(hostSeat) +
+                         ", this PC " + (host ? "hosts" : "is the guest") + ")";
         }
     }
     g_origSetup();
@@ -105,6 +121,9 @@ void __cdecl SetupDetour() {
     } else if (stage >= 0) {
         RM_LOGW("host: the online run's campaign area %d is not loaded: the setup chose stage %d, not the carrier's %d", stage,
                 chosen, online_maps::NativeStage(online_maps::kCampaignCarrierRow));
+    } else if (!noCampaign.empty()) {
+        RM_LOGI("host: match setup chose stage %d; no campaign area in its place: %s (a trip armed: %s, its stage %d)", chosen,
+                noCampaign.c_str(), autopilot::OnlineRematchArmed() ? "yes" : "no", voted);
     } else {
         RM_LOGI("host: match setup chose stage %d", chosen);
     }

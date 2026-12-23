@@ -55,4 +55,28 @@ struct Replay {
 inline bool TravelEndPasses(bool host, bool armed, bool ending, int sender) {
     return armed && (ending || (!host && sender >= 0));
 }
+
+// The partner's game gone during a trip between arenas (2026-12-23, lobby 109775244189015183: the guest's game gave the
+// match up and left 12 s into the trip; the host's Steam lobby held only the host from then on, the host loaded the arena
+// with the guest frozen in it and stopped 4 s later on "a different arena"). Seen once RE5 removed the other member since
+// the trip began, or the Steam lobby, seen holding both during this trip, holds this player alone for kAloneSeconds while
+// the partner's game says nothing (a whole trip keeps both in it: the 0.3.9o logs' two trips that went on never changed
+// its count; a lobby left at one by an earlier Steam flap whose partner was kept is not "gone").
+struct PartnerGone {
+    static constexpr double kAloneSeconds = 1.0;
+    double aloneSince = -1.0;
+    bool together = false;  // the lobby held both players during this trip
+    // members: the Steam lobby's count (-1 not known); removed: RE5 removed the other member since the trip began;
+    // partnerTalks: the partner's game spoke within kAloneSeconds.
+    bool Seen(int members, bool removed, bool partnerTalks, double now) {
+        if (removed) return true;
+        if (members >= 2) together = true;
+        if (members != 1 || !together || partnerTalks) {
+            aloneSince = -1.0;
+            return false;
+        }
+        if (aloneSince < 0.0) aloneSince = now;
+        return now - aloneSince >= kAloneSeconds;
+    }
+};
 }

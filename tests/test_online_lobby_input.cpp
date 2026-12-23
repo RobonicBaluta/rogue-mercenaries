@@ -67,6 +67,19 @@ TEST_CASE("Leaving and connection errors follow the native session cleanup promp
     CHECK_FALSE(ErrorPrompt({Screen::Create, 10, 1, 0})); // Steam creation is underway
 }
 
+TEST_CASE("A trip that stops in RE5's lobby goes back to ONLINE CO-OP from its error boxes or before the start", "[online][online_lobby]") {
+    // Each leavable state is one the return presses at (OK on an error box, Back before the start), as host and as guest.
+    const std::pair<int, int> leavable[] = {{0x46, 0}, {12, 10}, {3, 0}, {10, 0}, {30, 0}};
+    for (const auto& [state, sub] : leavable) {
+        CHECK(LobbyLeavable(state, sub));
+        for (const int role : {0, 1}) CHECK(Input({Screen::Lobby, state, sub, role}, OnlineEntryPhase::Returning) != Button::None);
+    }
+    // The start under way (11..14 the countdown, 0x50..0x52 the load), states nothing is pressed at (0..2, 4..9, 31), the
+    // leaving states (0x47, 0x5A..) and none read (-1, 255).
+    for (const int state : {11, 12, 13, 14, 0x50, 0x51, 0x52, 0, 1, 2, 4, 9, 31, 0x47, 0x5A, 92, -1, 255})
+        CHECK_FALSE(LobbyLeavable(state, 0));
+}
+
 // The Rogue lobby (2026-11-29): neither the guest's ready nor the host's start is pressed for RE5 until this player
 // has pressed READY; then the same presses as before.
 TEST_CASE("RE5's ready and start wait for the player's READY in the Rogue lobby", "[online][online_lobby]") {

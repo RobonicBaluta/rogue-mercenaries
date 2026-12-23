@@ -12,11 +12,14 @@
 #include <string>
 
 #include "MinHook.h"
+#include "autopilot.h"
 #include "hook_create.h"
 #include "log.h"
+#include "match_check.h"
 #include "memory.h"
 #include "net_probe.h"
 #include "online_steam_word.h"
+#include "re5_layout.h"
 
 namespace rmre5::steamword {
 namespace {
@@ -52,6 +55,7 @@ NetworkEventFn g_originalNetworkEvent = nullptr;
 std::atomic<bool> g_installed{false};
 std::atomic<DWORD> g_tickAt{0};
 std::atomic<std::uint32_t> g_removals{0};  // RE5 removed the other member ("drop other", "leave other", "kick"), so many times
+std::atomic<DWORD> g_matchRefusedAt{0};    // RE5 last refused the host's member list as a match started (0: not this run)
 
 // The held words and Steam's last word (g_mutex). Never held while calling net_probe or RE5: SayConnectionLostLocked reads
 // LastWordText under net_probe's own lock.
@@ -67,6 +71,7 @@ struct Last {
 } g_last;
 int g_p2pLinesLeft = 40;     // P2P words RE5 keeps the member on (timeouts may repeat); the rest are always said
 int g_eventLinesLeft = 200;  // RE5's network events that end nobody (joins, notifies, matches)
+int g_matchLinesLeft = 60;   // RE5's verdicts on a match's member list (one or two each arena)
 
 const char* P2PError(std::uint32_t error) {
     switch (error) {
@@ -111,6 +116,7 @@ enum class Verdict : std::uint8_t {
     NoTick,      // the tick that would hand it on later is not running
     OtherObject, // the callback's object is not RE5's live session manager
     Full,        // no room to hold it
+    Trip,        // a trip between arenas is under way: a partner who leaves then is gone (never held)
     Held,
     Repeat,      // the same word again while held
     Back,        // "entered" for a player whose "left" is held and RE5 still has: both forgotten
@@ -152,13 +158,15 @@ Decision Decide(sw::Kind kind, void* self, const void* data) {
     const bool removes = sw::Removes(kind, word.value);
     const bool entered = kind == sw::Kind::LobbyUpdate && word.value == sw::kLobbyEntered;
     const bool tick = g_tickAt.load() && now - g_tickAt.load() <= kTickAliveMs;
+    const bool paired = partner.paired && partner.session;
+    const bool trip = autopilot::ReplayLobbyUp();  // only while RE5's lobby for the next match runs (see Hold)
     std::lock_guard lock(g_mutex);
     if (entered && partner.session && g_holder.TakeBack(word.user, partner.session, decision.back)) {
         decision.verdict = decision.back.mark == word.mark ? Verdict::Back : Verdict::BackInOrder;
     } else if (!removes) {
         decision.verdict = Verdict::Untouched;
-    } else if (!sw::Hold(partner.paired && partner.session, kind, word.value, now, partner.at)) {
-        decision.verdict = partner.paired && partner.session ? Verdict::Silent : Verdict::NoPair;
+    } else if (!sw::Hold(paired, kind, word.value, now, partner.at, trip)) {
+        decision.verdict = !paired ? Verdict::NoPair : sw::Hold(paired, kind, word.value, now, partner.at) ? Verdict::Trip : Verdict::Silent;
     } else if (!tick) {
         decision.verdict = Verdict::NoTick;
     } else if (!word.table || word.self != partner.manager) {
@@ -213,6 +221,10 @@ void Say(sw::Kind kind, const Decision& decision) {
         case Verdict::Silent:
             RM_LOGW("online steam: Steam says %s; the partner's game silent %u ms: RE5 has it now (the partner leaves the session)",
                     what, decision.spoke);
+            break;
+        case Verdict::Trip:
+            RM_LOGW("online steam: Steam says %s; the partner's game spoke %u ms ago, but a trip between arenas is under way: RE5 has "
+                    "it now (a partner who leaves while the next arena loads is gone, not held)", what, decision.spoke);
             break;
         case Verdict::Untouched: {
             bool say = kind == sw::Kind::LobbyUpdate;  // rare: joins and leaves
@@ -345,6 +357,48 @@ void SayNetworkEvent(std::uint32_t event, std::uint32_t member, std::int32_t res
     }
 }
 
+// RE5's verdict on the host's member list as a match starts ("match" 0x18, "match other" 0x19), and why (match_check.h): read
+// after RE5's handler has judged it. 2026-12-23 (lobby 109775244189015183): the guest's game got "match other" and left the
+// session 34 ms later as the next arena loaded; nothing said whether its list or a seat was refused.
+void SayMatch(std::uint32_t event, std::int32_t result, std::int32_t extra, const void* info, void* network, std::int32_t before) {
+    const auto object = reinterpret_cast<std::uintptr_t>(network);
+    if (!object) return;
+    namespace mc = match_check;
+    mc::View v;
+    v.result = result;
+    v.count = extra;
+    const int count = mc::Count(v);
+    // A failed event's info is its error, not a list (the handler stores the result and reads nothing).
+    if (result >= 0 && info && count > 0) SafeCopy(v.list.data(), reinterpret_cast<std::uintptr_t>(info), static_cast<std::size_t>(count));
+    v.own = ReadOr<std::uint8_t>(object + 0x58, 0xFF);
+    v.before = before;
+    const auto gw = ReadOr<std::uintptr_t>(ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0) + re5::off::kGameWork, 0);
+    if (gw) {
+        v.mode = ReadOr<std::int32_t>(gw + 0x58, -1);
+        for (std::size_t i = 0; i < mc::kSeats; ++i) {
+            v.seatState[i] = ReadOr<std::int32_t>(gw + 0x620 + i * 4, -1);
+            v.seatKind[i] = ReadOr<std::int32_t>(gw + re5::off::kGameWorkSeatKind + i * 4, -1);
+        }
+    }
+    for (std::size_t m = 0; m < mc::kMembers; ++m) v.seatByte[m] = ReadOr<std::uint8_t>(object + m * 0x70 + 0xA4, 0);
+    const std::int32_t verdict = ReadOr<std::int32_t>(object + 0x12C4, 0);
+    if (verdict < 0) g_matchRefusedAt = std::max<DWORD>(GetTickCount(), 1);
+    {
+        std::lock_guard lock(g_mutex);
+        if (g_matchLinesLeft <= 0) return;
+        --g_matchLinesLeft;
+    }
+    const mc::Judgement j = mc::Judge(v);
+    const std::string why = j.verdict == verdict ? mc::Reason(j, v)
+                                                 : "the check here says " + std::to_string(j.verdict) + ", " + mc::Reason(j, v);
+    if (verdict == 1)
+        RM_LOGI("online match: RE5's \"%s\" (0x%02X), result 0x%08X: %s; RE5's verdict 1 (%s)", EventName(event), event,
+                static_cast<unsigned>(result), mc::Facts(v).c_str(), why.c_str());
+    else
+        RM_LOGW("online match: RE5's \"%s\" (0x%02X), result 0x%08X: %s; RE5's verdict %d (%s): RE5's lobby gives the match up (its error 0x12)",
+                EventName(event), event, static_cast<unsigned>(result), mc::Facts(v).c_str(), static_cast<int>(verdict), why.c_str());
+}
+
 std::uint32_t __cdecl NetworkEventDetour(std::uint32_t event, std::uint32_t member, std::int32_t result, std::int32_t extra,
                                          const void* info, void* network) {
     try {
@@ -352,7 +406,17 @@ std::uint32_t __cdecl NetworkEventDetour(std::uint32_t event, std::uint32_t memb
     } catch (...) {
         // a log line only
     }
-    return g_originalNetworkEvent(event, member, result, extra, info, network);
+    const bool match = (event == 0x18 || event == 0x19) && network;
+    const std::int32_t before = match ? ReadOr<std::int32_t>(reinterpret_cast<std::uintptr_t>(network) + 0x12C4, 0) : 0;
+    const std::uint32_t answer = g_originalNetworkEvent(event, member, result, extra, info, network);
+    if (match) {
+        try {
+            SayMatch(event, result, extra, info, network, before);
+        } catch (...) {
+            // a log line only
+        }
+    }
+    return answer;
 }
 
 // This PC's Steam and Steam's servers: 1 logged on, 0 not, -1 not known (-2 faulted).
@@ -585,6 +649,13 @@ void Tick() {
         // a held word stays held until the next tick
     }
 }
+
+bool MatchRefusedWithin(std::uint32_t ms) {
+    const DWORD at = g_matchRefusedAt.load();
+    return at && GetTickCount() - at <= ms;
+}
+
+std::uint32_t Removals() { return g_removals.load(); }
 
 std::string LastWordText() {
     std::lock_guard lock(g_mutex);

@@ -46,9 +46,13 @@ constexpr bool Removes(Kind kind, std::uint32_t value) {
 }
 
 // The word as it comes: hold it (true) or let RE5 have it now. paired: a Rogue pair shares RE5's live session. lastWord:
-// GetTickCount of the partner's last message, 0 never.
-constexpr bool Hold(bool paired, Kind kind, std::uint32_t value, std::uint32_t now, std::uint32_t lastWord) {
-    return paired && Removes(kind, value) && lastWord != 0 && now - lastWord <= kRecentMs;
+// GetTickCount of the partner's last message, 0 never. trip: RE5's ready lobby for a trip's next match runs: never held,
+// as a partner whose game leaves then is gone (2026-12-23, lobby 109775244189015183: the guest's game gave the match up and
+// left; the host held Steam's word, loaded the arena with the guest frozen in it and stopped 4 s later on "a different
+// arena"). Only the lobby: the screens before it and the load after are near-silent, and there the hold stays. A stuck
+// arena's reload (online_stuck.inc) arms the same replay, so its lobby gets Steam's word at once too.
+constexpr bool Hold(bool paired, Kind kind, std::uint32_t value, std::uint32_t now, std::uint32_t lastWord, bool trip = false) {
+    return paired && !trip && Removes(kind, value) && lastWord != 0 && now - lastWord <= kRecentMs;
 }
 
 enum class Step : std::uint8_t {
