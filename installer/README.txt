@@ -1591,6 +1591,19 @@ ONLINE LEADERBOARDS
     - New in 0.3.9n: Krauser's mutated arm no longer draws an explosion and a white
       flash on every enemy it hits. Its hits, throws, arrows and the shake as it lands
       are as before.
+    - New in 0.3.9o: Josh's Call for Backup while Sheva is already out (two Joshes
+      online, or a stop's radio partner) brings Jill to fight beside whoever called, on
+      both PCs, instead of covering fire nobody could see. The Backup ring reads SHEVA,
+      then SHEVA + JILL. A call nobody can answer keeps its charge and says why (BACKUP
+      CAN'T COME ... CHARGE KEPT).
+    - New in 0.3.9o: online hourglasses each count on their own. An hourglass one of you
+      takes goes from both screens, and the next one either of you takes starts its own
+      card instead of YOUR PARTNER TOOK THAT ONE FIRST (that shows only when you both
+      reach the same one).
+    - New in 0.3.9o: an online run no longer drops your partner when Steam briefly says
+      they left (Steam losing its servers for a moment, seen on a Steam Deck) while
+      their game is still playing with yours: Steam's word counts only after 15 s with
+      no word from their game.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
