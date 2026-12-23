@@ -18538,15 +18538,22 @@
    "rank": 42,
    "stage": "asked",
    "created": "2026-12-16T22:17:54+01:00",
-   "updated": "2026-12-16T22:17:54+01:00",
+   "updated": "2026-12-23T18:45:59+01:00",
    "history": [
     {
      "at": "2026-12-16T22:17:54+01:00",
      "by": "claude",
      "stage": "asked",
      "text": "Asked"
+    },
+    {
+     "at": "2026-12-23T18:45:59+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "The flash grenade in his crates: Leave it (the user on the Nightmare El Gigante page, 2026-12-23). Majini in his plain fight stays open here."
     }
-   ]
+   ],
+   "progress": "The flash grenade in his crates: Leave it (the user on the Nightmare El Gigante page, 2026-12-23). Majini in his plain fight stays open here."
   },
   {
    "id": "boss-alternative",
@@ -25720,6 +25727,128 @@
    ]
   },
   {
+   "id": "enhanced-movement",
+   "title": "Enhanced Movement",
+   "ask": "I saw that enhanced movement has dodge and weapon fire rate, damage, all stats changes, that shouldn't be the case, we either cap so EM users can't use stuff like dodging and stuff like that or we stop support altogether, but I'd prefer first thing",
+   "source": "You, 2026-12-23",
+   "area": "online",
+   "priority": "next",
+   "rank": 123,
+   "stage": "testing",
+   "created": "2026-12-23T17:30:55+01:00",
+   "updated": "2026-12-23T19:51:08+01:00",
+   "history": [
+    {
+     "at": "2026-12-23T17:30:55+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-23T17:30:55+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-23T17:40:18+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Keeps EM, asks what it may do in a Rogue run: where the limits apply (every run / board runs / online / everywhere), each feature off, limited or kept (dodge, gun numbers, faster moving, drone camera, QOL's switches, moving while shooting), an EM tag on the boards, what a new EM version does, and how players are told"
+    },
+    {
+     "at": "2026-12-23T17:55:51+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered 2026-12-23: EM stays, limited in every Rogue run; dodge, gun numbers, speed changes, drone and QOL's switches off; moving while shooting stays; EM runs on a board of their own"
+    },
+    {
+     "at": "2026-12-23T18:05:49+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Needs you: Two follow-ups on the workshop page (end of the questions): which board the daily places and the Monday card come from now that EM runs have a board of their own; and QOL.dll, which isn't on either PC (send it, block it, or later). I'm building the in-run limits meanwhile."
+    },
+    {
+     "at": "2026-12-23T18:11:46+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The in-run limits: EM's dodge, gun numbers, speed changes and drone held off during every Rogue run (its settings file untouched), the MODS line and the first-run note; the two follow-ups on the page still open"
+    },
+    {
+     "at": "2026-12-23T19:51:02+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built as you answered: in every Rogue run (solo and online, first arena to the end screen) Enhanced Movement's dodge, gun changes (fire rate, damage, range, reload), movement and running speed changes and its drone are off; moving while shooting stays; after the run your own EM settings come back (its ini keeps them). MODS says LIMITED IN RUNS (NEW VERSION / NOT ALL LIMITED when something could not be found), one note in the first arena, and each run's record says enhanced_movement for the boards' WITH EM side (the split boards themselves wait on the places question). Test DLL D9437FBD on this",
+     "commit": "506d4557"
+    },
+    {
+     "at": "2026-12-23T19:51:08+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Needs you: Two follow-ups on the workshop page are still open before the boards split is built: 'places' (which board the daily places and the Monday card come from: each board, WITHOUT EM only, or all runs) and 'qol' (EM's QOL.dll: send its runs, block them, or later). Answer them on https://claude.ai/artifact/5Az4uLtpqPjQiEgTJM8z5P; the in-run limits are built and waiting for your test."
+    }
+   ],
+   "progress": "Built as you answered: in every Rogue run (solo and online, first arena to the end screen) Enhanced Movement's dodge, gun changes (fire rate, damage, range, reload), movement and running speed changes and its drone are off; moving while shooting stays; after the run your own EM settings come back (its ini keeps them). MODS says LIMITED IN RUNS (NEW VERSION / NOT ALL LIMITED when something could not be found), one note in the first arena, and each run's record says enhanced_movement for the boards' WITH EM side (the split boards themselves wait on the places question). Test DLL D9437FBD on this",
+   "workshop": {
+    "url": "https://claude.ai/artifact/5Az4uLtpqPjQiEgTJM8z5P",
+    "title": "Enhanced Movement in runs"
+   },
+   "waiting": "Two follow-ups on the workshop page are still open before the boards split is built: 'places' (which board the daily places and the Monday card come from: each board, WITHOUT EM only, or all runs) and 'qol' (EM's QOL.dll: send its runs, block them, or later). Answer them on https://claude.ai/artifact/5Az4uLtpqPjQiEgTJM8z5P; the in-run limits are built and waiting for your test.",
+   "decisions": [
+    "Where: every Rogue run, solo and online, from the first arena to the end screen; the story, the game's own Mercenaries and its menus keep all of EM",
+    "Dodge any time: off in runs (the game's own dodge prompts and Josh's Perfect Dodge stay)",
+    "Gun numbers (fire rate, damage, range, reload %): off in runs, always the game's numbers plus the run's own",
+    "Faster moving: picked 'cap at 100%' with the note 'no, take this out too': EM's movement and run speed changes are off in runs (the game's own speed)",
+    "Drone camera: off in runs (note: 'Can we use the idea to make it for downed players inside online?' - its own roadmap idea)",
+    "QOL's switches (infinite rocket launcher, skip dying, four-player Mercenaries): off in runs (note: 'Keep 4 player mercs in mind for 4 players online' - its own roadmap idea)",
+    "Moving while shooting (walk and run while aiming, firing, reloading, using items): stays",
+    "Boards: a board of their own - BOARDS gets WITH EM / WITHOUT EM, each side ranks on its own",
+    "A new EM version starts as usual; the limits hold whatever its version; the MODS line says NEW VERSION",
+    "Players are told by the MODS line (RUNNING · LIMITED IN RUNS) plus one note at the first run with EM and after a new EM version",
+    "The page's 'decided without asking' list stands (no note): Rogue holds the limits itself during the run, the player's EM settings file is never written, look and controls stay, each PC limits its own player online, no fair-play mark for a refusal, docs say what is limited"
+   ],
+   "checks": [
+    {
+     "text": "MOD SETTINGS > MODS with Enhanced Movement 4.0 running: the line reads ENHANCED MOVEMENT LIMITED IN RUNS (its help: in a Rogue run its dodge, gun and speed changes and drone are off)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In a run (solo): EM's dodge (a direction + Left Alt, or its pad button) does nothing; the game's own dodge prompts still dodge, and Josh's PERFECT DODGE still works",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In a run: a gun you changed in EM's Weapons page fires, hits and reloads as without EM; walking and running are the normal speed; F8 turns no drone on; walking and running while aiming, shooting and reloading still work",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The first arena with EM shows one note: \"Enhanced Movement in Rogue runs: its dodge, gun and speed changes and drone are off. Moving while shooting stays.\" It does not come again in later runs",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After the run (back in the Rogue menu, the story, or the game's own Mercenaries): EM's dodge, gun changes and speeds are back as you set them, and its page shows your own values (also if you changed something in EM's page during a run)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (both PCs with EM, or one): each PC's own player is limited in the arenas the same way, also right after the trip to the next arena; nothing changes for a PC without EM",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS > MODS with Enhanced Movement 3.5 instead: the line reads LIMITED IN RUNS and its help names no drone",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "506d4557"
+   ]
+  },
+  {
    "id": "drone-camera-for-downed-players-online",
    "title": "Drone camera for downed players online",
    "ask": "Can we use the idea to make it for downed players inside online?",
@@ -25754,6 +25883,26 @@
    "waiting": ""
   },
   {
+   "id": "four-players-online",
+   "title": "Four players online",
+   "ask": "Keep 4 player mercs in mind for 4 players online",
+   "source": "You, 2026-12-23, on the Enhanced Movement workshop's QOL row (QOL's four-player Mercenaries): \"Keep 4 player mercs in mind for 4 players online\"",
+   "area": "online",
+   "priority": "idea",
+   "rank": 18,
+   "stage": "asked",
+   "created": "2026-12-23T17:55:52+01:00",
+   "updated": "2026-12-23T17:55:52+01:00",
+   "history": [
+    {
+     "at": "2026-12-23T17:55:52+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    }
+   ]
+  },
+  {
    "id": "nightmare-version-of-el-gigante",
    "title": "Nightmare version of El Gigante",
    "ask": "Nightmare version of El Gigante",
@@ -25761,9 +25910,9 @@
    "area": "online",
    "priority": "next",
    "rank": 124,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-23T18:03:27+01:00",
-   "updated": "2026-12-23T18:13:48+01:00",
+   "updated": "2026-12-23T19:12:47+01:00",
    "history": [
     {
      "at": "2026-12-23T18:03:27+01:00",
@@ -25782,14 +25931,49 @@
      "by": "claude",
      "stage": "workshop",
      "text": "7 questions + 4 quick picks: what makes him a Nightmare (two of them, my pick; a third climb; Majini with him; a mutator), when the second comes, how tough, what the other does during a climb, his tint, when his Nightmare is drawn (after you beat him plain), online (with Project Bingo online)"
+    },
+    {
+     "at": "2026-12-23T18:45:11+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-23T18:45:59+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered on the Nightmare El Gigante page: two of them, the second after the first climb, ash grey; your picks over mine on the tint, Sweet Dreams and the flash"
+    },
+    {
+     "at": "2026-12-23T18:53:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core first: his Nightmare offered after his plain win, the second El Gigante held until your first climb is done, then the adapter (two giants, the other one waits while you climb)"
+    },
+    {
+     "at": "2026-12-23T19:12:47+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Adapter done: two giants side by side, the other stands while you climb one; building and testing now"
     }
    ],
-   "progress": "7 questions + 4 quick picks: what makes him a Nightmare (two of them, my pick; a third climb; Majini with him; a mutator), when the second comes, how tough, what the other does during a climb, his tint, when his Nightmare is drawn (after you beat him plain), online (with Project Bingo online)",
+   "progress": "Adapter done: two giants side by side, the other stands while you climb one; building and testing now",
    "workshop": {
     "url": "https://claude.ai/artifact/3paz9Qk4NZfdNrP4QDM2aM",
     "title": "Nightmare El Gigante"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "His Nightmare is two El Gigantes, and both have to fall",
+    "The second walks in after your first climb on the first one (the ground shakes again)",
+    "The second has 60% of the health (11,700 at arena 8) and one climb: his bar's one mark at half, and that Cut ends him",
+    "While you climb one, the other stands where he is and roars",
+    "The second wears an ash-grey tint (your pick over my dark red)",
+    "His Nightmare joins arena 8's draw only once you've beaten El Gigante as he is",
+    "Solo and split screen now; online comes with the Project Bingo online card",
+    "Do now: his own achievement, and he counts for Sweet Dreams, which then needs all eight Nightmares (your pick over my Leave it)",
+    "Later: his Nightmare in Boss Rush. Leave it: a flash grenade in his arena's crates (your pick over my Later)"
+   ]
   },
   {
    "id": "drone-view",
@@ -25908,6 +26092,27 @@
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/GyW3FZptj8p3McLpKxk5MP",
+   "title": "Drone view when you're down",
+   "date": "2026-12-23",
+   "state": "answered",
+   "about": "What a downed online player sees until the next arena: which camera (behind the partner, a drone, or both with Y), the camera behind the partner (a chase camera you turn, or exactly their view), how far the drone flies (the arena, 20 m of the partner, 15 m of the body), pings for the partner, and the screen while down (spectator strip, line and buttons, clean); pictures rendered from the game's files"
+  },
+  {
+   "url": "https://claude.ai/artifact/3paz9Qk4NZfdNrP4QDM2aM",
+   "title": "Nightmare El Gigante",
+   "date": "2026-12-23",
+   "state": "answered",
+   "about": "7 questions + 4 quick picks: what makes him a Nightmare (two of them, my pick; a third climb; Majini with him; a mutator), when the second comes, how tough, what the other does during a climb, his tint, when his Nightmare is drawn (after you beat him plain), online (with Project Bingo online)"
+  },
+  {
+   "url": "https://claude.ai/artifact/5Az4uLtpqPjQiEgTJM8z5P",
+   "title": "Enhanced Movement in runs",
+   "date": "2026-12-23",
+   "state": "answered",
+   "about": "Keeps EM, asks what it may do in a Rogue run: where the limits apply (every run / board runs / online / everywhere), each feature off, limited or kept (dodge, gun numbers, faster moving, drone camera, QOL's switches, moving while shooting), an EM tag on the boards, what a new EM version does, and how players are told"
+  },
   {
    "url": "https://claude.ai/artifact/FarVKFhMCmpVZgCCDXAabp",
    "title": "Two Joshes: the second backup call",
@@ -26544,13 +26749,6 @@
    "date": "2026-12-02",
    "state": "gone",
    "about": "Your tests, answers, publishing and accounts. The link no longer opens (2026-12-02)."
-  },
-  {
-   "url": "https://claude.ai/artifact/GyW3FZptj8p3McLpKxk5MP",
-   "title": "Drone view when you're down",
-   "date": "2026-12-23",
-   "state": "answered",
-   "about": "What a downed online player sees until the next arena: which camera (behind the partner, a drone, or both with Y), the camera behind the partner (a chase camera you turn, or exactly their view), how far the drone flies (the arena, 20 m of the partner, 15 m of the body), pings for the partner, and the screen while down (spectator strip, line and buttons, clean); pictures rendered from the game's files"
   }
  ],
  "milestones": [
