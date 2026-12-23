@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-23T15:41:09+01:00",
+ "updated": "2026-12-23T17:15:14+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -25400,27 +25400,32 @@
     {
      "text": "Online, both players as Josh BSAA: one calls Backup (Sheva comes, a small gold SHEVA over both Backup rings), then the other calls in the same arena: Jill comes beside him on both screens (JILL JOINS YOU on his PC, JILL JOINS YOUR PARTNER on the other) and the tag turns red: SHEVA + JILL",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9p"
     },
     {
      "text": "Do it both ways (the guest calls second, then the host calls second), and once with both pressing at the same moment: the second one waits about a second, then Jill comes",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9p"
     },
     {
      "text": "Watch Jill for half a minute on both screens: she moves and shoots in the same places on both; her kills bring the count down, hits never put her down",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9p"
     },
     {
      "text": "At the arena's end both partners go and the next arena loads normally; in the next arena the first call brings Sheva again",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9p"
     },
     {
      "text": "If backup ever can't come, the screen says BACKUP CAN'T COME: why CHARGE KEPT and the Backup ring is ready again at once (tell me the why)",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9p"
     },
     {
      "text": "Solo Josh: Call for Backup brings Sheva as before; no invisible covering fire anywhere any more",
@@ -25523,6 +25528,153 @@
     "8156f116"
    ],
    "version": "0.3.9o"
+  },
+  {
+   "id": "josh-skill-online",
+   "title": "Josh Skill online",
+   "ask": "You still can't use both Josh skill at the same time, only sheva appears",
+   "source": "You, 2026-12-23",
+   "area": "online",
+   "priority": "next",
+   "rank": 121,
+   "stage": "testing",
+   "created": "2026-12-23T16:19:12+01:00",
+   "updated": "2026-12-23T17:15:14+01:00",
+   "history": [
+    {
+     "at": "2026-12-23T16:19:12+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-23T16:19:12+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-23T16:19:20+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the Two Joshes code and the newest online logs: why only Sheva comes when both players use Josh's skill"
+    },
+    {
+     "at": "2026-12-23T16:23:07+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Logs read (desktop-rjc1qut 16:12, you the guest Josh, SpiderFudgeX the host Josh, 0.3.9o): arena 1 your call brought Sheva (16:13:30); arena 2 the host's call brought Sheva (16:17:25), your Backup was not due again (every 2 arenas); no Jill line on your PC. The host's log is not on the desk; reading the host's second-call path"
+    },
+    {
+     "at": "2026-12-23T16:26:01+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Checked the game's add-player: a fourth slot works there, so Jill can be added. The likely catch in your test: each Josh's Backup is every two arenas, so once one calls in arena 1 and the other in arena 2 they alternate and never overlap (only Sheva each arena). Building: a partner's call opens yours in that arena, and the host's own call that brings nobody shows on both screens and logs"
+    },
+    {
+     "at": "2026-12-23T16:29:25+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found it: the game's class table says Jill BSAA (uPl02JillCos1) is character 2 costume 0; the code asked for costume 1 = uPl02JillCos2 (Battle Suit), whose files nobody loads, so every second call was refused NOT LOADED HERE on the PC that called. Fixing it, adding a load-time check that the partner's class matches the files loaded, and sending the host's own refused call to the guest's screen and log"
+    },
+    {
+     "at": "2026-12-23T16:33:17+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built so far (worktree two-joshes over main 010a02a3): Jill as character 2 costume 0, a load-time check of both partners' classes, and the host's refused calls (its own or the guest's) in the heartbeat so the guest's screen and log say why; building and a second read now"
+    },
+    {
+     "at": "2026-12-23T16:41:46+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested in the worktree: all tests pass (12 shards), the new heartbeat test proven by a negative control; waiting on the second read, then the gate and the test DLL on all three"
+    },
+    {
+     "at": "2026-12-23T16:52:57+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read done (three narrow races fixed); all tests pass. Landing 6260458d through the gate now, then the test DLL on this PC, desktop-rjc1qut and the Deck"
+    },
+    {
+     "at": "2026-12-23T17:15:14+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Found and fixed why Jill never came: the second partner was asked for as Jill's costume 1, which the game calls uPl02JillCos2 (Battle Suit), while every run loads uPl02JillCos1 (BSAA, costume 0). So any second call, online or solo, was refused NOT LOADED HERE, and only the PC that called knew (your 16:12 session: the host's call in arena 1 left no trace on your PC, and the host still had its charge in arena 2). Now Jill comes, and when a call can't bring anyone both screens say why. Both PCs need this DLL (the heartbeat changed), so a 0.3.9o host can't be joined with it. Test DLL AF38FA32 on t",
+     "commit": "6260458d"
+    }
+   ],
+   "progress": "Found and fixed why Jill never came: the second partner was asked for as Jill's costume 1, which the game calls uPl02JillCos2 (Battle Suit), while every run loads uPl02JillCos1 (BSAA, costume 0). So any second call, online or solo, was refused NOT LOADED HERE, and only the PC that called knew (your 16:12 session: the host's call in arena 1 left no trace on your PC, and the host still had its charge in arena 2). Now Jill comes, and when a call can't bring anyone both screens say why. Both PCs need this DLL (the heartbeat changed), so a 0.3.9o host can't be joined with it. Test DLL AF38FA32 on t",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Two of your machines on this DLL, ONLINE CO-OP, both players Josh BSAA. In the first arena one calls Backup (Sheva comes), then the other calls: Jill in BSAA joins beside him on both screens (JILL JOINS YOU on his, JILL JOINS YOUR PARTNER on the other), and the tag over the Backup rings turns red: SHEVA + JILL",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Both ways round: once the host calls second, once the guest calls second. Backup is once every two arenas, so both Joshes call in the same arena (arena 1, then arena 3)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Watch Jill for half a minute on both screens: she moves and shoots in the same places on both, her kills count; at the arena's end both partners leave and the next arena loads normally",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "If a call ever brings nobody, both screens now say why: BACKUP CAN'T COME: why, CHARGE KEPT on the caller's, and YOUR PARTNER'S BACKUP CAN'T COME: why on the other. Tell me the why",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Solo Josh: Backup brings Sheva as before",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "6260458d"
+   ]
+  },
+  {
+   "id": "when-selling-on-mouse-and-keyboard-you-c",
+   "title": "When selling on mouse and keyboard you can't sell using mouse anymore, check that.",
+   "ask": "When selling on mouse and keyboard you can't sell using mouse anymore, check that.",
+   "source": "You, 2026-12-23",
+   "area": "online",
+   "priority": "next",
+   "rank": 122,
+   "stage": "building",
+   "created": "2026-12-23T16:46:58+01:00",
+   "updated": "2026-12-23T16:55:15+01:00",
+   "history": [
+    {
+     "at": "2026-12-23T16:46:58+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-23T16:46:58+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-23T16:47:05+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Looking at why the shop's SELL doesn't take mouse clicks any more"
+    },
+    {
+     "at": "2026-12-23T16:55:15+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found it: with the mouse the footer says Click / Hold to sell, but a click is a tap and a tap never sells. Making the mouse's click sell (pad and Enter keep the hold); building and testing"
+    }
+   ],
+   "progress": "Found it: with the mouse the footer says Click / Hold to sell, but a click is a tap and a tap never sells. Making the mouse's click sell (pad and Enter keep the hold); building and testing",
+   "waiting": ""
   }
  ],
  "workshops": [
