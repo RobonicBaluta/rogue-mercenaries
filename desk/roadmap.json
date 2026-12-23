@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-23T20:00:38+01:00",
+ "updated": "2026-12-23T20:27:54+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -25910,9 +25910,9 @@
    "area": "online",
    "priority": "next",
    "rank": 124,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-23T18:03:27+01:00",
-   "updated": "2026-12-23T19:12:47+01:00",
+   "updated": "2026-12-23T20:27:54+01:00",
    "history": [
     {
      "at": "2026-12-23T18:03:27+01:00",
@@ -25955,9 +25955,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Adapter done: two giants side by side, the other stands while you climb one; building and testing now"
+    },
+    {
+     "at": "2026-12-23T20:27:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Nightmare El Gigante built: two giants, both must fall. The second (ash grey, 60% health, one climb) walks in after your first Cut, and while you climb one the other stands. His Nightmare is offered only once he was beaten plain. His own achievement; Sweet Dreams needs eight. Not in: a roar (neither the game nor Project Bingo has one to play). Landed 24767871, test DLL BD026D6EE68348B1 with economy.json and achievements.json on this PC, desktop-rjc1qut and the Deck. Needs Project Bingo V2 or V3; solo and split screen.",
+     "commit": "24767871"
     }
    ],
-   "progress": "Adapter done: two giants side by side, the other stands while you climb one; building and testing now",
+   "progress": "Nightmare El Gigante built: two giants, both must fall. The second (ash grey, 60% health, one climb) walks in after your first Cut, and while you climb one the other stands. His Nightmare is offered only once he was beaten plain. His own achievement; Sweet Dreams needs eight. Not in: a roar (neither the game nor Project Bingo has one to play). Landed 24767871, test DLL BD026D6EE68348B1 with economy.json and achievements.json on this PC, desktop-rjc1qut and the Deck. Needs Project Bingo V2 or V3; solo and split screen.",
    "workshop": {
     "url": "https://claude.ai/artifact/3paz9Qk4NZfdNrP4QDM2aM",
     "title": "Nightmare El Gigante"
@@ -25973,6 +25980,46 @@
     "Solo and split screen now; online comes with the Project Bingo online card",
     "Do now: his own achievement, and he counts for Sweet Dreams, which then needs all eight Nightmares (your pick over my Leave it)",
     "Later: his Nightmare in Boss Rush. Leave it: a flash grenade in his arena's crates (your pick over my Later)"
+   ],
+   "checks": [
+    {
+     "text": "Before you beat El Gigante as he is, arena 8's choice never offers NIGHTMARE EL GIGANTE. Beat him once (arena 8, or the test switch's arena 4); after that arena 8's choice can offer it beside his plain fight (as likely as the other Nightmares). The everything-unlocked package counts him as beaten already.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Quickest way in: \"test_nightmare_gigante\": true in adapter.json (with Project Bingo installed) makes him arena 4's Nightmare. Pick NIGHTMARE EL GIGANTE: the notice reads NIGHTMARE EL GIGANTE - MOD BY ..., and one giant starts his usual fight.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After your first Cut (a climb, or the cut from the ground at his open back), the toast says The ground shakes again. A second El Gigante walks in, ash grey (blue-grey, not the clone's violet), with his own thin bar under the first's and one gold mark at half. He has 60% of the first's health (11,700 at arena 8). If the first falls before any Cut, the second comes anyway.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "While you climb one giant, the other stands where he is (no walking, punches or grabs) until the climb ends, then moves again. Try it both ways: climb the first while the second stands, and the second while the first stands.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The second giant: shoot him down to his mark (half), climb and cut. That one Cut ends him.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Both must fall: the arena ends only when both are dead. The first one to die dies his own Project Bingo death (no burst, no vanishing). Then NIGHTMARE BEATEN and the Nightmare reward.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Achievements: Nightmare El Gigante (Feats tab) unlocks on the win, and Sweet Dreams now reads out of eight.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "24767871"
    ]
   },
   {
