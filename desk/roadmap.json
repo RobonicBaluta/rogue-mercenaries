@@ -22520,9 +22520,9 @@
    "area": "online",
    "priority": "next",
    "rank": 110,
-   "stage": "decided",
+   "stage": "testing",
    "created": "2026-12-20T22:50:33+01:00",
-   "updated": "2026-12-20T22:50:45+01:00",
+   "updated": "2026-12-23T12:48:32+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:33+01:00",
@@ -22535,13 +22535,91 @@
      "by": "claude",
      "stage": "decided",
      "text": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)"
+    },
+    {
+     "at": "2026-12-23T10:20:57+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-23T10:21:17+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading how NIGHTMARE boss arenas work solo and what online already carries for bosses (card B), to plan the online version"
+    },
+    {
+     "at": "2026-12-23T10:35:32+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core first: Nightmares in online runs with bosses on, the offer drawn from the bosses that work online, START AT as a Nightmare"
+    },
+    {
+     "at": "2026-12-23T10:46:18+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The wire is done (map traits, destination byte, heartbeat block); now the host's arena: second boss, crew, escort, hunter and the mutators online"
+    },
+    {
+     "at": "2026-12-23T11:13:50+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Host and guest sides written (second boss, crew, escort, hunter, mutators, bars, START AT Nightmare); tests written, now the build"
+    },
+    {
+     "at": "2026-12-23T12:23:53+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "landing through the gate: second bosses, crews and mutators online, rebased on main a2911205"
+    },
+    {
+     "at": "2026-12-23T12:48:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Nightmare boss arenas online (main 0df35a78): each boss arena offers solo's pair, one boss as it is and one NIGHTMARE once that length's boss was beaten, and the Nightmare plays on both PCs: Jill's clone, the second Popokarimu, U-8's Lickers, Aheri's armed Majini, escort, hunter and the mutators; its reward, the length's hard win and NIGHTMARE OPEN on each PC (a boss beaten as it is is now the easy win, as solo's); START AT steps through each boss's Nightmare. The heartbeat is 652 bytes and the view format 19, so both PCs need test DLL F8B35D29 (on this PC, desktop-rjc1qut and the Deck, with e",
+     "commit": "0df35a78"
     }
    ],
-   "progress": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)",
+   "progress": "Nightmare boss arenas online (main 0df35a78): each boss arena offers solo's pair, one boss as it is and one NIGHTMARE once that length's boss was beaten, and the Nightmare plays on both PCs: Jill's clone, the second Popokarimu, U-8's Lickers, Aheri's armed Majini, escort, hunter and the mutators; its reward, the length's hard win and NIGHTMARE OPEN on each PC (a boss beaten as it is is now the easy win, as solo's); START AT steps through each boss's Nightmare. The heartbeat is 652 bytes and the view format 19, so both PCs need test DLL F8B35D29 (on this PC, desktop-rjc1qut and the Deck, with e",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Online with BOSSES on: a boss arena's vote offers two bosses, one NIGHTMARE with the skull on the same node of both PCs' maps; pick it and its extra enemies load with the travel on both (log: nightmare: online travel to stage ... as a Nightmare)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Nightmare Jill online (TEST BUILD START AT: ARENA 8 NIGHTMARE JILL is quickest): her violet clone joins on both PCs with its own bar; the first to fall leaves in a burst, the other is enraged and faster; the arena ends only when both fell",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Nightmare Popokarimu, U-8 and Aheri online: the second Popokarimu (two bars), U-8's Lickers (3 at a time) and Aheri's armed Majini (4 at a time) on both PCs; each crew death drops ammo for the player nearest it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A Nightmare with a mutator online: escort Majini at two thirds and one third of its health, the hunter Executioner breaking in, Swift/Last stand as fast on the guest, Burning sets the guest on fire, Vampiric heals it from hits on the guest",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Beat a Nightmare online: Epic or better, Naira x1.5, a key and NIGHTMARE BEATEN PICK A RUN PERK for each player; at the run's end NIGHTMARE OPEN for the next length and its achievement on each PC",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "TEST BUILD START AT on ONLINE CO-OP steps through each boss and then its NIGHTMARE; the lobby chip ends NIGHTMARE; the run opens at that Nightmare on both PCs, never stuck preparing",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "0df35a78"
+   ]
   },
   {
    "id": "style-run-for-two-showdown",
