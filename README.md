@@ -125,8 +125,10 @@ and running speed changes and drone are off; moving while shooting stays, and th
 menus keep all of it. Rogue finds EM's own switches by the shape of the code that uses them (3.5 and 4.0 read statically: the
 gun stubs' master switch, the dodge defaults, the speed reads, the drone's F8), holds them for the run and puts the player's
 values back after; EM's writes to `RE5EnhancedMovement.ini` during a run get the player's own values (its import of
-`WritePrivateProfileStringW`). The MODS line says LIMITED IN RUNS (NEW VERSION for one Rogue was not checked with), the first
-arena with it shows one note, and the run's record carries `enhanced_movement` for the boards' WITH EM side.
+`WritePrivateProfileStringW`), and for about 2 s after the run, when the file is checked once and a run's value found there
+is put back to the player's. The MODS line says LIMITED IN RUNS (NEW VERSION for one Rogue was not checked with, NOT ALL
+LIMITED when something was not found), the first arena with it shows one note, and the run's record carries
+`enhanced_movement` for the boards' WITH EM side (an online run's saved part keeps it until it is banked).
 
 **Project Bingo (RE4 Enemies)** (since 0.3.9c; Nexus 1326, by Cixon64, Toukii and iZacky; desk `project-bingo-re4-enemies`, the user's
 answers of 2026-12-15): its own Zealots, Bella Sisters and Giant in our runs, from the player's own download in

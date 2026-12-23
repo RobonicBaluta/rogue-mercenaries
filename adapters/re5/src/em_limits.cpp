@@ -22,6 +22,8 @@ Limiter g_limiter;
 State g_state;
 bool g_looked = false;  // its code read (once, the first tick it is there)
 int g_wait = 0;         // ticks until the next look for its DLL
+std::wstring g_iniPath;  // RE5EnhancedMovement.ini beside its DLL ("" unknown)
+int g_changedTold = 0;   // "changed (EM's menu)" lines logged
 
 using WriteProfileFn = BOOL(WINAPI*)(LPCWSTR section, LPCWSTR key, LPCWSTR value, LPCWSTR file);
 WriteProfileFn g_origWrite = nullptr;
@@ -118,9 +120,17 @@ std::string Names(const std::vector<int>& settings) {
 void Look(HMODULE module) {
     g_looked = true;
     g_state.loaded = true;
+    wchar_t path[MAX_PATH] = {};
+    const DWORD n = GetModuleFileNameW(module, path, MAX_PATH);
+    if (n > 0 && n < MAX_PATH) {
+        std::wstring dir(path, n);
+        const std::size_t slash = dir.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) g_iniPath = dir.substr(0, slash + 1) + L"RE5EnhancedMovement.ini";
+    }
     const std::optional<Image> img = ImageOf(module);
     if (!img) {
         RM_LOGW("enhanced movement: limits: its DLL's headers could not be read; nothing of it is limited in runs");
+        g_state.version = "unreadable";
         g_state.notFound = "all of it";
         return;
     }
@@ -181,7 +191,39 @@ void Look(HMODULE module) {
 
 }  // namespace
 
-TickReport Drive(bool inRun) {
+namespace {
+
+// After a run's grace (checkFile): EM's settings file read for the settings the run held, and a run's value found there put back
+// to the player's own (FileFix). Called without the lock: the file is written with the system's own function, not through EM's
+// import.
+void CheckFile(const std::vector<int>& settings) {
+    if (settings.empty()) return;
+    if (g_iniPath.empty()) {
+        RM_LOGW("enhanced movement: after the run: its settings file was not found; not checked");
+        return;
+    }
+    constexpr INT kMissing = -0x5EED;  // not a value of EM's
+    std::string fixed;
+    for (const int s : settings) {
+        const FileKey& fk = kFileKeys[static_cast<std::size_t>(s)];
+        const std::wstring section(fk.section.begin(), fk.section.end()), key(fk.key.begin(), fk.key.end());
+        const INT inFile = static_cast<INT>(GetPrivateProfileIntW(section.c_str(), key.c_str(), kMissing, g_iniPath.c_str()));
+        std::optional<std::int32_t> fix;
+        {
+            std::lock_guard lock(g_mutex);
+            fix = g_limiter.FileFix(s, inFile == kMissing ? std::nullopt : std::optional<std::int32_t>(inFile));
+        }
+        if (!fix) continue;
+        const std::wstring value = std::to_wstring(*fix);
+        const bool ok = WritePrivateProfileStringW(section.c_str(), key.c_str(), value.c_str(), g_iniPath.c_str()) != FALSE;
+        fixed += (fixed.empty() ? "" : ", ") + std::string(kSettingNames[static_cast<std::size_t>(s)]) + "=" + std::to_string(*fix) +
+                 (ok ? "" : " (NOT written)");
+    }
+    RM_LOGI("enhanced movement: after the run: its settings file checked%s%s", fixed.empty() ? ", right as it was" : "; the run's values put back to the player's: ",
+            fixed.c_str());
+}
+
+TickReport DriveLocked(bool inRun) {
     std::lock_guard lock(g_mutex);
     if (!g_looked) {
         if (g_wait-- > 0) return {};
@@ -202,8 +244,9 @@ TickReport Drive(bool inRun) {
             RM_LOGI("enhanced movement: in run: the player's own values, back after the run: %s", own.c_str());
         }
     }
-    if (!r.changedBack.empty()) RM_LOGI("enhanced movement: in run: %s changed (EM's menu): held off again, the new value kept for after the run",
-                                        Names(r.changedBack).c_str());
+    if (!r.changedBack.empty() && g_changedTold++ < 20) {
+        RM_LOGI("enhanced movement: in run: %s changed (EM's menu): held off again, the new value kept for after the run", Names(r.changedBack).c_str());
+    }
     if (r.droneOff) {
         static int told = 0;
         if (told++ < 10) RM_LOGI("enhanced movement: in run: its drone was on: turned off (off in runs)");
@@ -212,6 +255,14 @@ TickReport Drive(bool inRun) {
         RM_LOGI("enhanced movement: in run: the run is over: the player's own values are back%s%s", r.leftChanged.empty() ? "" : "; changed meanwhile, left: ",
                 Names(r.leftChanged).c_str());
     }
+    return r;
+}
+
+}  // namespace
+
+TickReport Drive(bool inRun) {
+    TickReport r = DriveLocked(inRun);
+    CheckFile(r.checkFile);
     return r;
 }
 

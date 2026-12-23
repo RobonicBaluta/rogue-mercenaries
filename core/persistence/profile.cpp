@@ -238,6 +238,7 @@ json Body(const Profile& p) {
         if (cp.ascension > 0) j["online_run"]["ascension"] = cp.ascension;
         if (cp.ach_counted > 0) j["online_run"]["ach_counted"] = cp.ach_counted;
         if (cp.nightmares) j["online_run"]["nightmares"] = true;  // NIGHTMARE online (2026-12-23); absent in older saves
+        if (cp.enhanced_movement) j["online_run"]["enhanced_movement"] = true;  // Enhanced Movement in runs (2026-12-23)
         if (!cp.daily_date.empty()) j["online_run"]["daily"] = cp.daily_date;  // DAILY FOR TWO (2026-12-20)
         if (!cp.own.empty()) {
             j["online_run"]["continue"] = {{"host", cp.host}, {"partner", cp.partner}, {"resume", cp.resume}, {"own", cp.own}};
@@ -642,6 +643,13 @@ Result<ParsedProfile> ParseV1(const json& doc) {
                 return fail();
             }
             cp.nightmares = planned->get<bool>();
+        }
+        if (const auto em = online->find("enhanced_movement"); em != online->end()) {
+            if (!em->is_boolean()) {
+                err = "invalid online run enhanced_movement";
+                return fail();
+            }
+            cp.enhanced_movement = em->get<bool>();
         }
         if (const auto day = online->find("daily"); day != online->end()) {
             if (!day->is_string() || !ValidDailyDate(day->get_ref<const std::string&>())) {

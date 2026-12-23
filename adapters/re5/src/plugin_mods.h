@@ -136,7 +136,32 @@ struct Facts {
     bool limitsRead = false;
     bool newVersion = false;
     std::string notLimited;
+    bool limitsDrone = true;  // its drone was found (3.5 has none)
 };
+
+/// `text` in lines of at most `width` characters, broken at spaces (MOD SETTINGS' help draws each line as it is).
+inline std::string WrapHelp(const std::string& text, std::size_t width) {
+    std::string out, line, word;
+    const auto flush = [&] {
+        if (word.empty()) return;
+        if (!line.empty() && line.size() + 1 + word.size() > width) {
+            out += (out.empty() ? "" : "\n") + line;
+            line.clear();
+        }
+        line += (line.empty() ? "" : " ") + word;
+        word.clear();
+    };
+    for (const char c : text) {
+        if (c == ' ') {
+            flush();
+        } else {
+            word += c;
+        }
+    }
+    flush();
+    if (!line.empty()) out += (out.empty() ? "" : "\n") + line;
+    return out;
+}
 
 /// MOD SETTINGS' line for it: shown only when something of Enhanced Movement is there.
 struct Status {
@@ -167,15 +192,20 @@ inline Status Judge(const Facts& f) {
             s.value = "RUNNING";
             s.help = "Enhanced Movement runs with Rogue Mercenaries.\nIts own page is in the game's OPTIONS menu.";
             // In a run its dodge, gun and speed changes and drone are off (the user's answers, 2026-12-23); a version Rogue was
-            // not checked with is limited as far as its switches are found.
-            if (f.limitsRead && f.newVersion) {
+            // not checked with is limited as far as its switches are found. What could not be found comes first, for any version.
+            const std::string what = f.limitsDrone ? "its dodge, gun and speed changes and drone are off" : "its dodge, gun and speed changes are off";
+            if (f.limitsRead && !f.notLimited.empty()) {
+                s.problem = true;
+                s.value = f.newVersion ? "NEW VERSION" : "NOT ALL LIMITED";
+                s.help = WrapHelp(std::string(f.newVersion ? "A version Rogue was not checked with. " : "") + "In Rogue runs " + f.notLimited +
+                                      " could not be turned off. Send the adapter.log from the logs folder.",
+                                  46);
+            } else if (f.limitsRead && f.newVersion) {
                 s.value = "NEW VERSION";
-                s.help = f.notLimited.empty() ? "A version Rogue was not checked with. In runs\nits dodge, gun and speed changes and drone\nare off as before."
-                                              : "A version Rogue was not checked with. In runs\n" + f.notLimited +
-                                                    " could not be turned\noff. Send the adapter.log from the logs folder.";
+                s.help = WrapHelp("A version Rogue was not checked with. In runs " + what + " as before.", 46);
             } else if (f.limitsRead) {
                 s.value = "LIMITED IN RUNS";
-                s.help = "It runs. In a Rogue run its dodge, gun and\nspeed changes and drone are off. Its own\npage is in the game's OPTIONS menu.";
+                s.help = WrapHelp("It runs. In a Rogue run " + what + ". Its own page is in the game's OPTIONS menu.", 46);
             }
         } else {
             s.value = "MOVES MISSING";

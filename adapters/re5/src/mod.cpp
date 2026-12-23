@@ -2668,6 +2668,7 @@ pluginmods::Status EmStatus() {
         f.limitsRead = limits.loaded;
         f.newVersion = limits.loaded && !limits.known;
         f.notLimited = limits.notFound;
+        f.limitsDrone = limits.hasDrone;
     }
     const pluginmods::Status s = pluginmods::Judge(f);
     if (s.value != last.value) {
@@ -2697,14 +2698,14 @@ void DriveEnhancedMovementLimits(bool inRun) {
     if (r.ended) notePending = false;
     if (!notePending || !st.holding || !g->match.inMatch) return;
     notePending = false;
-    const std::string what = st.hasDrone ? "its dodge, gun and speed changes and drone are off" : "its dodge and its gun and speed changes are off";
+    const std::string what = st.hasDrone ? "its dodge, gun and speed changes and drone are off" : "its dodge, gun and speed changes are off";
     std::string line;
-    if (st.known) {
+    if (!st.notFound.empty()) {  // what could not be found first, for any version (MOD SETTINGS says NOT ALL LIMITED / NEW VERSION)
+        line = std::string(st.known ? "Enhanced Movement" : "A new Enhanced Movement version") + ": in Rogue runs " + st.notFound + " could not be turned off.";
+    } else if (st.known) {
         line = "Enhanced Movement in Rogue runs: " + what + ". Moving while shooting stays.";
-    } else if (st.notFound.empty()) {
-        line = "A new Enhanced Movement version: in Rogue runs " + what + " as before.";
     } else {
-        line = "A new Enhanced Movement version: in Rogue runs " + st.notFound + " could not be turned off.";
+        line = "A new Enhanced Movement version: in Rogue runs " + what + " as before.";
     }
     g->toasts.Push(line, 9.0);
     g->settings.emLimitsTold = st.version;
@@ -42755,8 +42756,13 @@ private:
             stagefix::SetInRun(g->run->HasActiveRun() || onlineCampaign, runWanted, g->match.inMatch);
         }
         // Enhanced Movement in a run (em_limits.h): from the first arena to the end screen, solo and online (this PC's own
-        // player: an online arena on either PC, the guest's too).
-        { ProfileScope p("tick:DriveEnhancedMovementLimits"); DriveEnhancedMovementLimits(g->run->HasActiveRun() || RunEndWaits() || OnlineArenaOwnsMatch() || onlineCampaign); }
+        // player: an online arena on either PC, the guest's too, and an online run's match and its trip to the next arena,
+        // which OnlineArenaOwnsMatch does not cover).
+        {
+            ProfileScope p("tick:DriveEnhancedMovementLimits");
+            const bool onlineRunMatch = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6 && (g->match.inMatch || OnlineMapTravelOn());
+            DriveEnhancedMovementLimits(g->run->HasActiveRun() || RunEndWaits() || OnlineArenaOwnsMatch() || onlineCampaign || onlineRunMatch);
+        }
         // The run's boss takes gunfire where its own check would refuse it (Uroboros Wesker); online (2026-12-20) the host's
         // boss and the guest's copy of it (OnlineGunfireBoss).
         SetBossTakesGunfire(g->boss.unit ? g->boss.unit : OnlineGunfireBoss());

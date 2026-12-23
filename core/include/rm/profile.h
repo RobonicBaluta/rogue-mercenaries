@@ -173,6 +173,9 @@ struct OnlineRunCheckpoint {
     /// a boss beaten as it is banks as its length's easy win, a Nightmare as the hard one (BankOnlineEarnings, as solo's).
     /// False: a run begun before (resumed on this build), its boss's own rule.
     bool nightmares = false;
+    /// Enhanced Movement (the Enhanced Movement in runs workshop, 2026-12-23): it was in the game for one of this run's arenas on
+    /// this PC: the record says so (the boards' WITH EM side) even when the run is banked in a later game without it.
+    bool enhanced_movement = false;
 };
 
 /// A day's daily run (rm/daily.h), as the profile keeps it: who it was, its best score (bonuses in), and how far that

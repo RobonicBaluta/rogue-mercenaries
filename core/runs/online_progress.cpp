@@ -119,6 +119,7 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
         cp->nightmares = content_->economy().nightmare.enabled;  // NIGHTMARE online (2026-12-23): the run plans them
     }
     cp->arenas.push_back(award);
+    if (enhanced_movement_) cp->enhanced_movement = true;  // the boards' WITH EM side, kept to the banking (OnlineRunCheckpoint)
     // The co-op daily's first arena is over, cleared or wiped: its try is used (CountCoopDaily).
     DailyRecord* opened = nullptr;
     for (DailyRecord& r : profile_.coop_daily) {
@@ -340,6 +341,7 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
         eco.death_rate == 1.0 ? s.credits_pending : static_cast<std::int64_t>(partial);
     // Ascension: the run's level pays more Credits (its arenas' awards were the plain economy's).
     s.ascension = cp->ascension;
+    s.enhanced_movement = cp->enhanced_movement;  // Enhanced Movement in one of its arenas' games (QueueOnlineReceipt adds this one's)
     if (s.ascension > 0) {
         const double paid = std::round(static_cast<double>(s.credits_banked) * AscensionCreditsMult(s.ascension));
         if (paid >= 0.0 && paid < 9.0e15) s.credits_banked = static_cast<std::int64_t>(paid);

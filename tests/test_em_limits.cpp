@@ -313,7 +313,67 @@ TEST_CASE("EM limits: its settings file keeps the player's own values", "[emlimi
     CHECK_FALSE(lim.FileValue("Controller", "MovementPercent", "90"));
     lim.Tick(false, m);
     CHECK(m.words[0x100D2534] == 90);
-    CHECK_FALSE(lim.FileValue("General", "DodgeEnabled", "0"));
+    // For a moment after the run a save of EM's that read the run's values is still caught; the player's own go through.
+    CHECK(lim.FileValue("General", "DodgeEnabled", "0") == std::optional<std::string>("1"));
+    CHECK_FALSE(lim.FileValue("General", "DodgeEnabled", "1"));
+    CHECK_FALSE(lim.FileValue("Controller", "MovementPercent", "90"));
+    for (int i = 0; i < Limiter::kGraceTicks; ++i) lim.Tick(false, m);
+    CHECK_FALSE(lim.FileValue("General", "DodgeEnabled", "0"));  // then EM's again
+}
+
+TEST_CASE("EM limits: after the run its settings file is checked once", "[emlimits]") {
+    FakeMemory m = PlayersEm();
+    Layout l = Em40Layout();
+    l.runPad = 0;  // not found: never held, never checked
+    Limiter lim(l);
+    lim.Tick(true, m);
+    lim.Tick(true, m);
+    TickReport r = lim.Tick(false, m);
+    CHECK(r.ended);
+    CHECK(r.checkFile.empty());
+    int checks = 0;
+    std::vector<int> checked;
+    for (int i = 0; i < Limiter::kGraceTicks + 50; ++i) {
+        r = lim.Tick(false, m);
+        if (!r.checkFile.empty()) {
+            ++checks;
+            checked = r.checkFile;
+            CHECK(i == Limiter::kGraceTicks - 1);
+        }
+    }
+    CHECK(checks == 1);
+    CHECK(checked == std::vector<int>{kDodge, kGuns, kMoveKeyboard, kMovePad, kRunKeyboard});
+    // The file: the run's value where the player's is another -> theirs; right already, not there, or theirs is the run's -> left.
+    CHECK(lim.FileFix(kDodge, 0) == std::optional<std::int32_t>(1));
+    CHECK(lim.FileFix(kMoveKeyboard, 100) == std::optional<std::int32_t>(130));
+    CHECK_FALSE(lim.FileFix(kMoveKeyboard, 130));
+    CHECK_FALSE(lim.FileFix(kDodge, std::nullopt));
+    CHECK_FALSE(lim.FileFix(kRunPad, 100));  // not found: never held
+    Limiter full(Em40Layout());
+    full.Tick(true, m);
+    full.Tick(false, m);
+    CHECK_FALSE(full.FileFix(kRunPad, 100));  // the player's controller running speed is EM's standard 100 already
+    CHECK(full.FileFix(kRunKeyboard, 100) == std::optional<std::int32_t>(150));
+    CHECK(kFileKeys[kGuns].section == "Weapons");
+    CHECK(kFileKeys[kGuns].key == "Enabled");
+    for (int s = 0; s < kSettings; ++s) CHECK(Limiter::SettingOf(kFileKeys[static_cast<std::size_t>(s)].section, kFileKeys[static_cast<std::size_t>(s)].key) == s);
+}
+
+TEST_CASE("EM limits: a run that starts during the grace takes the check over", "[emlimits]") {
+    FakeMemory m = PlayersEm();
+    Limiter lim(Em40Layout());
+    lim.Tick(true, m);
+    lim.Tick(false, m);
+    for (int i = 0; i < 10; ++i) CHECK(lim.Tick(false, m).checkFile.empty());
+    TickReport r = lim.Tick(true, m);  // the next arena (an online trip back into a run)
+    CHECK(r.began);
+    CHECK(m.words[0x100D266C] == 0);
+    for (int i = 0; i < Limiter::kGraceTicks + 5; ++i) CHECK(lim.Tick(true, m).checkFile.empty());
+    lim.Tick(false, m);
+    int checks = 0;
+    for (int i = 0; i < Limiter::kGraceTicks; ++i) checks += lim.Tick(false, m).checkFile.empty() ? 0 : 1;
+    CHECK(checks == 1);
+    CHECK(m.words[0x100D266C] == 1);
 }
 
 TEST_CASE("EM limits: its version, and what could not be found", "[emlimits]") {
@@ -353,10 +413,43 @@ TEST_CASE("EM limits: MOD SETTINGS says it is limited in runs", "[emlimits][modf
     f.notLimited = "its dodge";
     s = Judge(f);
     CHECK(s.value == "NEW VERSION");
+    CHECK(s.problem);
     CHECK(s.help.find("its dodge") != std::string::npos);
+    // A checked version where something was not found says so too (not LIMITED IN RUNS).
+    f.newVersion = false;
+    f.notLimited = "its dodge, its gun changes, its speed and its drone";
+    s = Judge(f);
+    CHECK(s.value == "NOT ALL LIMITED");
+    CHECK(s.problem);
+    CHECK(s.help.find("could not be turned") != std::string::npos);
+    std::size_t lineStart = 0;
+    while (lineStart <= s.help.size()) {
+        const std::size_t end = s.help.find('\n', lineStart);
+        const std::size_t len = (end == std::string::npos ? s.help.size() : end) - lineStart;
+        CHECK(len <= 46);
+        if (end == std::string::npos) break;
+        lineStart = end + 1;
+    }
+    // 3.5 has no drone: its help does not name one.
+    f.notLimited.clear();
+    f.limitsDrone = false;
+    s = Judge(f);
+    CHECK(s.value == "LIMITED IN RUNS");
+    CHECK(s.help.find("drone") == std::string::npos);
+    f.limitsDrone = true;
+    CHECK(Judge(f).help.find("drone") != std::string::npos);
     // Its moves missing still comes first: the one thing to do.
     f.arc = EmArc::Missing;
     CHECK(Judge(f).value == "MOVES MISSING");
+}
+
+TEST_CASE("EM limits: MOD SETTINGS' help is broken into lines at spaces", "[emlimits][modfiles]") {
+    using rmre5::pluginmods::WrapHelp;
+    CHECK(WrapHelp("one two three", 7) == "one two\nthree");
+    CHECK(WrapHelp("one two three", 40) == "one two three");
+    CHECK(WrapHelp("  spaced   out  ", 40) == "spaced out");
+    CHECK(WrapHelp("averyveryverylongword short", 5) == "averyveryverylongword\nshort");
+    CHECK(WrapHelp("", 10).empty());
 }
 
 // The real DLLs (RM_EM_DLLS: paths separated by ';'), mapped as Windows maps them: 4.0 and 3.5 give the switches read statically.

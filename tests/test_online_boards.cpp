@@ -314,6 +314,54 @@ TEST_CASE("Online run on the boards: a run that earned the finale has its 13 are
     }
 }
 
+// Enhanced Movement in runs (2026-12-23, the workshop's "split" boards): an online run with it in the game for one of its arenas
+// says so in this PC's record even when it is banked in a later game without it (its saved run keeps the mark).
+TEST_CASE("Online run on the boards: Enhanced Movement in one arena's game marks the record, kept through the saved run",
+          "[online][online_boards][leaderboard][emlimits]") {
+    const auto content = Shipped();
+    const ReceiptContext ctx{"0.3.9k-test", false};
+    test::TempDir dir("online-em-mark");
+    ProfileStore store(dir.path() / "profile.json");
+    constexpr std::uint64_t epoch = 9010;
+    {
+        test::Harness h(content, {}, Capabilities::All(), &store);
+        h.rc.SetEnhancedMovement(true);
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "chris", 1, Cleared(*content, 2, Rating::A, 10, 90.0, 1, 4000)).ok());
+        REQUIRE(h.rc.profile().online_run);
+        CHECK(h.rc.profile().online_run->enhanced_movement);
+    }
+    const auto reloaded = store.Load();
+    REQUIRE(reloaded.profile.online_run);
+    CHECK(reloaded.profile.online_run->enhanced_movement);
+    test::Harness later(content, reloaded.profile, Capabilities::All(), &store);  // a game without it
+    auto banked = later.rc.BankOnlineEarnings(epoch, false);
+    REQUIRE(banked.ok());
+    CHECK(banked->enhanced_movement);
+    RunSummary s = *banked;
+    s.skin_id = "chris_bsaa";
+    CHECK(nlohmann::json::parse(SerializeReceipt(MakeOnlineReceipt(s, ctx, false, true, kPartner)))["enhanced_movement"] == true);
+
+    // Without it: unmarked, and a save from before the mark reads back unmarked; a mark that is not true or false is refused.
+    test::TempDir plainDir("online-em-plain");
+    ProfileStore plainStore(plainDir.path() / "profile.json");
+    {
+        test::Harness h(content, {}, Capabilities::All(), &plainStore);
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch + 1, "chris", 1, Cleared(*content, 2, Rating::A, 10, 90.0, 1, 4000)).ok());
+        CHECK_FALSE(h.rc.profile().online_run->enhanced_movement);
+        auto saved = nlohmann::json::parse(SerializeProfile(h.rc.profile()));
+        CHECK_FALSE(saved["online_run"].contains("enhanced_movement"));
+        saved["online_run"]["enhanced_movement"] = true;
+        const auto marked = ParseProfile(Resealed(saved));
+        REQUIRE(marked.ok());
+        CHECK(marked.value().profile.online_run->enhanced_movement);
+        saved["online_run"]["enhanced_movement"] = "yes";
+        CHECK_FALSE(ParseProfile(Resealed(saved)).ok());
+        auto plain = h.rc.BankOnlineEarnings(epoch + 1, false);
+        REQUIRE(plain.ok());
+        CHECK_FALSE(plain->enhanced_movement);
+    }
+}
+
 TEST_CASE("Online run on the boards: the pair is an online record's alone, and reads back only as one",
           "[online][online_boards][leaderboard]") {
     const auto content = Shipped();
