@@ -213,7 +213,9 @@ PLAY
     PLAYER 1     - with 2 players, in place of CHARACTERS: each player picks a character
     PLAYER 2       and a skin on the same screens. PERKS then asks which player first.
     CHARACTERS   - pick a character and a skin. Most skins change how the run plays
-                   (the line under each skin explains it).
+                   (the line under each skin explains it). RANDOM, the first tile,
+                   draws who you play as the run starts; X on a character's tile
+                   leaves them out of the draw.
     PERKS        - three slots: Style, Supply, Support, and your skin's build. A on a
                    slot lists its perks: A wears one, or buys and wears one with
                    Credits; A on the worn one takes it off.
@@ -1534,6 +1536,33 @@ ONLINE LEADERBOARDS
       instead of fighting on under the screens, a new gun's rounds fit its magazine, and
       the results screen says what it waits for. The Duke and The Merchant (RE4R) have a
       new set of lines.
+    - New in 0.3.9m: MOD SETTINGS > SOUND sets MASTER, MUSIC VOLUME, EFFECTS, CHARACTER
+      VOICES, AMBIENCE, MENU SOUNDS, STYLE VOICE and CUES, each OFF or 1 to 10 on top of
+      RE5's own OPTIONS, with a sample at each step. The music dips while the Merchant
+      or the announcer speaks, and the mod's sounds go quiet while the game is behind
+      another window. CUES are short sounds: your skill is ready again, the arena's last
+      enemy, an hourglass's sign, a curse's card. The RUN card (F7 in an arena) has the
+      same SOUND rows.
+    - New in 0.3.9m: MOD SETTINGS has a KEYS tab: the mod's keys and combos. A, then the
+      new key or mouse button (the wheel click and side buttons too); X picks a
+      controller combo (LB with one more button). A key another of the mod's rows had
+      swaps over; a key RE5 also uses (your own RE5 keys) shows a ! naming its action
+      and asks KEEP IT or PICK ANOTHER. RESET KEYS and RESET SOUND put everything back.
+    - New in 0.3.9m: RANDOM, the first tile on CHARACTERS (Men10doh_Mike's idea): who
+      you play is drawn as the run starts, with a short reveal (A skips it). Any outfit
+      you have open with its build, the character's own three perks, never the same
+      character twice in a row; X on a character's tile leaves them out of the draw. In
+      split screen both players can pick it; online the lobby draws at once. The run's
+      end shows a RANDOM PICK chip, and two achievements go with it: ROLL THE DICE and
+      WHEEL OF FORTUNE.
+    - New in 0.3.9m: picked LEAVE SHOP too soon? B on the run map (Esc, right click)
+      takes you back to the shop as you left it, with what you bought and the same
+      prices, until you choose a route (in split screen and online, until you vote). Not
+      after a "?" stop.
+    - New in 0.3.9m: fixes from #bug-reports, online. Enemies drop ammo only for guns
+      one of you two carries, and an item your partner picked up with a full bag no
+      longer stays on your ground. Holding a herb or a first aid spray no longer sends
+      the next one to storage: it takes a free cell.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
