@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-23T18:05:49+01:00",
+ "updated": "2026-12-23T18:16:30+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -25756,6 +25756,44 @@
     "title": "Nightmare El Gigante"
    },
    "waiting": ""
+  },
+  {
+   "id": "drone-view",
+   "title": "Drone view",
+   "ask": "Drone view or behind ally camera when downed online",
+   "source": "You, 2026-12-23",
+   "area": "online",
+   "priority": "next",
+   "rank": 125,
+   "stage": "workshop",
+   "created": "2026-12-23T18:04:36+01:00",
+   "updated": "2026-12-23T18:16:30+01:00",
+   "history": [
+    {
+     "at": "2026-12-23T18:04:36+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-23T18:04:36+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-23T18:16:30+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "What a downed online player sees until the next arena: which camera (behind the partner, a drone, or both with Y), the camera behind the partner (a chase camera you turn, or exactly their view), how far the drone flies (the arena, 20 m of the partner, 15 m of the body), pings for the partner, and the screen while down (spectator strip, line and buttons, clean); pictures rendered from the game's files"
+    }
+   ],
+   "progress": "What a downed online player sees until the next arena: which camera (behind the partner, a drone, or both with Y), the camera behind the partner (a chase camera you turn, or exactly their view), how far the drone flies (the arena, 20 m of the partner, 15 m of the body), pings for the partner, and the screen while down (spectator strip, line and buttons, clean); pictures rendered from the game's files",
+   "workshop": {
+    "url": "https://claude.ai/artifact/GyW3FZptj8p3McLpKxk5MP",
+    "title": "Drone view when you're down"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
@@ -26395,6 +26433,13 @@
    "date": "2026-12-02",
    "state": "gone",
    "about": "Your tests, answers, publishing and accounts. The link no longer opens (2026-12-02)."
+  },
+  {
+   "url": "https://claude.ai/artifact/GyW3FZptj8p3McLpKxk5MP",
+   "title": "Drone view when you're down",
+   "date": "2026-12-23",
+   "state": "open",
+   "about": "What a downed online player sees until the next arena: which camera (behind the partner, a drone, or both with Y), the camera behind the partner (a chase camera you turn, or exactly their view), how far the drone flies (the arena, 20 m of the partner, 15 m of the body), pings for the partner, and the screen while down (spectator strip, line and buttons, clean); pictures rendered from the game's files"
   }
  ],
  "milestones": [
