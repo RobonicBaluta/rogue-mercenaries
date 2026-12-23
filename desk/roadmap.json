@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-23T14:35:31+01:00",
+ "updated": "2026-12-23T15:03:42+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -9531,7 +9531,7 @@
      "note": ""
     },
     {
-     "text": "Josh: 5 melee kills, then Maximum Straight: one punch that sends the enemy flying (Reunion Josh's punch, or Chris's straight if that file is missing). Backup is on LB+R3; online its covering fire keeps going after the punch",
+     "text": "Josh: 5 melee kills, then Maximum Straight: one punch that sends the enemy flying (Reunion Josh's punch, or Chris's straight if that file is missing). Backup is on LB+R3",
      "result": "",
      "note": ""
     },
@@ -21078,7 +21078,8 @@
     {
      "text": "Online, the guest plays a Josh skin with Call for Backup and uses it: BACKUP CALLED, then SHEVA JOINS YOU on the guest; SHEVA JOINS YOUR PARTNER on the host; Sheva stands beside the guest's Josh on both screens",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9o"
     },
     {
      "text": "Watch Sheva for half a minute on both screens: she should move and shoot in the same places on both. If she stands still or stays in one spot on the guest's screen, tell me: that part could not be proven without playing",
@@ -21088,7 +21089,8 @@
     {
      "text": "The host plays Josh and calls Backup: SHEVA JOINS YOU on the host, SHEVA JOINS YOUR PARTNER on the guest, Sheva on both screens",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9o"
     },
     {
      "text": "Let enemies hit Sheva: she doesn't go down; the kill counter goes up for her kills and the arena still ends when it's cleared",
@@ -21098,7 +21100,8 @@
     {
      "text": "Solo Josh: Call for Backup brings Sheva as before",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.3.9o"
     }
    ],
    "commits": [
@@ -24681,6 +24684,110 @@
    "commits": [
     "8156f116"
    ]
+  },
+  {
+   "id": "check-newest-logs-and-make-me-options-fo",
+   "title": "check newest logs, and make me options for 2 Josh Online what can happen for the call back",
+   "ask": "check newest logs, and make me options for 2 Josh Online what can happen for the call backup skill, right now it doesn't do anything after the first Josh already summoned Sheva",
+   "source": "You, 2026-12-23",
+   "area": "online",
+   "priority": "next",
+   "rank": 119,
+   "stage": "testing",
+   "created": "2026-12-23T13:47:58+01:00",
+   "updated": "2026-12-23T15:03:42+01:00",
+   "history": [
+    {
+     "at": "2026-12-23T13:47:58+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-23T13:47:58+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-23T13:57:22+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "The 13:42 session (your test PC hosting taroataro, both Josh): the second Josh's Backup found Sheva already out and became invisible covering fire (80 shots, 79 hits, no shooter, sound or flinch), his charge spent. The page asks: what the second call does while Sheva is out (book her for the next arena, my pick / a second partner now / a supply drop / keep his charge), who a second partner would be, and what happens when Sheva can't come at all."
+    },
+    {
+     "at": "2026-12-23T14:01:36+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Two Joshes: the second call brings Jill now; when backup can't come, the charge is kept"
+    },
+    {
+     "at": "2026-12-23T14:51:33+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-23T14:52:23+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (all 40 test sets pass, the new checks proven by a negative control, a second read's findings fixed): the second call brings Jill in the fourth slot, a call nobody can answer keeps its charge, covering fire removed, SHEVA / SHEVA + JILL over the Backup ring. Landing through the gate now (commit bdcf15e1), then the test DLL on all three machines"
+    },
+    {
+     "at": "2026-12-23T15:03:42+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Two Joshes: while Sheva is out, Call for Backup brings Jill (BSAA) in the fourth slot beside whoever called, on both PCs; the host decides every call. A call nobody can answer gives its charge back and says why (BACKUP CAN'T COME: ... CHARGE KEPT). Both pressing at once: the second waits about a second for Sheva to settle. Covering fire is gone. A small SHEVA over the Backup ring while she is out, SHEVA + JILL in red when both are. Both PCs need this DLL (the heartbeat's partner byte now names two). Test DLL B39004FE on this PC, desktop-rjc1qut and the Deck",
+     "commit": "bdcf15e1"
+    }
+   ],
+   "progress": "Two Joshes: while Sheva is out, Call for Backup brings Jill (BSAA) in the fourth slot beside whoever called, on both PCs; the host decides every call. A call nobody can answer gives its charge back and says why (BACKUP CAN'T COME: ... CHARGE KEPT). Both pressing at once: the second waits about a second for Sheva to settle. Covering fire is gone. A small SHEVA over the Backup ring while she is out, SHEVA + JILL in red when both are. Both PCs need this DLL (the heartbeat's partner byte now names two). Test DLL B39004FE on this PC, desktop-rjc1qut and the Deck",
+   "workshop": {
+    "url": "https://claude.ai/artifact/FarVKFhMCmpVZgCCDXAabp",
+    "title": "Two Joshes: the second backup call"
+   },
+   "waiting": "",
+   "decisions": [
+    "The second Josh's Call for Backup while Sheva is out: a second computer partner joins beside him right now, in the fourth player slot, for that arena (your pick 'A second partner, right now')",
+    "The second partner is Jill in her BSAA outfit (your pick 'Jill'): both PCs load her files in runs where she can be called",
+    "When backup can't come at all (her files not loaded, no free slot, the host's answer not there in 5 s): nothing is spent and his screen says why (your pick 'Keep his charge'); no more invisible covering fire",
+    "The page's 'Decided without asking' stand (no note): the first call as today; the host decides what a guest's call becomes; both screens say what happened; the Backup icon shows who is out; solo follows the same rule; two Joshes stay allowed; 'online backup: second call' log lines"
+   ],
+   "checks": [
+    {
+     "text": "Online, both players as Josh BSAA: one calls Backup (Sheva comes, a small gold SHEVA over both Backup rings), then the other calls in the same arena: Jill comes beside him on both screens (JILL JOINS YOU on his PC, JILL JOINS YOUR PARTNER on the other) and the tag turns red: SHEVA + JILL",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Do it both ways (the guest calls second, then the host calls second), and once with both pressing at the same moment: the second one waits about a second, then Jill comes",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Watch Jill for half a minute on both screens: she moves and shoots in the same places on both; her kills bring the count down, hits never put her down",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "At the arena's end both partners go and the next arena loads normally; in the next arena the first call brings Sheva again",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "If backup ever can't come, the screen says BACKUP CAN'T COME: why CHARGE KEPT and the Backup ring is ready again at once (tell me the why)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Solo Josh: Call for Backup brings Sheva as before; no invisible covering fire anywhere any more",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "bdcf15e1"
+   ]
   }
  ],
  "workshops": [
@@ -25313,6 +25420,13 @@
    "date": "2026-12-02",
    "state": "gone",
    "about": "Your tests, answers, publishing and accounts. The link no longer opens (2026-12-02)."
+  },
+  {
+   "url": "https://claude.ai/artifact/FarVKFhMCmpVZgCCDXAabp",
+   "title": "Two Joshes: the second backup call",
+   "date": "2026-12-23",
+   "state": "answered",
+   "about": "The 13:42 session (your test PC hosting taroataro, both Josh): the second Josh's Backup found Sheva already out and became invisible covering fire (80 shots, 79 hits, no shooter, sound or flinch), his charge spent. The page asks: what the second call does while Sheva is out (book her for the next arena, my pick / a second partner now / a supply drop / keep his charge), who a second partner would be, and what happens when Sheva can't come at all."
   }
  ],
  "milestones": [
