@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-23T11:07:58+01:00",
+ "updated": "2026-12-23T11:13:50+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -23448,6 +23448,79 @@
     "4cfd0a6b"
    ],
    "version": "0.3.9m"
+  },
+  {
+   "id": "take-out-krauser-s-effects",
+   "title": "Take out Krauser's effects",
+   "ask": "Take out Krauser's effects",
+   "source": "You, 2026-12-23",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 118,
+   "stage": "testing",
+   "created": "2026-12-23T10:59:49+01:00",
+   "updated": "2026-12-23T11:13:24+01:00",
+   "history": [
+    {
+     "at": "2026-12-23T10:59:49+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-23T10:59:49+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-23T10:59:59+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "reading what Krauser's effects are in the code"
+    },
+    {
+     "at": "2026-12-23T11:03:44+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Taking the grenade-blast explosions and white hit flashes off the enemies his Mutated Arm hits (his ride and its landing); the throw, damage, hit stop, shake and rumble stay"
+    },
+    {
+     "at": "2026-12-23T11:04:43+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Written (adapter only, mod.cpp): his arm's hits no longer draw the grenade blast or the white flash on enemies; landing it through the gate (build + all tests)"
+    },
+    {
+     "at": "2026-12-23T11:13:24+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "His Mutated Arm no longer draws anything on the enemies it hits: no hand grenade blast (fire and smoke) and no white flash, on his 8 m ride or as the arm lands. The damage, the throws, the arrows from its kills, the moment's hold on each enemy, the camera shake as it lands and the pad's rumble are as before. Uroboros Wesker's form keeps its blasts. Test DLL E2C80331 (with today's Daily Run screen) on this PC, desktop-rjc1qut and the Deck.",
+     "commit": "f2b37353"
+    }
+   ],
+   "progress": "His Mutated Arm no longer draws anything on the enemies it hits: no hand grenade blast (fire and smoke) and no white flash, on his 8 m ride or as the arm lands. The damage, the throws, the arrows from its kills, the moment's hold on each enemy, the camera shake as it lands and the pad's rumble are as before. Uroboros Wesker's form keeps its blasts. Test DLL E2C80331 (with today's Daily Run screen) on this PC, desktop-rjc1qut and the Deck.",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Krauser (Face Paint), a run: LB + RB into a group of enemies. He lunges 8 m and thrusts his arm, the enemies he reaches die or are thrown as before, but no explosion (fire, smoke) and no white flash shows on any of them, on the ride or when the arm lands",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Same run: the arm's kills still give +N ARROWS, and the screen still shakes a little as the arm lands (MOD SETTINGS' HIT SHAKE on)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Midnight Wesker in his Uroboros form: his hits still show their blasts and flashes (nothing changed for him)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "f2b37353"
+   ]
   }
  ],
  "workshops": [
