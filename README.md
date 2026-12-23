@@ -142,11 +142,13 @@ and `scripts/bingo_offsets.py` reads a new one); with another version the mod ru
 | Los Iluminados: every regular enemy a Zealot, now and then a wine-red Leader (KILL FIRST) | a fork's arena from arena 3, one per four arenas at most; Dr. Salvador, the Garrador or Verdugo may break in when found | Zealots x1.15 health, Leader x2; Zealots near him take 30% less; pays x1.5 |
 | The Bella Sisters | both break in halfway, from threat level 3, not on the smallest maps | 4,000 health each; when one falls the other is 35% faster |
 | El Gigante | a hard boss of arena 8, out on the Savanna (s109, no other arena uses it), beside Aheri and Jill; never in a short run (2026-12-16, the user's Things I've Noticed workshop) | 19,500 health there. Shots anywhere take 15% of it and about a minute of them brings him to his knees; then the parasites come out of his back, and climbing him with the knife takes 35%; the same again, and the second cut kills him. His bar stops at each mark (ticks at 85% and 35%) until he has been cut. A flash grenade or any explosion kills the parasites at once, and without one 1,000 of damage each does; a rocket takes him straight to the next mark. While his back is open, shots and the flame at the big plaga on it cut him too, up to that round's cut (a climb then takes only the rest; the last round's cut from the ground kills him). A climb missed: he gets up, and half as much shooting brings him down again. Since 0.3.9e he walks and is climbed anywhere on a map (Project Bingo's own AI took no place 1 km or more from a map's middle; the Savanna's fight is 2.4 km out) |
+| Nightmare El Gigante | arena 8's Nightmare draw, once El Gigante was beaten as he is (the Nightmare El Gigante workshop, 2026-12-23); solo and split screen | two of them, and both have to fall: the second walks in once the first climb on the first is done ("The ground shakes again."), ash grey, with 60% of the health (11,700 at arena 8), one mark at half and one climb that ends him. While you climb one, the other stands where he is. Pays as every Nightmare; counts for Sweet Dreams |
 
 MOD SETTINGS' PROJECT BINGO line says RUNNING or the one thing to do. The Zealots ask for the 4GB Patch on `re5dx9.exe` (their
 files unpack to 136 MB, which a game limited to 2 GB has no room for); the Sisters and El Gigante come where the memory measured
 just before has room, and an arena without it plays as it was. `adapter.json` `"test_project_bingo": true` puts the cult in arena
-2, the Sisters in arena 3 and El Gigante at arena 4, the end of a short run (`rm/project_bingo.h`, `bingo_units.cpp`, `bingo_memory.h`, `bingo_cuts.h`;
+2, the Sisters in arena 3 and El Gigante at arena 4, the end of a short run; `"test_nightmare_gigante": true` makes him arena 4's
+Nightmare, both giants (`rm/project_bingo.h`, `bingo_units.cpp`, `bingo_memory.h`, `bingo_cuts.h`;
 how it was read: `research/re5-engine-map.md`).
 
 ### RE5 launcher console error on Windows

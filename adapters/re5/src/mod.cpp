@@ -18648,13 +18648,14 @@ struct NightmareBarsView {
     bool second = false;        // its second boss stands: its own bar
     float secondShare = 0.0f;
     std::string secondName;
+    std::array<float, 4> secondMarks{-1.0f, -1.0f, -1.0f, -1.0f};  // where its bar stops (El Gigante's second: bingounits::GiantMarks)
 };
 NightmareBarsView NightmareBars();
 void RegisterNightmareUnit(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health);
 std::uintptr_t NightmareSecondUnit();     // its second boss while it stands (0: none)
 std::uintptr_t NightmareSecondEver();     // its second boss, standing or fallen (0: none)
 double NightmareLastFall(double bossDiedAt, double now);  // the later of the boss's fall and its second's
-bool NightmareTinted(std::uintptr_t unit);
+std::string NightmareTint(std::uintptr_t unit);  // its second's tint kind ("" none)
 void NightmareHitPlayer(std::uintptr_t attacker, std::uintptr_t player, int seat, double now, double& multiplier);
 void DriveNightmareFight(double now);
 // NIGHTMARE online (desk nightmare-online, 2026-12-23; nightmare_drive.inc): the host's heartbeat block, the classes its
@@ -18675,7 +18676,9 @@ void PlayEliteLook(const std::string& element, std::uintptr_t unit);  // with th
 // game over as it begins (the static read of 2026-12-17: app flags 0x200 and 0x20000000, a death camera, AppRequest 0x8000000
 // from 0x00946F91, 0x0093384D and 0x00936ED2), which would end the fight with the other one standing. So it leaves in a burst
 // and the other fights on. Popokarimu's own fall (cEm44ActDie) touches nothing but itself: it plays.
-bool NightmareFallSafe(const std::string& cls) { return cls == "uEm44"; }
+// El Gigante (uEm45, Project Bingo's) too: his death is Bingo's own, at the jump-off of his last climb, and the game goes on; a
+// delete at the 1 health of his last Cut would free him with the player still on his back (Nightmare El Gigante, 2026-12-23).
+bool NightmareFallSafe(const std::string& cls) { return cls == "uEm44" || cls == "uEm45"; }
 
 void DriveBossFall(double now) {
     const std::uintptr_t unit = g->boss.fallen;
@@ -20828,7 +20831,7 @@ void DriveDirector(double now) {
         if (!r.elite.empty()) RegisterElite(unit, r.elite, now, eliteHealth);
         // The New Enemies workshop: a variant's numbers, a mod enemy's, NEW the first time a kind is met (offline only).
         if (!r.boss) RegisterTraits(unit, r, now, r.break_in && r.hp > 0 ? r.hp : eliteHealth);
-        if (!r.boss) RegisterBingo(unit, r, now, 0);
+        if (!r.boss) RegisterBingo(unit, r, now, r.second_boss ? std::min(r.hp, 32767) : 0);  // a second boss's health: his marks'
         if (r.boss) {
             // The game keeps health in 16 bits: a boss scaled past 32767 has 32767 (Uroboros Aheri's 28000 at arena 8 came
             // to 58240, and the health was written again every frame for 3 s, never taking).
@@ -29023,6 +29026,9 @@ std::array<float, 3> TintRgb(const std::string& kind) {
     if (kind == "elite_volatile") return {1.4f, 0.68f, 0.45f};
     if (kind == "marked") return {1.55f, 1.25f, 0.45f};  // Sheva's Scout's Mark (2026-12-10): gold
     if (kind == "nightmare_clone") return {1.3f, 0.55f, 1.2f};  // a Nightmare's clone (Jill's): violet, told apart from her
+    // El Gigante's second (the Nightmare El Gigante workshop, 2026-12-23: "ash", a pale, dead skin): the skin's red pulled toward
+    // its blue and lifted, near a grey (a tint multiplies, it cannot take the colour out).
+    if (kind == "nightmare_ash") return {0.95f, 1.12f, 1.38f};
     return {1.0f, 1.0f, 1.0f};
 }
 
@@ -29099,8 +29105,8 @@ void DriveEnemyTints(double now) {
                 want[e.object] = it->second == 3 ? "frozen" : it->second == 1 ? "burn" : "poison";
             } else if (const auto elite = g_elites.find(e.object); elite != g_elites.end() && !elite->second.dead) {
                 want[e.object] = "elite_" + (elite->second.affix.empty() ? elite->second.element : elite->second.affix);  // the host's (M11b B6)
-            } else if (NightmareTinted(e.object)) {
-                want[e.object] = "nightmare_clone";  // the host's Nightmare Jill's clone (NIGHTMARE online, 2026-12-23)
+            } else if (std::string tint = NightmareTint(e.object); !tint.empty()) {
+                want[e.object] = std::move(tint);  // the host's Nightmare Jill's clone (NIGHTMARE online, 2026-12-23)
             }
             continue;
         }
@@ -29112,8 +29118,8 @@ void DriveEnemyTints(double now) {
             kind = "poison";
         } else if (const auto elite = g_elites.find(e.object); elite != g_elites.end() && !elite->second.dead) {
             kind = "elite_" + (elite->second.affix.empty() ? elite->second.element : elite->second.affix);
-        } else if (NightmareTinted(e.object)) {
-            kind = "nightmare_clone";
+        } else if (std::string tint = NightmareTint(e.object); !tint.empty()) {
+            kind = std::move(tint);
         }
         if (!kind.empty()) want[e.object] = kind;
     }
@@ -44072,6 +44078,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     CheckFairPlayAtStart(paths, profile.source);
     g->run->SetTesterCharacters(settings.testCharacter);
     g->run->SetProjectBingoTest(settings.testProjectBingo);
+    g->run->SetNightmareGiganteTest(settings.testNightmareGigante);
     g->run->SetEnvironment(RunEnvironment(paths, settings));
     // The online leaderboards (rm/receipt.h): the version on each record; the unlocked package's never post.
     g->run->SetReceiptContext(rm::ReceiptContext{kModVersion, settings.everythingUnlocked});

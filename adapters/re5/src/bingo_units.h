@@ -63,17 +63,20 @@ struct GiantRules {
     double retry = 0.5;
     int parasite = 1000;
 };
+/// Two may be in their fights at once (his Nightmare's pair, the Nightmare El Gigante workshop, 2026-12-23), each by his unit:
+/// a new one takes a free place and leaves the other's fight alone; while a player is on one's back, the other stands where
+/// he is (Project Bingo finds no player for him). GiantEnd ends both.
 void GiantBegin(std::uintptr_t unit, const GiantRules& rules);
 void GiantEnd();
 struct GiantNow {
     bool climbing = false;
-    bool cutDone = false;  // this tick ended a climb that cut
+    bool cutDone = false;  // this tick ended a climb that cut, or a Cut from the ground
     int cuts = 0;          // so far
 };
 /// Every tick while he lives.
 GiantNow GiantTick(std::uintptr_t unit);
 
-/// This unit is the run's El Gigante (hooks_combat.cpp, mod.cpp; any thread).
+/// This unit is one of the run's El Gigantes (hooks_combat.cpp, mod.cpp; any thread).
 bool IsGiant(std::uintptr_t unit);
 /// He takes no shooting now: he is at a mark of his and waits for a climb.
 bool GiantWaits(std::uintptr_t unit);
@@ -86,8 +89,8 @@ struct GiantTaken {
     int counted = 0;
 };
 GiantTaken GiantTakes(std::uintptr_t unit, int damage);
-/// Where his bar stops for a climb, as shares of his health (-1: none); all -1 without him.
-std::array<float, 4> GiantMarks();
+/// Where his bar stops for a climb, as shares of his health (-1: none); all -1 for a unit that is none of them.
+std::array<float, 4> GiantMarks(std::uintptr_t unit);
 /// The mod's own damage (a flame, a burn, poison, a shock; mod.cpp ElementDamage) on one of his parasites: they live by a
 /// counter, not their health (the user, 2026-12-17: "the flamethrower doesn't deal damage to his plagas"). One on his front
 /// that is out loses `amount` of it and dies with it spent; his back's (the climb's) and hidden ones take nothing. What it

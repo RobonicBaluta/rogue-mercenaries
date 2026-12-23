@@ -184,12 +184,16 @@ std::uintptr_t NightmareSecondUnit() {
     return f.secondFell ? 0 : f.second;
 }
 
-bool GuestNightmareTinted(std::uintptr_t unit);  // the guest's copy (below)
-// Its tint (rm EconomyConfig::Nightmare::Own::second_tint: Jill's clone wears one, so the two are told apart).
-bool NightmareTinted(std::uintptr_t unit) {
+std::string GuestNightmareTint(std::uintptr_t unit);  // the guest's copy (below)
+// The tint kind of its second (rm EconomyConfig::Nightmare::Own::second_tint, so the two are told apart: Jill's clone violet,
+// El Gigante's second ash grey; DriveEnemyTints' TintRgb); "" for any other unit.
+std::string NightmareTintKind(const rm::EconomyConfig::Nightmare::Own* own) {
+    return own == nullptr || own->second_tint.empty() ? std::string() : "nightmare_" + own->second_tint;
+}
+std::string NightmareTint(std::uintptr_t unit) {
     const auto* view = NightmareNow();
-    if (view == nullptr) return GuestNightmareTinted(unit);
-    return unit != 0 && view->own != nullptr && view->own->second_tint && unit == NightmareSecondUnit();
+    if (view == nullptr) return GuestNightmareTint(unit);
+    return unit != 0 && unit == NightmareSecondUnit() ? NightmareTintKind(view->own) : std::string();
 }
 
 // The traits of a Nightmare boss (or its second): its mutators' speed and enrage and heals, as a champion boss's are.
@@ -236,6 +240,7 @@ void RegisterNightmareUnit(std::uintptr_t unit, const rm::SpawnRequest& r, doubl
         NightmareTraits(unit, *view, r.break_in_name, now);
         g->notice = Upper(Plain(r.break_in_name)) + " JOINS THE FIGHT";
         g->noticeUntil = now + 4.0;
+        if (view->own != nullptr && !view->own->second_line.empty()) g->toasts.Push(view->own->second_line);  // "The ground shakes again."
         RM_LOGI("nightmare: its second boss %s (%s %08X, health %d)%s", r.break_in_name.c_str(), r.unit_class.c_str(),
                 static_cast<unsigned>(unit), health,
                 view->own != nullptr && view->own->second_damage != 1.0
@@ -300,6 +305,7 @@ NightmareBarsView NightmareBars() {
             out.second = true;
             out.secondShare = static_cast<float>(std::clamp(static_cast<double>(hp->hp) / hp->max, 0.0, 1.0));
             out.secondName = Upper(Plain(f.secondName));
+            out.secondMarks = bingounits::GiantMarks(f.second);  // El Gigante's second: one at half (all -1 for any other)
         }
     }
     out.bossStanding = g->boss.unit != 0 && !f.bossFell;
@@ -1061,11 +1067,15 @@ void DriveNightmareFight(double now) {
     if (!f.secondGone && f.boss != 0 && !f.bossFell && view->own != nullptr && !view->own->second_class.empty() &&
         NightmareSecondState() == rm::Director::SecondBoss::Gone) {
         f.secondGone = true;
-        const double speed = g->content->economy().nightmare.swift_speed;
+        const auto& nmCfg = g->content->economy().nightmare;
+        // A boss Swift is never drawn for (El Gigante: his fight is Project Bingo's) stays as he is: the first alone ends it.
+        const auto* swift = nmCfg.Find(rm::nightmare::kSwift);
+        const bool noSwift = swift != nullptr && swift->never.count(engine::ClassName(f.boss)) > 0;
+        const double speed = noSwift ? 1.0 : nmCfg.swift_speed;
         if (const auto it = g_traits.find(f.boss); it != g_traits.end() && speed > 1.0) it->second.speed *= speed;
-        g->toasts.Push(Plain(view->own->second_name) + " never came: " + Plain(view->name) + " is faster instead");
-        RM_LOGW("nightmare: its second boss %s never came (not loaded or no point): %s x%.2f faster instead",
-                view->own->second_class.c_str(), view->name.c_str(), speed);
+        g->toasts.Push(Plain(view->own->second_name) + " never came" + (speed > 1.0 ? ": " + Plain(view->name) + " is faster instead" : ""));
+        RM_LOGW("nightmare: its second boss %s never came (not loaded or no point): %s x%.2f faster instead%s",
+                view->own->second_class.c_str(), view->name.c_str(), speed, noSwift ? " (never Swift: as he is)" : "");
     }
     if (f.boss != 0 && !f.bossFell && NightmareBossBeaten()) {
         f.bossFell = true;
@@ -1248,9 +1258,9 @@ std::uintptr_t GuestNightmareSecondCopy() {
     return n != nullptr ? n->second : 0;
 }
 
-bool GuestNightmareTinted(std::uintptr_t unit) {
+std::string GuestNightmareTint(std::uintptr_t unit) {
     const GuestNightmare* n = GuestNightmareNow();
-    return n != nullptr && unit != 0 && unit == n->second && n->own != nullptr && n->own->second_tint && !n->secondLeft;
+    return n != nullptr && unit != 0 && unit == n->second && !n->secondLeft ? NightmareTintKind(n->own) : std::string();
 }
 
 void GuestNightmareHitPlayer(std::uintptr_t attacker, int seat, double now, double& multiplier) {
@@ -1412,7 +1422,7 @@ void DriveGuestNightmare(double now) {
                 g->noticeUntil = now + 4.0;
             }
             RM_LOGI("nightmare: guest: its second boss %s is %08X here (enemy %u): its last point kept as the host's%s", n.secondName.c_str(),
-                    static_cast<unsigned>(n.second), static_cast<unsigned>(n.secondId), GuestNightmareTinted(n.second) ? ", tinted" : "");
+                    static_cast<unsigned>(n.second), static_cast<unsigned>(n.secondId), !GuestNightmareTint(n.second).empty() ? ", tinted" : "");
         }
     }
     // Enraged (last stand), as the host's state says.

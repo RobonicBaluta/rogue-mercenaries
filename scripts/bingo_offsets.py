@@ -35,6 +35,7 @@ NAMES = {  # bingo_versions.h's fields, by the names its DLL keeps
     "parasiteTable": "_mount_plaga_table",
     "activeMount": "_active_mount",
     "giantVtable": "_gigante_actor_vtable",
+    "selectPlayer": "_gigante_select_player",
 }
 FAR_LIMIT = bytes.fromhex("F9021550")  # 1e10f: its only one in .rdata
 # Its reaches of the game's two functions Enhanced Movement takes calls of too (adapters/re5/src/em_bingo_chain.h): each an
@@ -352,6 +353,12 @@ def main():
         n = next((k for k in range(1, 40) if places["climbCheck"] + k in pe.relocs), 24)
         climb = " ".join(f"{b:02X}" for b in pe.d[start:start + n])
         print(f"  climb check's first bytes, up to its first address: {climb}")
+    select = None
+    if "selectPlayer" in places:
+        start = pe.off(places["selectPlayer"])
+        n = next((k for k in range(1, 40) if places["selectPlayer"] + k in pe.relocs), 24)
+        select = " ".join(f"{b:02X}" for b in pe.d[start:start + n])
+        print(f"  select player's first bytes, up to its first address: {select} (V2, V3: 55 57 56 53 83 EC 4C 8B 35, a plain ret)")
 
     cs = disassembler()
     sites, unread_calls = patch_sites(pe, code, tva, cs)
@@ -413,7 +420,7 @@ def main():
                  else "0 /* messageReach: read by hand */, {0, 0, 0, 0}")
         print("new to bingo_versions.h; its row, once its climb, Cut and death are read and the same:")
         print(f'    {{"V?", 0x{pe.stamp:08X}, 0x{pe.image:X}, 0x{f["climbCheck"]:X}, 0x{f["parasiteHit"]:X}, 0x{f["parasiteTable"]:X}, '
-              f'0x{f["activeMount"]:X}, 0x{f["giantVtable"]:X}, 0x{f["farLimit"]:X},\n     "{climb}", {reach}}},')
+              f'0x{f["activeMount"]:X}, 0x{f["giantVtable"]:X}, 0x{f["farLimit"]:X},\n     "{climb}", {reach}, 0x{f["selectPlayer"]:X},\n     "{select}"}},')
 
 
 if __name__ == "__main__":

@@ -55,6 +55,8 @@ TEST_CASE("the unlocked profile opens everything the shipped game locks", "[unlo
     }
     for (const PerkDef& p : c.perks()) CHECK(open.unlocked_perks.count(p.id) == 1);
     for (const WeaponBaseDef& w : c.weapons()) CHECK(open.unlocked_weapons.count(w.id) == 1);
+    // El Gigante beaten, so his Nightmare can be drawn (it waits for his plain win: the Nightmare El Gigante workshop).
+    CHECK(open.stats.bosses_beaten.count("boss:el_gigante") == 1);
 
     test::Harness h(r.content, open);
     for (const auto& length : h.rc.LadderLengths()) {

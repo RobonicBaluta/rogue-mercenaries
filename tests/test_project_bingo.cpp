@@ -583,10 +583,10 @@ TEST_CASE("Project Bingo: both Sisters come into a full house on a small budget"
     CHECK(d.complete());
 }
 
-TEST_CASE("Project Bingo: El Gigante is one of arena 8's bosses, never its Nightmare, and his win is its simple one", "[project-bingo]") {
+TEST_CASE("Project Bingo: El Gigante is one of arena 8's bosses, not its Nightmare before he was beaten, and his win is its simple one", "[project-bingo]") {
     const int key = Shipped()->economy().project_bingo.giant.key;
-    // The Boss Alternative workshop (2026-12-17; t-gig "wait"): as likely as each of the others to be the simple boss, never
-    // the Nightmare, and never without the mod. Before the length's first win its arena has the simple one alone.
+    // The Boss Alternative workshop (2026-12-17; t-gig "wait"): as likely as each of the others to be the simple boss, not
+    // the Nightmare until he was beaten as he is (the Nightmare El Gigante workshop, 2026-12-23: below), and never without the mod. Before the length's first win its arena has the simple one alone.
     Run fresh(true, nullptr, {"short:easy", "short:hard"});
     REQUIRE(fresh.Start(1, "long"));
     CHECK(fresh.Layers()[3].size() == 2);
@@ -644,6 +644,178 @@ TEST_CASE("Project Bingo: El Gigante is one of arena 8's bosses, never its Night
     CHECK(rc.profile().stats.bosses_beaten.count("long:hard") == 0);
     CHECK(rc.profile().stats.bosses_beaten.count("boss:el_gigante") == 1);
     CHECK(rc.profile().stats.bosses_beaten.count("boss:uEm45") == 0);
+}
+
+// ---- Nightmare El Gigante (the Nightmare El Gigante workshop, desk nightmare-version-of-el-gigante, answered 2026-12-23): his
+// Nightmare drawn once he was beaten as he is ("beaten"); two of them ("two"), the second after the first climb ("climb"), with
+// 60% of the health and one climb ("part"), ash grey ("ash") ----
+
+namespace {
+// A long run's seed whose arena 8 has his Nightmare (node 1).
+std::uint64_t GiantNightmareSeed(Run& run) {
+    for (std::uint64_t seed = 1; seed <= 400; ++seed) {
+        if (!run.Start(seed, "long")) continue;
+        const auto& layer = run.Layers()[7];
+        if (layer.size() == 2 && Shipped()->economy().project_bingo.IsGiant(layer[1].map_key) && !layer[1].nightmare.empty()) return seed;
+    }
+    FAIL("no seed draws his Nightmare");
+    return 0;
+}
+
+KillEvent KillOf(const std::string& id, double now) {
+    KillEvent k;
+    k.now = now;
+    k.by_player = true;
+    k.enemy_id = id;
+    k.target_is_boss = true;
+    return k;
+}
+}  // namespace
+
+TEST_CASE("Nightmare El Gigante: drawn for arena 8 only once he was beaten as he is, as likely as the others then", "[project-bingo][nightmare]") {
+    const int key = Shipped()->economy().project_bingo.giant.key;
+    Run before(true, nullptr, {"short:easy", "short:hard", "long:easy"});
+    Run after(true, nullptr, {"short:easy", "short:hard", "long:easy", "boss:el_gigante"});
+    Run noMod(false, nullptr, {"short:easy", "short:hard", "long:easy", "boss:el_gigante"});
+    std::map<int, int> hard;
+    int hardBefore = 0;
+    for (std::uint64_t seed = 1; seed <= 200; ++seed) {
+        REQUIRE(before.Start(seed, "long"));
+        REQUIRE(after.Start(seed, "long"));
+        REQUIRE(noMod.Start(seed, "long"));
+        hardBefore += before.Layers()[7].back().map_key == key ? 1 : 0;
+        const auto& layer = after.Layers()[7];
+        REQUIRE(layer.size() == 2);
+        CHECK(layer[0].map_key != layer[1].map_key);
+        ++hard[layer[1].map_key];
+        if (layer[1].map_key == key) CHECK(layer[1].nightmare == std::vector<std::string>{std::string(nightmare::kOwn)});
+        for (const RunMapNode& n : noMod.Layers()[7]) CHECK(n.map_key != key);  // without the mod, never
+    }
+    CHECK(hardBefore == 0);
+    CHECK(hard[key] > 25);  // about one in four, as each of the others
+    // Swift and Last stand are never his (decided on the page), nor any mutator before the endless run's mix: his own is all.
+    const auto& cfg = Shipped()->economy().nightmare;
+    for (std::string_view m : {nightmare::kSwift, nightmare::kLastStand, nightmare::kVampiric}) {
+        const auto* mut = cfg.Find(m);
+        REQUIRE(mut != nullptr);
+        CHECK(mut->never.count("uEm45") == 1);
+    }
+}
+
+TEST_CASE("Nightmare El Gigante: the second walks in only once the first climb is done, at 60%, ash grey; both have to fall", "[project-bingo][nightmare]") {
+    const int key = Shipped()->economy().project_bingo.giant.key;
+    Run run(true, nullptr, {"short:easy", "short:hard", "long:easy", "boss:el_gigante"});
+    REQUIRE(run.Start(GiantNightmareSeed(run), "long"));
+    RunController& rc = run.h.rc;
+    // The shipped achievements: his win earns his own feat (its key his form's: nightmare_boss:el_gigante).
+    std::string achError;
+    auto catalogue = achievements::LoadCatalogue(test::ReadText(test::ConfigDir() / "achievements.json"), {}, &achError);
+    INFO(achError);
+    REQUIRE(catalogue.has_value());
+    rc.SetAchievements(std::make_shared<const achievements::Catalogue>(std::move(*catalogue)));
+    rc.SetReceiptContext(ReceiptContext{"test", false});
+    GoTo(rc, 7, 1);
+    REQUIRE(rc.PlannedMapKey() == key);
+    REQUIRE(rc.BeginArena(10.0).ok());
+    REQUIRE(rc.Nightmare() != nullptr);
+    CHECK(rc.Nightmare()->name == "Nightmare El Gigante");
+    const auto* own = rc.Nightmare()->own;
+    REQUIRE(own != nullptr);
+    CHECK(own->second_class == "uEm45");
+    CHECK(own->second_name == "Second El Gigante");
+    CHECK(own->second_tint == "ash");
+    CHECK(own->second_after == "climb");
+    CHECK(own->second_line == "The ground shakes again.");
+    CHECK(own->SecondTuning("shot_share", 0.0) == Catch::Approx(0.5));
+    CHECK(own->SecondTuning("cut_share", 0.0) == Catch::Approx(0.5));
+    CHECK(rc.RemainingEnemies() == 2);  // both have to fall
+    // The first alone, however long the fight goes without a climb: the second is on call, never written off meanwhile.
+    std::vector<SpawnRequest> all;
+    for (double now = 11.0; now < 200.0; now += 5.0) {
+        for (const SpawnRequest& s : rc.DirectorTick(now, std::array<double, 3>{0, 0, 0})) {
+            rc.DirectorSpawned(s.ticket, s.boss ? "first" : "second");
+            all.push_back(s);
+        }
+    }
+    REQUIRE(all.size() == 1);
+    CHECK(all[0].boss);
+    CHECK(all[0].form == bingo::kElGigante);
+    CHECK(all[0].hp == 19500);
+    CHECK(rc.NightmareSecond() == Director::SecondBoss::Coming);
+    CHECK(rc.director()->SecondOnCall());
+    // The first climb: called once, then he comes, El Gigante himself (his form) at 60% of the first's health.
+    CHECK(rc.CallNightmareSecond(200.0));
+    CHECK_FALSE(rc.CallNightmareSecond(201.0));
+    CHECK_FALSE(rc.director()->SecondOnCall());
+    for (double now = 202.0; now < 210.0 && all.size() < 2; now += 1.0) {
+        for (const SpawnRequest& s : rc.DirectorTick(now, std::array<double, 3>{0, 0, 0})) {
+            rc.DirectorSpawned(s.ticket, "second");
+            all.push_back(s);
+        }
+    }
+    REQUIRE(all.size() == 2);
+    const SpawnRequest& second = all[1];
+    CHECK(second.second_boss);
+    CHECK(second.unit_class == "uEm45");
+    CHECK(second.form == bingo::kElGigante);
+    CHECK(second.break_in_name == "Second El Gigante");
+    CHECK(second.hp == 11700);  // 60% of 15,000, the long length's x1.3 (the workshop's "11,700 at arena 8")
+    CHECK(rc.NightmareSecond() == Director::SecondBoss::Standing);
+    REQUIRE(rc.OnEnemyKilled(KillOf("first", 230.0)).counted);
+    CHECK_FALSE(rc.IsArenaComplete());
+    REQUIRE(rc.OnEnemyKilled(KillOf("second", 260.0)).counted);
+    REQUIRE(rc.IsArenaComplete());
+    const Result<ArenaResult> r = rc.CompleteArena(261.0);
+    REQUIRE(r.ok());
+    CHECK(r.value().nightmare == "Nightmare El Gigante");
+    CHECK(rc.state().ladder_beaten == std::vector<std::string>{"long:hard"});
+    CHECK(rc.profile().stats.bosses_beaten.count("nightmare:uEm45") == 1);  // Sweet Dreams' count (nightmare_bosses)
+    const auto earned = rc.TakeAchievements();
+    CHECK(std::any_of(earned.begin(), earned.end(), [](const achievements::Earned& e) { return e.id == "feat-nm-gigante"; }));
+}
+
+TEST_CASE("Nightmare El Gigante: the first fallen with no climb called (a way round the climb), the second comes all the same", "[project-bingo][nightmare]") {
+    Run run(true, nullptr, {"short:easy", "short:hard", "long:easy", "boss:el_gigante"});
+    REQUIRE(run.Start(GiantNightmareSeed(run), "long"));
+    RunController& rc = run.h.rc;
+    GoTo(rc, 7, 1);
+    REQUIRE(rc.BeginArena(10.0).ok());
+    std::vector<SpawnRequest> all;
+    const auto tick = [&](double now) {
+        for (const SpawnRequest& s : rc.DirectorTick(now, std::array<double, 3>{0, 0, 0})) {
+            rc.DirectorSpawned(s.ticket, s.boss ? "first" : "second");
+            all.push_back(s);
+        }
+    };
+    tick(11.0);
+    REQUIRE(all.size() == 1);
+    REQUIRE(rc.OnEnemyKilled(KillOf("first", 20.0)).counted);
+    CHECK_FALSE(rc.IsArenaComplete());  // the arena waits for the second
+    for (double now = 21.0; now < 30.0 && all.size() < 2; now += 1.0) tick(now);
+    REQUIRE(all.size() == 2);
+    CHECK(all[1].second_boss);
+    CHECK_FALSE(rc.director()->SecondOnCall());
+    REQUIRE(rc.OnEnemyKilled(KillOf("second", 40.0)).counted);
+    CHECK(rc.IsArenaComplete());
+}
+
+TEST_CASE("Nightmare El Gigante: the test switch makes him arena 4's Nightmare whatever was beaten", "[project-bingo][nightmare]") {
+    const int key = Shipped()->economy().project_bingo.giant.key;
+    Run run(true, nullptr, {});
+    run.h.rc.SetNightmareGiganteTest(true);
+    for (std::uint64_t seed = 1; seed <= 20; ++seed) {
+        REQUIRE(run.Start(seed, "short"));
+        const auto& layer = run.Layers()[3];
+        REQUIRE(layer.size() == 2);
+        CHECK(layer[0].map_key != key);
+        CHECK(layer[1].map_key == key);
+        CHECK(layer[1].nightmare == std::vector<std::string>{std::string(nightmare::kOwn)});
+    }
+    // Without the mod nothing changes.
+    Run plain(false, nullptr, {});
+    plain.h.rc.SetNightmareGiganteTest(true);
+    REQUIRE(plain.Start(1, "short"));
+    for (const RunMapNode& n : plain.Layers()[3]) CHECK(n.map_key != key);
 }
 
 TEST_CASE("Project Bingo: El Gigante's files missing at the last moment, the map's heavyweight fights instead", "[project-bingo]") {
@@ -764,6 +936,38 @@ TEST_CASE("Project Bingo: a saved run keeps its marks, and gone on with without 
         CHECK(bosses[0].map_key != bosses[1].map_key);
         CHECK(bosses[1].nightmare == traits);  // the Nightmare beside him stays as it was
     }
+}
+
+TEST_CASE("Nightmare El Gigante: the loader takes his second's tint, wait and climbs, and refuses others", "[project-bingo][nightmare]") {
+    ContentSources src;
+    for (auto& [name, text] : std::map<std::string, std::string*>{{"perks", &src.perks}, {"weapons", &src.weapons}, {"characters", &src.characters},
+                                                                  {"routes", &src.routes}, {"economy", &src.economy}, {"loadouts", &src.loadouts},
+                                                                  {"maps", &src.maps}}) {
+        *text = test::ReadText(test::ConfigDir() / (name + ".json"));
+    }
+    // His second's entry, edited; every error of the nightmare's own entries.
+    const auto with = [&](const std::function<void(json&)>& edit) {
+        ContentSources s = src;
+        json eco = json::parse(s.economy);
+        for (json& own : eco["nightmare"]["own"]) {
+            if (own["boss"] == "uEm45") edit(own["second"]);
+        }
+        s.economy = eco.dump();
+        std::string all;
+        for (const std::string& e : Content::LoadFromStrings(s).errors) {
+            if (e.find("own") != std::string::npos) all += e + "\n";
+        }
+        return all;
+    };
+    CHECK(with([](json&) {}).empty());
+    CHECK(with([](json& s) { s["tint"] = true; }).empty());
+    CHECK(with([](json& s) { s["tint"] = "violet"; }).find("tint") != std::string::npos);
+    CHECK(with([](json& s) { s["tint"] = 3; }).find("tint") != std::string::npos);
+    CHECK(with([](json& s) { s["after"] = "later"; }).find("after") != std::string::npos);
+    CHECK(with([](json& s) { s.erase("after"); }).empty());
+    CHECK(with([](json& s) { s["tuning"]["shot_share"] = 0.0; }).find("shot_share") != std::string::npos);
+    CHECK(with([](json& s) { s["tuning"]["cut_share"] = 1.5; }).find("cut_share") != std::string::npos);
+    CHECK(with([](json& s) { s["roar"] = true; }).find("roar") != std::string::npos);
 }
 
 TEST_CASE("Project Bingo: the loader refuses what would not work", "[project-bingo]") {
@@ -1148,6 +1352,25 @@ TEST_CASE("Project Bingo: the marks on his bar are where it stops", "[project-bi
     }
 }
 
+TEST_CASE("Nightmare El Gigante: his second's bar has one mark at half, and one climb from there ends him", "[project-bingo][nightmare]") {
+    // The workshop's "part" (2026-12-23): the second's own tuning over project_bingo.giant's (project_bingo_runtime.inc).
+    const auto* own = Shipped()->economy().nightmare.OwnOf("uEm45");
+    REQUIRE(own != nullptr);
+    cuts::Rules r = ShippedRules(11700);
+    r.shot = own->SecondTuning("shot_share", r.shot);
+    r.cut = own->SecondTuning("cut_share", r.cut);
+    const auto marks = cuts::Marks(r);
+    CHECK(marks[0] == Catch::Approx(0.5f));
+    CHECK(marks[1] < 0.0f);
+    Fight f(11700);
+    f.c.rules = r;
+    f.s.Begin(r);
+    (void)f.ShootDown(90);
+    CHECK(f.Share() == Catch::Approx(0.5).margin(0.002));
+    CHECK(f.c.Last(f.hp));
+    CHECK(f.Climb(20));  // the parasite empties under the knife: Project Bingo's own death ends him
+}
+
 TEST_CASE("Project Bingo: what kills his parasites at once, by the hit's attack class", "[project-bingo]") {
     for (const std::uint32_t item : {0x106u, 0x107u, 0x108u, 0x10Au, 0x10Du, 0x138u, 0x125u, 0x126u, 0x13Au})
         CHECK(cuts::KillsParasites(cuts::WeaponOf(0x07000000u | (item << 8))));
@@ -1175,6 +1398,7 @@ TEST_CASE("Project Bingo: V2 and V3 are known, each by its own header, with the 
     CHECK(v2->activeMount == 0x121A1C);
     CHECK(v2->giantVtable == 0x127B80);
     CHECK(v2->farLimit == 0x40F54);
+    CHECK(v2->selectPlayer == 0x10BE0);
     const bv::Version* v3 = bv::Find(0x6B24F0A2, 0x169000);
     REQUIRE(v3 != nullptr);
     CHECK(std::string(v3->name) == "V3");
@@ -1184,6 +1408,8 @@ TEST_CASE("Project Bingo: V2 and V3 are known, each by its own header, with the 
     CHECK(v3->activeMount == 0x125D84);
     CHECK(v3->giantVtable == 0x12CE00);
     CHECK(v3->farLimit == 0x4315C);
+    CHECK(v3->selectPlayer == 0x11E60);
+    CHECK(std::string(v3->selectPlayerBytes) == v2->selectPlayerBytes);  // the same function in both
     // V3's climb check begins otherwise (three registers kept, the climber's seat read): V2's bytes are not V3's.
     CHECK(std::string(v3->climbCheckBytes) != v2->climbCheckBytes);
 }
@@ -1202,19 +1428,20 @@ TEST_CASE("Project Bingo: every known version's places lie in its module and its
     for (const bv::Version& v : bv::kKnown) {
         INFO(v.name);
         CHECK(stamps.insert(v.stamp).second);
-        for (const std::uintptr_t at : {v.climbCheck, v.parasiteHit, v.parasiteTable, v.activeMount, v.giantVtable, v.farLimit}) {
+        for (const std::uintptr_t at : {v.climbCheck, v.parasiteHit, v.parasiteTable, v.activeMount, v.giantVtable, v.farLimit, v.selectPlayer}) {
             CHECK(at > 0x1000);
             CHECK(at < v.image);
         }
         CHECK(v.farLimit % 4 == 0);
         CHECK(v.activeMount % 4 == 0);
         // "AB CD ...": pairs of hex digits, one space between (bingo_units.cpp gives them to BytesMatch).
-        const std::string bytes = v.climbCheckBytes;
-        REQUIRE(bytes.size() >= 14);
-        CHECK((bytes.size() + 1) % 3 == 0);
-        for (std::size_t i = 0; i < bytes.size(); ++i) {
-            if (i % 3 == 2) CHECK(bytes[i] == ' ');
-            else CHECK(std::isxdigit(static_cast<unsigned char>(bytes[i])) != 0);
+        for (const std::string bytes : {std::string(v.climbCheckBytes), std::string(v.selectPlayerBytes)}) {
+            REQUIRE(bytes.size() >= 14);  // five bytes at least: MinHook's jump
+            CHECK((bytes.size() + 1) % 3 == 0);
+            for (std::size_t i = 0; i < bytes.size(); ++i) {
+                if (i % 3 == 2) CHECK(bytes[i] == ' ');
+                else CHECK(std::isxdigit(static_cast<unsigned char>(bytes[i])) != 0);
+            }
         }
     }
 }

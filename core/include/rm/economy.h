@@ -612,7 +612,13 @@ struct EconomyConfig {
             double second_hp = 1.0;
             double second_damage = 1.0;
             double left_speed = 1.0;
-            bool second_tint = false;  // it wears a tint (it looks like the boss)
+            /// Its tint, so the two are told apart (it looks like the boss): "" none, "clone" violet (Jill's clone; the
+            /// config's `true`), "ash" a pale, dead grey (El Gigante's second; the Nightmare El Gigante workshop, 2026-12-23).
+            std::string second_tint;
+            /// When it comes: "" with the boss; "climb" once the boss's first climb is done (El Gigante's second, the workshop's
+            /// "climb": RunController::CallNightmareSecond), or once the boss fell, whichever is first.
+            std::string second_after;
+            std::string second_line;  // said as it walks in ("" none; El Gigante's second: "The ground shakes again.")
             /// The second boss's own tuning (the boss tuning keys; Jill's clone: the Nightmare Jill workshop, 2026-12-18: Jill's
             /// flinch rule, the gunner, the team moves). Empty: the game's own behaviour.
             StringMap<std::vector<double>> second_tuning;

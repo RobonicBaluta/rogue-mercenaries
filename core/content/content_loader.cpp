@@ -2745,6 +2745,10 @@ void ParseBossTuning(const Diag& d, const json& tuning, StringMap<std::vector<do
         {"cover_every", 1, 0.0, 60.0}, {"finisher_range", 1, 0.0, 2000.0}, {"guard_every", 1, 0.0, 120.0},
         {"crossfire_every", 1, 0.0, 300.0}, {"crossfire_beat", 1, 0.2, 5.0}, {"split_players", 1, 0.0, 1.0},
         {"pincer_every", 1, 0.0, 300.0}, {"pincer_distance", 1, 200.0, 2000.0}, {"pincer_seconds", 1, 1.0, 15.0},
+        // El Gigante as a Nightmare's second (Project Bingo; adapters/re5 bingo_cuts.h, the Nightmare El Gigante workshop,
+        // 2026-12-23): the share of his health shots take before he kneels, and each climb's (0.5 and 0.5: one mark at half,
+        // one climb). Left out: project_bingo.giant's.
+        {"shot_share", 1, 0.05, 0.9}, {"cut_share", 1, 0.05, 1.0},
     };
     if (!tuning.is_object()) {
         d.Error("field 'tuning' must be an object");
@@ -3431,14 +3435,25 @@ void ParseNightmare(const Diag& d, const json& s, EconomyConfig::Nightmare& n) {
                 GetString(od, o, "text", one.text, true);
                 if (const json* b = Get(o, "second"); b != nullptr && b->is_object()) {
                     const Diag bd = od.Sub(": second");
-                    CheckKeys(bd, *b, {"class", "name", "hp", "damage", "left_speed", "tint", "tuning"});
+                    CheckKeys(bd, *b, {"class", "name", "hp", "damage", "left_speed", "tint", "after", "line", "tuning"});
                     GetString(bd, *b, "class", one.second_class, true);
                     enemy(bd, "class", one.second_class);
                     GetString(bd, *b, "name", one.second_name, true);
                     number(bd, *b, "hp", one.second_hp, 0.05, 2.0);
                     number(bd, *b, "damage", one.second_damage, 0.05, 2.0);
                     number(bd, *b, "left_speed", one.left_speed, 1.0, 3.0);
-                    GetBool(bd, *b, "tint", one.second_tint, false);
+                    // Its tint: true (Jill's clone's violet, "clone"), false, or a kind by name.
+                    if (const json* t = Get(*b, "tint"); t != nullptr && t->is_boolean()) {
+                        one.second_tint = t->get<bool>() ? "clone" : "";
+                    } else if (t != nullptr && t->is_string()) {
+                        one.second_tint = t->get<std::string>();
+                        if (one.second_tint != "clone" && one.second_tint != "ash") bd.Error("tint must be true, false, \"clone\" or \"ash\"");
+                    } else if (t != nullptr) {
+                        bd.Error("tint must be true, false, \"clone\" or \"ash\"");
+                    }
+                    GetString(bd, *b, "after", one.second_after, false);
+                    if (!one.second_after.empty() && one.second_after != "climb") bd.Error("after must be \"climb\" (or left out: with the boss)");
+                    GetString(bd, *b, "line", one.second_line, false);
                     if (const json* t = Get(*b, "tuning")) ParseBossTuning(bd, *t, one.second_tuning);
                     if (one.SecondTuning("range_near", 0.0) > 0.0 && one.SecondTuning("range_far", 1.0e9) <= one.SecondTuning("range_near", 0.0))
                         bd.Error("tuning range_far must be more than range_near");
@@ -5443,14 +5458,17 @@ private:
                 eco_d.Error(what + " must be one of champions.classes (its name and health)");
         }
         if (c.economy_.break_ins.enabled && c.economy_.break_ins.classes.empty()) eco_d.Error("enabled break_ins need at least one class");
-        // A Nightmare's boss is some map's, its crew and escort travel as guests, its hunter is a champion that does.
+        // A Nightmare's boss is some map's (or Project Bingo's El Gigante, whose arena the catalogue adds), its crew and escort travel
+        // as guests, its hunter is a champion that does.
         if (const auto& nm = c.economy_.nightmare; nm.enabled) {
             const Diag nd = eco_d.Sub(": nightmare");
             const auto travels = [&](const std::string& what, const std::string& unit_class) {
                 if (!unit_class.empty() && !GuestEntry(c, unit_class)) nd.Error(what + " " + unit_class + " must be one of run_rosters.guests");
             };
+            const auto& pb = c.economy_.project_bingo;
             for (const auto& own : nm.own) {
-                if (std::none_of(c.maps_.begin(), c.maps_.end(), [&](const MapDef& m) { return m.boss && m.boss->unit_class == own.boss; }))
+                const bool giant = pb.giant.key >= 0 && pb.giant.unit_class == own.boss;  // unused while the catalogue is off
+                if (!giant && std::none_of(c.maps_.begin(), c.maps_.end(), [&](const MapDef& m) { return m.boss && m.boss->unit_class == own.boss; }))
                     nd.Error("own " + own.boss + " is no map's boss");
                 travels("crew", own.crew_class);
             }

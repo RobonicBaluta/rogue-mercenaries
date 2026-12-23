@@ -5,6 +5,7 @@
 
 #include "rm/content.h"
 #include "rm/profile.h"
+#include "rm/project_bingo.h"
 
 namespace rm {
 
@@ -23,6 +24,8 @@ void UnlockEverything(Profile& profile, const Content& content) {
         profile.stats.bosses_beaten.insert(length.id + ":hard");
     }
     profile.stats.bosses_beaten.insert("finale");
+    // Project Bingo's El Gigante beaten: his Nightmare is drawn only after his plain win (the Nightmare El Gigante workshop).
+    if (economy.project_bingo.giant.key >= 0) profile.stats.bosses_beaten.insert("boss:" + std::string(bingo::kElGigante));
     if (!economy.refine.exotic_unlocked_by.empty()) profile.stats.bosses_beaten.insert(economy.refine.exotic_unlocked_by);
     // Every Ascension level (the user's page: "The unlocked package opens every level. Its runs still never post.").
     profile.ascension.open = std::max(profile.ascension.open, economy.ascension.Levels());

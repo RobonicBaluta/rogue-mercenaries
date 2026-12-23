@@ -8,6 +8,7 @@ struct BingoUnits {
     std::array<std::uintptr_t, 2> sisters{0, 0};  // type A, type B
     bool furious = false;
     std::uintptr_t giant = 0;
+    std::uintptr_t giant2 = 0;  // his Nightmare's second (the Nightmare El Gigante workshop, 2026-12-23)
 };
 BingoUnits g_bingo;
 
@@ -116,7 +117,6 @@ void RegisterBingo(std::uintptr_t unit, const rm::SpawnRequest& r, double now, i
             NoteBingoMet(cfg.sisters.name);
         }
     } else if (r.form == rm::bingo::kElGigante) {
-        g_bingo.giant = unit;
         bingounits::GiantRules rules;
         rules.maxHp = health;
         rules.shot = cfg.giant.shot_share;
@@ -124,9 +124,24 @@ void RegisterBingo(std::uintptr_t unit, const rm::SpawnRequest& r, double now, i
         rules.kneel = cfg.giant.kneel_mult;
         rules.retry = cfg.giant.retry_mult;
         rules.parasite = cfg.giant.parasite_hp;
+        // His Nightmare's second: its own share of shots and climbs (60% of the health, one mark at half, one climb: the
+        // workshop's "part"); its name and line are the Nightmare's (RegisterNightmareUnit), the banner stays theirs.
+        const auto* view = r.second_boss ? g->run->Nightmare() : nullptr;
+        if (view != nullptr && view->own != nullptr) {
+            g_bingo.giant2 = unit;
+            if (g_bingo.giant == unit) g_bingo.giant = 0;  // born where the first was freed: one fight, ticked once
+            rules.shot = view->own->SecondTuning("shot_share", rules.shot);
+            rules.cut = view->own->SecondTuning("cut_share", rules.cut);
+            bingounits::GiantBegin(unit, rules);
+            RM_LOGI("project bingo: %s %08X beside the first, health %d", view->own->second_name.c_str(), static_cast<unsigned>(unit), health);
+            return;
+        }
+        g_bingo.giant = unit;
         bingounits::GiantBegin(unit, rules);
         g->toasts.Push(cfg.giant.line);
-        g->notice = Upper(Plain(cfg.giant.name)) + " - MOD BY " + Upper(Plain(cfg.author));
+        // His Nightmare keeps its title (RegisterNightmareUnit's NIGHTMARE EL GIGANTE), with Project Bingo's credit after it.
+        const auto* nm = g->run->Nightmare();
+        g->notice = Upper(Plain(nm != nullptr ? nm->name : cfg.giant.name)) + " - MOD BY " + Upper(Plain(cfg.author));
         g->noticeUntil = now + 4.0;
         NoteNewEnemy("bingo:el_gigante");
         NoteBingoMet(cfg.giant.name);
@@ -167,8 +182,9 @@ std::vector<std::uintptr_t> BingoLeaders() {
 
 void DriveBingo(double now) {
     // His arena is over (a win, a fall, a quit, another match): no unit made later at his address is taken for him.
-    if (g_bingo.giant != 0 && (g_bingo.generation != g->matchGeneration || !g->match.inMatch || OnlineArenaOwnsMatch() || !g->run->HasActiveRun())) {
-        g_bingo.giant = 0;
+    if ((g_bingo.giant != 0 || g_bingo.giant2 != 0) &&
+        (g_bingo.generation != g->matchGeneration || !g->match.inMatch || OnlineArenaOwnsMatch() || !g->run->HasActiveRun())) {
+        g_bingo.giant = g_bingo.giant2 = 0;
         bingounits::GiantEnd();
     }
     if (g_bingo.generation != g->matchGeneration) return;
@@ -190,5 +206,12 @@ void DriveBingo(double now) {
         }
     }
     // What he needs next stands on his bar (the user's "marks on his bar only"), not in a line of text.
-    if (g_bingo.giant != 0) (void)bingounits::GiantTick(g_bingo.giant);
+    if (g_bingo.giant != 0) {
+        // His Nightmare's second walks in once the first Cut on him is done (the workshop's "climb"; a Nightmare's second waiting
+        // for it, RunController::CallNightmareSecond; nothing otherwise).
+        if (bingounits::GiantTick(g_bingo.giant).cutDone && g->run->CallNightmareSecond(now)) {
+            RM_LOGI("project bingo: the first Cut on El Gigante is done: his Nightmare's second walks in");
+        }
+    }
+    if (g_bingo.giant2 != 0) (void)bingounits::GiantTick(g_bingo.giant2);
 }

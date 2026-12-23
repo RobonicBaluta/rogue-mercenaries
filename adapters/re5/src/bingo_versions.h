@@ -30,6 +30,11 @@ struct Version {
     // Movement's functions, they chain the two mods.
     std::uintptr_t messageReach;      // _gigante_prompt_message's jump on to the game's message lookup 0x007D6C80
     std::uintptr_t cameraReaches[4];  // @update_mount_view@12's three calls of the camera's update 0x00837D30, @warning_view@12's one
+    // _gigante_select_player: regparm (eax the Giant, edx where the player's place goes), the nearest living player within its
+    // reach or 0; a plain ret. Every caller (its route, steering, attacks, punches, collision) does nothing without one, so he
+    // stands (the Nightmare El Gigante workshop's "the other waits", 2026-12-23: bingo_units.cpp SelectPlayerDetour).
+    std::uintptr_t selectPlayer;
+    const char* selectPlayerBytes;  // its first bytes, up to its first address (relocated at load)
 };
 
 /// The game's function behind a reach (its imm32 is this minus the game's base, 0x400000).
@@ -40,12 +45,13 @@ inline constexpr std::uintptr_t kGameBase = 0x400000;
 inline constexpr Version kKnown[] = {
     // 2026-12-14 (Nexus file 2); read 2026-12-15.
     {"V2 \"Build 177\"", 0x6B2021A0, 0x163000, 0x12D90, 0x5390, 0x120620, 0x121A1C, 0x127B80, 0x40F54,
-     "53 31 C0 83 EC 18 8B 5C 24 28 85 DB 74 39 BA", 0xB57F, {0x22FD3, 0x233CD, 0x23757, 0x1616F}},
+     "53 31 C0 83 EC 18 8B 5C 24 28 85 DB 74 39 BA", 0xB57F, {0x22FD3, 0x233CD, 0x23757, 0x1616F}, 0x10BE0, "55 57 56 53 83 EC 4C 8B 35"},
     // 2026-12-18 08:47 UTC (Nexus file 3, "RE4 Enemies V3"); read 2026-12-18. Its climb check also wants the climber's seat to
     // be the local player's (0 offline); its records grew by 0x40; its death after the parasite on his back is emptied, its
     // parasites' table and its Giant's table are V2's. The archives are V2's byte for byte.
     {"V3", 0x6B24F0A2, 0x169000, 0x12A80, 0x5510, 0x124720, 0x125D84, 0x12CE00, 0x4315C,
-     "57 56 53 31 DB 83 EC 10 8B 74 24 28 8B 7C 24 24 85 F6 74 24 B8", 0xBC3F, {0x24283, 0x2466D, 0x249F7, 0x1785F}},
+     "57 56 53 31 DB 83 EC 10 8B 74 24 28 8B 7C 24 24 85 F6 74 24 B8", 0xBC3F, {0x24283, 0x2466D, 0x249F7, 0x1785F}, 0x11E60,
+     "55 57 56 53 83 EC 4C 8B 35"},
 };
 
 /// The version with this TimeDateStamp and SizeOfImage; null for any other.

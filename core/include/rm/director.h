@@ -421,6 +421,7 @@ public:
         bool called = false;    // an enemy's call for help (the Shrieker's): regular enemies outside the budget, no boss's adds
         bool second = false;    // a second boss beside the first (a Nightmare's, rm/nightmare.h): the arena waits for it too
         bool crew = false;      // a Nightmare's crew (CrewOut): counted apart from its other adds
+        bool on_call = false;   // waits until CallSecondBoss (El Gigante's second: after the first one's first climb)
     };
     /// The second boss: none asked for, on its way, standing, fallen, or written off (three failed spawns, its class not loaded
     /// here, the boss itself never made): the arena then clears on the first alone.
@@ -434,6 +435,10 @@ public:
     bool WriteOffSecondBoss();
     /// Its health in this arena, as BossHp (0 without one).
     [[nodiscard]] int SecondBossHp() const;
+    /// A second boss on call (AddSpec::on_call) comes from now on, at a map point as any. False when none waits for a call.
+    bool CallSecondBoss();
+    /// It is still on call: coming, but not asked for until CallSecondBoss (no write-off while it waits so).
+    [[nodiscard]] bool SecondOnCall() const;
     /// The crew out (alive or asked for, or waiting to be).
     [[nodiscard]] int CrewOut() const;
     [[nodiscard]] bool IsCrew(const std::string& unit_id) const { return crew_alive_.count(unit_id) != 0; }
@@ -634,6 +639,7 @@ private:
     std::deque<MapEnemy> called_enemies_;  // their roster entries (a deque: ticket_enemy_ points into it)
     std::vector<QueuedAdd> adds_queued_;                           // not asked for yet
     bool adds_held_ = false;                                       // HoldAdds
+    bool second_called_ = false;                                   // CallSecondBoss
     std::unordered_map<std::uint64_t, QueuedAdd> adds_pending_;   // ticket -> the add asked for
     StringMap<std::uint64_t> adds_alive_;                          // unit id -> ticket
     StringSet ground_adds_;                                        // the ground-bound adds alive (a champion's dogs: GroundBound)

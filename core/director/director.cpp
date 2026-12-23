@@ -691,7 +691,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
             it = adds_queued_.erase(it);
             continue;
         }
-        if (now < it->at || (it->spec.with_boss && requested_ == 0) || (adds_held_ && !it->spec.second)) {
+        if (now < it->at || (it->spec.with_boss && requested_ == 0) || (adds_held_ && !it->spec.second) || (it->spec.on_call && !second_called_)) {
             ++it;
             continue;
         }
@@ -778,6 +778,17 @@ int Director::SecondBossHp() const {
 void Director::DropSecondBoss() {
     second_ = SecondBoss::None;
     std::erase_if(adds_queued_, [](const QueuedAdd& a) { return a.spec.second; });
+}
+
+bool Director::CallSecondBoss() {
+    if (second_called_ || !SecondOnCall()) return false;
+    second_called_ = true;
+    return true;
+}
+
+bool Director::SecondOnCall() const {
+    return second_ == SecondBoss::Coming && !second_called_ &&
+           std::any_of(adds_queued_.begin(), adds_queued_.end(), [](const QueuedAdd& a) { return a.spec.second && a.spec.on_call; });
 }
 
 bool Director::WriteOffSecondBoss() {

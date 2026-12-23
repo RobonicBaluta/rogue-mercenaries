@@ -179,6 +179,9 @@ struct Settings {
     bool testCharacter = false;
     // Project Bingo's first tests ("test_project_bingo"): the Zealots in arena 2, the Bella Sisters in 3, El Gigante at 4.
     bool testProjectBingo = false;
+    // His Nightmare's test ("test_nightmare_gigante"; the Nightmare El Gigante workshop's quick path): El Gigante is the
+    // Nightmare of the first boss arena (arena 4), two of them, whatever was beaten.
+    bool testNightmareGigante = false;
     // The info panel (the user, 2026-11-22: "a small top right panel with cool information with slick
     // icons and stuff from data that we don't see in the organic hud"): adapter.json "info_panel".
     bool infoPanel = true;

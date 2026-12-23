@@ -55,8 +55,9 @@
     {"id": "feat-nm-mkono", "tab": "feats", "name": "Nightmare Uroboros Mkono", "icon": "crown", "metal": "gold", "feat": "nightmare_boss:uEm41", "text": "Beat Nightmare Uroboros Mkono."},
     {"id": "feat-nm-aheri", "tab": "feats", "name": "Nightmare Uroboros Aheri", "icon": "crown", "metal": "gold", "feat": "nightmare_boss:uEm42", "text": "Beat Nightmare Uroboros Aheri."},
     {"id": "feat-nm-jill", "tab": "feats", "name": "Nightmare Jill", "icon": "crown", "metal": "gold", "feat": "nightmare_boss:uEm84", "text": "Beat Nightmare Jill."},
+    {"id": "feat-nm-gigante", "tab": "feats", "name": "Nightmare El Gigante", "icon": "crown", "metal": "gold", "feat": "nightmare_boss:el_gigante", "text": "Beat Nightmare El Gigante."},
     {"id": "feat-nm-wesker", "tab": "feats", "name": "Nightmare Uroboros Wesker", "icon": "crown", "metal": "gold", "feat": "nightmare_boss:uEm82", "text": "Beat Nightmare Uroboros Wesker."},
-    {"id": "feat-nm-all", "tab": "feats", "name": "Sweet Dreams", "icon": "skull", "metal": "platinum", "count": "nightmare_bosses", "target": 7, "text": "Beat all seven Nightmare bosses.", "gives": [{"kind": "title", "text": "Nightmare Hunter"}]},
+    {"id": "feat-nm-all", "tab": "feats", "name": "Sweet Dreams", "icon": "skull", "metal": "platinum", "count": "nightmare_bosses", "target": 8, "text": "Beat all eight Nightmare bosses.", "gives": [{"kind": "title", "text": "Nightmare Hunter"}]},
 
     {"id": "lad-champ", "tab": "ladder", "name": "Daily Champion", "icon": "crown", "metal": "platinum", "server": "daily_top_1", "text": "End a day first on the daily board.", "repeats": true, "items": ["ach-title-champ", "ach-badge-champ", "ach-banner-champ"]},
     {"id": "lad-podium", "tab": "ladder", "name": "On the Podium", "icon": "trophy", "metal": "gold", "server": "daily_top_3", "text": "End a day in the daily's top 3.", "repeats": true, "items": ["ach-title-podium", "ach-emblem-podium"]},

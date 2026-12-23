@@ -186,7 +186,9 @@ TEST_CASE("Nightmares: the shipped numbers are the user's answers", "[nightmare]
     CHECK(jill->second_hp == Catch::Approx(0.75));
     CHECK(jill->second_damage == Catch::Approx(0.75));
     CHECK(jill->left_speed == Catch::Approx(1.35));
-    CHECK(jill->second_tint);
+    CHECK(jill->second_tint == "clone");  // the config's `true`: violet
+    CHECK(jill->second_after.empty());     // with her
+    CHECK(pop->second_tint.empty());
     // The Nightmare Jill workshop (2026-12-18): flinch "jill" (her rule for the clone too), role "gunner", every team move "do".
     CHECK(jill->SecondTuning("flinch_only_explosives", 0.0) == 1.0);
     CHECK(jill->SecondTuning("armor_every", 0.0) == 3.0);
@@ -208,6 +210,17 @@ TEST_CASE("Nightmares: the shipped numbers are the user's answers", "[nightmare]
     CHECK(wesker->tuning.at("rage_every") == std::vector<double>{30.0});
     CHECK(n.OwnOf("uEm40") == nullptr);
     CHECK(n.OwnOf("uEm41") == nullptr);
+    // El Gigante (the Nightmare El Gigante workshop, 2026-12-23): "two", "climb", "part" (60%, one mark at half, one climb),
+    // "ash".
+    const auto* giant = n.OwnOf("uEm45");
+    REQUIRE(giant != nullptr);
+    CHECK(giant->second_class == "uEm45");
+    CHECK(giant->second_hp == Catch::Approx(0.6));
+    CHECK(giant->second_tint == "ash");
+    CHECK(giant->second_after == "climb");
+    CHECK(giant->SecondTuning("shot_share", 0.0) == Catch::Approx(0.5));
+    CHECK(giant->SecondTuning("cut_share", 0.0) == Catch::Approx(0.5));
+    CHECK(giant->crew_class.empty());
     // pay "perk": epic or better, x1.5 Naira, a key, three run-only perks; stack "endless"; p-late from 24.
     CHECK(n.pay.reward_mult == Catch::Approx(1.5));
     CHECK(n.pay.floor == "epic");
@@ -813,7 +826,7 @@ TEST_CASE("Nightmares: a length's first boss beaten opens its Nightmare; the pos
     CHECK(two[1].detail.find("Nightmare boss") != std::string::npos);
 }
 
-TEST_CASE("Nightmares: an achievement for each Nightmare boss beaten, one for all seven", "[nightmare][achievements]") {
+TEST_CASE("Nightmares: an achievement for each Nightmare boss beaten, one for all eight", "[nightmare][achievements]") {
     achievements::ArenaFacts f;
     f.character = "chris";
     f.boss = true;
@@ -828,22 +841,25 @@ TEST_CASE("Nightmares: an achievement for each Nightmare boss beaten, one for al
     Profile p;
     p.stats.bosses_beaten = {"boss:uEm40", "nightmare:uEm40", "nightmare:uEm84", "short:hard"};
     CHECK(achievements::CounterValue(p, "nightmare_bosses", {}) == 2);
-    // The catalogue: seven gold feats, one per boss that can be a Nightmare, and the platinum one at 7.
+    // The catalogue: eight gold feats, one per boss that can be a Nightmare, and the platinum one at 8 (El Gigante counts: the
+    // Nightmare El Gigante workshop's p-sweet "do", 2026-12-23).
     std::string error;
     const auto loaded = achievements::LoadCatalogue(test::ReadText(test::ConfigDir() / "achievements.json"), {}, &error);
     INFO(error);
     REQUIRE(loaded);
     const achievements::Catalogue& cat = *loaded;
     int each = 0;
-    for (const char* cls : {"uEm40", "uEm43", "uEm44", "uEm41", "uEm42", "uEm84", "uEm82"}) {
+    // El Gigante's by his form: his win's key is "boss:el_gigante" (MapBoss::Key), so his feat is nightmare_boss:el_gigante.
+    for (const char* cls : {"uEm40", "uEm43", "uEm44", "uEm41", "uEm42", "uEm84", "uEm82", "el_gigante"}) {
         const auto found = std::find_if(cat.list.begin(), cat.list.end(), [&](const achievements::Def& d) {
             return d.feat == std::string("nightmare_boss:") + cls;
         });
         each += found != cat.list.end();
     }
-    CHECK(each == 7);
+    CHECK(each == 8);
     const achievements::Def* all = cat.Find("feat-nm-all");
     REQUIRE(all != nullptr);
     CHECK(all->count == "nightmare_bosses");
-    CHECK(all->target == 7);
+    CHECK(all->target == 8);
+    CHECK(all->text == "Beat all eight Nightmare bosses.");
 }

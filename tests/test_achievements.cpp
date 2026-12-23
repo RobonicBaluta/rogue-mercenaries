@@ -136,8 +136,9 @@ TEST_CASE("achievements.json loads: every tab's achievements, five mastery ones 
     // The workshop's 58: 16 CAREER, 15 FEATS (and Hourglass Hunter, 2026-12-15), 10 LADDER, 11 SECRETS (6 EVENTS missions below); CHARACTERS five each.
     CHECK(career == 16);
     // With the seven Nightmare bosses and all of them (the Boss Alternative workshop, 2026-12-17), and RANDOM's two (Roll the
-    // Dice, Wheel of Fortune: the Random Character and Skin workshop, 2026-12-22).
-    CHECK(feats == 26);
+    // Dice, Wheel of Fortune: the Random Character and Skin workshop, 2026-12-22), and Nightmare El Gigante (the Nightmare El
+    // Gigante workshop, 2026-12-23).
+    CHECK(feats == 27);
     CHECK(ladder == 10);
     CHECK(secrets == 11);
     CHECK(mastery == static_cast<int>(chars.size()) * 5);

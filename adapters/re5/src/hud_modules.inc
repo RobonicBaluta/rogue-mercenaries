@@ -1196,6 +1196,7 @@ void DrawHudModules(const PanelReading& s, double now) {
         bool second = false;
         float secondShare = 0.0f;
         std::string secondName;
+        std::array<float, 4> secondMarks{-1.0f, -1.0f, -1.0f, -1.0f};  // ... and where its bar stops (El Gigante's second)
     };
     std::optional<BossBar> bossBar;
     if (arenaMap && arenaMap->boss && g->boss.unit) {
@@ -1203,7 +1204,7 @@ void DrawHudModules(const PanelReading& s, double now) {
             const int phases = static_cast<int>(arenaMap->boss->phases.size()) + 1;
             bossBar = BossBar{static_cast<float>(std::clamp(static_cast<double>(hp->hp) / hp->max, 0.0, 1.0)),
                               std::min(phases, 1 + (g_bossDown.unit == g->boss.unit ? g_bossDown.index + (g_bossDown.down ? 0 : 1) : 0)), phases};
-            if (bingounits::IsGiant(g->boss.unit)) bossBar->marks = bingounits::GiantMarks();
+            if (bingounits::IsGiant(g->boss.unit)) bossBar->marks = bingounits::GiantMarks(g->boss.unit);
         }
     } else if (s.champion && s.champion->max > 0) {  // online the host's reading, offline a route champion's
         bossBar = BossBar{static_cast<float>(std::clamp(static_cast<double>(s.champion->hp) / s.champion->max, 0.0, 1.0)),
@@ -1234,9 +1235,11 @@ void DrawHudModules(const PanelReading& s, double now) {
                 bossBar->second = nightmare.second;
                 bossBar->secondShare = nightmare.secondShare;
                 bossBar->secondName = nightmare.secondName;
+                bossBar->secondMarks = nightmare.secondMarks;
             } else if (nightmare.second) {
                 bossBar = BossBar{nightmare.secondShare, 1, 1};
                 bossBar->title = nightmare.secondName;
+                bossBar->marks = nightmare.secondMarks;
             }
         }
     }
@@ -1251,6 +1254,7 @@ void DrawHudModules(const PanelReading& s, double now) {
             const bool second = bossBar->second;
             const float secondShare = bossBar->secondShare;
             const std::string& secondName = bossBar->secondName;
+            const std::array<float, 4>& secondMarks = bossBar->secondMarks;
             DrawHudModule(c, L.boss, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
                 const float w = L.boss.width;
                 const float pipsW = L.boss.phases && phases > 1 ? HudPen::W(p.body, 13.0f, "PHASE") + 6.0f + static_cast<float>(phases) * 15.0f : 0.0f;
@@ -1289,6 +1293,14 @@ void DrawHudModules(const PanelReading& s, double now) {
                     p.Fill(bx, y, bx + w, y + 3.0f, IM_COL32(255, 255, 255, 36), 2.0f);
                     p.Fill(bx, y, bx + w * secondShare, y + 3.0f, kHudRed, 2.0f);
                     bottom = y + 3.0f;
+                    // Its marks as the first's (El Gigante's second: one at half).
+                    for (const float mark : secondMarks) {
+                        if (mark <= 0.0f || secondShare < mark - 0.01f) continue;
+                        const float mx = bx + w * mark;
+                        p.Fill(mx - 2.0f, y, mx + 2.0f, y + 9.0f, IM_COL32(16, 21, 18, 230));
+                        p.Fill(mx - 1.0f, y, mx + 1.0f, y + 8.0f, kHudGold);
+                        bottom = y + 9.0f;
+                    }
                 }
                 return ImVec2(width, bottom);
             });

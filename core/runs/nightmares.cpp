@@ -32,7 +32,7 @@ std::vector<int> RunController::NightmarePool(const EconomyConfig::Ladder::Lengt
     const auto& giant = eco.project_bingo.giant;
     if (BingoHas(bingo::kGiant) && giant.key >= 0) {
         const bool first = !eco.ladder.lengths.empty() && eco.ladder.lengths.front().id == length.id;
-        if (giant.length == length.id || (bingo_test_ && first)) out.push_back(giant.key);
+        if (giant.length == length.id || ((bingo_test_ || nightmare_gigante_test_) && first)) out.push_back(giant.key);
     }
     return out;
 }
@@ -43,7 +43,9 @@ nightmare::Offer RunController::BossOfferAt(int arena) const {
     const bool daily = !run_.daily_date.empty();  // everyone has both, whatever they beat (p-daily)
     std::vector<int> pool, can_be_hard;
     // A length's bosses; those of one whose boss was beaten once can be the Nightmare (the answer "ladder"; a hard boss beaten
-    // before there were any counts too). El Gigante never is (the answer "wait").
+    // before there were any counts too). El Gigante only once he was beaten as he is (the Nightmare El Gigante workshop,
+    // 2026-12-23: "beaten"; on the Boss Alternative workshop he was never one, "wait").
+    const std::string giantBeaten = "boss:" + std::string(bingo::kElGigante);
     // Online, only the bosses made to work there (BossAllowed: RunControllerOptions::boss_stages); a length with none of them
     // has no boss there (an empty offer: a regular arena, its champion fight with champions).
     const auto add = [&](const EconomyConfig::Ladder::Length& length) {
@@ -51,7 +53,7 @@ nightmare::Offer RunController::BossOfferAt(int arena) const {
         for (const int key : NightmarePool(length)) {
             if (In(pool, key) || !BossAllowed(key)) continue;
             pool.push_back(key);
-            if (open && !eco.project_bingo.IsGiant(key)) can_be_hard.push_back(key);
+            if (open && (!eco.project_bingo.IsGiant(key) || Beaten(giantBeaten))) can_be_hard.push_back(key);
         }
     };
     bool simple_gone = false;
@@ -79,13 +81,19 @@ nightmare::Offer RunController::BossOfferAt(int arena) const {
         if (length == nullptr) return {};
         add(*length);
     }
-    // El Gigante's first tests (adapter.json test_project_bingo): he is the simple one wherever he can be.
+    // El Gigante's first tests (adapter.json test_project_bingo): he is the simple one wherever he can be. His Nightmare's
+    // (test_nightmare_gigante): he is the Nightmare there, the simple one another.
     const int giant = eco.project_bingo.giant.key;
-    const bool test = bingo_test_ && !every_boss && In(pool, giant);
-    if (test) std::erase(pool, giant);
+    const bool nightmareTest = nightmare_gigante_test_ && !every_boss && In(pool, giant);
+    const bool test = !nightmareTest && bingo_test_ && !every_boss && In(pool, giant);
+    if (test || nightmareTest) {
+        std::erase(pool, giant);
+        std::erase(can_be_hard, giant);
+    }
     Rng rng = Rng::Derive(run_.seed, "boss_draw_" + std::to_string(arena));
     nightmare::Offer offer = nightmare::DrawOffer(rng, std::move(pool), can_be_hard, true, simple_gone);
     if (test) offer.simple = giant;
+    if (nightmareTest) offer.hard = giant;
     return offer;
 }
 
@@ -145,6 +153,9 @@ std::vector<Director::AddSpec> RunController::BeginNightmare(MapBoss& boss, cons
         if (!v.own->second_class.empty()) {
             Director::AddSpec second;
             second.enemy = FindBossAdd(*content_, v.own->second_class).enemy;
+            // A second of the boss's own class is the boss's own enemy: a mod's form (El Gigante's) too.
+            if (v.own->second_class == boss.unit_class) second.enemy.form = boss.form;
+            second.on_call = v.own->second_after == "climb";
             second.hp = std::max(1, static_cast<int>(std::lround(boss.hp * v.own->second_hp)));
             second.banner = v.own->second_name;
             second.with_boss = true;
@@ -183,7 +194,9 @@ void RunController::DriveNightmare(double now) {
     // one that can't come. A big one waits up to a minute while the map's ground is learned (Director::PickPointFor), so the
     // wait is longer than that.
     constexpr double kSecondWait = 90.0;
-    if (director_->second_boss() == Director::SecondBoss::Coming && director_->alive() + director_->dead() > 0) {
+    // One on call (El Gigante's second, after the first climb) comes once the boss fell too, should no climb have called it.
+    if (director_->SecondOnCall() && director_->dead() > 0) (void)CallNightmareSecond(now, "the boss fell");
+    if (director_->second_boss() == Director::SecondBoss::Coming && !director_->SecondOnCall() && director_->alive() + director_->dead() > 0) {
         if (nightmare_second_since_ < 0.0) nightmare_second_since_ = now;
         if (now - nightmare_second_since_ >= kSecondWait && director_->WriteOffSecondBoss()) {
             Event e = MakeEvent(EventType::BossPhase);
@@ -220,6 +233,15 @@ void RunController::DriveNightmare(double now) {
     one.with_boss = true;
     one.crew = true;
     director_->AddWave(std::vector<Director::AddSpec>(static_cast<std::size_t>(come), one), now);
+}
+
+bool RunController::CallNightmareSecond(double now, std::string_view why) {
+    if (Nightmare() == nullptr || !director_ || !director_->CallSecondBoss()) return false;
+    nightmare_second_since_ = -1.0;  // its wait for a point begins now
+    Event e = MakeEvent(EventType::BossPhase);
+    e.Add("nightmare", nightmare_->name).Add("second_boss", "called").Add("why", std::string(why)).Add("now", now);
+    Emit(std::move(e));
+    return true;
 }
 
 int RunController::NightmareHealth(double share, double now) {

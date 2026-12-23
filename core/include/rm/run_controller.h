@@ -544,6 +544,9 @@ public:
     /// Its first tests (adapter.json "test_project_bingo"): the cult in arena 2, the Sisters in arena 3, El Gigante offered at
     /// his length's end whatever was beaten.
     void SetProjectBingoTest(bool on) { bingo_test_ = on; }
+    /// His Nightmare's test (adapter.json "test_nightmare_gigante"; the Nightmare El Gigante workshop's quick path): El Gigante
+    /// is the Nightmare of the first boss arena where he can be (the first length's end), whatever was beaten.
+    void SetNightmareGiganteTest(bool on) { nightmare_gigante_test_ = on; }
     /// What of it the arena about to begin can make (bingo::kCult, kSisters, kGiant): the adapter's, once their files are in
     /// memory. A planned part that is not ready leaves its arena an ordinary one (El Gigante's: the map's champion instead).
     void SetBingoReady(StringSet parts) { bingo_ready_ = std::move(parts); }
@@ -670,6 +673,9 @@ public:
     [[nodiscard]] Director::SecondBoss NightmareSecond() const { return director_ ? director_->second_boss() : Director::SecondBoss::None; }
     /// The Nightmare's health is down to `share` of its maximum: its escort, when it has one. Returns how many it called.
     int NightmareHealth(double share, double now);
+    /// The boss's first climb is done (the adapter: El Gigante's first Cut): its second boss on call (Own::second_after
+    /// "climb") comes now. False when none waits for it. It also comes once the boss fell (DriveNightmare).
+    bool CallNightmareSecond(double now, std::string_view why = "the first climb");
     /// The enemy classes the arena ahead needs for its Nightmare, besides the boss (nightmare::Classes): the adapter loads
     /// them with the stage.
     [[nodiscard]] std::vector<std::string> PlannedNightmareClasses() const;
@@ -1848,6 +1854,7 @@ private:
     StringSet installed_enemy_mods_;   // SetInstalledEnemyMods
     StringSet bingo_parts_;            // SetProjectBingo
     bool bingo_test_ = false;          // SetProjectBingoTest
+    bool nightmare_gigante_test_ = false;  // SetNightmareGiganteTest
     StringSet bingo_ready_;            // SetBingoReady
     /// The arena about to begin was marked for a part that is not ready: it is the ordinary one again. The part, or empty.
     std::string GiveBackUnready();
