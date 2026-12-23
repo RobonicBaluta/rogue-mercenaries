@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-23T11:13:50+01:00",
+ "updated": "2026-12-23T12:14:19+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -22321,9 +22321,9 @@
    "area": "online",
    "priority": "next",
    "rank": 108,
-   "stage": "decided",
+   "stage": "testing",
    "created": "2026-12-20T22:50:32+01:00",
-   "updated": "2026-12-20T22:50:44+01:00",
+   "updated": "2026-12-23T12:14:19+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:32+01:00",
@@ -22336,13 +22336,79 @@
      "by": "claude",
      "stage": "decided",
      "text": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)"
+    },
+    {
+     "at": "2026-12-23T10:21:24+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-23T10:21:32+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "reading the decision and the new-enemies code"
+    },
+    {
+     "at": "2026-12-23T10:27:36+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "mapping the host's online spawns and what the partner's PC must load; found RE5 sends plaga types itself"
+    },
+    {
+     "at": "2026-12-23T11:42:11+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "landing through the gate (034c1b82): variants, plaga forms, guests, mods folder enemies and big ones breaking in online, the reviewer's five findings fixed; then the install on both PCs"
+    },
+    {
+     "at": "2026-12-23T12:14:19+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Online runs now get solo's new enemies, the host's run planning them: variants (Shield, Bomber, Brute, Runner, Leech), plaga forms, enemies from other maps (the Executioner anywhere), mods-folder enemies (the Shrieker's call too) and big ones breaking in (Hunted's hunter is one of them now). Both PCs load what the next arena brings once the vote settles, each PC tells the host what it holds, and the host only makes what both hold. The partner's copies get the same size, speed, blasts, healing hits and banners. The run's first arena (and a CONTINUE's) brings none from other maps. The heartbeat ",
+     "commit": "034c1b82"
     }
    ],
-   "progress": "Decided on the Online: the same run as solo page; waits for your two-PC run past the arena 4 boss (G1 safe)",
+   "progress": "Online runs now get solo's new enemies, the host's run planning them: variants (Shield, Bomber, Brute, Runner, Leech), plaga forms, enemies from other maps (the Executioner anywhere), mods-folder enemies (the Shrieker's call too) and big ones breaking in (Hunted's hunter is one of them now). Both PCs load what the next arena brings once the vote settles, each PC tells the host what it holds, and the host only makes what both hold. The partner's copies get the same size, speed, blasts, healing hits and banners. The run's first arena (and a CONTINUE's) brings none from other maps. The heartbeat ",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
-   "waiting": ""
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Both PCs on this build. In an online run from arena 2, an arena whose ARENA INTEL names a variant shows it the same on both screens: a Brute bigger and slower, a Runner small and fast, a Leech healed by its hits, a Shield with its shield, and a Bomber that blows up as it dies and hurts whoever is near, on either PC. Host log: 'online new enemies: host: uEm10 XXXXXXXX is Brute ...'. Guest log: 'onl",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Plagas online: Majini heads burst into a plaga on both screens, the same form on each (Cephalo first; Duvalia, Kipepeo or Bui Kichwa deeper in). Host log: 'online new enemies: host: the next arena (<map>) brings uEm0d ...'. Guest log: 'online new enemies: the next arena (stage N) loads uEm0d ... on this PC'.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Big ones breaking in online: midway through an arena both PCs show 'X BREAKS IN' (an Executioner, a Giant, a Chainsaw Majini...), and it counts as one of the arena's kills. Hunted's hunter is now one of them. Host log: 'online new enemies: host: the big one uEmNN (...) breaks in'. Guest log: '... the host's enemy N is <name> here ..., breaking in'.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Enemies from other maps come online on both PCs (the Executioner outside the Spencer Mansion, for example). The host's log has no 'is not in memory on the partner's PC' line; if one shows up, send both logs.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "An enemy from the host's mods folder (the Shrieker, Nemesis...): a PC with the mod shows its look, the other PC shows the base enemy with a toast saying so, and both show MOD BY. The Shrieker's call brings two of the arena's enemies at once on both PCs; ENEMIES LEFT does not jump up.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The same map twice in a row: when the next arena brings enemies that map lacks, both PCs load it again (a short load) and the arena plays normally. Both logs: 'online new enemies: host|guest: <map> again, loaded again for the next arena's new enemies'.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "034c1b82"
+   ]
   },
   {
    "id": "online-moves-and-effects",
