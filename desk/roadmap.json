@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-23T18:16:30+01:00",
+ "updated": "2026-12-23T20:00:38+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -25720,6 +25720,40 @@
    ]
   },
   {
+   "id": "drone-camera-for-downed-players-online",
+   "title": "Drone camera for downed players online",
+   "ask": "Can we use the idea to make it for downed players inside online?",
+   "source": "You, 2026-12-23, on the Enhanced Movement workshop's drone camera row: \"Can we use the idea to make it for downed players inside online?\"",
+   "area": "online",
+   "priority": "idea",
+   "rank": 17,
+   "stage": "dropped",
+   "created": "2026-12-23T17:55:52+01:00",
+   "updated": "2026-12-23T18:26:26+01:00",
+   "history": [
+    {
+     "at": "2026-12-23T17:55:52+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-23T18:16:30+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "The same ask as drone-view: its workshop (Drone view when you're down, https://claude.ai/artifact/GyW3FZptj8p3McLpKxk5MP) answers both; this card closes into drone-view once it's answered"
+    },
+    {
+     "at": "2026-12-23T18:26:26+01:00",
+     "by": "claude",
+     "stage": "dropped",
+     "text": "Closed into drone-view (the same ask), answered on its page Drone view when you're down 2026-12-23"
+    }
+   ],
+   "progress": "Closed into drone-view (the same ask), answered on its page Drone view when you're down 2026-12-23",
+   "waiting": ""
+  },
+  {
    "id": "nightmare-version-of-el-gigante",
    "title": "Nightmare version of El Gigante",
    "ask": "Nightmare version of El Gigante",
@@ -25765,9 +25799,9 @@
    "area": "online",
    "priority": "next",
    "rank": 125,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-23T18:04:36+01:00",
-   "updated": "2026-12-23T18:16:30+01:00",
+   "updated": "2026-12-23T20:00:38+01:00",
    "history": [
     {
      "at": "2026-12-23T18:04:36+01:00",
@@ -25786,14 +25820,91 @@
      "by": "claude",
      "stage": "workshop",
      "text": "What a downed online player sees until the next arena: which camera (behind the partner, a drone, or both with Y), the camera behind the partner (a chase camera you turn, or exactly their view), how far the drone flies (the arena, 20 m of the partner, 15 m of the body), pings for the partner, and the screen while down (spectator strip, line and buttons, clean); pictures rendered from the game's files"
+    },
+    {
+     "at": "2026-12-23T18:26:26+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered 2026-12-23 (all my picks, no notes): both cameras (behind the partner first, Y to the drone), a chase camera you turn, the drone anywhere over the arena, pings, the spectator strip"
+    },
+    {
+     "at": "2026-12-23T18:26:53+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the camera, the online fall and the input code; then the two cameras, pings and the strip"
+    },
+    {
+     "at": "2026-12-23T20:00:38+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built as you picked, landed 342ceb60 and installed on this PC, desktop-rjc1qut and the Deck (test DLL 0AB6ACD20442C098). A downed online player's camera starts behind the partner; Y switches to a drone that stops at walls (the game's own collision check), 0.5 to 20 m over the arena floor; A pings for both screens; the strip at the bottom; five new KEYS rows. A new online message: both PCs need this build.",
+     "commit": "342ceb60"
     }
    ],
-   "progress": "What a downed online player sees until the next arena: which camera (behind the partner, a drone, or both with Y), the camera behind the partner (a chase camera you turn, or exactly their view), how far the drone flies (the arena, 20 m of the partner, 15 m of the body), pings for the partner, and the screen while down (spectator strip, line and buttons, clean); pictures rendered from the game's files",
+   "progress": "Built as you picked, landed 342ceb60 and installed on this PC, desktop-rjc1qut and the Deck (test DLL 0AB6ACD20442C098). A downed online player's camera starts behind the partner; Y switches to a drone that stops at walls (the game's own collision check), 0.5 to 20 m over the arena floor; A pings for both screens; the strip at the bottom; five new KEYS rows. A new online message: both PCs need this build.",
    "workshop": {
     "url": "https://claude.ai/artifact/GyW3FZptj8p3McLpKxk5MP",
     "title": "Drone view when you're down"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Camera: both - you start behind your partner, Y switches to the drone and back",
+    "Behind the partner: a chase camera about 3 m back, a little higher than the game's; the right stick (or the mouse) turns it around them, and it swings back behind them 2 s after you let go; nothing sent from their PC",
+    "Drone range: anywhere over the arena's floor, up to 20 m high",
+    "Pings: A (E or a left click) marks the enemy or spot in the middle of your screen, in both cameras; the partner sees the mark with its distance for 5 s and hears a short cue; once every 2 s at most",
+    "Screen while down: the spectator strip - YOU ARE DOWN / BACK NEXT ARENA at the top, the partner's name, health and enemies left bottom left, the buttons bottom right",
+    "The page's 'decided without asking' list stands (no note): online only; starts 2 s after the fall (crawling keeps the game's camera); ends as the next arena loads; buttons only while down with their own KEYS rows; drone at about run speed, stops at walls only if the game's camera wall check can be used; the drone does nothing in the arena; follows the human partner only; the partner's screen uncha"
+   ],
+   "checks": [
+    {
+     "text": "Both PCs on test DLL 0AB6ACD2 (on all three already). ONLINE CO-OP, one player goes down for good (YOU ARE DOWN): the camera moves behind the partner, about 3 m back and a little above them",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Behind the partner: the right stick (or the mouse) turns the camera round them; let go and 2 s later it swings back behind them; with a wall behind them the camera comes in front of the wall, not through it",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The strip: bottom left WATCHING <NAME>, the enemies left (a boss's share) and their health bar; bottom right Y DRONE, A PING, RS TURN (F, E, MOUSE once you use the keyboard or mouse); the skill rings gone while you're down",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Y (F): the drone, from where the camera was. Left stick / W A S D flies the way it looks, right stick / mouse looks, RT and LT (Space, Ctrl) up and down, LB (Shift) faster. It stops at walls and under roofs and arches, stays over the arena's floor, half a metre to 20 m up (off a roof's edge it sinks gently). Corner brackets, DRONE N M UP at the bottom, the partner marked in blue with name and dist",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A (E, a left click) with an enemy in the middle: a red PINGED mark on it on your screen; on the partner's screen a red mark on that enemy with its distance, following it, for 5 s, the last-enemy cue and <NAME> PINGED at the top. Pressing again within 2 s does nothing; no enemy in the middle marks the spot (ground or wall). Works in both cameras",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "While down, close the pause menu (or the partner's RUN card) with A or Y: no ping and no camera switch as it closes",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Through the arena's clear and the reward the camera stays; the next arena gives you your own camera and skill rings back. If the partner gets you up just as the arena clears, your own camera comes back right away",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS > KEYS: five new rows after RUN CARD: SWITCH CAMERA F, PING E, DRONE UP SPACE, DRONE DOWN CTRL, DRONE FASTER SHIFT (pad Y, A, RT, LT, LB fixed). A new key is taken without asking about RE5's keys, except one of RE5's move keys (W A S D), which asks first. RESET KEYS puts them back",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Solo and split screen: going down changes nothing (the game's own camera)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "342ceb60"
+   ]
   }
  ],
  "workshops": [
@@ -26438,7 +26549,7 @@
    "url": "https://claude.ai/artifact/GyW3FZptj8p3McLpKxk5MP",
    "title": "Drone view when you're down",
    "date": "2026-12-23",
-   "state": "open",
+   "state": "answered",
    "about": "What a downed online player sees until the next arena: which camera (behind the partner, a drone, or both with Y), the camera behind the partner (a chase camera you turn, or exactly their view), how far the drone flies (the arena, 20 m of the partner, 15 m of the body), pings for the partner, and the screen while down (spectator strip, line and buttons, clean); pictures rendered from the game's files"
   }
  ],
