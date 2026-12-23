@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-22T23:52:08+01:00",
+ "updated": "2026-12-23T01:30:25+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -22278,7 +22278,7 @@
    "area": "characters",
    "priority": "next",
    "rank": 114,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-22T22:20:07+01:00",
    "links": [
     "https://discord.com/channels/1573994989816381571/1584237510580641873"
@@ -22286,7 +22286,7 @@
    "suggestions": [
     "1584237510580641873"
    ],
-   "updated": "2026-12-22T23:11:09+01:00",
+   "updated": "2026-12-23T01:25:44+01:00",
    "history": [
     {
      "at": "2026-12-22T22:20:07+01:00",
@@ -22317,9 +22317,16 @@
      "by": "claude",
      "stage": "building",
      "text": "the draw (core), the RANDOM tile on CHARACTERS with X to leave characters out, the reveal reel at START RUN"
+    },
+    {
+     "at": "2026-12-23T01:25:44+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "RANDOM is on CHARACTERS (main 4161c9b3 + 9b82f540; test DLL E85EF099 on this PC and desktop-rjc1qut, with achievements.json, credits.json and the three pictures; the Steam Deck was off Tailscale): the RANDOM tile first with Mike's picture on gold; X on a character leaves them out of the draw (OUT, saved); START RUN, STYLE RUN and a DAILY that leaves the character to you draw as they start and show a reel of faces landing on the pick, then the outfit and build (A skips, goes on by itself); never the same character twice in a row; split screen never in the same costume slot; online the lobby dra",
+     "commit": "9b82f540"
     }
    ],
-   "progress": "the draw (core), the RANDOM tile on CHARACTERS with X to leave characters out, the reveal reel at START RUN",
+   "progress": "RANDOM is on CHARACTERS (main 4161c9b3 + 9b82f540; test DLL E85EF099 on this PC and desktop-rjc1qut, with achievements.json, credits.json and the three pictures; the Steam Deck was off Tailscale): the RANDOM tile first with Mike's picture on gold; X on a character leaves them out of the draw (OUT, saved); START RUN, STYLE RUN and a DAILY that leaves the character to you draw as they start and show a reel of faces landing on the pick, then the outfit and build (A skips, goes on by itself); never the same character twice in a row; split screen never in the same costume slot; online the lobby dra",
    "workshop": {
     "url": "https://claude.ai/artifact/1rVjFVsEedRjFaRKX3TVgv",
     "title": "Random Character and Skin"
@@ -22336,6 +22343,66 @@
     "Online: in the lobby, drawn as you pick it, both PCs see it before READY; pick again to draw again; never the partner's costume slot",
     "Extra: a RANDOM chip on the run's end and its EVERY ARENA rows, plus achievements ROLL THE DICE (win a run with a hidden random pick) and WHEEL OF FORTUNE (win as five different drawn characters)",
     "Decided without asking, no objection: only playable picks, each character equally likely then an outfit, no repeat in a row, DAILY unchanged, split screen avoids a costume clash, Men10doh_Mike credited, the draw's own dice"
+   ],
+   "checks": [
+    {
+     "text": "Main menu > CHARACTERS: the first tile is RANDOM with Mike's picture on a gold backdrop and \"N IN THE DRAW\" under it; the X prompt reads \"In or out of RANDOM\".",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "X on a character's tile (CHARACTERS): it greys with an OUT tag and \"OUT OF RANDOM\", RANDOM's count drops by one; X again puts them back. Leave everyone out but one: X on the last refuses with \"RANDOM needs someone to draw\". Quit and start the game: the OUT tags are still there.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A on RANDOM: back on the main menu, CHARACTERS reads RANDOM and the top-right picture is RANDOM's; PERKS says the drawn character wears their own three perks.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "START RUN with RANDOM picked: a RANDOM screen rolls faces that slow onto one (about 2 s), then the name, the outfit and its build (or style) land; A during the roll skips to the end, A again starts the run; left alone it starts by itself about 4 s in. The run plays that character in that outfit with the perks you set for them in PERKS.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "B on the RANDOM screen goes back; START RUN again shows the same draw (no new roll to fish for a character). Play a second run: a new draw, never the same character as the last one.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "STYLE RUN and DAILY (when the day lets you choose) show the same RANDOM screen first; a day that fixes the character plays the day's character as before.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen with two pads: both players pick RANDOM on both players' CHARACTERS; START RUN shows two lanes (PLAYER 1, PLAYER 2), never the same costume slot for both.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The run's end: a gold RANDOM PICK chip with a dice icon, \"Drawn as the run started: <name>, <outfit>.\"; Y (EVERY ARENA) has a RANDOM PICK row too. A run of a character you chose has neither.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Win a run with RANDOM: ACHIEVEMENTS shows ROLL THE DICE (title Gambler); WHEEL OF FORTUNE counts the different characters you won with as RANDOM (5 for the dice badge).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (Rogue lobby), RANDOM picked: entering the lobby draws at once (a toast \"RANDOM drew ...\"); the other PC sees your character in that outfit in the lobby before READY; RANDOM again draws again, never your partner's costume slot. Logs: \"online lobby: RANDOM drew\" / \"menu: player 1 picks RANDOM (online: drawn at once)\".",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MAIN MENU > CREDITS: Men10doh_Mike under MADE BY (ICON): RANDOM's idea and its picture.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "9b82f540"
    ]
   },
   {
@@ -22384,9 +22451,9 @@
    "area": "menus",
    "priority": "next",
    "rank": 116,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-22T23:07:14+01:00",
-   "updated": "2026-12-22T23:52:08+01:00",
+   "updated": "2026-12-23T01:30:25+01:00",
    "history": [
     {
      "at": "2026-12-22T23:07:14+01:00",
@@ -22423,10 +22490,42 @@
      "by": "claude",
      "stage": "building",
      "text": "Second read done: it caught that a player who left the shop first (partner still shopping) waited with no way back; fixed (B on the wait screen too, solo/split/online). Tests and 8 negative controls pass. Waiting for the gate (another chat's landing holds it), then the install on the three machines"
+    },
+    {
+     "at": "2026-12-23T01:30:25+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "B on the run map goes back to your shop as you left it (same offers, what you bought, prices, Naira, NEW STOCK; the same routes and curses after), until a route is chosen or your vote is in; also from split screen's and online's wait while the partner still shops; not after a \"?\" stop. Solo, split screen and online (both machines need this build).",
+     "commit": "4cfd0a6b"
     }
    ],
-   "progress": "Second read done: it caught that a player who left the shop first (partner still shopping) waited with no way back; fixed (B on the wait screen too, solo/split/online). Tests and 8 negative controls pass. Waiting for the gate (another chat's landing holds it), then the install on the three machines",
-   "waiting": ""
+   "progress": "B on the run map goes back to your shop as you left it (same offers, what you bought, prices, Naira, NEW STOCK; the same routes and curses after), until a route is chosen or your vote is in; also from split screen's and online's wait while the partner still shops; not after a \"?\" stop. Solo, split screen and online (both machines need this build).",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Solo: clear an arena, buy something, LEAVE SHOP. The run map's footer shows B Shop; B (Esc, right click) brings the shop back as you left it: what you bought still bought, the same prices and Naira. LEAVE SHOP again: the same routes, then pick one and the arena starts as before.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Solo: after a \"?\" stop's result, the run map has no B Shop (B only plays the error sound).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen: player 1 leaves the shop while player 2 still shops: WAITING FOR PLAYER 2 shows B Shop, and B takes player 1 back. On the map, a player who has not voted can go back with B; the other player's vote stays, and the route goes once both voted.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (this PC and desktop-rjc1qut, both on test DLL DFA4C77A; the Deck still needs it): before your vote, B on the map (or on the wait while your partner shops) takes you back to your own shop; your partner's map stays and their vote waits for yours. After your vote, B does nothing.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "4cfd0a6b"
+   ]
   }
  ],
  "workshops": [
