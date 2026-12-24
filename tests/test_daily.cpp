@@ -11,6 +11,7 @@
 
 #include "rm/daily.h"
 #include "rm/profile.h"
+#include "rm/receipt.h"
 #include "test_support.h"
 
 using namespace rm;
@@ -470,4 +471,31 @@ TEST_CASE("a daily run with the day's perks starts with them, whatever the menu'
     REQUIRE(b.rc.StartDailyRun(betaDay).ok());
     CHECK(b.rc.state().perks.count("beta_passive") == 1);
     for (const std::string& id : betaPlan.perks) CHECK(b.rc.state().perks.count(id) == 1);
+}
+
+TEST_CASE("an UNRANKED daily uses the day's try, keeps its score here and never goes in the outbox", "[daily][unranked]") {
+    // UNRANKED (the Unranked runs for mods workshop, 2026-12-24): RANKING's pick on DAILY RUN.
+    test::Harness h(test::Load(DailySources()));
+    h.rc.SetReceiptContext(ReceiptContext{"0.3.9q", false});
+    h.rc.SetArenaPool({0, 1, 2, 103, 200, 201}, 0);
+    const std::string day = DayWhere(h.rc, [](const DailyPlan& p) { return p.character_id == "alpha" && p.length_id == "short"; });
+    REQUIRE(h.rc.SetUnrankedPick(true).ok());
+    REQUIRE(h.rc.StartDailyRun(day).ok());
+    CHECK(h.rc.state().unranked);
+    double t = 0.0;
+    const RunSummary s = PlayDaily(h, t);
+    CHECK(s.unranked);
+    CHECK(s.receipt_refusal == "unranked");
+    CHECK(h.rc.profile().leaderboard_outbox.empty());
+    const DailyRecord* record = h.rc.profile().DailyFor(day);
+    REQUIRE(record != nullptr);
+    CHECK(record->finished);
+    CHECK(record->unranked);
+    CHECK(record->score == s.daily_score);
+    CHECK_FALSE(h.rc.DailyOpen(day));  // the day's one try
+    const auto loaded = ParseProfile(SerializeProfile(h.rc.profile()));
+    REQUIRE(loaded.ok());
+    const DailyRecord* back = loaded->profile.DailyFor(day);
+    REQUIRE(back != nullptr);
+    CHECK(back->unranked);
 }

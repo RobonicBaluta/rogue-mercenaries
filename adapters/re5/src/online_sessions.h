@@ -51,6 +51,13 @@ int HostRunArenas();
 /// its lobby; and the joined lobby's as its host published it (0: none, or a host before 0.3.7).
 void SetHostRunAscension(int level);
 int HostLobbyAscension();
+/// UNRANKED (the Unranked runs for mods workshop, 2026-12-24, "the lobby shows it before anyone joins"): whether the runs this
+/// player hosts are UNRANKED (RANKING's pick, or a saved run's own), published with its lobby; and the joined lobby's as its
+/// host published it (false: RANKED, or a lobby that says nothing). Each PC then frees its own player's mods, and neither
+/// PC's record of the run goes to the boards.
+void SetHostRunUnranked(bool unranked);
+bool HostRunUnranked();
+bool HostLobbyUnranked();
 // M11b B9: the saved run a host's lobby goes on with (its first epoch; 0 for a new run) and the arena it goes on at, published
 // with the lobby, and the ones the joined lobby's host goes on with (empty when it starts a new run or cannot be read). An
 // invite's guest reads them as captured from the invited lobby when the joined one answers nothing.

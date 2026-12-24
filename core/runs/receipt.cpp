@@ -75,6 +75,7 @@ RunReceipt MakeReceipt(const RunSummary& s, const ReceiptContext& context, int p
     r.rules_changed = s.rules_changed;
     r.marks = s.marks;
     r.enhanced_movement = s.enhanced_movement;
+    r.unranked = s.unranked;
     return r;
 }
 
@@ -113,6 +114,7 @@ std::int64_t ArenasTotal(const RunReceipt& r) {
 }
 
 std::string ReceiptRefusal(const RunReceipt& r) {
+    if (r.unranked) return "unranked";  // the player's own pick (UNRANKED, 2026-12-24): first, it is what the end screen says
     if (r.unlocked) return "unlocked";
     if (r.developer) return "developer";
     if (r.mod_version.empty()) return "version";

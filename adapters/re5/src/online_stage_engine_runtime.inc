@@ -144,6 +144,7 @@ struct OnlineProfileWrite {
     std::optional<Continuation> resume;
     bool replay = false;  // M11b B9: the arena a saved run went on at, played again (RecordOnlineEarnings' replay)
     int ascension = 0;    // the run's Ascension level (the host's), kept with the checkpoint (RecordOnlineEarnings)
+    bool unranked = false;  // UNRANKED (2026-12-24): the host's pick, kept with the checkpoint: the record never sent
     int map = -1;         // the arena's map key: this player has fought on it, and won there (RunController::NoteMapFought)
     std::string daily;    // DAILY FOR TWO: the co-op daily's day the run is kept under (RecordOnlineEarnings; "" none)
     // The run's end's banking (2026-12-21, the workshop's L): what this PC knows of it for its feats (BankOnlineEarnings), and
@@ -261,7 +262,7 @@ void ServiceOnlineProfileWrites(double now) {
             if (!write.award->stop) g->run->NoteMapFought(write.map, write.arena == 1);
             if (write.award->rating && !write.award->cut) g->run->NoteMapWon(write.map);
             status = g->run->RecordOnlineEarnings(write.firstEpoch, write.character, write.arena, *write.award, write.replay,
-                                                  write.ascension, write.daily);
+                                                  write.ascension, write.daily, write.unranked);
             // Each PC's record of the arena for the boards and the run's end's feats (L): the two PCs' lines should match but
             // for each player's own kinds.
             if (status.ok() && !write.award->stop) {
@@ -320,6 +321,7 @@ void RecordOnlineStopArena(std::uint64_t run, int arena) {
     OnlineProfileWrite write{startup.firstEpoch, startup.bridge->LocalCharacter(), arena, rm::OnlineArenaEarnings::Stop(), false};
     write.daily = startup.daily;
     write.ascension = OnlineRecordAscension(startup);
+    write.unranked = OnlineRunUnranked();
     RM_LOGI("online stop: %s: arena %d is the stop's (no fight), kept in this PC's record of the run so the next arena's earnings follow it",
             who, arena);
     g_onlineProfileWrites.push_back(std::move(write));
@@ -432,6 +434,9 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
         write.daily = startup.daily;
         // Ascension: the run's level, the host's (its session's run; the guest reads it from the host's lobby).
         write.ascension = OnlineRecordAscension(startup);
+        write.unranked = OnlineRunUnranked();
+        if (write.unranked) RM_LOGI("online unranked: arena %d recorded as an UNRANKED run's (%s): its record stays off the boards", arena,
+                                    startup.host ? "the host's pick" : "the host's lobby");
         g_onlineProfileWrites.push_back(std::move(write));
         startup.checkpointArena = arena;
         ServiceOnlineProfileWrites(Now());

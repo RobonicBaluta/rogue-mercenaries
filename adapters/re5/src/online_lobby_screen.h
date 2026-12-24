@@ -46,6 +46,7 @@ inline nativemenu::BrowseHost BrowseHostOf(const Row& r, int index, const HostLo
     }
     h.run = RunLabel(r.arenas);
     h.ascension = r.ascension;
+    h.unranked = r.unranked;
     h.savedArena = r.savedArena;
     h.ping = r.ping;
     h.blocked = FitLabel(r.fit, r.version);

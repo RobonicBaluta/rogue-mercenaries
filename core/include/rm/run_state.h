@@ -356,6 +356,7 @@ struct RunSummary {
     bool rules_changed = false;
     std::map<std::string, int> marks;
     bool enhanced_movement = false;  // played with Enhanced Movement in the game (RunState::enhanced_movement)
+    bool unranked = false;           // an UNRANKED run (RunState::unranked): its record stays off the boards
     int random_seats = 0;  // RANDOM drew these seats' characters (RunState::random_seats)
     std::int64_t unfinished_points = 0;
     int unfinished_kills = 0;
@@ -690,6 +691,10 @@ struct RunState {
     // Enhanced Movement was in the game at some point of it (the Enhanced Movement in runs workshop, 2026-12-23: limited in runs,
     // and its runs on a board of their own, WITH EM / WITHOUT EM). Its record says so (RunReceipt::enhanced_movement).
     bool enhanced_movement = false;
+    // UNRANKED (the Unranked runs for mods workshop, 2026-12-24): picked on RUN LENGTH, DAILY RUN or STYLE RUN before it
+    // began and fixed for the whole run (CONTINUE RUN keeps it). Its mods run as the player set them; its record never goes
+    // in the outbox (ReceiptRefusal "unranked"). It still pays Credits, unlocks, STATISTICS and this PC's achievements.
+    bool unranked = false;
     // RANDOM (rm/random_pick.h): the seats whose character was drawn at random, hidden until the run began (bit i: seat i;
     // 0 none). The run's end shows it; a won run counts for ROLL THE DICE and WHEEL OF FORTUNE.
     int random_seats = 0;

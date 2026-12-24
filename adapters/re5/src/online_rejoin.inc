@@ -86,6 +86,7 @@ const char* BeginOnlineRejoin(const rm::OnlineRunCheckpoint& saved, const SavedO
         // Its partner goes on from this same point, from its fight there too when this host's goes on from its own (card E).
         online_sessions::SetHostContinue(saved.first_epoch, part.Mark(), g->onlineContinue && !g->onlineContinue->fight.empty());
         online_sessions::SetHostRunAscension(saved.ascension);  // the saved run's level, not the menu's (OnlineHostedAscension)
+        online_sessions::SetHostRunUnranked(saved.unranked);    // ... and its own kind (UNRANKED stays UNRANKED)
         online_sessions::SetHostRejoin(saved.first_epoch);
         host::ArmEarlyOnlineGate(part.stage);
         autopilot::SetOnlineMercenariesRole(0);

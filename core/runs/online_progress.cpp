@@ -81,7 +81,8 @@ bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
 }
 
 Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view character, int arena,
-                                          const OnlineArenaEarnings& award, bool replay, int ascension, std::string_view daily) {
+                                          const OnlineArenaEarnings& award, bool replay, int ascension, std::string_view daily,
+                                          bool unranked) {
     if (!epoch || arena < 1 || !content_->FindCharacter(character) || !MatchesEconomy(*content_, award) ||
         award.score < 0 || award.score > 1000000000000LL || (!daily.empty() && !ValidDailyDate(daily)))
         return Status::Error(ErrorCode::InvalidArgument, "online award does not match the run economy");
@@ -120,6 +121,8 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
     }
     cp->arenas.push_back(award);
     if (enhanced_movement_) cp->enhanced_movement = true;  // the boards' WITH EM side, kept to the banking (OnlineRunCheckpoint)
+    const bool wasUnranked = cp->unranked;
+    if (unranked) cp->unranked = true;  // UNRANKED (the host's pick): once marked, the run never posts
     // The co-op daily's first arena is over, cleared or wiped: its try is used (CountCoopDaily).
     DailyRecord* opened = nullptr;
     for (DailyRecord& r : profile_.coop_daily) {
@@ -129,6 +132,7 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
     const Status saved = store_ ? store_->Save(profile_) : Status::Success();
     if (!saved.ok()) {
         if (opened != nullptr) opened->open = true;
+        cp->unranked = wasUnranked;
         cp->arenas.pop_back();
         cp->arenas.insert(cp->arenas.end(), dropped.begin(), dropped.end());
         if (cp->arenas.empty()) cp.reset();
@@ -341,6 +345,7 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
         eco.death_rate == 1.0 ? s.credits_pending : static_cast<std::int64_t>(partial);
     // Ascension: the run's level pays more Credits (its arenas' awards were the plain economy's).
     s.ascension = cp->ascension;
+    s.unranked = cp->unranked;  // the host picked UNRANKED: QueueOnlineReceipt keeps it out of the outbox
     s.enhanced_movement = cp->enhanced_movement;  // Enhanced Movement in one of its arenas' games (QueueOnlineReceipt adds this one's)
     if (s.ascension > 0) {
         const double paid = std::round(static_cast<double>(s.credits_banked) * AscensionCreditsMult(s.ascension));

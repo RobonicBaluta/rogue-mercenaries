@@ -314,6 +314,9 @@ std::atomic<int> g_hostRunArenas{4};
 // the shop's heal by it and banks the run at it.
 constexpr char kLobbyAscensionKey[] = "RogueMercenariesAscension";
 std::atomic<int> g_hostAscension{0};
+// UNRANKED (2026-12-24): "1" when the host's runs are unranked, "0" when ranked; Browse Hosts and the lobby show it.
+constexpr char kLobbyUnrankedKey[] = "RogueMercenariesUnranked";
+std::atomic<bool> g_hostUnranked{false};
 // The saved run this host goes on with (M11b B9, CONTINUE ONLINE RUN; 0: a new run): its partner's lobby checks it.
 constexpr char kLobbyContinueKey[] = "RogueMercenariesContinue";
 std::atomic<std::uint64_t> g_hostContinue{0};
@@ -635,6 +638,13 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
     if (!set(matchmaking, lobby, kLobbyArenasKey, arenas.c_str())) RM_LOGW("online lobby: the run length could not be published (%s)", arenas.c_str());
     const std::string ascension = std::to_string(g_hostAscension.load());
     if (!set(matchmaking, lobby, kLobbyAscensionKey, ascension.c_str())) RM_LOGW("online lobby: the Ascension level could not be published (%s)", ascension.c_str());
+    {
+        const bool unranked = g_hostUnranked.load();
+        if (!set(matchmaking, lobby, kLobbyUnrankedKey, unranked ? "1" : "0"))
+            RM_LOGW("online unranked: the lobby's RANKING could not be published (%s)", unranked ? "UNRANKED" : "RANKED");
+        else if (unranked)
+            RM_LOGI("online unranked: the lobby says UNRANKED for the guest (each PC's mods free, neither record sent to the boards)");
+    }
     if (const int probe = g_hostBossProbe.load(); probe >= 0) {
         const std::string stage = std::to_string(probe);
         if (set(matchmaking, lobby, kLobbyBossProbeKey, stage.c_str())) RM_LOGI("online lobby: the boss probe %s published for the guest", stage.c_str());
@@ -692,7 +702,8 @@ std::string ReadLobbyDigits(std::uint64_t lobby, const char* key) {
 }
 
 constexpr const char* kInviteValueKeys[] = {kLobbyMapKey, kLobbyArenasKey, kLobbyContinueKey, kLobbyContinueArenaKey, kLobbyContinueFightKey, kLobbyBossProbeKey,
-                                            kLobbyAscensionKey, kLobbyTestBuildKey, kLobbyStartAtKey, kLobbyStartAtNightmareKey, kLobbyDailyKey};
+                                            kLobbyAscensionKey, kLobbyTestBuildKey, kLobbyStartAtKey, kLobbyStartAtNightmareKey, kLobbyDailyKey,
+                                            kLobbyUnrankedKey};
 
 std::string ReadLobbyTag(std::uint64_t lobby) {
     const auto matchmaking = Matchmaking();
@@ -1284,6 +1295,14 @@ int HostLobbyAscension() {
     return level ? static_cast<int>(*level) : 0;
 }
 
+void SetHostRunUnranked(bool unranked) { g_hostUnranked = unranked; }
+bool HostRunUnranked() { return g_hostUnranked.load(); }
+
+bool HostLobbyUnranked() {
+    const auto unranked = Digits(HostLobbyValue(kLobbyUnrankedKey), 1);  // a host before UNRANKED publishes none: ranked
+    return unranked && *unranked == 1;
+}
+
 void SetHostContinue(std::uint64_t run, int arena, bool fight) {
     g_hostContinue = run;
     g_hostContinueArena = run ? std::clamp(arena, 0, 999) : 0;
@@ -1536,6 +1555,7 @@ std::vector<online_lobby::Listing> ListedHosts() {
         if (listing.fit != online_lobby::Fit::Joinable) listing.files = online_lobby::TagFiles(build);
         if (const auto arenas = Digits(ReadLobbyDigits(lobby, kLobbyArenasKey), 2)) listing.arenas = static_cast<int>(*arenas);
         if (const auto level = Digits(ReadLobbyDigits(lobby, kLobbyAscensionKey), 2)) listing.ascension = static_cast<int>(*level);
+        if (const auto unranked = Digits(ReadLobbyDigits(lobby, kLobbyUnrankedKey), 1)) listing.unranked = *unranked == 1;
         if (const auto run = Digits(ReadLobbyDigits(lobby, kLobbyContinueKey), 20); run && *run) {
             const auto arena = Digits(ReadLobbyDigits(lobby, kLobbyContinueArenaKey), 3);
             listing.savedArena = arena && *arena ? std::max(1, savemark::Arena(static_cast<int>(*arena))) : 1;

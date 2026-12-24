@@ -1401,6 +1401,12 @@ Status RunController::SetAscensionPick(int level) {
     return SaveProfile(op);
 }
 
+Status RunController::SetUnrankedPick(bool unranked) {
+    if (profile_.unranked_pick == unranked) return Status::Success();
+    profile_.unranked_pick = unranked;
+    return SaveProfile("set_unranked");
+}
+
 const EconomyConfig::Ascension::Debuff* RunController::AscensionDebuff(int level) const {
     const EconomyConfig::Ascension& asc = content_->economy().ascension;
     if (level < 1 || level > AscensionLevels()) return nullptr;
@@ -2058,6 +2064,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     fresh.route_chosen = true;  // the first arena uses the starting route
     fresh.rules_changed = !rules_changed_.empty();  // the Cheaters workshop: changed rule files keep it off the boards
     fresh.enhanced_movement = enhanced_movement_;   // Enhanced Movement in the game: the boards' WITH EM side
+    fresh.unranked = profile_.unranked_pick;        // RANKING's pick (UNRANKED: mods free, never on the boards), fixed now
     // RANDOM (rm/random_pick.h): the seats it drew for this start, and the next draw's "not this one again".
     fresh.random_seats = std::exchange(next_random_seats_, 0);
     if (fresh.random_seats != 0 && !next_random_drawn_.empty()) profile_.random_last = next_random_drawn_;
@@ -8117,6 +8124,7 @@ void RunController::RecordDaily(RunSummary& s) {
         record->arenas_cleared = s.arenas_cleared;
         record->arena_count = run_.arena_count;
         record->completed = s.completed;
+        record->unranked = run_.unranked;  // the kept run's kind (UNRANKED: never on today's board)
     }
     record->finished = true;
     if (!profile_.daily_best || score > profile_.daily_best->score) profile_.daily_best = *record;
@@ -8230,6 +8238,7 @@ Result<RunSummary> RunController::EndRun() {
     s.rules_changed = run_.rules_changed || !rules_changed_.empty();
     s.marks = run_.marks;
     s.enhanced_movement = run_.enhanced_movement || enhanced_movement_;
+    s.unranked = run_.unranked;
     s.random_seats = run_.random_seats;
     RecordDaily(s);
     RecordStyle(s);

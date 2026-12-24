@@ -830,9 +830,11 @@ public:
     /// `ascension`: the run's level (the host's), kept with the checkpoint as it is made (BankOnlineEarnings pays it).
     /// `daily`: DAILY FOR TWO's day when the run is that day's co-op daily (kept with the checkpoint as it is made; a run
     /// whose checkpoint names another day, or none, is another run).
+    /// `unranked`: the host picked UNRANKED (its lobby's): the checkpoint is marked, and once marked stays so: the run's record
+    /// is never sent (BankOnlineEarnings, QueueOnlineReceipt).
     Status RecordOnlineEarnings(std::uint64_t first_epoch, std::string_view character, int arena,
                                 const OnlineArenaEarnings& earnings, bool replay = false, int ascension = 0,
-                                std::string_view daily = {});
+                                std::string_view daily = {}, bool unranked = false);
     /// Bank this owner's durable online checkpoint once. Only a verified final uses the completion rate. `facts`: the run's
     /// end as this PC saw it (its length; at a win the host's run end's shopping, curses and purse), for the run's end's
     /// achievements (none: a run left before its end, none counted). The summary has the run's arenas as the record has them
@@ -1026,6 +1028,13 @@ public:
     [[nodiscard]] int AscensionPick() const;
     /// Picks the level the next runs play at (0 .. AscensionOpen); saved to the profile.
     Status SetAscensionPick(int level);
+
+    // --- UNRANKED (the Unranked runs for mods workshop, 2026-12-24) ------------------------------------------------------
+    /// RANKING on RUN LENGTH, DAILY RUN and STYLE RUN: the next run starts UNRANKED (its mods free, its record never sent;
+    /// RunState::unranked). The profile keeps the last pick.
+    [[nodiscard]] bool UnrankedPick() const { return profile_.unranked_pick; }
+    /// Saves RANKING's pick to the profile.
+    Status SetUnrankedPick(bool unranked);
     /// A level's debuff (1-based; nullptr outside the ladder's levels).
     [[nodiscard]] const EconomyConfig::Ascension::Debuff* AscensionDebuff(int level) const;
     /// The highest level a character has won a climbing run at (0: none).

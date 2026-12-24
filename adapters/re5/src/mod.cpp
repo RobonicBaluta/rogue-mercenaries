@@ -2713,9 +2713,9 @@ void DriveEnhancedMovementLimits(bool inRun) {
     if (!st.notFound.empty()) {  // what could not be found first, for any version (MOD SETTINGS says NOT ALL LIMITED / NEW VERSION)
         line = std::string(st.known ? "Enhanced Movement" : "A new Enhanced Movement version") + ": in Rogue runs " + st.notFound + " could not be turned off.";
     } else if (st.known) {
-        line = "Enhanced Movement in Rogue runs: " + what + ". Moving while shooting stays.";
+        line = "Enhanced Movement in ranked runs: " + what + ". Moving while shooting stays. UNRANKED on RUN LENGTH keeps it all.";
     } else {
-        line = "A new Enhanced Movement version: in Rogue runs " + what + " as before.";
+        line = "A new Enhanced Movement version: in ranked runs " + what + " as before. UNRANKED on RUN LENGTH keeps it all.";
     }
     g->toasts.Push(line, 9.0);
     g->settings.emLimitsTold = st.version;
@@ -5805,6 +5805,10 @@ void SayCleared(bool runWon, bool rankedS, bool plus) {
 // music of its own) ends the stretch: the game's music as it is.
 
 bool OnlineMapTravelOn();  // online_stage_engine_runtime.inc: an online run's next arena armed, its match not begun yet
+// UNRANKED (the Unranked runs for mods workshop, 2026-12-24): the run played now is unranked (this PC's run, the one whose end
+// waits, or the online run: the host's pick), and the online run's alone (after online_stage_engine_runtime.inc).
+bool UnrankedRunNow();
+bool OnlineRunUnranked();
 
 struct MenuSongs {
     rm::music::ShopSongMemory memory;  // the song, where it was left, and the stretch it was heard in ("menus:<n>")
@@ -7526,6 +7530,13 @@ int OnlineHostedAscension(const rm::RunController& run) {
     return run.AscensionPick();
 }
 
+// UNRANKED (2026-12-24): the runs this player hosts: a saved run going on keeps its own kind (CONTINUE keeps it), else RANKING's.
+bool OnlineHostedUnranked(const rm::RunController& run) {
+    if (const auto& cp = run.profile().online_run; g->onlineContinue && g->onlineContinue->host && cp && cp->first_epoch == g->onlineContinue->id)
+        return cp->unranked;
+    return run.UnrankedPick();
+}
+
 // Online play without the saved run (another ONLINE CO-OP row, a lobby left): nothing goes on, and a host's next lobby
 // names no saved run.
 void DropOnlineContinue() {
@@ -7775,6 +7786,62 @@ nativemenu::Decision StepAscension(rm::RunController& run, int step, bool wrap) 
     return d;
 }
 
+// RANKING (the Unranked runs for mods workshop, answered 2026-12-24, https://claude.ai/artifact/48dn1U4LxdUsZrQZyiPFFz: "a row on
+// RUN LENGTH" under ASCENSION, left and right RANKED / UNRANKED, the last pick kept). An UNRANKED run frees Enhanced Movement and
+// the other mods as the player set them, and its record never goes to the boards (no BOUNTY, no server achievements or events);
+// Credits, unlocks, STATISTICS and this PC's achievements as any run. DAILY RUN and STYLE RUN show the same row (one pick for
+// all); online the host's is the run's (its lobby says so). `where`: "online", "daily" or "" (START RUN, STYLE RUN).
+nativemenu::Item RankingRow(const rm::RunController& run, std::string_view where) {
+    const bool unranked = run.UnrankedPick();
+    nativemenu::Item item;
+    item.label = "RANKING";
+    item.icon = "crown";
+    item.key = "ranking";
+    item.stepper = true;
+    item.value = unranked ? "UNRANKED" : "RANKED";
+    item.valueAtStart = !unranked;
+    item.valueAtEnd = unranked;
+    if (unranked) {
+        item.help = "Off the boards. Mods work as you set them.\nCredits, unlocks and stats as any run.";
+        item.sections.push_back({"UNRANKED", {},
+                                 "Never sent to the leaderboards: no BOUNTY, no server achievements or events. Enhanced "
+                                 "Movement and your other mods work as you set them."});
+        item.sections.push_back({"STILL YOURS", {}, "Credits, unlocks, STATISTICS and the achievements this PC counts."});
+    } else {
+        item.help = "On the boards. Enhanced Movement is limited.\nLeft and right change it.";
+        item.sections.push_back({"RANKED", {},
+                                 "Sent to the leaderboards. In the run Enhanced Movement's dodge, gun and speed changes are off."});
+        item.sections.push_back({"UNRANKED", {}, "Your mods as you set them, never on the boards."});
+    }
+    if (where == "online")
+        item.sections.push_back({"ONLINE", {}, "Your lobby says it before anyone joins. Each player's own mods follow it."});
+    else if (where == "daily" && unranked)
+        item.sections.push_back({"DAILY RUN", {}, "An UNRANKED daily uses today's one try."});
+    item.sections.push_back({std::string(), {}, "Left and right change it. Kept for your next runs."});
+    return item;
+}
+
+// Left or right on the RANKING row, or A on it (it turns over): the next runs' ranking, saved with the profile.
+nativemenu::Decision StepRanking(rm::RunController& run, int step, bool wrap) {
+    nativemenu::Decision d;
+    const bool now = run.UnrankedPick();
+    const bool next = wrap ? !now : step > 0;
+    if (next == now) {
+        d.outcome = nativemenu::Outcome::Denied;
+        return d;
+    }
+    if (const rm::Status s = run.SetUnrankedPick(next); !s.ok()) {
+        RM_LOGW("unranked: RANKING refused: %s", s.message.c_str());
+        d.outcome = nativemenu::Outcome::Denied;
+        return d;
+    }
+    RM_LOGI("unranked: RANKING is %s for the next runs", next ? "UNRANKED (mods free, never on the boards)" : "RANKED");
+    online_sessions::SetHostRunUnranked(next);  // the runs this player hosts online too
+    d.outcome = nativemenu::Outcome::Refresh;
+    d.focus = "ranking";
+    return d;
+}
+
 // The online RUN LENGTH: the ladder's lengths as START RUN lists them (a locked one says what opens it); online arenas have
 // no boss yet (M11b B8), so a length is that many regular arenas, and endless goes on until both players fall.
 nativemenu::Screen OnlineRunLengthScreen(const rm::RunController& run) {
@@ -7783,6 +7850,7 @@ nativemenu::Screen OnlineRunLengthScreen(const rm::RunController& run) {
     screen.owner = "ONLINE CO-OP";
     // Ascension: the runs this player hosts play at their level (the user's pick for co-op: "The host's").
     if (AscensionRowShown(run)) screen.items.push_back(AscensionRow(run));
+    screen.items.push_back(RankingRow(run, "online"));  // UNRANKED: the host's pick is the run's
     const std::string chosen = OnlineRunLengthId(run);
     const auto lengths = run.LadderLengths();
     for (std::size_t i = 0; i < lengths.size(); ++i) {
@@ -7798,7 +7866,10 @@ nativemenu::Screen OnlineRunLengthScreen(const rm::RunController& run) {
         } else {
             item.help = v.endless ? std::string("No last arena: the run goes on until\nboth of you fall. No boss online yet.")
                                   : std::to_string(v.arenas) + " regular arenas: online arenas\nhave no boss yet.";
-            if (v.id == chosen || (chosen.empty() && i == 0)) item.detail = "SELECTED";
+            if (v.id == chosen || (chosen.empty() && i == 0)) {
+                item.detail = "SELECTED";
+                if (screen.focus.empty()) screen.focus = item.key;  // the cursor starts here, under ASCENSION and RANKING
+            }
         }
         screen.items.push_back(std::move(item));
     }
@@ -7815,6 +7886,8 @@ nativemenu::Screen RunLengthScreen(rm::RunController& run) {
         screen.items.push_back(AscensionRow(run));
         if (run.AscensionPick() > 0) screen.owner = "ASCENSION " + std::to_string(run.AscensionPick());
     }
+    screen.items.push_back(RankingRow(run, ""));  // UNRANKED (2026-12-24): under ASCENSION
+    if (run.UnrankedPick()) screen.owner += (screen.owner.empty() ? "" : "   ") + std::string("UNRANKED");
     for (const auto& v : run.LadderLengths()) {
         const auto* def = ladder.Find(v.id);
         nativemenu::Item item;
@@ -8069,7 +8142,7 @@ nativemenu::Screen DailyScreen(rm::RunController& run) {
     in.left = dailyclock::Text(dailyclock::SecondsLeft(now));
     if (played != nullptr && played->finished) {
         in.played = DailyDay(*played, today);
-        in.place = DailyPlaceLine();
+        in.place = played->unranked ? std::string("UNRANKED, NOT SENT") : DailyPlaceLine();
     }
     in.newBest = played != nullptr && played->finished && profile.daily_best && profile.daily_best->date == today;
     // A peek at tomorrow's once today's is played (the QoL Ideas workshop's quick pick): every day's draw is known ahead, the
@@ -8114,7 +8187,12 @@ nativemenu::Screen DailyScreen(rm::RunController& run) {
     }
     if (profile.daily_best) in.best = DailyDay(*profile.daily_best, today);
     in.boards = g_boards.loaded && DailyBoardTab() >= 0;  // Y: today's board
-    return dailymenu::Build(in);
+    nativemenu::Screen screen = dailymenu::Build(in);
+    // RANKING under the first row (UNRANKED, 2026-12-24): the same pick as RUN LENGTH's.
+    nativemenu::Item ranking = RankingRow(run, "daily");
+    ranking.portrait = screen.portrait;
+    screen.items.insert(screen.items.begin() + 1, std::move(ranking));
+    return screen;
 }
 
 // PLAY TODAY'S RUN: the day's first map (drawn by the day's seed from the maps START RUN draws from) armed in the day's
@@ -8204,6 +8282,12 @@ nativemenu::Screen StyleScreen(rm::RunController& run) {
     go.help = "Your pick in CHARACTERS, alone. No time added, no bosses.\n" +
               (run.CanResumeRun() ? std::string("Banks the run you can continue.") : std::string("No Credits: you play for the rank."));
     screen.items.push_back(std::move(go));
+    {
+        // RANKING under PLAY (UNRANKED, 2026-12-24): the same pick as RUN LENGTH's.
+        nativemenu::Item ranking = RankingRow(run, "");
+        ranking.portrait = screen.portrait;
+        screen.items.push_back(std::move(ranking));
+    }
     const auto row = [&](std::string label, std::string detail, std::string help, const char* icon) {
         nativemenu::Item item;
         item.label = std::move(label);
@@ -8465,6 +8549,13 @@ nativemenu::RunEnd::Chip BoardsChip(const rm::RunSummary& s) {
     nativemenu::RunEnd::Chip chip;
     chip.icon = "crown";
     chip.title = "LEADERBOARD";
+    // UNRANKED (2026-12-24): the player's own pick, said as such (before the unlocked package's line: the row is there too).
+    if (s.unranked || s.receipt_refusal == "unranked") {
+        chip.title = "UNRANKED";
+        chip.sub = "Not sent to the leaderboards. Your mods worked as you set them.";
+        chip.argb = 0xFFE9C170u;  // the HUD tag's dust
+        return chip;
+    }
     if (g_boards.unlocked) {
         chip.sub = "The unlocked package never posts runs.";
         return chip;
@@ -9561,12 +9652,19 @@ private:
             }
             case ScreenId::RunLength:
             case ScreenId::OnlineRunLength: {
-                // Left and right on the ASCENSION row (its first).
+                // Left and right on the ASCENSION row (its first), and on RANKING under it.
                 if ((button == "LEFT" || button == "RIGHT") && index == 0 && AscensionRowShown(run)) {
                     d = StepAscension(run, button == "LEFT" ? -1 : 1, false);
+                } else if ((button == "LEFT" || button == "RIGHT") && index == (AscensionRowShown(run) ? 1 : 0)) {
+                    d = StepRanking(run, button == "LEFT" ? -1 : 1, false);
                 }
                 break;
             }
+            case ScreenId::Daily:
+            case ScreenId::Style:
+                // Left and right on RANKING (the second row, under PLAY).
+                if ((button == "LEFT" || button == "RIGHT") && index == 1) d = StepRanking(run, button == "LEFT" ? -1 : 1, false);
+                break;
             case ScreenId::ModSettings:
                 // A KEYS row waiting for its key (native_menu's Screen::keyCapture): each frame, and B (sound_keys.inc).
                 if (button == "CAPTURE" || button == "CANCEL-CAPTURE") {
@@ -10440,12 +10538,14 @@ private:
                 // M11b B1 (2026-11-29): the length of the runs this player hosts, as START RUN's RUN LENGTH; its lobby publishes it.
                 online_sessions::SetHostRunArenas(OnlineRunArenas(run));
                 online_sessions::SetHostRunAscension(OnlineHostedAscension(run));  // Ascension: the host's level, for the guest
+                online_sessions::SetHostRunUnranked(OnlineHostedUnranked(run));    // UNRANKED: the host's pick, for the guest
                 online_sessions::SetHostBossProbe(g->settings.onlineBossProbe);  // M11b B8's probe, for the guest's loads
                 KeepOnlineDaily(run);  // the day's length and no Ascension over those two
                 screen.items.push_back(Item{"RUN LENGTH   " + (dailyTwo.valid() ? OnlineDailyLengthLabel(dailyTwo) : OnlineRunLengthLabel(run)),
                                             dailyTwo.valid() ? "Today's co-op daily is this long." :
                                                                "Choose how many arenas your hosted runs have.\nOnline arenas have no boss yet.",
                                             !available || dailyTwo.valid(), 0, "badge"});
+                if (online_sessions::HostRunUnranked()) screen.items.back().detail = "UNRANKED";  // RANKING is on its screen
                 {
                     // The Online: Next Moves workshop's D1 "pair": the runs this player hosts are today's co-op daily.
                     const std::string today = DailyToday();
@@ -10547,6 +10647,9 @@ private:
                 // Ascension: the host's level (the user's pick for co-op: "The host's").
                 if (const int level = dailyTwo ? 0 : host ? run.AscensionPick() : online_sessions::HostLobbyAscension(); level > 0)
                     lobby.chips.push_back("ASCENSION   " + std::to_string(level));
+                // UNRANKED (2026-12-24): the host's pick, before anyone joins and for the guest from the lobby.
+                if (host ? online_sessions::HostRunUnranked() : online_sessions::HostLobbyUnranked())
+                    lobby.chips.push_back("UNRANKED   OFF THE BOARDS, MODS FREE");
                 {
                     nativemenu::LobbyCard you;
                     you.who = host ? "YOU   HOST" : "YOU";
@@ -10822,7 +10925,8 @@ private:
             case ScreenId::Daily:
                 OwnFrame([&] {
                     // Today's place on today's board for its card, once today's run is over (the Daily Run Menu workshop).
-                    if (const rm::DailyRecord* r = run.profile().DailyFor(DailyToday()); r != nullptr && r->finished) AskDailyPlace(Now());
+                    if (const rm::DailyRecord* r = run.profile().DailyFor(DailyToday()); r != nullptr && r->finished && !r->unranked)
+                        AskDailyPlace(Now());
                     screen = DailyScreen(run);
                 });
                 break;
@@ -11986,10 +12090,9 @@ private:
                 }
                 if (row == MainRow::Start) {
                     CaptureStartRunInput();
-                    // The ladder: with more than one length open, RUN LENGTH picks it.
-                    const auto lengths = run.LadderLengths();
-                    const auto open = std::count_if(lengths.begin(), lengths.end(), [](const auto& l) { return l.open; });
-                    if (open > 1) {
+                    // The ladder: RUN LENGTH picks it; with one length open it still opens, for its RANKING row (UNRANKED,
+                    // 2026-12-24: a fresh profile's START RUN went straight to the run, the row out of reach).
+                    if (!run.LadderLengths().empty()) {
                         d.outcome = Outcome::Push;
                         d.next = ScreenId::RunLength;
                         break;
@@ -12019,7 +12122,7 @@ private:
                 break;
             }
             case ScreenId::OnlineRunLength: {
-                // Ascension's row on top (the level of the runs this player hosts).
+                // Ascension's row on top (the level of the runs this player hosts), RANKING under it.
                 if (AscensionRowShown(run)) {
                     if (index == 0) {
                         d = StepAscension(run, 1, true);
@@ -12027,6 +12130,11 @@ private:
                     }
                     --index;
                 }
+                if (index == 0) {
+                    d = StepRanking(run, 1, true);
+                    break;
+                }
+                --index;
                 const auto lengths = run.LadderLengths();
                 if (index >= 0 && index < static_cast<int>(lengths.size())) {
                     if (!lengths[static_cast<std::size_t>(index)].open) {
@@ -12322,6 +12430,8 @@ private:
                 if (index == 0) {
                     // Over a saved run: the confirm card asks first (U5).
                     d = run.CanResumeRun() ? AskFirst(ConfirmKind::Style) : StartStyleNow(run);
+                } else if (index == 1) {
+                    d = StepRanking(run, 1, true);  // RANKING
                 } else if (index == count - 1) {
                     d.outcome = Outcome::Back;
                 }
@@ -12338,13 +12448,15 @@ private:
                         break;
                     }
                     d = AskFirst(ConfirmKind::Daily);
+                } else if (index == 1) {
+                    d = StepRanking(run, 1, true);  // RANKING
                 } else if (index == count - 1) {
                     d.outcome = Outcome::Back;
                 }
                 break;
             }
             case ScreenId::RunLength: {
-                // Ascension's row on top: A takes it one level up (round to OFF); the lengths follow it.
+                // Ascension's row on top: A takes it one level up (round to OFF); RANKING under it turns over; the lengths follow.
                 if (AscensionRowShown(run)) {
                     if (index == 0) {
                         d = StepAscension(run, 1, true);
@@ -12352,6 +12464,11 @@ private:
                     }
                     --index;
                 }
+                if (index == 0) {
+                    d = StepRanking(run, 1, true);
+                    break;
+                }
+                --index;
                 const auto lengths = run.LadderLengths();
                 if (index < 0 || index >= static_cast<int>(lengths.size())) break;
                 if (!lengths[static_cast<std::size_t>(index)].open) {
@@ -13666,6 +13783,8 @@ void HandleNativeMenu(double now) {
         return;
     }
     if (g->coopPlayers == 2 && engine::Caps().splitScreen) JoinPlayerTwo(run);
+    if (run.state().unranked)
+        RM_LOGI("unranked: the run %s is UNRANKED: its mods free, its record never sent to the boards", run.state().run_id.c_str());
     SaveRunStartResume(run);  // S3: a quit or a crash in arena 1 goes on from arena 1 (player 2's seat in it)
     if (g->content->economy().ladder.enabled) {
         std::string beaten;
@@ -19916,6 +20035,43 @@ bool OnlineSupplyGiving();
 void OnlineGuestOwes(double share);  // what the guest's guns cost it (Frailty), to its PC with the supply message
 void OnlineCrateTollTaken(int points);  // Frailty took health while this PC's player takes a crate: no hit on them
 #include "online_stage_engine_runtime.inc"
+
+// The online run's kind (UNRANKED, 2026-12-24): the host's own pick on the host; on the guest the host's lobby's, read once a
+// second and kept for the run once seen (a lobby gone at the run's end leaves the run as it was).
+bool OnlineRunUnranked() {
+    // Before Begin binds the run (no first epoch yet) the startup's role is not set: the entry's is.
+    const bool bound = g_onlineStageStartup && g_onlineStageStartup->firstEpoch != 0;
+    const bool host = bound ? g_onlineStageStartup->host : autopilot::OnlineEntryIsHost();
+    if (host) return online_sessions::HostRunUnranked();
+    static double readAt = -10.0;
+    static bool unranked = false;
+    static std::uint64_t run = 0;
+    const double now = Now();
+    if (now - readAt >= 1.0) {
+        readAt = now;
+        const std::uint64_t key = bound ? g_onlineStageStartup->firstEpoch : 0;
+        const bool lobby = online_sessions::HostLobbyUnranked();
+        const bool was = unranked;
+        // Kept once seen only within a run under way (its first epoch known); before one, the lobby's word as it is now (a
+        // ranked host joined after an UNRANKED lobby is ranked from the start).
+        unranked = key != 0 && key == run ? unranked || lobby : lobby;
+        run = key;
+        if (unranked && !was)
+            RM_LOGI("online unranked: received the host's UNRANKED from its lobby: this PC's mods run as set, its record stays off the boards");
+    }
+    return unranked;
+}
+
+bool UnrankedRunNow() {
+    if (g->run->HasActiveRun()) return g->run->state().unranked;
+    if (RunEndWaits()) {
+        const auto& last = g->run->last_summary();
+        return last && last->unranked;
+    }
+    if (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) return OnlineRunUnranked();
+    return false;
+}
+
 #include "send_logs_drive.inc"
 #include "update_notice.inc"
 #include "online_run_card.inc"
@@ -42826,7 +42982,13 @@ private:
         {
             ProfileScope p("tick:DriveEnhancedMovementLimits");
             const bool onlineRunMatch = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6 && (g->match.inMatch || OnlineMapTravelOn());
-            DriveEnhancedMovementLimits(g->run->HasActiveRun() || RunEndWaits() || OnlineArenaOwnsMatch() || onlineCampaign || onlineRunMatch);
+            const bool inRun = g->run->HasActiveRun() || RunEndWaits() || OnlineArenaOwnsMatch() || onlineCampaign || onlineRunMatch;
+            // UNRANKED (2026-12-24): its mods as the player set them, nothing held off (each PC its own player's, online too).
+            const bool unranked = inRun && UnrankedRunNow();
+            static bool toldUnranked = false;
+            if (unranked && !toldUnranked) RM_LOGI("unranked: in an UNRANKED run: Enhanced Movement is not limited");
+            toldUnranked = unranked;
+            DriveEnhancedMovementLimits(inRun && !unranked);
         }
         // The run's boss takes gunfire where its own check would refuse it (Uroboros Wesker); online (2026-12-20) the host's
         // boss and the guest's copy of it (OnlineGunfireBoss).

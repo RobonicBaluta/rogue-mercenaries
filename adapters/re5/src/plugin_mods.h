@@ -202,10 +202,11 @@ inline Status Judge(const Facts& f) {
                                   46);
             } else if (f.limitsRead && f.newVersion) {
                 s.value = "NEW VERSION";
-                s.help = WrapHelp("A version Rogue was not checked with. In runs " + what + " as before.", 46);
+                s.help = WrapHelp("A version Rogue was not checked with. In ranked runs " + what + " as before.", 46);
             } else if (f.limitsRead) {
+                // UNRANKED (the Unranked runs for mods workshop, 2026-12-24): limited in ranked runs only.
                 s.value = "LIMITED IN RUNS";
-                s.help = WrapHelp("It runs. In a Rogue run " + what + ". Its own page is in the game's OPTIONS menu.", 46);
+                s.help = WrapHelp("It runs. In ranked runs " + what + ". UNRANKED runs (RUN LENGTH) keep all of it.", 46);
             }
         } else {
             s.value = "MOVES MISSING";

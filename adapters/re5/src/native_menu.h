@@ -515,6 +515,7 @@ struct BrowseHost {
     std::string arena;            // the arena's name
     std::string run;              // "SHORT   4 ARENAS", "ENDLESS" (empty: not said)
     int ascension = 0;
+    bool unranked = false;        // the host's runs are UNRANKED (2026-12-24): its chip, before anyone joins
     int savedArena = 0;           // the saved run's arena it goes on at (0: a new run)
     int ping = -1;
     std::string blocked;          // greyed: "VERSION 0.3.7d   CAN'T JOIN" (empty: it can be joined)

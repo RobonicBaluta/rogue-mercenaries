@@ -32,6 +32,7 @@ struct Listing {
     std::string files;    // the host's gameplay files' hash, 8 hex digits, when it cannot be joined (TagFiles; the logs)
     int arenas = -1;      // the host's run length in arenas (0 endless, -1 not said)
     int ascension = 0;    // the host's Ascension level (0 none)
+    bool unranked = false;  // the host's runs are UNRANKED (2026-12-24)
     int savedArena = 0;   // the arena the host's saved run goes on at (0: a new run)
     std::string perks;    // the host's perk ids, comma separated
     std::string look;     // the host's Season Shop look (rm::season::LookWire; "" none)
@@ -50,6 +51,7 @@ struct Row {
     std::string version;
     int arenas = -1;
     int ascension = 0;
+    bool unranked = false;
     int savedArena = 0;
     std::string perks;
     std::string look;
@@ -76,6 +78,7 @@ struct Row {
         version = l.version;
         arenas = l.arenas;
         ascension = l.ascension;
+        unranked = l.unranked;
         savedArena = l.savedArena;
         perks = l.perks;
         look = l.look;

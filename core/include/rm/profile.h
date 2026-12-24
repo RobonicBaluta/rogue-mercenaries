@@ -176,6 +176,9 @@ struct OnlineRunCheckpoint {
     /// Enhanced Movement (the Enhanced Movement in runs workshop, 2026-12-23): it was in the game for one of this run's arenas on
     /// this PC: the record says so (the boards' WITH EM side) even when the run is banked in a later game without it.
     bool enhanced_movement = false;
+    /// UNRANKED (the Unranked runs for mods workshop, 2026-12-24): the host picked UNRANKED for this run: its record never
+    /// goes to the boards, and each PC's mods run as the player set them. Kept so a CONTINUE goes on as the same kind.
+    bool unranked = false;
 };
 
 /// A day's daily run (rm/daily.h), as the profile keeps it: who it was, its best score (bonuses in), and how far that
@@ -194,6 +197,8 @@ struct DailyRecord {
     // A co-op daily (DAILY FOR TWO) whose first arena is not over yet: a fault that ends it there (the connection, a start that
     // never came, a crash) gives the try back; the arena's end or a player leaving by choice closes it (desk online-3).
     bool open = false;
+    // The day's kept run was UNRANKED (2026-12-24): DAILY RUN says so where today's place would be (it was never sent).
+    bool unranked = false;
     bool operator==(const DailyRecord&) const = default;
 };
 
@@ -298,6 +303,9 @@ struct Profile {
     std::vector<std::string> leaderboard_outbox;
     /// Ascension (rm/ascension.h).
     AscensionRecord ascension;
+    /// RANKING on RUN LENGTH, DAILY RUN and STYLE RUN (the Unranked runs for mods workshop, 2026-12-24): the last pick, true
+    /// UNRANKED (the next run starts unranked: Enhanced Movement and the other mods free, its record never sent).
+    bool unranked_pick = false;
     /// Achievements (rm/achievements.h).
     AchievementsRecord achievements;
 

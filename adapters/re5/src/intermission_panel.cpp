@@ -6098,6 +6098,7 @@ HostChipList HostChips(const nativemenu::BrowseHost& h, bool withRun) {
     if (withRun && !h.run.empty()) chips.push_back({"RUN   " + h.run, kDust});
     if (h.savedArena > 0) chips.push_back({"SAVED RUN   ARENA " + std::to_string(h.savedArena), kGreen});
     if (h.ascension > 0) chips.push_back({"ASCENSION " + std::to_string(h.ascension), kGold});
+    if (h.unranked) chips.push_back({"UNRANKED", kDust});  // the host's runs stay off the boards, each player's mods free
     if (!h.missing.empty()) chips.push_back({"MODEL MISSING", kRust});
     return chips;
 }

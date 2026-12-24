@@ -429,6 +429,9 @@ TEST_CASE("EM limits: MOD SETTINGS says it is limited in runs", "[emlimits][modf
     CHECK(s.value == "LIMITED IN RUNS");
     CHECK_FALSE(s.problem);
     CHECK(s.help.find("dodge") != std::string::npos);
+    // UNRANKED (2026-12-24): limited in ranked runs, and the line says where it is all kept.
+    CHECK(s.help.find("ranked runs") != std::string::npos);
+    CHECK(s.help.find("UNRANKED") != std::string::npos);
     f.newVersion = true;
     s = Judge(f);
     CHECK(s.value == "NEW VERSION");

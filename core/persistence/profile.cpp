@@ -60,6 +60,7 @@ json DailyToJson(const DailyRecord& r) {
             {"finished", r.finished},
             {"attempts", r.attempts}};
     if (r.open) j["open"] = true;
+    if (r.unranked) j["unranked"] = true;  // UNRANKED (2026-12-24); absent in older saves
     return j;
 }
 
@@ -96,6 +97,7 @@ bool DailyFromJson(const json& j, DailyRecord& r, std::string& err) {
     r.arena_count = static_cast<int>(count);
     r.attempts = static_cast<int>(attempts);
     (void)flag("open", r.open);  // written while a co-op daily's first arena runs
+    (void)flag("unranked", r.unranked);
     return true;
 }
 
@@ -239,6 +241,7 @@ json Body(const Profile& p) {
         if (cp.ach_counted > 0) j["online_run"]["ach_counted"] = cp.ach_counted;
         if (cp.nightmares) j["online_run"]["nightmares"] = true;  // NIGHTMARE online (2026-12-23); absent in older saves
         if (cp.enhanced_movement) j["online_run"]["enhanced_movement"] = true;  // Enhanced Movement in runs (2026-12-23)
+        if (cp.unranked) j["online_run"]["unranked"] = true;  // UNRANKED (2026-12-24); absent in older saves
         if (!cp.daily_date.empty()) j["online_run"]["daily"] = cp.daily_date;  // DAILY FOR TWO (2026-12-20)
         if (!cp.own.empty()) {
             j["online_run"]["continue"] = {{"host", cp.host}, {"partner", cp.partner}, {"resume", cp.resume}, {"own", cp.own}};
@@ -267,6 +270,8 @@ json Body(const Profile& p) {
     }
     // The online leaderboards' outbox (rm/receipt.h), written while it holds a record.
     if (!p.leaderboard_outbox.empty()) j["leaderboard"] = {{"outbox", p.leaderboard_outbox}};
+    // RANKING's last pick (UNRANKED, 2026-12-24), written only when UNRANKED.
+    if (p.unranked_pick) j["unranked"] = true;
     // Ascension (rm/ascension.h), written once a level is open or picked.
     if (p.ascension.open > 0 || p.ascension.pick >= 0 || !p.ascension.won.empty() || !p.ascension.kept_curse.empty()) {
         json won = json::object();
@@ -651,6 +656,13 @@ Result<ParsedProfile> ParseV1(const json& doc) {
             }
             cp.enhanced_movement = em->get<bool>();
         }
+        if (const auto unranked = online->find("unranked"); unranked != online->end()) {
+            if (!unranked->is_boolean()) {
+                err = "invalid online run unranked";
+                return fail();
+            }
+            cp.unranked = unranked->get<bool>();
+        }
         if (const auto day = online->find("daily"); day != online->end()) {
             if (!day->is_string() || !ValidDailyDate(day->get_ref<const std::string&>())) {
                 err = "invalid online run daily";
@@ -726,6 +738,13 @@ Result<ParsedProfile> ParseV1(const json& doc) {
             if (!StyleFromJson(*best, r, err)) return fail();
             p.style_best = std::move(r);
         }
+    }
+    if (const auto unranked = doc.find("unranked"); unranked != doc.end()) {  // RANKING's last pick (2026-12-24)
+        if (!unranked->is_boolean()) {
+            err = "field 'unranked' must be true or false";
+            return fail();
+        }
+        p.unranked_pick = unranked->get<bool>();
     }
     if (const auto board = doc.find("leaderboard"); board != doc.end()) {
         const auto outbox = board->is_object() ? board->find("outbox") : board->end();

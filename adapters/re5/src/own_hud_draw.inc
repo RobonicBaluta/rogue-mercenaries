@@ -335,16 +335,39 @@ std::string NamedInHands(int seat, bool split, std::uint32_t item) {
     return std::string();
 }
 
+// UNRANKED (the Unranked runs for mods workshop, 2026-12-24, "show": "UNRANKED under the enemy counter all run"): a dust tag at
+// the top middle, under the mod's own counter when it shows, else where the game's counter ends; what goes under the counter
+// (a Bonus Time card, loot) goes under the tag. With the game's own HUD too.
+void DrawUnrankedTag(const HudCanvas& c) {
+    if (!g->match.inMatch || !(g->run->HasActiveRun() || InRogueOnlineMatch()) || !UnrankedRunNow()) return;
+    if (matchui::IsOpen() || matchui::PauseMenuOpen() || mapeditor::Open()) return;
+    hudlayout::Module m;
+    m.anchor = hudlayout::Anchor::TopCenter;
+    m.y = g_ownCounterBottom > 0.0f ? g_ownCounterBottom + 4.0f : 100.0f;
+    constexpr float kTagHeight = 20.0f;
+    DrawHudModule(c, m, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+        const float w = HudPen::W(p.value, 13.0f, "UNRANKED") + 24.0f;
+        p.Slab(0.0f, 0.0f, w, kTagHeight, IM_COL32(233, 193, 112, 230), 5.0f);
+        p.Text(p.value, 13.0f, 12.0f, 3.0f, kHudInk, "UNRANKED", 1.0f, false);
+        return ImVec2(w, kTagHeight);
+    });
+    g_ownCounterBottom = m.y + kTagHeight * m.scale * c.text;
+}
+
 void DrawOwnHud(double now) {
     g_ownHudTop = {};
     g_ownCounterBottom = 0.0f;
     g_ownRingAt.reset();
     HudCanvas c;
     if (!HudCanvasNow(c)) return;  // nothing can be drawn: the game's ring stays
-    if (!OwnHudOn()) return;
+    if (!OwnHudOn()) {
+        DrawUnrankedTag(c);  // the game's HUD: the tag under its counter
+        return;
+    }
     if (g_hudLayout.health.on) cockpithud::KeepHidden();
     if (matchui::IsOpen() || matchui::PauseMenuOpen() || mapeditor::Open()) return;
     if (OwnCounterOn()) DrawOwnCounter(c);
+    DrawUnrankedTag(c);
     if (!g_hudLayout.health.on) return;
     const bool split = SplitHudNow();
     // A fight under way, and the run it is of: what a maximum that changes counts in (ownhud::MaxWatch).

@@ -139,6 +139,16 @@ something (the day's first, top 3 and top 10, World First and the other record b
 Discord bot's Monday card shows each side somebody played, a picture each. QOL Fixes' switches (`QOL.dll`, which Enhanced
 Movement 4.0 loads) stay as its own ini says: its code is not read yet (the log says so once).
 
+**UNRANKED runs** (2026-12-24, desk `offline-unranked-mode-for-mods`, a player's suggestion: "I would really like to play offline
+rogue mercenaries with these mods"; the Unranked runs for mods workshop): RUN LENGTH has a RANKING row under ASCENSION (RANKED /
+UNRANKED, left and right, the last pick kept in the profile), and DAILY RUN and STYLE RUN the same row under PLAY. An UNRANKED run
+is fixed so from its start (CONTINUE RUN keeps it): Enhanced Movement and the other mods work as the player set them (none of its
+limits), its record never goes in the outbox (no boards, no BOUNTY, no server achievements or events), and it pays Credits,
+unlocks, STATISTICS and the achievements this PC counts as any run. An UNRANKED tag sits under the enemy counter all run and the
+end screen's leaderboard chip says UNRANKED. Online the host's pick is the run's: its lobby publishes it
+(`RogueMercenariesUnranked`), Browse Hosts and the lobby show it before anyone joins, each PC frees its own player's mods, and
+each PC's saved part keeps it (a CONTINUE goes on UNRANKED). Ranked runs are as before.
+
 **Project Bingo (RE4 Enemies)** (since 0.3.9c; Nexus 1326, by Cixon64, Toukii and iZacky; desk `project-bingo-re4-enemies`, the user's
 answers of 2026-12-15): its own Zealots, Bella Sisters and Giant in our runs, from the player's own download in
 `RogueMercenaries\mods\Enemies\Project Bingo`, never in our package. `bingo_plugin.cpp` starts its `re4_enemies.dll` from there
