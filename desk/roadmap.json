@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-24T22:05:53+01:00",
+ "updated": "2026-12-24T22:09:11+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -28123,9 +28123,9 @@
    "area": "menus",
    "priority": "next",
    "rank": 131,
-   "stage": "asked",
+   "stage": "workshop",
    "created": "2026-12-24T21:53:45+01:00",
-   "updated": "2026-12-24T21:53:45+01:00",
+   "updated": "2026-12-24T22:09:11+01:00",
    "history": [
     {
      "at": "2026-12-24T21:53:45+01:00",
@@ -28138,15 +28138,30 @@
      "by": "you",
      "stage": "asked",
      "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-24T22:09:11+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Why online runs don't show (8 of 14 online records hidden: a pair needs both records, and both your PCs post as OsoLibertoso; CO-OP is 21 split-screen places of 23), then four questions: where online runs go (ONLINE second + SPLIT SCREEN), lengths (RT chip), a run whose partner's record never comes (show it), one player in both seats (count it); quick picks; nothing built until answered"
     }
    ],
-   "sent": {
-    "what": "workshop",
-    "at": "2026-12-24T21:53:45+01:00"
-   }
+   "progress": "Why online runs don't show (8 of 14 online records hidden: a pair needs both records, and both your PCs post as OsoLibertoso; CO-OP is 21 split-screen places of 23), then four questions: where online runs go (ONLINE second + SPLIT SCREEN), lengths (RT chip), a run whose partner's record never comes (show it), one player in both seats (count it); quick picks; nothing built until answered",
+   "workshop": {
+    "url": "https://claude.ai/artifact/6nfPgj38P1dpLfbMhnbTUn",
+    "title": "Online leaderboards"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/6nfPgj38P1dpLfbMhnbTUn",
+   "title": "Online leaderboards",
+   "date": "2026-12-24",
+   "state": "open",
+   "about": "Why online runs don't show (8 of 14 online records hidden: a pair needs both records, and both your PCs post as OsoLibertoso; CO-OP is 21 split-screen places of 23), then four questions: where online runs go (ONLINE second + SPLIT SCREEN), lengths (RT chip), a run whose partner's record never comes (show it), one player in both seats (count it); quick picks; nothing built until answered"
+  },
   {
    "url": "https://claude.ai/artifact/TmxgTY9Gx6dhW76SCoAxMi",
    "title": "Moving in the lobby",
