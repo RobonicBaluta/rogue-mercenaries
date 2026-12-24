@@ -6,6 +6,7 @@
 // run's at the back of the line, p-first: a new one at the front until it has been fought on), the NEW tag (p-new), a
 // champion's home (p-home), a song of a map's own (p-theme) and the yard's edge ("edge").
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <map>
 #include <set>
@@ -130,10 +131,29 @@ TEST_CASE("map pack 1: each yard is a map of its own on the stage it loads, ever
         CHECK(m->max_alive <= static_cast<int>(m->points.size()));
         CHECK(pictures["pictures"].contains(std::to_string(yard.key)));
     }
-    // The Gorge's gates and doors are out of the way (the user's, the F8 editor, 2026-12-15); the Floodlight Yard, on the same
-    // stage, keeps its own.
-    CHECK(content->FindMapByStage(714)->hide_models ==
-          std::vector<std::string>{"om0216F_IDo00_U227", "OM0215_IDo00_U003", "OM102C_IDo00_U070", "OM102C_IDo00_U071", "OM0215_IDo00_U002"});
+    // The Gorge's gates and doors are out of the way (the user's, the F8 editor, 2026-12-15), and every boulder with two more
+    // doors (Discord 1585658217340608563, "Stuck Enemies on the gorge", 2026-12-24: enemies spawned at 2273 186 5797 stood
+    // shut in behind boulder U231; the point at 1284 -581 5273 stood in door U135; dogs piled up at door U136); the Floodlight
+    // Yard, on the same stage, keeps its own.
+    const std::vector<std::string>& gorge = content->FindMapByStage(714)->hide_models;
+    CHECK(gorge == std::vector<std::string>{"om0216F_IDo00", "OM0215_IDo00_U003", "OM102C_IDo00_U070", "OM102C_IDo00_U071", "OM0215_IDo00_U002",
+                                            "om100F_IDo00_U135", "om100F_IDo00_U136"});
+    const auto lower = [](std::string s) {
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    };
+    const auto hidden = [&](const std::string& record) {  // world.cpp IsHiddenModel: a name's start, any case
+        return std::any_of(gorge.begin(), gorge.end(), [&](const std::string& h) { return lower(record).rfind(lower(h), 0) == 0; });
+    };
+    for (const char* boulder : {"om0216F_IDo00_U220", "om0216F_IDo00_U222", "om0216F_IDo00_U223", "om0216F_IDo00_U224", "om0216F_IDo00_U225",
+                                "om0216F_IDo00_U226", "om0216F_IDo00_U227", "om0216F_IDo00_U228", "om0216F_IDo00_U230", "om0216F_IDo00_U231"}) {
+        INFO(boulder);
+        CHECK(hidden(boulder));
+    }
+    CHECK(hidden("om100F_IDo00_U135"));
+    CHECK(hidden("om100F_IDo00_U136"));
+    CHECK_FALSE(hidden("om100F_IDo00_U140"));  // the Floodlight Yard's door, not the Gorge's
+    CHECK_FALSE(hidden("OM0215_IDo00_U001"));  // the gate at the yard's south edge stays
     CHECK(content->FindMapByStage(715)->hide_models.empty());
     // Every other map is its own stage, as before, and none carries the tag.
     const std::vector<Yard> packs = Packs();

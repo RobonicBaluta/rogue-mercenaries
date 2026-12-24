@@ -48,8 +48,14 @@ YARDS = {
           'height': (-1700, 300), 'points': 16, 'like': 702, 'max_alive': 9},
     714: {'id': 'de_gorge', 'name': 'The Gorge', 'loads': 703, 'pack': 1, 'box': (-3400, 500, 4600, 8450),
           'height': (-1400, 2000), 'points': 30, 'like': 702, 'max_alive': 12, 'skip': [(-1884, 867, 4592)],
-          # Its closed ways through, taken out by the user in the F8 editor (2026-12-15): two gates, two doors, one by the east path.
-          'hide': ['om0216F_IDo00_U227', 'OM0215_IDo00_U003', 'OM102C_IDo00_U070', 'OM102C_IDo00_U071', 'OM0215_IDo00_U002']},
+          # Its closed ways through, taken out by the user in the F8 editor (2026-12-15): two gates, two doors, one boulder by the
+          # east path (om0216F U227). Then every boulder (om0216, "om-iwa", the breakable rock; Discord 1585658217340608563, Mew,
+          # 2026-12-24, and the user: "there's destructible boulders around, maybe we can have them removed"): the walk mesh runs
+          # under them, U231 shut the point at 2273 186 5797 in (stuck there in 5 testers' logs), U230 and U225 one each; and the
+          # two doors om100F U135 (the point at 1284 -581 5273 stood in it) and U136 (the dogs piled up at it). Their doorways
+          # hold none of the stage's own collision, as the OM102C ones'.
+          'hide': ['om0216F_IDo00', 'OM0215_IDo00_U003', 'OM102C_IDo00_U070', 'OM102C_IDo00_U071', 'OM0215_IDo00_U002',
+                   'om100F_IDo00_U135', 'om100F_IDo00_U136']},
     715: {'id': 'de_floodlight_yard', 'name': 'Floodlight Yard', 'loads': 703, 'pack': 1, 'box': (-2500, -7200, 2000, -700),
           'height': (-700, 2300), 'points': 22, 'like': 702, 'max_alive': 12, 'home_of': 'uEm20',
           'also': [(7, 'uEm20', ['uEm20', 'uWp58'])]},
