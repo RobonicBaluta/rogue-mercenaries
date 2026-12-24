@@ -15,6 +15,7 @@ desk, the service and the repo are not touched.
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import json
 import shutil
 import socket
@@ -66,7 +67,7 @@ def arena(n, map_="Village", kills=30, score=30000, seconds=90.0, hits=3, boss=F
 
 
 def add_run(player, arenas, board="runs", length="short", players=1, asc=0, day=None, created="2026-12-15T10:00:00+00:00", version="0.3.9g",
-            character="chris", review=None, hidden=False, why=None, endless=False, run=None, pair=None, em=None):
+            character="chris", review=None, hidden=False, why=None, endless=False, run=None, pair=None, em=None, online=False, coop=None):
     NEXT[0] += 1
     rid = NEXT[0]
     total = sum(a["score"] for a in arenas)
@@ -79,6 +80,10 @@ def add_run(player, arenas, board="runs", length="short", players=1, asc=0, day=
         receipt.update(run=run, online=True, pair=pair)
     if em is not None:  # Enhanced Movement in the game (the boards' WITH EM side, 2026-12-24)
         receipt["enhanced_movement"] = em
+    if online:  # an online record from before the pair (no "pair")
+        receipt["online"] = True
+    if coop:  # DAILY FOR TWO's day (the Online leaderboards workshop, 2026-12-24)
+        receipt["coop_day"] = coop
     RUNS.append({"id": rid, "run_id": receipt["run"], "player_id": player, "board": board, "day": day, "total": total,
                  "ranked": round(total * (1 + 0.1 * asc)), "ascension": asc, "version": version, "created_at": created,
                  "hidden": hidden or review in ("held", "hidden"), "review": review, "review_why": why, "reviewed_at": None, "receipt": receipt})
@@ -133,11 +138,60 @@ END_AGAIN = add_run(AGAIN, [arena(j + 1, "Rooftops", kills=6, score=5000) for j 
 END_HID = add_run(AGAIN, [arena(1, "Rooftops", kills=10, score=24000)], endless=True, review="hidden", created="2026-12-12T14:00:00+00:00")
 add_run(HONEST[1], [arena(1, "Rooftops", kills=2, score=1000)], endless=True, review="hidden", created="2026-12-12T15:00:00+00:00")
 # Online runs: each player's own record under the run's id. Honest2 and Honest3's pair is one row, the host's; Honest5's partner
-# never sent theirs, so that run is not on the board.
+# never sent theirs, so that run shows alone (the Online leaderboards workshop, 2026-12-24: at once, not when it pairs).
 PAIR_RUN = add_run(HONEST[1], [arena(1, "Rooftops", kills=20, score=18000)], players=2, run="online_5", pair={"host": True, "partner": HONEST[2]}, created="2026-12-12T16:00:00+00:00")
 PAIR_GUEST = add_run(HONEST[2], [arena(1, "Rooftops", kills=20, score=18000)], players=2, run="online_5", pair={"host": False, "partner": ""}, created="2026-12-12T16:00:05+00:00",
                      em=True)  # the guest's game had Enhanced Movement: the pair is WITH EM
 PAIR_ALONE = add_run(HONEST[4], [arena(1, "Rooftops", kills=20, score=19000)], players=2, run="online_6", pair={"host": True, "partner": ""}, created="2026-12-12T17:00:00+00:00")
+
+
+# The Online leaderboards workshop (2026-12-24, board_view5): ONLINE and SPLIT SCREEN apart, a record whose partner's has not
+# come shown alone, one row a run, a run with a record off the boards left off, one player in both seats, DAILY FOR TWO. Each
+# arena 10 kills and the totals close together: no sign of the sum moves.
+def new_player(n: int, name: str, person: str | None = None) -> str:
+    pid = uid(n)
+    NAMES[pid] = name
+    PLAYERS[pid] = {"id": pid, "name": name, "tag": None, "blocked": False, "verified": False, "person": person or pid}
+    return pid
+
+
+def online(player, total, run, created, host, partner="", **more):
+    return add_run(player, [arena(1, "Docks", kills=10, score=total)], players=2, run=run, pair={"host": host, "partner": partner}, created=created, **more)
+
+
+LENA, DANA, ELI, FAY, GIL = new_player(11, "Lena"), new_player(12, "Dana"), new_player(13, "Eli"), new_player(14, "Fay"), new_player(15, "Gil")
+HAL, IVY, JO, OSO, PC = new_player(16, "Hal"), new_player(17, "Ivy"), new_player(18, "Jo"), new_player(19, "Oso"), new_player(20, "Two Ids")
+DECK = new_player(21, "Two Ids", person=PC)  # the same Steam account on the Deck: one person
+KAI, MO, NED, PIA, REX, QUIN = (new_player(22 + i, n) for i, n in enumerate(("Kai", "Mo", "Ned", "Pia", "Rex", "Quin")))
+NOBODY = uid(99)  # a player the desk never heard of
+DAY0 = dt.datetime.now(dt.timezone.utc).date()
+DAY0, DAY1 = DAY0.isoformat(), (DAY0 - dt.timedelta(days=1)).isoformat()
+# Lena's record names Honest6, whose own record comes later in the test: alone at once, Honest6 named.
+LENA_RUN = online(LENA, 15000, "online_7", "2026-12-13T09:00:00+00:00", True, HONEST[5], length="long")
+# Two records of one run that do not pair (the guest's names someone else): one row, the host's though it came later.
+ELI_RUN = online(ELI, 14000, "online_8", "2026-12-13T10:00:00+00:00", False, NOBODY, length="long")
+DANA_RUN = online(DANA, 14000, "online_8", "2026-12-13T11:00:00+00:00", True, length="long")
+# Two guests' records and no host's: one row, the first to come.
+FAY_RUN = online(FAY, 13000, "online_9", "2026-12-13T12:00:00+00:00", False, length="marathon")
+GIL_RUN = online(GIL, 13000, "online_9", "2026-12-13T12:00:05+00:00", False, length="marathon")
+# Runs one of whose records is off the boards (Ivy's hidden; Blocked Bo blocked): the other record stays off too.
+HAL_RUN = online(HAL, 25000, "online_10", "2026-12-13T13:00:00+00:00", True, IVY)
+IVY_RUN = online(IVY, 25000, "online_10", "2026-12-13T13:00:05+00:00", False, HAL, review="hidden", why="taken off after a look")
+JO_RUN = online(JO, 24000, "online_11", "2026-12-13T14:00:00+00:00", True, BLOCKED)
+BO_ONLINE = online(BLOCKED, 24000, "online_11", "2026-12-13T14:00:05+00:00", False, JO)
+# One player in both seats: a record naming its own player; two ids of one person, one in each seat.
+OSO_RUN = online(OSO, 16000, "online_12", "2026-12-13T15:00:00+00:00", True, OSO)
+PC_RUN = online(PC, 17000, "online_13", "2026-12-13T16:00:00+00:00", True, DECK, length="long")
+DECK_RUN = online(DECK, 17000, "online_13", "2026-12-13T16:00:05+00:00", False, PC, length="long")
+# An endless online run, an online record from before the pair, and a second split-screen run (for the length filter).
+KAI_END = online(KAI, 12000, "online_14", "2026-12-13T17:00:00+00:00", True, endless=True)
+REX_RUN = add_run(REX, [arena(1, "Docks", kills=10, score=10000)], players=2, online=True, created="2026-12-13T18:00:00+00:00")
+KAI_SPLIT = add_run(KAI, [arena(1, "Docks", kills=10, score=9500)], players=2, created="2026-12-13T19:00:00+00:00")
+# DAILY FOR TWO: today's pair and a host alone, and yesterday's.
+MO_RUN = online(MO, 11000, "online_15", f"{DAY0}T00:10:00+00:00", True, NED, coop=DAY0)
+NED_RUN = online(NED, 11000, "online_15", f"{DAY0}T00:10:05+00:00", False, MO, coop=DAY0)
+PIA_RUN = online(PIA, 10500, "online_16", f"{DAY0}T00:20:00+00:00", True, coop=DAY0)
+QUIN_RUN = online(QUIN, 9000, "online_17", f"{DAY1}T00:30:00+00:00", True, coop=DAY1)
 
 # ---- the pretend service and public REST
 PUBLISHABLE, KEY = "sb_publishable_pretend", "desk-key-right-0123456789abcdef0123456789"
@@ -320,7 +374,13 @@ try:
 
     # -- the boards
     code, b = call("/api/boards?tab=short")
-    check([t["id"] for t in b["tabs"]] == ["daily", "short", "long", "marathon", "endless", "coop", "style"], "the game's tabs, from configs/economy.json")
+    TAB_IDS = ["daily", "online", "coop_daily", "short", "long", "marathon", "endless", "split", "style"]
+    check([t["id"] for t in b["tabs"]] == TAB_IDS
+          and [t["title"] for t in b["tabs"]] == ["DAILY", "ONLINE", "DAILY FOR TWO", "SHORT", "LONG", "MARATHON", "ENDLESS", "SPLIT SCREEN", "STYLE"],
+          "the game's tabs, from configs/economy.json: ONLINE second, DAILY FOR TWO, SPLIT SCREEN where CO-OP was")
+    no_economy = boards.Boards(None, None, None, TMP / "no-economy.json")
+    check([t["id"] for t in no_economy.tabs()] == TAB_IDS and [c["id"] for c in no_economy.length_chips()] == ["", "short", "long", "marathon", "endless"],
+          "the same tabs and lengths when configs/economy.json cannot be read")
     names = [r["name"] for r in b["rows"]]
     check(b["rows"][0]["name"] == "Vex" and b["rows"][0]["place"] == 1 and b["entries"] == 7, "the short board: Vex first, seven players")
     check(names.count("Honest6") == 1, "each player's best only")
@@ -351,13 +411,15 @@ try:
     code, ap = call(f"/api/boards/player?id={AGAIN}")
     check([(x["tab"], x["place"]) for x in ap["places"]] == [("endless", 2)], "the second id's page: the person's place")
     code, b9 = call("/api/boards?tab=coop")
-    check([(r["place"], r["id"], r["name"], r.get("partner_name")) for r in b9["rows"]]
-          == [(1, PAIR_RUN, "Honest2", "Honest3"), (2, COOP_RUN, "Honest1", None)] and b9["entries"] == 2,
-          "the co-op board: an online pair is one row; a record whose partner never sent theirs has no place")
+    check(b9["tab"] == "split" and [(r["place"], r["id"], r["online"], r["pair_state"]) for r in b9["rows"]]
+          == [(1, COOP_RUN, False, None), (2, KAI_SPLIT, False, None)] and b9["entries"] == 2,
+          "CO-OP's id opens SPLIT SCREEN: the two-player runs that were not online")
     code, gv = call(f"/api/boards/run?id={PAIR_GUEST}")
     check(gv["place"] is None and gv["best_place"] == 1 and gv["best_id"] == PAIR_RUN, "the guest's own record: the pair's place")
-    code, b9e = call("/api/boards?tab=coop&every=1")
-    check({r["id"] for r in b9e["rows"]} == {COOP_RUN, PAIR_RUN, PAIR_GUEST, PAIR_ALONE}, "every record with the switch")
+    code, b9e = call("/api/boards?tab=split&every=1")
+    check({r["id"] for r in b9e["rows"]} == {COOP_RUN, KAI_SPLIT}, "every split-screen run with the switch")
+    code, b9o = call("/api/boards?tab=online&every=1&greyed=0")
+    check({PAIR_RUN, PAIR_GUEST, PAIR_ALONE, ELI_RUN, GIL_RUN, DECK_RUN} <= {r["id"] for r in b9o["rows"]}, "every online record with the switch, a pair's guest's too")
     # WITH EM / WITHOUT EM (2026-12-24): each side its own places; a pair on WITH EM when either record says so.
     code, e1 = call("/api/boards?tab=short&em=with&greyed=0")
     check([(r["place"], r["id"], r["em"]) for r in e1["rows"]] == [(1, VEX_RUN, True)] and e1["entries"] == 1 and e1["em"] == "with",
@@ -367,13 +429,76 @@ try:
           "WITHOUT EM: the six others, their own places")
     code, e3 = call("/api/boards?tab=short&em=nope&greyed=0")
     check(e3["entries"] == 7 and e3["em"] == "", "anything else: every run")
-    code, e4 = call("/api/boards?tab=coop&em=with")
+    code, e4 = call("/api/boards?tab=online&em=with")
     check([(r["place"], r["id"], r["em"]) for r in e4["rows"]] == [(1, PAIR_RUN, True)] and e4["entries"] == 1,
           "the pair whose guest had Enhanced Movement: WITH EM, tagged so")
-    code, e5 = call("/api/boards?tab=coop&em=without")
-    check([(r["place"], r["id"]) for r in e5["rows"]] == [(1, COOP_RUN)] and e5["entries"] == 1, "WITHOUT EM's co-op board: the split screen run first")
+    code, e5 = call("/api/boards?tab=split&em=without")
+    check([(r["place"], r["id"]) for r in e5["rows"]] == [(1, COOP_RUN), (2, KAI_SPLIT)] and e5["entries"] == 2, "WITHOUT EM's split-screen board")
     code, pv = call(f"/api/boards/run?id={PAIR_RUN}")
     check(pv["place"] == 1 and pv["em"] is False, "the host's own record says no: its place is still the pair's, on WITH EM")
+
+    # -- ONLINE, SPLIT SCREEN and DAILY FOR TWO (the Online leaderboards workshop, 2026-12-24; board_view5)
+    code, ob = call("/api/boards?tab=online&greyed=0")
+    orow = {r["id"]: r for r in ob["rows"]}
+    print("     ONLINE:", [(r["place"], r["name"], r.get("partner_name"), r["pair_state"], r["total"]) for r in ob["rows"]])
+    code, sb = call("/api/boards?tab=split&greyed=0")
+    check(ob["tab"] == "online" and all(r["online"] for r in ob["rows"]) and orow.get(REX_RUN, {}).get("pair_state", "x") is None
+          and not {COOP_RUN, KAI_SPLIT} & set(orow) and {r["id"] for r in sb["rows"]} == {COOP_RUN, KAI_SPLIT}
+          and not any(r["online"] for r in sb["rows"]), "ONLINE has the online records (one from before the pair too), SPLIT SCREEN the rest")
+    check([r["place"] for r in ob["rows"]] == list(range(1, 13)) and ob["entries"] == 12, "ONLINE: twelve rows, places in order")
+    check(orow.get(PAIR_ALONE, {}).get("pair_state") == "lone" and orow[PAIR_ALONE]["place"] == 1 and "partner" not in orow[PAIR_ALONE],
+          "a record whose partner's never came shows at once, alone (it names no one)")
+    lena = orow.get(LENA_RUN, {})
+    check((lena.get("pair_state"), lena.get("partner"), lena.get("partner_name"), lena.get("place")) == ("lone", HONEST[5], "Honest6", 5),
+          "a lone record names its partner when the desk knows them")
+    check(DANA_RUN in orow and ELI_RUN not in orow and orow[DANA_RUN]["pair_state"] == "lone" and "partner" not in orow[DANA_RUN],
+          "two records of one run that do not pair: one row, the host's (the guest's came first, naming someone else)")
+    check(FAY_RUN in orow and GIL_RUN not in orow, "two guests' records and no host's: one row, the first to come")
+    check(not {HAL_RUN, IVY_RUN, JO_RUN, BO_ONLINE} & set(orow), "a run one of whose records is hidden, or whose player is blocked, stays off")
+    code, obg = call("/api/boards?tab=online")
+    check(any(r["id"] == IVY_RUN and r["place"] is None for r in obg["rows"]) and all(r["id"] != HAL_RUN for r in obg["rows"]),
+          "greyed: the hidden record in its place, its partner's not a row")
+    oso, two = orow.get(OSO_RUN, {}), orow.get(PC_RUN, {})
+    check((oso.get("pair_state"), oso.get("name"), oso.get("partner"), oso.get("partner_name")) == ("both", "Oso", None, None),
+          "one player in both seats (the record names its own player): one row, BOTH SEATS, no partner")
+    check((two.get("pair_state"), two.get("name"), two.get("partner"), two.get("partner_name"), two.get("place")) == ("both", "Two Ids", None, None, 3)
+          and DECK_RUN not in orow and [r["name"] for r in ob["rows"]].count("Two Ids") == 1,
+          "two ids of one person, one in each seat: one row, the name once, BOTH SEATS")
+    code, dv = call(f"/api/boards/run?id={DECK_RUN}")
+    check(dv["tab"] == "online" and dv["place"] is None and dv["best_id"] == PC_RUN, "the Deck id's record: its person's row")
+    # The length filter (the game's RT), on ONLINE and SPLIT SCREEN only.
+    check(ob["length"] == "" and [(c["id"], c["title"]) for c in ob["lengths"]]
+          == [("", "ALL LENGTHS"), ("short", "SHORT"), ("long", "LONG"), ("marathon", "MARATHON"), ("endless", "ENDLESS")],
+          "ONLINE's lengths: ALL LENGTHS first, then each length and ENDLESS")
+    code, l1 = call("/api/boards?tab=online:long&greyed=0")
+    check((l1["tab"], l1["length"]) == ("online", "long") and [(r["place"], r["id"]) for r in l1["rows"]] == [(1, PC_RUN), (2, LENA_RUN), (3, DANA_RUN)],
+          "ONLINE, LONG: the long runs, their own places")
+    code, l2 = call("/api/boards?tab=online:endless&greyed=0")
+    code, l3 = call("/api/boards?tab=online:short&greyed=0")
+    check([r["id"] for r in l2["rows"]] == [KAI_END] and KAI_END not in {r["id"] for r in l3["rows"]} and len(l3["rows"]) == 7,
+          "ENDLESS: the endless run alone; SHORT: not it")
+    check([r["id"] for r in bugdesk.BOARDS.board_view("split", length="long", greyed=False)["rows"]] == [COOP_RUN]
+          and [r["id"] for r in call("/api/boards?tab=split:short&greyed=0")[1]["rows"]] == [KAI_SPLIT], "SPLIT SCREEN's lengths")
+    code, l4 = call("/api/boards?tab=online:nope&greyed=0")
+    code, l5 = call("/api/boards?tab=short:long")
+    check(l4["length"] == "" and l4["entries"] == 12 and l5["length"] == "" and l5["lengths"] == [] and l5["entries"] == 7,
+          "an unknown length: ALL LENGTHS; a solo tab has no length filter")
+    # DAILY FOR TWO: the day's co-op daily runs (on ONLINE too, as the server's).
+    code, c1 = call("/api/boards?tab=coop_daily&greyed=0")
+    check((c1["period"], c1["day"], c1["days"]) == ("day", DAY0, [DAY0, DAY1])
+          and [(r["place"], r["id"], r.get("partner_name"), r["pair_state"]) for r in c1["rows"]] == [(1, MO_RUN, "Ned", "pair"), (2, PIA_RUN, None, "lone")],
+          "DAILY FOR TWO: today's, a pair and a lone record")
+    code, c2 = call(f"/api/boards?tab=coop_daily&day={DAY1}&greyed=0")
+    check([r["id"] for r in c2["rows"]] == [QUIN_RUN] and {MO_RUN, PIA_RUN, QUIN_RUN} <= set(orow), "DAILY FOR TWO yesterday; every co-op daily on ONLINE")
+    code, mv = call(f"/api/boards/run?id={MO_RUN}")
+    code, nv = call(f"/api/boards/run?id={NED_RUN}")
+    check((mv["tab"], mv["tab_title"], mv["place"]) == ("coop_daily", "DAILY FOR TWO", 1) and (nv["place"], nv["best_id"]) == (None, MO_RUN),
+          "a co-op daily's run page: its place on DAILY FOR TWO, the guest's the pair's")
+    # Honest6's record of Lena's run comes: the two are the one row.
+    H6_GUEST = online(HONEST[5], 15000, "online_7", "2026-12-13T09:00:05+00:00", False, LENA, length="long")
+    code, ob2 = call("/api/boards?tab=online&greyed=0")
+    check([(r["id"], r["place"], r.get("partner_name"), r["pair_state"]) for r in ob2["rows"] if r["id"] in (LENA_RUN, H6_GUEST)]
+          == [(LENA_RUN, 5, "Honest6", "pair")] and ob2["entries"] == 12, "the partner's record comes: one row for the two, its place kept")
     code, b10 = call("/api/boards?tab=short&period=season")
     check("season" in b10["periods"] and b10["period"] == "season" and b10["season"]["name"] == "Winter" and b10["entries"] == 7, "this season, from runs_page")
     code, b11 = call("/api/boards?tab=short&period=week")
@@ -542,7 +667,7 @@ try:
                  "if (S.sec === 'boards') return loadBoards(true);", "boards: '#bdlist'", "boards: 'Boards'", "const reRender ="):
         check(want in page, f"the page has {want!r}")
     js = (HERE / "boards.js").read_text(encoding="utf-8")
-    for want in ("'/api/boards/head'", "/api/boards/suspicious", "/api/boards/run?id=", "/api/boards/player?id=", "'review_fine'", "'review_hold'",
+    for want in ("'BOTH SEATS'", "partner\\'s record to come", "sel('length', 'Length'", "`${BD.tab}:${BD.length}`", "'/api/boards/head'", "/api/boards/suspicious", "/api/boards/run?id=", "/api/boards/player?id=", "'review_fine'", "'review_hold'",
                  "'Hold for a look…'", "'Fine'", "'Every run'", "'Held and hidden'", "'How the sum works'", "'Over the line'", "'Called fine'",
                  "S.sec === 'boards' && !BD.loading) loadBoards(false); }, 60000)", "body.m-detail #bdlist { display: none; }"):
         check(want in js, f"boards.js has {want!r}")

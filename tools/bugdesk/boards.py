@@ -17,10 +17,21 @@ reads the review list brings every hold and decision, and a player's new run the
 
 The boards rank by points and give a person one place, their best run's, under all their player ids (2026-12-21, the user:
 "by points ... best run so someone can't flood the leaderboards"). Who is one person is the database's own answer, on each of
-runs_page's players (`person`, board_people in 20261221150000_boards_by_points.sql); without it each id stands for itself. An
-online run is one row, its host's record, when both players' records are on the boards, as in the game (board_view3). WITH EM and
-WITHOUT EM (2026-12-24, board_view4): a run whose record says Enhanced Movement was in the game (an online pair's when either
-record says so) ranks on a side of its own; the filter shows one side, or every run.
+runs_page's players (`person`, board_people in 20261221150000_boards_by_points.sql); without it each id stands for itself. WITH
+EM and WITHOUT EM (2026-12-24, board_view4): a run whose record says Enhanced Movement was in the game (an online pair's when
+either record says so) ranks on a side of its own; the filter shows one side, or every run.
+
+Two-player runs as the game shows them since the Online leaderboards workshop (2026-12-24, desk online-leaderboards; the user:
+"I don't see any online leadeboards, please fix"; board_view5 in 20261224230000_online_boards.sql). CO-OP is gone: ONLINE,
+second after DAILY, has the records whose receipt says "online", SPLIT SCREEN the other two-player ones ("coop" still opens
+it, for a page or link from before), each with the game's length filter (RT: ALL LENGTHS, each length, ENDLESS); DAILY FOR TWO
+is ONLINE's day board, the records with a "coop_day" (the game's next version sends it; one a player a day, the server's
+unique index). An online run is one row. Both records on the boards: the host's, its guest beside it. A record whose partner's
+has not come shows at once, alone, the partner named when the desk knows them (one row a run: the host's record, else the
+first to arrive), but not while any record of its run is held, hidden or its player blocked (private.withheld_runs); when the
+partner's comes the two are the one row. One player in both seats (the record names its own player, or the pair's two ids
+are one person's) is one row, the name once, BOTH SEATS. Each row says which (`pair_state`: pair, lone, both; none for a run
+that was not online).
 
     boards = Boards(call, review, rest, economy_json, keep)
     boards.board_view(...), boards.suspicious_view(), boards.players_view(q), boards.player_view(id), boards.run_view(id)
@@ -101,15 +112,30 @@ RULES = [  # the sum, in words, for the page
 ]
 REVIEWS = ("held", "hidden", "approved", "fine")
 BANDS = {0: "A0", 1: "A1-4", 5: "A5-9", 10: "A10-14", 15: "A15+"}
+
+
+def _tab(tid: str, title: str, board: str = "runs", *, today: bool = False, length: str = "", players: int = 1, endless: int = -1,
+         online: int = -1, lengths: bool = False, coop_daily: bool = False) -> dict:
+    """A tab as the game's rm::Tab: `online` 1 online runs only, 0 none, -1 any; `lengths` the length filter (RT) on it;
+    `coop_daily` DAILY FOR TWO's day board."""
+    return {"id": tid, "title": title, "board": board, "today": today, "length": length, "players": players, "endless": endless,
+            "online": online, "lengths": lengths, "coop_daily": coop_daily}
+
+
 TABS = [  # the game's LEADERBOARDS tabs (core/runs/leaderboard.cpp Tabs) when configs/economy.json cannot be read
-    {"id": "daily", "title": "DAILY", "board": "daily", "today": True, "length": "", "players": 0, "endless": -1},
-    {"id": "short", "title": "SHORT", "board": "runs", "today": False, "length": "short", "players": 1, "endless": 0},
-    {"id": "long", "title": "LONG", "board": "runs", "today": False, "length": "long", "players": 1, "endless": 0},
-    {"id": "marathon", "title": "MARATHON", "board": "runs", "today": False, "length": "marathon", "players": 1, "endless": 0},
-    {"id": "endless", "title": "ENDLESS", "board": "runs", "today": False, "length": "", "players": 1, "endless": 1},
-    {"id": "coop", "title": "CO-OP", "board": "runs", "today": False, "length": "", "players": 2, "endless": -1},
-    {"id": "style", "title": "STYLE", "board": "style", "today": False, "length": "", "players": 1, "endless": -1},
+    _tab("daily", "DAILY", "daily", today=True, players=0),
+    _tab("online", "ONLINE", players=2, online=1, lengths=True),
+    _tab("coop_daily", "DAILY FOR TWO", today=True, players=2, online=1, coop_daily=True),
+    _tab("short", "SHORT", length="short", endless=0),
+    _tab("long", "LONG", length="long", endless=0),
+    _tab("marathon", "MARATHON", length="marathon", endless=0),
+    _tab("endless", "ENDLESS", endless=1),
+    _tab("split", "SPLIT SCREEN", players=2, online=0, lengths=True),
+    _tab("style", "STYLE", "style"),
 ]
+TAB_ALIASES = {"coop": "split"}  # CO-OP until 2026-12-24: its two-player runs are ONLINE's and SPLIT SCREEN's now
+ALL_LENGTHS = {"id": "", "title": "ALL LENGTHS", "length": "", "endless": -1}  # the length filter's first (rm::LengthChip)
+COOP_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")  # runs.coop_day's check
 PERIODS = ("all", "season", "week", "today")
 RUN_SELECT = "id,run_id,player_id,board,day,total,ranked,ascension,version,created_at,review,review_why,reviewed_at,receipt"
 
@@ -209,6 +235,29 @@ def is_fight(a: dict) -> bool:
 
 def ceiling_of(a: dict) -> int:
     return NIGHTMARE_BOSSES * BOSS_CLEAR + a["kills"] * POINTS_PER_KILL if a["nightmare"] else BOSS_CLEAR
+
+
+def coop_day(r: dict) -> str:
+    """DAILY FOR TWO's day a record names (runs.coop_day: a YYYY-MM-DD "coop_day"), "" none."""
+    v = (r["rc"] or {}).get("coop_day")
+    return v if isinstance(v, str) and COOP_DAY.fullmatch(v) else ""
+
+
+def pair_of(r: dict) -> dict | None:
+    """An online pair's record's "pair" ({host, partner}); None for any other record (board_view5's `paired`: online, a pair)."""
+    rc = r["rc"] or {}
+    p = rc.get("pair")
+    return p if rc.get("online") is True and isinstance(p, dict) else None
+
+
+def partner_of(r: dict) -> str:
+    """The partner's player id an online pair's record names ("" none: runs.pair_partner)."""
+    v = (pair_of(r) or {}).get("partner")
+    return "" if v is None else v if isinstance(v, str) else json.dumps(v)
+
+
+def is_host(r: dict) -> bool:
+    return (pair_of(r) or {}).get("host") is True
 
 
 def clean_run(r) -> dict | None:
@@ -496,7 +545,7 @@ class Boards:
     def side_of(self, r: dict) -> str:
         """A run's side, "with" (WITH EM) or "without": its record's, an online pair's WITH EM when either record says so."""
         em = self.em_of(r)
-        if not em and isinstance((r["rc"] or {}).get("pair"), dict):
+        if not em and pair_of(r) is not None:
             for host, guest in self.pairs([x for x in list(self.runs.values()) if x["run_id"] == r["run_id"]]).items():
                 if guest is not None and r["id"] in (host, guest["id"]):
                     em = self.em_of(self.runs.get(host)) or self.em_of(guest)
@@ -504,22 +553,57 @@ class Boards:
 
     @staticmethod
     def pairs(runs: list[dict]) -> dict[int, dict | None]:
-        """The online records with a "pair" among `runs` (the ones on the boards), as board_view3 pairs them: a host's record ->
-        its guest's; one that has no partner here, or is a guest's -> None."""
-        pair = lambda r: p if isinstance(p := (r["rc"] or {}).get("pair"), dict) else None  # noqa: E731
+        """The online pairs' records among `runs` (the ones on the boards), as board_view5 pairs them: a host's record -> its
+        guest's (the first to arrive that names no one else, and that the host names when it names one); any other -> None."""
         by: dict[str, list[dict]] = collections.defaultdict(list)
-        for r in sorted(runs, key=lambda r: r["at"]):
-            if pair(r) is not None:
+        for r in sorted(runs, key=lambda r: (r["at"], r["id"])):
+            if pair_of(r) is not None:
                 by[r["run_id"]].append(r)
         out: dict[int, dict | None] = {}
         for rs in by.values():
             out.update({r["id"]: None for r in rs})
-            found = next(((h, g) for h in rs if pair(h).get("host") is True for g in rs
-                          if pair(g).get("host") is not True and g["player"] != h["player"]
-                          and pair(h).get("partner") in ("", None, g["player"]) and pair(g).get("partner") in ("", None, h["player"])), None)
+            found = next(((h, g) for h in rs if is_host(h) for g in rs
+                          if not is_host(g) and g["player"] != h["player"]
+                          and partner_of(h) in ("", g["player"]) and partner_of(g) in ("", h["player"])), None)
             if found:
                 out[found[0]["id"]] = found[1]
         return out
+
+    def withheld(self, runs: list[dict]) -> set[str]:
+        """private.withheld_runs(): the online runs one of whose records is off the boards (held, hidden, its player blocked); a
+        record the review list brought without its receipt counts by its run id (only an online run's two records share one)."""
+        return {r["run_id"] for r in runs if r["run_id"] and not self.on_boards(r) and (pair_of(r) is not None or r["rc"] is None)}
+
+    def online_rows(self, recs: list[dict], withheld: set[str]) -> dict[int, dict]:
+        """board_view5's online rows among `recs` (a tab's records on the boards): the record a row shows -> {"guest": a pair's
+        guest's record or None, "partner": the player named beside it ("" none), "state": "pair", "lone" or "both", "em": its
+        side}. An online pair's record that is no key has no row of its own: a guest's, the other record of a run shown alone,
+        or one of a run in `withheld`."""
+        by_id = {r["id"]: r for r in recs}
+        out: dict[int, dict] = {}
+        for hid, g in self.pairs(recs).items():
+            if g is not None:
+                h = by_id[hid]
+                both = self.person(h["player"]) == self.person(g["player"])  # two ids of one person, one in each seat
+                out[hid] = {"guest": g, "partner": "" if both else g["player"], "state": "both" if both else "pair",
+                            "em": self.em_of(h) or self.em_of(g)}
+        formed = {by_id[hid]["run_id"] for hid in out}
+        seen: set[str] = set()
+        alone = (r for r in recs if pair_of(r) is not None and r["run_id"] not in formed and r["run_id"] not in withheld)
+        for r in sorted(alone, key=lambda r: (not is_host(r), r["at"], r["id"])):  # one a run: the host's, else the first
+            if r["run_id"] in seen:
+                continue
+            seen.add(r["run_id"])
+            named = partner_of(r)
+            both = named == r["player"]  # both PCs posted under one id
+            out[r["id"]] = {"guest": None, "partner": named if named and not both and named in self.players else "",
+                            "state": "both" if both else "lone", "em": self.em_of(r)}
+        return out
+
+    def people(self, r: dict, info: dict | None) -> set[str]:
+        """The people a board's row is a run of: its player, and its partner (a pair's guest, the one a lone record names)."""
+        ids = [r["player"]] + ([info["guest"]["player"]] if info and info["guest"] else []) + ([info["partner"]] if info and info["partner"] else [])
+        return {self.person(p) for p in ids}
 
     def refresh(self, force: bool = False) -> None:
         if not force and time.time() - self.tried < CACHE:
@@ -638,33 +722,71 @@ class Boards:
             return self.sums
 
     # -- the pieces of a view
-    def tabs(self) -> list[dict]:
+    def economy_of(self) -> dict | None:
         try:
             e = json.loads(self.economy.read_text(encoding="utf-8")) if self.economy else None
         except (OSError, ValueError):
-            e = None
-        if not isinstance(e, dict):
+            return None
+        return e if isinstance(e, dict) else None
+
+    def tabs(self) -> list[dict]:
+        """The game's Tabs: DAILY, ONLINE, DAILY FOR TWO (with the daily), one a ladder length, ENDLESS, SPLIT SCREEN, STYLE."""
+        e = self.economy_of()
+        if e is None:
             return [dict(t) for t in TABS]
+        fixed = {t["id"]: t for t in TABS}
         tabs = []
-        if (e.get("daily") or {}).get("enabled", True):
-            tabs.append(dict(TABS[0]))
+        daily = (e.get("daily") or {}).get("enabled", True)
+        if daily:
+            tabs.append(dict(fixed["daily"]))
+        tabs.append(dict(fixed["online"]))
+        if daily:
+            tabs.append(dict(fixed["coop_daily"]))
         ladder = e.get("ladder") or {}
         if ladder.get("enabled", True):
             for ln in ladder.get("lengths") or []:
                 if isinstance(ln, dict) and ln.get("id"):
-                    tabs.append({"id": ln["id"], "title": str(ln.get("name") or ln["id"]).upper(), "board": "runs", "today": False, "length": ln["id"],
-                                 "players": 1, "endless": 0})
+                    tabs.append(_tab(ln["id"], str(ln.get("name") or ln["id"]).upper(), length=ln["id"], endless=0))
             end = ladder.get("endless") or {}
             if end.get("id"):
-                tabs.append({"id": "endless", "title": str(end.get("name") or "Endless").upper(), "board": "runs", "today": False, "length": "",
-                             "players": 1, "endless": 1})
-        tabs.append(dict(TABS[5]))
+                tabs.append(_tab("endless", str(end.get("name") or "Endless").upper(), endless=1))
+        tabs.append(dict(fixed["split"]))
         if (e.get("style") or {}).get("enabled", True):
-            tabs.append(dict(TABS[6]))
+            tabs.append(dict(fixed["style"]))
         return tabs
 
+    def length_chips(self) -> list[dict]:
+        """The two-player boards' length filter, as the game's LengthChips: ALL LENGTHS, each ladder length, ENDLESS."""
+        e = self.economy_of()
+        if e is None:
+            return [dict(ALL_LENGTHS)] + [{"id": t["length"] or "endless", "title": t["title"], "length": t["length"], "endless": t["endless"]}
+                                          for t in TABS if t["board"] == "runs" and t["players"] == 1]
+        chips = [dict(ALL_LENGTHS)]
+        ladder = e.get("ladder") or {}
+        if not ladder.get("enabled", True):
+            return chips
+        for ln in ladder.get("lengths") or []:
+            if isinstance(ln, dict) and ln.get("id"):
+                chips.append({"id": ln["id"], "title": str(ln.get("name") or ln["id"]).upper(), "length": ln["id"], "endless": 0})
+        end = ladder.get("endless") or {}
+        if end.get("id"):
+            chips.append({"id": "endless", "title": str(end.get("name") or "Endless").upper(), "length": "", "endless": 1})
+        return chips
+
     @staticmethod
-    def in_tab(r: dict, t: dict) -> bool:
+    def chip_takes(r: dict, c: dict) -> bool:
+        """A record under a length chip (LengthChipFor): an endless run under ENDLESS, another under its length's."""
+        rc = r["rc"] or {}
+        if c["endless"] == 1:
+            return rc.get("endless") is True
+        if c["endless"] == 0:
+            return rc.get("endless") is not True and rc.get("length") == c["length"]
+        return True
+
+    @staticmethod
+    def in_tab(r: dict, t: dict, strict: bool = False) -> bool:
+        """A record on a tab's board (board_view5 with the tab's filters: ONLINE has the co-op dailies too). `strict`: the tab the
+        game's TabFor gives it (a co-op daily's is DAILY FOR TWO alone)."""
         rc = r["rc"]
         if rc is None or r["board"] != t["board"]:
             return False
@@ -672,12 +794,17 @@ class Boards:
         endless = rc.get("endless") is True
         if t["players"] and players != t["players"]:
             return False
+        online = rc.get("online") is True
+        if t.get("online", -1) == 1 and not online or t.get("online", -1) == 0 and online:
+            return False
+        if (t.get("coop_daily") or strict) and bool(t.get("coop_daily")) != bool(coop_day(r)):
+            return False
         if t["endless"] == 1 and not endless or t["endless"] == 0 and endless:
             return False
         return not t["length"] or rc.get("length") == t["length"]
 
     def tab_of(self, r: dict, tabs: list[dict]) -> dict | None:
-        return next((t for t in tabs if self.in_tab(r, t)), None)  # the game's TabFor: the first that takes it
+        return next((t for t in tabs if self.in_tab(r, t, strict=True)), None)  # the game's TabFor: the first that takes it
 
     def state(self, r: dict) -> str:
         """held, hidden, fine, approved, blocked (a blocked player's run is off the boards) or "" (on the boards)."""
@@ -737,13 +864,28 @@ class Boards:
         self.refresh(refresh)
         return self.head(self.calc())
 
+    def board_row(self, r: dict, s: Sums, info: dict | None) -> dict:
+        """A board's row: the record's, with an online row's partner, side and state (pair, lone, both; None for any other)."""
+        row = {**self.row(r, s), "pair_state": info["state"] if info else None}
+        if info:
+            row["em"] = info["em"]  # a pair is WITH EM when either record says so
+            if info["partner"]:
+                row.update(partner=info["partner"], partner_name=self.players.get(info["partner"], {}).get("name") or "?")
+        return row
+
     def board_view(self, tab: str = "", period: str = "all", day: str = "", character: str = "", version: str = "",
-                   every: bool = False, greyed: bool = True, refresh: bool = False, em: str = "") -> dict:
-        """`em`: "with" (WITH EM), "without" (WITHOUT EM), anything else every run (ALL), as the game's LT."""
+                   every: bool = False, greyed: bool = True, refresh: bool = False, em: str = "", length: str = "") -> dict:
+        """`em`: "with" (WITH EM), "without" (WITHOUT EM), anything else every run (ALL), as the game's LT. `length`: on ONLINE and
+        SPLIT SCREEN, a length chip's id ("short", "endless"; anything else ALL LENGTHS), as the game's RT; the tab can carry it
+        after a colon ("online:long", the page's way through /api/boards). "coop" (CO-OP until 2026-12-24) is SPLIT SCREEN."""
         self.refresh(refresh)
         s = self.calc()
         tabs = self.tabs()
+        tab, _, chip = (tab or "").partition(":")
+        tab = TAB_ALIASES.get(tab, tab)
         t = next((x for x in tabs if x["id"] == tab), tabs[0] if tabs else TABS[0])
+        chips = self.length_chips() if t.get("lengths") else []
+        c = next((x for x in chips if x["id"] == (length or chip)), chips[0] if chips else None)
         season = self.current_season()
         periods = [p for p in PERIODS if p != "season" or season]
         if t["today"]:
@@ -754,42 +896,54 @@ class Boards:
         with self.lock:
             runs = list(self.runs.values())
         pool = [r for r in runs if self.in_tab(r, t)]
-        days = sorted({r["day"] for r in pool if r["day"]}, reverse=True)[:60] if t["today"] else []
+        day_of = coop_day if t.get("coop_daily") else (lambda r: r["day"])  # DAILY FOR TWO's day is the record's coop_day
+        days = sorted({day_of(r) for r in pool if day_of(r)}, reverse=True)[:60] if t["today"] else []
         if t["today"]:
             day = day if day in days else today
-            pool = [r for r in pool if r["day"] == day]
-        characters = sorted({_text((r["rc"] or {}).get("character"), 20) for r in pool} - {""})
-        versions = sorted({r["version"] for r in pool} - {""}, key=version_key, reverse=True)
-        if period == "today":
-            pool = [r for r in pool if (r["day"] or utc_day(r["at"])) == today]
-        elif period == "week":
-            pool = [r for r in pool if monday(utc_day(r["at"])) == monday(today)]
-        elif period == "season" and season:
-            pool = [r for r in pool if season["starts_at"] <= r["at"] < (season["ends_at"] or "9")]
-        if character:
-            pool = [r for r in pool if (r["rc"] or {}).get("character") == character]
-        if version:
-            pool = [r for r in pool if r["version"] == version]
-        key = self.sort_key
-        shown = [r for r in pool if self.on_boards(r)]
-        off = [r for r in pool if not self.on_boards(r)]
-        pairs = self.pairs(shown)
+        listed = [r for r in pool if not t["today"] or day_of(r) == day]
+        characters = sorted({_text((r["rc"] or {}).get("character"), 20) for r in listed} - {""})
+        versions = sorted({r["version"] for r in listed} - {""}, key=version_key, reverse=True)
+
+        def kept(r: dict) -> bool:  # the filters on a row's own record (board_view5 pairs first, then filters the rows)
+            if t["today"]:
+                if day_of(r) != day:
+                    return False
+            elif period == "today":
+                if (r["day"] or coop_day(r) or utc_day(r["at"])) != today:
+                    return False
+            elif period == "week":
+                if monday(utc_day(r["at"])) != monday(today):
+                    return False
+            elif period == "season" and season and not season["starts_at"] <= r["at"] < (season["ends_at"] or "9"):
+                return False
+            if c is not None and not self.chip_takes(r, c):
+                return False
+            return not version or r["version"] == version
+
+        char_of = lambda r: (r["rc"] or {}).get("character")  # noqa: E731
+        on = [r for r in pool if self.on_boards(r)]
+        off = [r for r in pool if not self.on_boards(r) and kept(r) and (not character or char_of(r) == character)]
+        info = self.online_rows(on, self.withheld(runs))
+        host_of = {i["guest"]["id"]: hid for hid, i in info.items() if i["guest"]}
+
+        def plays(r: dict) -> bool:  # the character filter: a pair's row when either of the two played them
+            i = info.get(r["id"])
+            return not character or char_of(r) == character or bool(i and i["guest"] and char_of(i["guest"]) == character)
+
+        # Every record on the boards with the switch; else the board's rows: an online pair's records only as its rows.
+        shown = [r for r in on if (every or pair_of(r) is None or r["id"] in info) and kept(r) and plays(r)]
         em = em if em in ("with", "without") else ""
         if em:
-            # A pair's side: WITH EM when either record says so (board_view4), for its guest's record too.
-            side = {r["id"]: self.em_of(r) for r in shown + off}
-            for host, guest in pairs.items():
-                if guest is not None:
-                    side[host] = side[guest["id"]] = side[host] or side[guest["id"]]
             want = em == "with"
-            shown = [r for r in shown if side[r["id"]] == want]
-            off = [r for r in off if side[r["id"]] == want]
+            side = lambda r: (info.get(r["id"]) or info.get(host_of.get(r["id"])) or {"em": self.em_of(r)})["em"]  # noqa: E731
+            shown = [r for r in shown if side(r) == want]  # a pair's side (its guest's record too): WITH EM when either says so
+            off = [r for r in off if self.em_of(r) == want]
+        key = self.sort_key
         if not every:
             best: dict[str, dict] = {}
-            for r in sorted((r for r in shown if pairs.get(r["id"], r) is not None), key=key):
-                for x in (r, pairs.get(r["id"])):
-                    if x is not None:
-                        best.setdefault(self.person(x["player"]), r)
+            for r in sorted(shown, key=key):  # each person's best row, played alone or in a pair (either seat)
+                for who in self.people(r, info.get(r["id"])):
+                    best.setdefault(who, r)
             shown = list({r["id"]: r for r in best.values()}.values())
             mine = {p: key(r) for p, r in best.items()}
             off_best: dict[str, dict] = {}
@@ -804,26 +958,29 @@ class Boards:
             k = key(r)[:3]
             if k != prev:
                 place, prev = i + 1, k
-            row = {**self.row(r, s), "place": place}
-            if guest := pairs.get(r["id"]):
-                row.update(partner=guest["player"], partner_name=self.players.get(guest["player"], {}).get("name") or "?",
-                           em=row["em"] or self.em_of(guest))  # a pair is WITH EM when either record says so
-            rows.append(row)
+            rows.append({**self.board_row(r, s, info.get(r["id"])), "place": place})
         if greyed:
             for r in off:
-                rows.append({**self.row(r, s), "place": None})
+                rows.append({**self.board_row(r, s, None), "place": None})
             rows.sort(key=lambda x: key(self.runs[x["id"]]))
         entries = len(shown)
         return {**self.head(s), "tabs": [{"id": x["id"], "title": x["title"]} for x in tabs], "tab": t["id"], "about": self.tab_about(t),
                 "period": period, "periods": periods, "season": season, "day": day, "days": days, "today": today,
                 "character": character, "characters": characters, "version": version, "versions": versions, "every": every, "greyed": greyed,
-                "em": em,
+                "em": em, "length": c["id"] if c else "", "lengths": [{"id": x["id"], "title": x["title"]} for x in chips],
                 "entries": entries, "off": len(off), "rows": rows[:ROWS], "more": max(0, len(rows) - ROWS)}
 
     @staticmethod
     def tab_about(t: dict) -> str:
+        if t.get("coop_daily"):
+            return "The day's DAILY FOR TWO runs: online, the same for everyone, one try a player."
         if t["today"]:
             return "The day's daily runs: the same for everyone, one try."
+        if t.get("online") == 1:
+            return ("Online runs for two, by score: a pair is one row; a record whose partner's has not come shows alone, its partner "
+                    "named; one player in both seats is one row.")
+        if t.get("online") == 0:
+            return "Split-screen runs for two, by score."
         if t["players"] == 2:
             return "Two-player runs (split screen or online), by score."
         if t["board"] == "style":
@@ -942,13 +1099,11 @@ class Boards:
         t = self.tab_of(r, tabs)
         place = best = None
         em = self.side_of(r)  # its place on its own side, WITH EM or WITHOUT EM
-        if t and not t["today"]:
-            v = self.board_view(t["id"], "all", greyed=False, em=em)
+        if t:  # a day's board on its day (the daily's day, DAILY FOR TWO's coop_day), another for all time
+            v = (self.board_view(t["id"], day=coop_day(r) if t.get("coop_daily") else r["day"], greyed=False, em=em) if t["today"]
+                 else self.board_view(t["id"], "all", greyed=False, em=em))
             place = next((x["place"] for x in v["rows"] if x["id"] == rid), None)
-            best = next((x for x in v["rows"] if self.theirs(x, r["player"])), None)
-        elif t:
-            v = self.board_view(t["id"], day=r["day"], greyed=False, em=em)
-            place = next((x["place"] for x in v["rows"] if x["id"] == rid), None)
+            best = next((x for x in v["rows"] if self.theirs(x, r["player"])), None)  # a pair's guest's: the pair's row
         theirs = [x for x in self.runs.values() if x["player"] == r["player"]]
         return {**self.head(s), **self.row(r, s), "parts": self.parts_of(r, s), "arena_list": s.arena_rows(r) if rc else [], "band": BANDS[band(r["asc"])],
                 "tab": t["id"] if t else "", "tab_title": t["title"] if t else "", "place": place,

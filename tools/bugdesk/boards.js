@@ -7,17 +7,17 @@
 // Loaded after the page's own script: el, button, api, busy, toast, fill, clock, ago, $, plural, fmtN, hms, snCur, runNo,
 // sEmpty, sFairRun, sReport, snConfirm, snAsk, seasonAct, SN and S are the page's.
 const BD = {
-  view: 'boards', tab: '', period: 'all', day: '', character: '', version: '', em: '', every: false, greyed: true, severy: false, q: '',
+  view: 'boards', tab: '', length: '', period: 'all', day: '', character: '', version: '', em: '', every: false, greyed: true, severy: false, q: '',
   data: { boards: null, suspicious: null, players: null }, open: null, item: null, loading: false, at: 0, head: null,
 };
 const BD_VIEWS = ['boards', 'suspicious', 'players'];
 try {
   const v = JSON.parse(localStorage.getItem('rm.boards') || '{}');
   if (BD_VIEWS.includes(v.view)) BD.view = v.view;
-  for (const k of ['tab', 'period', 'character', 'version', 'em']) if (typeof v[k] === 'string') BD[k] = v[k];
+  for (const k of ['tab', 'length', 'period', 'character', 'version', 'em']) if (typeof v[k] === 'string') BD[k] = v[k];
   for (const k of ['every', 'greyed', 'severy']) if (typeof v[k] === 'boolean') BD[k] = v[k];
 } catch { /* per browser only */ }
-const bdSave = () => { try { localStorage.setItem('rm.boards', JSON.stringify({ view: BD.view, tab: BD.tab, period: BD.period, character: BD.character, version: BD.version, em: BD.em, every: BD.every, greyed: BD.greyed, severy: BD.severy })); } catch { /* per browser only */ } };
+const bdSave = () => { try { localStorage.setItem('rm.boards', JSON.stringify({ view: BD.view, tab: BD.tab, length: BD.length, period: BD.period, character: BD.character, version: BD.version, em: BD.em, every: BD.every, greyed: BD.greyed, severy: BD.severy })); } catch { /* per browser only */ } };
 
 document.head.append(el('style', {}, `
 .sec.boards { grid-template-rows: auto minmax(0, 1fr); }
@@ -123,19 +123,23 @@ const susChip = (n, state) => n ? el('span', { class: `sus ${susCls(n, state)}`,
 const bdName = (r) => `${r.name || '?'} · run ${runNo(r)}`;
 const lenWord = (r) => r.endless ? 'endless' : r.length || '';
 const xFmt = (x) => x == null ? '' : `×${x.toFixed(2)}`;
+// An online row's state (board_view5's pair_state): one player in both seats, or a record whose partner's has not come yet.
+const bdPair = (r) => r.pair_state === 'both' ? el('span', { class: 'chip', style: 'margin-left:6px', title: 'One player in both seats: one row, counted once', text: 'BOTH SEATS' })
+  : r.pair_state === 'lone' ? el('span', { class: 'chip', style: 'margin-left:6px', title: `Only ${r.name || 'this player'}'s record of the run has come; when ${r.partner_name || 'the partner'}'s comes the two are this one row`, text: 'partner\'s record to come' }) : null;
+const bdTwo = (r) => r.players === 2 ? (r.online ? ' online' : ' split screen') : '';
 
 async function loadBoards(force) {
   const q = force ? 'refresh=1' : '';
   const v = BD.view;
   const path = v === 'boards'
-    ? `/api/boards?${new URLSearchParams({ tab: BD.tab, period: BD.period, day: BD.day, character: BD.character, version: BD.version, em: BD.em, every: BD.every ? '1' : '0', greyed: BD.greyed ? '1' : '0' })}${q ? '&' + q : ''}`
+    ? `/api/boards?${new URLSearchParams({ tab: BD.length ? `${BD.tab}:${BD.length}` : BD.tab, period: BD.period, day: BD.day, character: BD.character, version: BD.version, em: BD.em, every: BD.every ? '1' : '0', greyed: BD.greyed ? '1' : '0' })}${q ? '&' + q : ''}`
     : v === 'suspicious' ? `/api/boards/suspicious?every=${BD.severy ? 1 : 0}${q ? '&' + q : ''}` : `/api/boards/players?q=${encodeURIComponent(BD.q)}${q ? '&' + q : ''}`;
   BD.loading = true;
   try {
     const j = await api(path);
     BD.data[v] = j;
     bdHead(j);
-    if (v === 'boards') { BD.tab = j.tab; BD.period = j.period; BD.day = j.day || ''; }
+    if (v === 'boards') { BD.tab = j.tab; BD.period = j.period; BD.day = j.day || ''; if (j.lengths && j.lengths.length) BD.length = j.length || ''; }
     if (BD.open) await bdLoadItem(false);
   } catch (e) {
     if (force) toast(e.message, 'err');
@@ -211,7 +215,7 @@ function bdRowLine(r, opts) {
   return el('button', { type: 'button', class: `bdrow${off ? ' off' : ''}`, 'aria-current': cur ? 'true' : 'false', onclick: () => bdGo('run', r.id),
     title: off ? `${bdState[r.state] || r.state}${r.why ? ': ' + r.why : ''}` : '' },
   el('span', { class: 'pl', text: r.place != null ? String(r.place) : o.board ? '' : '—' }),
-  el('span', { class: 'nm' }, o.board ? `${r.board === 'runs' ? lenWord(r) || 'runs' : r.board}${r.players === 2 ? ' co-op' : ''} · ${new Date(r.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}` : (r.name || '?') + (r.partner_name ? ` & ${r.partner_name}` : ''), off ? el('span', { class: 'chip flagbad', style: 'margin-left:6px', text: bdState[r.state] || r.state }) : null,
+  el('span', { class: 'nm' }, o.board ? `${r.board === 'runs' ? lenWord(r) || 'runs' : r.board}${bdTwo(r)} · ${new Date(r.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}` : (r.name || '?') + (r.partner_name ? ` & ${r.partner_name}` : ''), o.board ? null : bdPair(r), off ? el('span', { class: 'chip flagbad', style: 'margin-left:6px', text: bdState[r.state] || r.state }) : null,
     r.state === 'fine' ? el('span', { class: 'chip', style: 'margin-left:6px', text: 'fine' }) : null),
   el('span', { class: 'sc', text: fmtN(o.board ? r.total : r.ranked) }),
   el('span', { class: 'n', text: `A${r.asc}` }),
@@ -241,17 +245,18 @@ function bdBoards(j) {
   const periodWord = { all: 'All time', season: j.season ? `This season (${j.season.name})` : 'This season', week: 'This week', today: 'Today' };
   const filters = el('div', { class: 'bdfilters' },
     el('div', { class: 'bdtabs', role: 'group', 'aria-label': 'Board' }, j.tabs.map((t) => el('button', { type: 'button', 'aria-pressed': String(t.id === j.tab), onclick: () => bdSet('tab', t.id), text: t.title }))),
-    j.days.length ? sel('day', 'Day', j.days.map((d) => [d, d === j.today ? `Today (${d})` : d]), j.day)
+    j.period === 'day' ? sel('day', 'Day', (j.days.includes(j.day) ? j.days : [j.day].concat(j.days)).map((d) => [d, d === j.today ? `Today (${d})` : d]), j.day)
       : sel('period', 'When', j.periods.map((p) => [p, periodWord[p] || p]), j.period),
     sel('character', 'Character', [['', 'Every character']].concat(j.characters.map((c) => [c, c])), j.character),
+    j.lengths && j.lengths.length ? sel('length', 'Length', j.lengths.map((c) => [c.id, c.title.charAt(0) + c.title.slice(1).toLowerCase()]), j.length || '') : null,
     sel('version', 'Version', [['', 'Every version']].concat(j.versions.map((v) => [v, v])), j.version),
     sel('em', 'Enhanced Movement', [['', 'With and without EM'], ['without', 'Without EM'], ['with', 'With EM']], j.em || ''),
     el('label', { title: 'Every run, not only each player\'s best' }, el('input', { type: 'checkbox', checked: j.every ? true : null, onchange: (e) => bdSet('every', e.target.checked) }), 'Every run'),
     el('label', { title: 'Held and hidden runs, and blocked players\', greyed where they would be' }, el('input', { type: 'checkbox', checked: j.greyed ? true : null, onchange: (e) => bdSet('greyed', e.target.checked) }), 'Held and hidden'));
   return [bdSource(j), filters,
-    el('p', { class: 'bdabout' }, j.about, ` · ${plural(j.entries, j.every ? 'run' : 'player')}`, j.off && j.greyed ? ` · ${j.off} off the boards, greyed` : ''),
+    el('p', { class: 'bdabout' }, j.about, ` · ${plural(j.entries, j.every || (j.lengths && j.lengths.length) || j.tab === 'coop_daily' ? 'run' : 'player')}`, j.off && j.greyed ? ` · ${j.off} off the boards, greyed` : ''),
     j.rows.length ? el('div', { class: 'bdtable', role: 'list' }, bdHeader('Ranked'), j.rows.map((r) => bdRowLine(r)))
-      : sEmpty('Nobody on this board', j.days.length ? 'No daily run that day.' : 'No run matches these filters.'),
+      : sEmpty('Nobody on this board', j.period === 'day' ? `No ${j.tab === 'coop_daily' ? 'DAILY FOR TWO' : 'daily'} run that day.` : 'No run matches these filters.'),
     j.more ? el('p', { class: 'bdmore', text: `And ${fmtN(j.more)} more (the list shows ${j.rows.length}).` }) : null];
 }
 
@@ -329,7 +334,7 @@ function bdRun(d) {
       fact('Score', fmtN(d.total)), fact('Ranked', fmtN(d.ranked)), fact('Ascension', `${d.asc} (${d.band})`), fact('Board', `${d.board}${lenWord(d) ? ' · ' + lenWord(d) : ''}`),
       fact('Arenas', `${fmtN(d.arenas)} of ${fmtN(d.arena_count)}`), fact('Time', hms(d.seconds)), fact('Kills', fmtN(d.kills)),
       fact('Untouched', d.unt && d.unt[1] ? `${d.unt[0]} of ${d.unt[1]} fights` : ''), fact('Character', `${d.character}${d.skin ? ' · ' + d.skin : ''}`),
-      fact('Players', d.players === 2 ? (d.online ? 'two, online' : 'two') : 'solo'), fact('Version', d.version), fact('Played', clock(d.at)),
+      fact('Players', d.players === 2 ? (d.online ? 'two, online' : 'two, split screen') : 'solo'), fact('Version', d.version), fact('Played', clock(d.at)),
       fact('Ended', d.completed ? 'completed' : d.end_reason), fact('Perks', d.perks && d.perks.length ? String(d.perks.length) : ''),
       fact('Played again', d.redos ? plural(d.redos, 'arena') : ''), fact('Trainer marks', marks), fact('Their runs', `${fmtN(d.their_runs)}${d.their_flagged ? `, ${d.their_flagged} over the line` : ''}`)),
     !d.record ? sEmpty('No record', 'The public boards do not give a held or hidden run\'s record: the season-desk function\'s runs_page does, once it is deployed.')
