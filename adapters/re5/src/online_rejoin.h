@@ -45,6 +45,13 @@ inline std::string RejoinTag(std::string_view tag, std::uint64_t run) {
     return out;
 }
 
+// AGAIN TOGETHER (the Online view workshop's q-again, 2026-12-24: "At an online run's end, AGAIN TOGETHER takes both of you
+// back into a lobby with the same host and your last picks"): the new lobby's id, the finished run's with its top bit turned,
+// so it is never the same run's rejoin tag (a saved run's) and both PCs work it out alone.
+constexpr std::uint64_t AgainId(std::uint64_t run) { return run ? run ^ (std::uint64_t{1} << 63) : 0; }
+// A rejoin tag that is AGAIN TOGETHER's (a run's first epoch never has its top bit: a performance counter and a process id).
+constexpr bool IsAgainId(std::uint64_t id) { return (id >> 63) != 0; }
+
 // The last stop that kept the run (the adapter notes it as the run is settled).
 struct Stop {
     bool noted = false;
@@ -72,12 +79,29 @@ enum class Landing {
     Search,  // this game looks for its host's lobby
 };
 
+// AGAIN TOGETHER asked at a run's end (by either player): back in ONLINE CO-OP the run's host hosts, its partner looks for it.
+struct Again {
+    bool asked = false;
+    double at = 0.0;          // when this PC learnt it
+    std::uint64_t run = 0;    // the finished run's id (its first epoch)
+    bool host = false;        // this machine hosted it
+};
+// ONLINE CO-OP must come back within this long of the run's end, or nothing starts by itself.
+inline constexpr double kAgainWindowSeconds = 120.0;
+
 inline Landing OnLanding(const Stop& stop, const LandingView& v, double now) {
     if (!stop.noted || stop.leftByChoice || now - stop.at > kLandingWindowSeconds) return Landing::Forget;
     if (!v.menuShown || !v.entryIdle || v.shownFor < kLandingDelaySeconds) return Landing::Wait;
     // The kept run must be the one that stopped (a banked run, or another run's checkpoint, starts nothing).
     if (!v.keptRun || v.keptId != stop.run || v.keptHost != stop.host || !v.flowAvailable) return Landing::Forget;
     return stop.host ? Landing::Host : Landing::Search;
+}
+
+inline Landing OnAgainLanding(const Again& again, const LandingView& v, double now) {
+    if (!again.asked || again.run == 0 || now - again.at > kAgainWindowSeconds) return Landing::Forget;
+    if (!v.menuShown || !v.entryIdle || v.shownFor < kLandingDelaySeconds) return Landing::Wait;
+    if (!v.flowAvailable) return Landing::Forget;
+    return again.host ? Landing::Host : Landing::Search;
 }
 
 // The partner's wait, as the adapter sees its online entry each tick.
@@ -176,6 +200,7 @@ inline std::string Clock(int seconds) {
 }
 
 struct Card {
+    bool again = false;    // AGAIN TOGETHER: a new run with the same partner, not a saved run
     bool host = false;     // this machine hosts the run again; else it looks for its host
     std::string name;      // the other player (ShownName)
     std::string arena;     // "ARENA 3", or "ARENA 2 OR 3" when the partner's parts differ
@@ -185,8 +210,9 @@ struct Card {
 
 // Found: the host's lobby is listed (`listed` its row's name when RE5 shows one).
 inline std::string Title(const Card& card, bool found, std::string_view listed = {}) {
-    if (card.host) return "YOUR SAVED RUN";
+    if (card.host) return card.again ? "AGAIN TOGETHER" : "YOUR SAVED RUN";
     const std::string who = !listed.empty() ? UpperAscii(listed) : card.name;
+    if (card.again) return found ? "AGAIN WITH " + who : "WAITING FOR " + who;
     return found ? "REJOIN " + who + "'S RUN" : "WAITING FOR " + who;
 }
 
@@ -198,10 +224,12 @@ inline std::string Line(const Card& card, bool found) {
 }
 
 inline std::string WaitingHelp(const Card& card) {
+    if (card.again) return "Their game opens a lobby for the two of you.\nUp to 5 minutes: " + Clock(card.secondsLeft) + " left.";
     return "Their game hosts the run again on its own.\nUp to 5 minutes: " + Clock(card.secondsLeft) + " left.";
 }
 
 inline std::string HostingHelp(const Card& card) {
+    if (card.again) return "Your game opens a lobby for " + card.name + " alone.\nTheir game finds it and joins with one press.";
     return "Your game hosts the run again for " + card.name + ".\nTheir game finds it and rejoins with one press.";
 }
 

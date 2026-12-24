@@ -1326,6 +1326,10 @@ bool ServiceOnlineStageReturn(double now) {
         SettleOnlineProfile();
         if (!autopilot::BeginOnlineMatchReturn(startup.host))
             RM_LOGW("online return: automatic Duo menu navigation unavailable on this game build");
+        // AGAIN TOGETHER (the Online view's q-again): this player's choice goes into the Steam lobby both are still in; either
+        // way this PC looks for its partner's while the return runs (online_rejoin.inc).
+        NoteOnlineReturn(startup.host, startup.firstEpoch,
+                         g_onlineStageResults->leaveRequested() && g_onlineStageUiHost.ViewModel().AgainChosen(), now);
         g_onlineStageUiHost.RequestClose();
         g->onlineWave.message = "Returning to Rogue Mercenaries.";
         RM_LOGI("online return: %s armed%s", startup.host ? "host" : "guest", peerReturning ? " after partner request" : "");
@@ -1745,6 +1749,8 @@ void DriveOnlineStage(double now) {
             g_onlineStageUiHost.ViewModel().SetNewMaps([](int key) { return g && g->run && g->run->MapIsNew(key); });  // the vote's NEW tags
             g_onlineStageUiHost.ViewModel().SetHealth(LocalHealth);  // this PC's health in the shop (the QoL Ideas workshop)
             g_onlineStageUiHost.ViewModel().SetShort([] { voiceout::Say(rm::voices::Moment::Broke); });  // the Merchant: "you're short"
+            // AGAIN TOGETHER at the run's end (the Online view's q-again): not after a day's run, which is one try.
+            g_onlineStageUiHost.ViewModel().SetAgainOffered(OnlineDailyHere(wave.isHost).empty());
             bool begun = false;
             if (wave.isHost) {
                 auto* session = startup.bridge->Session();

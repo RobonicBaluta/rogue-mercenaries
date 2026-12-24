@@ -180,6 +180,7 @@
 #include "online_lobby_screen.h"
 #include "online_lobby_gate.h"
 #include "online_lobby_role.h"
+#include "online_lobby_run.h"
 #include "online_save_mark.h"
 #include "online_saved_board.h"
 #include "online_fight_keep.h"
@@ -634,6 +635,11 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen);
 bool TestBuildDecide(nativemenu::ScreenId id, int& index, nativemenu::Decision& d, const std::function<nativemenu::Screen()>& build);
 bool TestBuildPress(nativemenu::ScreenId id, const std::string& button, int& index, nativemenu::Decision& d,
                     const std::function<nativemenu::Screen()>& build);
+// START AT in the host's lobby strip (the Online view, 2026-12-24; send_logs_drive.inc): shown in a test build with TEST BUILD
+// on, stepped there, and its words.
+bool StartAtTileShown();
+nativemenu::Decision StepStartAt(int step);
+std::string StartAtTileText();
 // "A new version is out" (update_notice.inc, below; the "A mod launcher" workshop, 2026-12-17): its card above the Rogue menu.
 void UpdateNoticeScreen(nativemenu::ScreenId id, nativemenu::Screen& screen);
 bool UpdateNoticeDecide(nativemenu::ScreenId id, nativemenu::Decision& d);
@@ -7934,8 +7940,11 @@ nativemenu::Screen OnlineRunLengthScreen(const rm::RunController& run) {
             item.locked = true;
             item.help = v.endless || def == nullptr ? LadderOpenHelp(v.unlocked_by) : LadderOpenHelp(def->unlocked_by);
         } else {
-            item.help = v.endless ? std::string("No last arena: the run goes on until\nboth of you fall. No boss online yet.")
-                                  : std::to_string(v.arenas) + " regular arenas: online arenas\nhave no boss yet.";
+            // The online bosses are a test build's (TEST BUILD ON); a public build's online runs have none yet.
+            const bool bosses = g->settings.onlineBosses;
+            item.help = v.endless ? std::string("No last arena: the run goes on until\nboth of you fall.") + (bosses ? "" : " No boss online yet.")
+                                  : bosses ? std::to_string(v.arenas) + " arenas, the bosses on theirs."
+                                           : std::to_string(v.arenas) + " regular arenas: online arenas\nhave no boss yet.";
             if (v.id == chosen || (chosen.empty() && i == 0)) {
                 item.detail = "SELECTED";
                 if (screen.focus.empty()) screen.focus = item.key;  // the cursor starts here, under ASCENSION and RANKING
@@ -7943,7 +7952,7 @@ nativemenu::Screen OnlineRunLengthScreen(const rm::RunController& run) {
         }
         screen.items.push_back(std::move(item));
     }
-    screen.items.push_back(nativemenu::Item{"BACK", "Return to Online Co-op.", false, 0, ""});
+    screen.items.push_back(nativemenu::Item{"BACK", "Return to the lobby.", false, 0, ""});
     return screen;
 }
 
@@ -8156,6 +8165,152 @@ int OutfitPortrait(const std::string& characterId, const std::string& skinId) {
 int DailyPortrait(const rm::DailyPlan& plan) { return OutfitPortrait(plan.character_id, plan.skin_id); }
 
 #include "online_daily_two.inc"  // DAILY FOR TWO: ONLINE CO-OP's row, each seat's pick of the day, the lobby's card
+
+// ---- The Online view's run strip (2026-12-24, https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds) ------------------------------
+// The Rogue lobby's tiles ARENA, LENGTH, ASCENSION and RANKING (START AT too in a test build): the host changes them there (the
+// user's picks "inlobby" and "strip"), the guest sees them as the host's, and a change takes the guest's READY back while its
+// tile flashes (the pick "unready"). Game thread.
+namespace lobbyrun = online_lobby_run;
+lobbyrun::Watch g_lobbyRunWatch;                  // the guest's watch on its host's settings
+std::optional<lobbyrun::Change> g_lobbyRunFlash;  // the last change it saw
+int g_lobbyStripCursor = -1;                      // the strip's tile under the cursor (-1: the action bar has it)
+int g_lobbyStripLast = -1;                        // the tile Up goes back to (-1: ASCENSION's)
+double g_lobbyRemoveAskAt = -1.0e9;               // the host's first REMOVE press (RB again within 4 s removes)
+std::uint64_t g_lobbyRemoveAskOf = 0;             // the partner it asked about (another one is asked again)
+double g_lobbyCountdownSince = -1.0;              // both READY since (STARTING IN 5, the host's)
+constexpr double kRemoveAskSeconds = 4.0;
+constexpr const char* kLobbyTileKeys[lobbyrun::kTiles] = {"lobby/run/arena", "lobby/run/length", "lobby/run/ascension",
+                                                         "lobby/run/ranking", "lobby/run/startat"};
+
+// The run's settings the lobby shows: the host's own as its lobby publishes them, the guest's from its host's lobby.
+lobbyrun::Settings LobbyRunSettings(bool host) {
+    lobbyrun::Settings s;
+    if (host) {
+        s.stage = autopilot::OnlineHostStage();
+        s.arenas = online_sessions::HostRunArenas();
+        s.ascension = online_sessions::HostRunAscension();
+        s.unranked = online_sessions::HostRunUnranked();
+        s.startAt = std::max(1, g->onlineStartAt);
+    } else {
+        s.stage = online_sessions::HostLobbyStage().value_or(-1);
+        s.arenas = online_sessions::HostLobbyRunArenas().value_or(-1);
+        s.ascension = online_sessions::HostLobbyAscension();
+        s.unranked = online_sessions::HostLobbyUnranked();
+        s.startAt = std::max(1, online_sessions::HostLobbyStartAt());
+    }
+    return s;
+}
+
+// A tile's value as the strip says it.
+std::string LobbyTileValue(lobbyrun::Tile tile, const lobbyrun::Settings& s) {
+    switch (tile) {
+        case lobbyrun::Tile::Arena: return s.stage >= 0 ? Upper(online_maps::Name(s.stage)) : std::string("THE HOST'S CHOICE");
+        case lobbyrun::Tile::Length: return s.arenas < 0 ? std::string("NOT SAID") : s.arenas == 0 ? std::string("ENDLESS") : std::to_string(s.arenas) + " ARENAS";
+        case lobbyrun::Tile::Ascension: return s.ascension > 0 ? std::to_string(s.ascension) : std::string("OFF");
+        case lobbyrun::Tile::Ranking: return s.unranked ? "UNRANKED" : "RANKED";
+        case lobbyrun::Tile::StartAt: return "ARENA " + std::to_string(std::max(1, s.startAt));
+    }
+    return {};
+}
+
+// The ladder's name of a run of `arenas` ("SHORT"; "" none).
+std::string LobbyLengthName(const rm::RunController& run, int arenas) {
+    for (const auto& v : run.LadderLengths()) {
+        if ((v.endless && arenas == 0) || (!v.endless && v.arenas == arenas)) return Upper(Plain(v.name));
+    }
+    return {};
+}
+
+// Ascension's debuffs in one line, the newest first (four at most): "5 Hard hitters · 4 Dear shop · 3 Elites ... and 1 more".
+std::string LobbyDebuffLine(const rm::RunController& run, int level) {
+    std::string line;
+    int shown = 0;
+    for (int i = level; i >= 1 && shown < 4; --i, ++shown) {
+        const auto* d = run.AscensionDebuff(i);
+        if (d != nullptr) line += (line.empty() ? "" : "   ") + std::to_string(i) + " " + Plain(d->name);
+    }
+    if (level > 4) line += "   and " + std::to_string(level - 4) + " more";
+    return line;
+}
+
+// Whether the host may change the run in its lobby now (the strip's tiles, ARENA's and LENGTH's lists): its own lobby before
+// READY, a new run (a saved run and the day's are their own).
+bool LobbyRunEditable(const rm::RunController& run) {
+    if (!autopilot::OnlineEntryIsHost() || !autopilot::RogueLobbyActive() || autopilot::RogueLobbyReady()) return false;
+    if (OnlineLobbyContinue(run, true) == LobbyContinue::Continuing) return false;
+    return !OnlineDailyPlan(OnlineDailyHere(true)).has_partner();
+}
+
+// The arena chosen for the host's run (the strip or its list): each PC's first setup loads it (host.cpp); START AT ends.
+bool ChooseLobbyArena(int stage, const char* why) {
+    if (!autopilot::SetLobbyHostStage(stage)) {
+        RM_LOGW("online view: the arena %s refused (%s): RE5 is starting the arena", online_maps::Name(stage), why);
+        return false;
+    }
+    if (autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::WaitingForPartner) host::ArmEarlyOnlineGate(stage);
+    if (g->onlineStartAt > 1) {
+        RM_LOGI("start at: START AT back to ARENA 1 (the arena %s chosen)", online_maps::Name(stage));
+        g->onlineStartAt = 1;
+        g->onlineStartAtBoss = g->onlineStartAtWas = -1;
+        g->onlineStartAtNightmare = false;
+        online_sessions::SetHostStartAt(1);
+    }
+    RM_LOGI("online view: the run's arena is %s (stage %d, %s)", online_maps::Name(stage), stage, why);
+    return true;
+}
+
+// LENGTH one step along the open lengths (no wrap).
+nativemenu::Decision StepLobbyLength(rm::RunController& run, int step) {
+    nativemenu::Decision d;
+    d.outcome = nativemenu::Outcome::Denied;
+    std::vector<std::string> open;
+    for (const auto& v : run.LadderLengths()) {
+        if (v.open) open.push_back(v.id);
+    }
+    const std::string now = OnlineRunLengthId(run);
+    int at = 0;
+    for (int i = 0; i < static_cast<int>(open.size()); ++i) {
+        if (open[static_cast<std::size_t>(i)] == now) at = i;
+    }
+    const int next = at + step;
+    if (open.empty() || next < 0 || next >= static_cast<int>(open.size())) return d;
+    g->onlineRunLength = open[static_cast<std::size_t>(next)];
+    online_sessions::SetHostRunArenas(OnlineRunArenas(run));
+    RM_LOGI("online view: the run's length is %s (%d arenas; the lobby's strip)", g->onlineRunLength.c_str(), OnlineRunArenas(run));
+    d.outcome = nativemenu::Outcome::Refresh;
+    return d;
+}
+
+// A strip tile stepped (-1 left, +1 right) or pressed (0, A: ARENA's and LENGTH's lists, the next value of the others).
+nativemenu::Decision StepLobbyTile(rm::RunController& run, const std::string& key, int step) {
+    nativemenu::Decision d;
+    d.outcome = nativemenu::Outcome::Denied;
+    if (!LobbyRunEditable(run)) return d;
+    if (key == kLobbyTileKeys[0]) {
+        if (step == 0) {
+            d.outcome = nativemenu::Outcome::Push;
+            d.next = nativemenu::ScreenId::OnlineHostArena;
+            return d;
+        }
+        const auto stages = OnlineHostArenas();
+        const auto it = std::find(stages.begin(), stages.end(), autopilot::OnlineHostStage());
+        const int at = it == stages.end() ? -1 : static_cast<int>(it - stages.begin());  // -1: START AT's boss stage
+        const int next = at >= 0 ? at + step : step > 0 ? 0 : static_cast<int>(stages.size()) - 1;
+        if (next < 0 || next >= static_cast<int>(stages.size())) return d;
+        if (ChooseLobbyArena(stages[static_cast<std::size_t>(next)], "the lobby's strip")) d.outcome = nativemenu::Outcome::Refresh;
+        return d;
+    }
+    if (key == kLobbyTileKeys[1]) {
+        if (step != 0) return StepLobbyLength(run, step);
+        d.outcome = nativemenu::Outcome::Push;
+        d.next = nativemenu::ScreenId::OnlineRunLength;
+        return d;
+    }
+    if (key == kLobbyTileKeys[2]) return AscensionRowShown(run) ? StepAscension(run, step == 0 ? 1 : step, step == 0) : d;
+    if (key == kLobbyTileKeys[3]) return StepRanking(run, step == 0 ? 1 : step, step == 0);
+    if (key == kLobbyTileKeys[4] && StartAtTileShown()) return StepStartAt(step == 0 ? 1 : step);
+    return d;
+}
 
 // The run CONTINUE RUN would go on with is a daily run of `day`.
 bool DailyResumable(rm::RunController& run, const std::string& day) {
@@ -9303,6 +9458,9 @@ private:
         g_lobbyFromQuickJoin = false;
         g->onlineMenuMode = quick ? 1 : 2;
         g->onlineMenuMessage.clear();
+        // Quick Join by level (the Online view's q-qjlevel, 2026-12-24): hosts above this player's highest Ascension are skipped.
+        autopilot::SetQuickJoinHighest(quick ? g->run->AscensionOpen() : -1);
+        if (quick) RM_LOGI("online lobby: Quick Join skips hosts above Ascension %d (this player's highest)", g->run->AscensionOpen());
         online_sessions::ResetSearchStatus();
         online_sessions::ClearPrivateHostIntent();
         autopilot::SetOnlineMercenariesRole(1);
@@ -9720,8 +9878,33 @@ private:
                 }
                 break;
             }
+            case ScreenId::OnlineLobby: {
+                // The Online view (2026-12-24): the run strip's tiles ("STRIP:<tile key>:LEFT", ":RIGHT", ":A") and the host's
+                // View button (FRIENDS ONLY while nobody has joined).
+                if (button.rfind("STRIP:", 0) == 0) {
+                    const auto colon = button.rfind(':');
+                    const std::string key = button.substr(6, colon == std::string::npos || colon < 6 ? std::string::npos : colon - 6);
+                    const std::string what = colon == std::string::npos ? std::string() : button.substr(colon + 1);
+                    d = StepLobbyTile(run, key, what == "LEFT" ? -1 : what == "RIGHT" ? 1 : 0);
+                } else if (button == "LISTING") {  // the View button here (the generic "VIEW" is MUSIC's)
+                    if (!autopilot::OnlineEntryIsHost() || autopilot::RogueLobbyPartnerState() >= 0 || online_sessions::HostRejoin() != 0 ||
+                        online_sessions::RoguePrivateLobbyId() != 0 || autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::WaitingForPartner) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    online_sessions::SetLobbyListed(!online_sessions::LobbyListed());
+                    onlinetry::Note(online_sessions::LobbyListed() ? "the lobby PUBLIC again" : "the lobby FRIENDS ONLY");
+                    d.outcome = Outcome::Refresh;
+                }
+                break;
+            }
             case ScreenId::RunLength:
             case ScreenId::OnlineRunLength: {
+                // In the Rogue lobby (the strip's LENGTH list): the host's own, before READY.
+                if (id == ScreenId::OnlineRunLength && autopilot::RogueLobbyActive() && !LobbyRunEditable(run)) {
+                    if (button == "LEFT" || button == "RIGHT") d.outcome = Outcome::Denied;
+                    break;
+                }
                 // Left and right on the ASCENSION row (its first), and on RANKING under it.
                 if ((button == "LEFT" || button == "RIGHT") && index == 0 && AscensionRowShown(run)) {
                     d = StepAscension(run, button == "LEFT" ? -1 : 1, false);
@@ -10569,17 +10752,26 @@ private:
             }); break;
             case ScreenId::OnlineCoop: OwnFrame([&] {
                 screen.header = "ONLINE CO-OP";
+                // The Online view (the user's pick "doors", 2026-12-24, https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds): a saved
+                // run's banner on top (A continues, Y abandons), QUICK JOIN, BROWSE HOSTS and HOST as three big doors, DAILY FOR
+                // TWO and A FRIEND'S INVITE as two small ones. The run's settings are set in the lobby (its strip), so HOST ARENA,
+                // RUN LENGTH and PRIVATE PARTY left this screen (FRIENDS ONLY is the lobby's View button).
+                screen.doors = true;
                 const bool available = engine::Caps().onlineSessions && engine::Caps().onlineSessionActions &&
                                        online_sessions::GetStatus().hookInstalled && autopilot::OnlineFlowAvailable();
                 const bool publicAvailable = available && online_sessions::RogueDiscoveryAvailable();
+                // DAILY FOR TWO opens its lobby at once (its door): back here with no entry under way, it is off again.
+                if (g_onlineDaily.on && autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::Idle && !OnlineRunGoesOn())
+                    SetOnlineDaily(run, false, "back in ONLINE CO-OP");
                 // M11b B9 (2026-11-30, the user: "a way to continue playing the same run together after someone dropped"):
-                // a run kept to go on together comes first. Each goes on as the character, items and run it had. Since N5
+                // a run kept to go on together is the banner. Each goes on as the character, items and run it had. Since N5
                 // "press" (the Online: The Next Level workshop, 2026-12-10) its host opens the saved run's own lobby and its
                 // partner's game finds it (online_rejoin.inc), as both games do by themselves after a stop.
                 if (const auto* saved = run.OnlineContinue()) {
                     const auto part = ReadSavedOnlineRun(*saved);
-                    Item go{"CONTINUE ONLINE RUN", saved->host ? "Host your saved run again. Your partner's game\nfinds it and rejoins with one press."
-                                                              : "Find your host's lobby of your saved run and\nrejoin it with one press (up to 5 minutes).",
+                    const std::string with = saved->partner.empty() ? std::string("your partner") : saved->partner;
+                    Item go{"CONTINUE ONLINE RUN", saved->host ? "Host your saved run with " + with + " again. Their\ngame finds it and rejoins with one press."
+                                                              : "Find " + with + "'s lobby of your saved run and\nrejoin it with one press (up to 5 minutes).",
                             !available || !part, 0, "flag"};
                     go.key = "online:continue";
                     if (part) go.detail = savemark::Label(part->Mark());
@@ -10589,76 +10781,73 @@ private:
                                                                                            : std::nullopt;
                     if (before && before->Mark() != part->Mark()) {
                         go.detail = savemark::Either(before->Mark(), part->Mark());
-                        go.help = "Find your host's lobby of your saved run and go\non from where your host's save is.";
+                        go.help = "Find " + with + "'s lobby of your saved run and go\non from where their save is.";
                     }
                     if (part && saved->host) go.stage = part->stage;
                     screen.items.push_back(std::move(go));
+                    // ABANDON (the banner's Y): banks it now, after the confirm card asks.
+                    const int arena = part ? part->arena : 0;
+                    Item abandon{"ABANDON", "Your online run with " + with + " stopped before its end and was kept\nto go on together. Y banks its credits now instead.", false, 0, "flag"};
+                    abandon.key = "online:abandon";
+                    abandon.button = "Y";
+                    if (arena > 0) abandon.detail = "ARENA " + std::to_string(arena);
+                    screen.items.push_back(std::move(abandon));
                 }
-                // F1 "post" (2026-12-19): Quick Join hosts when nobody is; both rows say how many Rogue hosts are up now (the
+                // F1 "post" (2026-12-19): Quick Join hosts when nobody is; both doors say how many Rogue hosts are up now (the
                 // lobbies' server, asked as this menu shows and every 30 s while it does; nothing shown until it answers).
-                Item quickRow{"QUICK JOIN", "Join the first compatible Rogue lobby. Nobody\nhosting: your own public lobby opens and waits.", !publicAvailable, 0, "radio"};
-                Item browseRow{"BROWSE HOSTS", "Choose a compatible Rogue host on Steam. In the\nlobby you choose your character and perks.", !publicAvailable, 0, "radio"};
+                Item quickRow{"QUICK JOIN", "Into the best host's lobby now. Hosts above your\nAscension are skipped. Nobody hosting: yours opens.", !publicAvailable, 0, "bolt"};
+                quickRow.key = "online:quick";
+                Item browseRow{"BROWSE HOSTS", "Every Rogue host on Steam: their arena, run,\nAscension and ping.", !publicAvailable, 0, "radio"};
+                browseRow.key = "online:browse";
                 if (const auto counts = g_lobbyPost.counter.Shown(Now()); counts && publicAvailable) {
                     quickRow.detail = lobbypost::QuickJoinDetail(*counts);
                     browseRow.detail = lobbypost::BrowseDetail(*counts);
                 }
                 screen.items.push_back(std::move(quickRow));
                 screen.items.push_back(std::move(browseRow));
-                screen.items.push_back(Item{"HOST PUBLIC", "Open a Rogue lobby for two players. In the lobby\nyou both choose characters and perks, then READY.", !publicAvailable, 0, "radio"});
-                screen.items.push_back(Item{"PRIVATE PARTY", "Host an invite-only lobby or join a friend.\nSteam handles the invitation.", !available, 0, "person"});
-                // DAILY FOR TWO (online_daily_two.inc): while on, the day's first map and length, both locked.
-                KeepOnlineDaily(run);
-                const rm::DailyPlan dailyTwo = OnlineDailyPlan(OnlineDailyHere(true));
-                screen.items.push_back(Item{std::string("HOST ARENA   ") + Upper(online_maps::Name(autopilot::OnlineHostStage())),
-                                            dailyTwo.valid() ? "Today's co-op daily opens on this map." :
-                                                               "Choose the starting arena for your public or private lobby.",
-                                            !available || dailyTwo.valid(), 0, "flag"});
-                screen.items.back().stage = autopilot::OnlineHostStage();
-                // M11b B1 (2026-11-29): the length of the runs this player hosts, as START RUN's RUN LENGTH; its lobby publishes it.
+                // M11b B1 (2026-11-29): the runs this player hosts (their length, Ascension, kind and probe) as its lobby will
+                // publish them; the lobby's strip changes them.
                 online_sessions::SetHostRunArenas(OnlineRunArenas(run));
                 online_sessions::SetHostRunAscension(OnlineHostedAscension(run));  // Ascension: the host's level, for the guest
                 online_sessions::SetHostRunUnranked(OnlineHostedUnranked(run));    // UNRANKED: the host's pick, for the guest
                 online_sessions::SetHostBossProbe(g->settings.onlineBossProbe);  // M11b B8's probe, for the guest's loads
                 KeepOnlineDaily(run);  // the day's length and no Ascension over those two
-                screen.items.push_back(Item{"RUN LENGTH   " + (dailyTwo.valid() ? OnlineDailyLengthLabel(dailyTwo) : OnlineRunLengthLabel(run)),
-                                            dailyTwo.valid() ? "Today's co-op daily is this long." :
-                                                               "Choose how many arenas your hosted runs have.\nOnline arenas have no boss yet.",
-                                            !available || dailyTwo.valid(), 0, "badge"});
-                if (online_sessions::HostRunUnranked()) screen.items.back().detail = "UNRANKED";  // RANKING is on its screen
                 {
-                    // The Online: Next Moves workshop's D1 "pair": the runs this player hosts are today's co-op daily.
+                    Item hostRow{"HOST", "Open your lobby, listed for every Rogue player.\nThe arena, length and Ascension are set inside it.", !publicAvailable, 0, "flag"};
+                    hostRow.key = "online:host";
+                    const int level = OnlineHostedAscension(run);
+                    hostRow.detail = "YOUR LAST: " + Upper(online_maps::Name(autopilot::OnlineHostStage())) +
+                                     (level > 0 ? "   ASC " + std::to_string(level) : std::string()) +
+                                     (OnlineHostedUnranked(run) ? std::string("   UNRANKED") : std::string());
+                    hostRow.stage = autopilot::OnlineHostStage();
+                    screen.items.push_back(std::move(hostRow));
+                }
+                {
+                    // The Online: Next Moves workshop's D1 "pair": the day picks both characters, the host's perks and the map;
+                    // its door opens that lobby at once.
                     const std::string today = DailyToday();
                     const std::string blocked = OnlineDailyBlocked(run, today);
-                    Item daily{"DAILY FOR TWO", "", !available || (!g_onlineDaily.on && !blocked.empty()), 0, "clock"};
+                    Item daily{"DAILY FOR TWO", "", !publicAvailable || !blocked.empty(), 0, "clock"};
                     daily.key = "online:daily";
-                    if (g_onlineDaily.on) {
-                        daily.detail = "ON";
-                        daily.help = DailyWho(dailyTwo.character_id, dailyTwo.skin_id) + " (you host) and " +
-                                     DailyWho(dailyTwo.partner_character_id, dailyTwo.partner_skin_id) +
-                                     " (your partner).\nThe day picks your perks and the map. One try a day.";
-                    } else if (!blocked.empty()) {
+                    if (!blocked.empty()) {
                         daily.detail = blocked;
                         daily.help = blocked == "PLAYED TODAY" ? "You played today's co-op daily. A new one comes\nat midnight UTC."
                                                                : "This version's daily has no second character.";
                     } else {
-                        daily.detail = "OFF";
-                        daily.help = "Host today's co-op daily: the day picks both characters,\nyour perks and the map. Its own try, apart from DAILY RUN.";
+                        const rm::DailyPlan plan = run.Daily(today);
+                        daily.detail = "ONE TRY";
+                        daily.help = "Today: " + DailyWho(plan.character_id, plan.skin_id) + " (you host) and " +
+                                     DailyWho(plan.partner_character_id, plan.partner_skin_id) +
+                                     ".\nOpens your lobby of today's co-op daily now. One try a day.";
                     }
                     screen.items.push_back(std::move(daily));
                 }
-                // Character and perks are chosen in the Rogue lobby once both players are in (the user, 2026-11-29: "not
-                // after we already are both in the lobby"); only the host's arena comes before (RE5 makes the session with it).
-                // M11b B9: an online run kept to go on together (it stopped before its end) can be banked instead.
-                if (const auto* saved = run.OnlineContinue()) {
-                    const auto part = ReadSavedOnlineRun(*saved);
-                    const int arena = part ? part->arena : 0;
-                    Item abandon{"ABANDON SAVED RUN", "Your online run with " + (saved->partner.empty() ? std::string("your partner") : saved->partner) +
-                                 " stopped before its end and was kept\nto go on together. This banks its credits now instead.", false, 0, "flag"};
-                    abandon.key = "online:abandon";
-                    if (arena > 0) abandon.detail = "ARENA " + std::to_string(arena);
-                    screen.items.push_back(std::move(abandon));
-                }
-                screen.items.push_back(Item{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""});
+                Item invite{"A FRIEND'S INVITE", "Accept your friend's RE5 invite in Steam's\noverlay and you're in their lobby.", !available, 0, "person"};
+                invite.key = "online:invite";
+                screen.items.push_back(std::move(invite));
+                Item back{"BACK", "Return to the Rogue Mercenaries menu.", false, 0, ""};
+                back.key = "online:back";
+                screen.items.push_back(std::move(back));
             }); break;
             case ScreenId::OnlineRunLength:
                 OwnFrame([&] { screen = OnlineRunLengthScreen(run); });
@@ -10666,13 +10855,16 @@ private:
             case ScreenId::OnlineHostArena: OwnFrame([&] {
                 screen.header = "CHOOSE THE STARTING ARENA";
                 for (const int stage : OnlineHostArenas()) {
-                    Item row{Upper(online_maps::Name(stage)), "Start your next online run here.", false, 0, "flag"};
+                    Item row{Upper(online_maps::Name(stage)), "The run starts here. Both PCs load it.", false, 0, "flag"};
                     row.stage = stage;  // its panorama instead of the flag (2026-11-29)
                     row.key = "host-arena/" + std::to_string(stage);
-                    if (autopilot::OnlineHostStage() == stage) row.detail = "SELECTED";
+                    if (autopilot::OnlineHostStage() == stage) {
+                        row.detail = "SELECTED";
+                        if (screen.focus.empty()) screen.focus = row.key;  // the cursor starts on it
+                    }
                     screen.items.push_back(std::move(row));
                 }
-                screen.items.push_back(Item{"BACK", "Return to Online Co-op.", false, 0, ""});
+                screen.items.push_back(Item{"BACK", "Return to the lobby.", false, 0, ""});
             }); break;
             case ScreenId::OnlinePrivate: OwnFrame([&] {
                 screen.header = "PRIVATE PARTY";
@@ -10692,7 +10884,7 @@ private:
                 screen.header = "ROGUE LOBBY";
                 screen.owner = "ONLINE CO-OP";
                 const std::optional<int> map = host ? std::optional<int>(autopilot::OnlineHostStage()) : online_sessions::HostLobbyStage();
-                const bool invite = host && online_sessions::RoguePrivateLobbyId() != 0 && partner < 0;
+                const bool invite = host && online_sessions::InviteLobbyId() != 0 && partner < 0;
                 // M11b B9: a saved run going on (its character and perks as they were) or a lobby that is not it.
                 const LobbyContinue going = OnlineLobbyContinue(run, host);
                 // The part this lobby goes on with (a guest's may be the one before its newest).
@@ -10713,22 +10905,123 @@ private:
                 if (map) lobby.stage = *map;
                 // N5 "press": a rejoin's lobby is listed to its partner's search alone (online_rejoin.inc).
                 const bool rejoinHost = host && online_sessions::HostRejoin() != 0;
-                if (host) lobby.chips.push_back(rejoinHost ? "REJOIN LOBBY   FOR YOUR PARTNER" :
-                                                online_sessions::RoguePrivateLobbyId() != 0 ? "PRIVATE LOBBY   INVITE ONLY" : "PUBLIC LOBBY");
+                if (host) lobby.chips.push_back(rejoinHost ? (g_rejoin.again ? "AGAIN TOGETHER   FOR YOUR PARTNER" : "REJOIN LOBBY   FOR YOUR PARTNER") :
+                                                online_sessions::RoguePrivateLobbyId() != 0 ? "PRIVATE LOBBY   INVITE ONLY" :
+                                                !online_sessions::LobbyListed() ? "FRIENDS ONLY   INVITE WITH RB" : "PUBLIC LOBBY");
+                else if (g_rejoin.again && g_rejoin.inLobby) lobby.chips.push_back("AGAIN TOGETHER");
                 lobby.chips.push_back(host && partner < 0 ? "1 OF 2 PLAYERS" : "2 OF 2 PLAYERS");
                 if (host) lobby.chips.push_back("YOU HOST");
                 if (part) lobby.chips.push_back("SAVED RUN   " + savemark::Label(part->Mark()));
                 if (dailyTwo) lobby.chips.push_back(online_daily::Chip(dailyDay));
-                if (host && dailyTwo) lobby.chips.push_back("RUN   " + OnlineDailyLengthLabel(dailyPlan));
-                else if (host) lobby.chips.push_back("RUN   " + OnlineRunLengthLabel(run));  // M11b B1
-                else if (const auto arenas = online_sessions::HostLobbyRunArenas())  // the host's, as its lobby says
-                    lobby.chips.push_back("RUN   " + (*arenas ? std::to_string(*arenas) + " ARENAS" : std::string("ENDLESS")));
-                // Ascension: the host's level (the user's pick for co-op: "The host's").
-                if (const int level = dailyTwo ? 0 : host ? run.AscensionPick() : online_sessions::HostLobbyAscension(); level > 0)
-                    lobby.chips.push_back("ASCENSION   " + std::to_string(level));
-                // UNRANKED (2026-12-24): the host's pick, before anyone joins and for the guest from the lobby.
-                if (host ? online_sessions::HostRunUnranked() : online_sessions::HostLobbyUnranked())
-                    lobby.chips.push_back("UNRANKED   OFF THE BOARDS, MODS FREE");
+                // The run strip (the Online view, the user's picks "inlobby", "strip", "host" and "unready", 2026-12-24): the run's
+                // settings as tiles, the host's to change before READY (a saved run's and the day's stay theirs), the guest's
+                // read from its host's lobby (each change of the host's flashes on its tile).
+                const bool runOwn = going != LobbyContinue::Continuing && !dailyTwo;
+                if (host && runOwn) {
+                    // A new run: the settings this player last chose (the strip changes them; DriveWear publishes them again).
+                    online_sessions::SetHostRunArenas(OnlineRunArenas(run));
+                    online_sessions::SetHostRunAscension(run.AscensionPick());
+                    online_sessions::SetHostRunUnranked(run.UnrankedPick());
+                }
+                {
+                    const lobbyrun::Settings s = LobbyRunSettings(host);
+                    const bool editable = host && !ready && !starting && runOwn;
+                    lobby.stripEditable = editable;
+                    const bool flashing = !host && g_lobbyRunFlash && Now() - g_lobbyRunFlash->at < lobbyrun::kFlashSeconds;
+                    const std::string fixedTag = !host ? "THE HOST'S" : going == LobbyContinue::Continuing ? "THE SAVED RUN'S" : dailyTwo ? "TODAY'S" : "";
+                    const std::string how = editable ? "Left and right change it." :
+                                            !host ? "The host chooses it." :
+                                            going == LobbyContinue::Continuing ? "Your saved run keeps it." :
+                                            dailyTwo ? "Today's co-op daily sets it." :
+                                            starting ? "The arena is starting." : "Unready (Y) to change it.";
+                    const auto add = [&](lobbyrun::Tile t, const char* label, std::string sub, std::string help) -> nativemenu::LobbyTile& {
+                        nativemenu::LobbyTile x;
+                        x.key = kLobbyTileKeys[static_cast<int>(t)];
+                        x.label = label;
+                        x.value = LobbyTileValue(t, s);
+                        x.sub = std::move(sub);
+                        x.help = std::move(help);
+                        x.tag = fixedTag;
+                        if (flashing && g_lobbyRunFlash->tile == t) {
+                            x.tag = lobbyrun::FlashText(LobbyTileValue(t, g_lobbyRunFlash->from), LobbyTileValue(t, g_lobbyRunFlash->to));
+                            x.flash = true;
+                        }
+                        lobby.strip.push_back(std::move(x));
+                        return lobby.strip.back();
+                    };
+                    {
+                        auto& t = add(lobbyrun::Tile::Arena, "ARENA", "FIRST OF THE RUN",
+                                      "Where the run starts. " + how + (editable ? " A lists every arena." : ""));
+                        t.stage = s.stage;
+                        if (editable) {
+                            const auto stages = OnlineHostArenas();
+                            t.atStart = stages.empty() || stages.front() == s.stage;
+                            t.atEnd = stages.empty() || stages.back() == s.stage;
+                        }
+                    }
+                    {
+                        auto& t = add(lobbyrun::Tile::Length, "LENGTH", LobbyLengthName(run, s.arenas),
+                                      "How many arenas the run has. " + how + (editable ? " A lists them." : ""));
+                        if (editable) {
+                            const auto lengths = run.LadderLengths();
+                            std::vector<std::string> open;
+                            for (const auto& v : lengths) {
+                                if (v.open) open.push_back(v.id);
+                            }
+                            const std::string now = OnlineRunLengthId(run);
+                            t.atStart = open.empty() || now.empty() || open.front() == now;
+                            t.atEnd = open.empty() || open.back() == now || (now.empty() && open.size() == 1);
+                        }
+                    }
+                    {
+                        const int level = s.ascension;
+                        std::string help = level > 0 ? "Ascension " + std::to_string(level) + ": " + LobbyDebuffLine(run, level) + ". " + how
+                                                     : "No Ascension: the run as before. " + how;
+                        if (host && editable && !AscensionRowShown(run)) help = "Ascension is not open on this PC yet.";
+                        auto& t = add(lobbyrun::Tile::Ascension, "ASCENSION",
+                                      level > 0 ? "+" + AscensionPercent(run.AscensionCreditsMult(level)) + " CREDITS" : std::string("NO DEBUFFS"), help);
+                        if (host && editable) {
+                            t.atStart = level == 0;
+                            t.atEnd = level >= run.AscensionOpen();
+                            if (run.AscensionOpen() > 0) t.value += " OF " + std::to_string(run.AscensionOpen());
+                        }
+                        // The guest's warning (the pick "host": the run plays at the host's level; a win opens the guest's next
+                        // level only at the guest's own highest).
+                        if (const std::string above = !host ? lobbyrun::AboveHighest(level, run.AscensionOpen()) : std::string();
+                            !above.empty()) {
+                            t.help += " Your highest is " + std::to_string(run.AscensionOpen()) + ": a win opens your next level only there.";
+                            if (!t.flash) {
+                                t.tag = above;
+                                t.warn = true;
+                            }
+                        }
+                    }
+                    {
+                        auto& t = add(lobbyrun::Tile::Ranking, "RANKING", s.unranked ? "OFF THE BOARDS" : "ON THE BOARDS",
+                                      (s.unranked ? std::string("Off the boards: each PC's mods work as its player set them. ")
+                                                  : std::string("On the boards: Enhanced Movement is limited in the run. ")) + how);
+                        if (editable) {
+                            t.atStart = !s.unranked;
+                            t.atEnd = s.unranked;
+                        }
+                    }
+                    if (host ? StartAtTileShown() : online_sessions::HostLobbyTestBuild()) {
+                        // START AT (test builds; it moved here from ONLINE CO-OP): its boss's name under the arena, round at the ends.
+                        std::string boss = host && s.startAt > 1 ? StartAtTileText() : std::string();
+                        const auto gap = boss.find("   ");
+                        boss = gap == std::string::npos ? std::string() : boss.substr(gap + 3);
+                        add(lobbyrun::Tile::StartAt, "START AT", boss.empty() ? std::string("TEST BUILD") : boss,
+                            "Test build: the run opens at this boss with top guns and a rocket launcher each. It posts nothing. " + how);
+                    }
+                    // The line under the strip while the action bar has the cursor.
+                    const bool canList = host && partner < 0 && !rejoinHost && online_sessions::RoguePrivateLobbyId() == 0 && !starting;
+                    lobby.stripLine = editable ? std::string("UP: THE RUN'S SETTINGS") + (canList ? (online_sessions::LobbyListed() ? "   VIEW (M): FRIENDS ONLY" : "   VIEW (M): PUBLIC AGAIN") : "") :
+                                      host && going == LobbyContinue::Continuing ? std::string("Your saved run goes on as it was saved.") :
+                                      host && dailyTwo ? std::string("Today's co-op daily sets the run.") :
+                                      host ? std::string("You are READY: unready (Y) to change the run.") :
+                                      s.ascension > 0 ? "ASCENSION " + std::to_string(s.ascension) + ": " + LobbyDebuffLine(run, s.ascension) :
+                                                        std::string("The host sets the run. A change takes your READY back.");
+                }
                 {
                     nativemenu::LobbyCard you;
                     you.who = host ? "YOU   HOST" : "YOU";
@@ -10840,16 +11133,27 @@ private:
                         char clock[32];
                         std::snprintf(clock, sizeof(clock), "WAITING   %d:%02d", waited / 60, waited % 60);
                         other.waited = clock;
-                        other.listing = rejoinHost ? "FOR YOUR PARTNER ONLY" : invite || online_sessions::RoguePrivateLobbyId() != 0 ? "INVITE ONLY"
-                                                                                                                            : "LISTED WORLDWIDE";
-                        other.footnote = invite ? "RB opens Steam to invite a friend." :
-                                         rejoinHost ? "Their game finds this lobby and rejoins with one press." :
+                        other.listing = rejoinHost ? "FOR YOUR PARTNER ONLY" : online_sessions::RoguePrivateLobbyId() != 0 ? "INVITE ONLY"
+                                        : !online_sessions::LobbyListed() ? "FRIENDS ONLY" : "LISTED WORLDWIDE";
+                        // RB invites either way (the Online view): a public lobby says both ways in.
+                        const bool unlisted = online_sessions::RoguePrivateLobbyId() != 0 || !online_sessions::LobbyListed();
+                        other.footnote = rejoinHost ? (g_rejoin.again ? (invite ? "Their game finds this lobby and joins with one press; RB invites through Steam."
+                                                                                : "Their game finds this lobby and joins with one press.")
+                                                                      : "Their game finds this lobby and rejoins with one press.") :
+                                         invite && unlisted ? "RB opens Steam to invite a friend." :
                                          g_lobbyFromQuickJoin ? "Nobody was hosting, so Quick Join opened your lobby: the next player to press Quick Join or Browse Hosts finds you." :
+                                         invite ? "Players find you with Browse Hosts or Quick Join; RB invites a friend." :
                                                       "Your partner can join with Browse Hosts or Quick Join.";
                     }
+                    // The partner's record (the Online view's q-record): their highest Ascension, runs and best, as they published it.
+                    if (!other.empty) other.record = lobbyrun::RecordLine(lobbyrun::ParseRecord(online_sessions::PartnerRecord()));
                     lobby.cards.push_back(std::move(other));
                 }
                 lobby.note = !ready ? "The arena starts when both are ready" : host && partner == 2 ? "Starting the arena" : "Waiting for your partner";
+                // STARTING IN 5 (q-countdown): the host's start waits 5 s once both are READY; the guest reads it from the lobby.
+                if (const int left = host ? lobbyrun::CountdownLeft(g_lobbyCountdownSince, Now()) : online_sessions::HostLobbyCountdown();
+                    left > 0 && ready && (!host || partner == 2))
+                    lobby.note = "Both ready: STARTING IN " + std::to_string(left);
                 if (host && partner >= 0 && OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Refused)
                     lobby.note = "Refused: your partner has no Rogue Mercenaries";
                 else if (host && ready && partner == 2 && OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Checking)
@@ -10863,12 +11167,6 @@ private:
                                      ? "Your saved run and your host's are at different arenas: LEAVE"
                                  : g->onlineContinue ? "This lobby is not your saved run: LEAVE, then CONTINUE ONLINE RUN finds your host's"
                                                      : "The host goes on with a saved run that is not yours: LEAVE to choose again";
-                Item arena{map ? "ARENA   " + Upper(online_maps::Name(*map)) : std::string("ARENA   THE HOST'S CHOICE"),
-                           host ? "The arena you host. It is chosen in Online Co-op\nbefore the lobby opens." : "The host's starting arena.",
-                           false, 0, "flag"};
-                if (map) arena.stage = *map;
-                arena.key = "lobby/arena";
-                screen.items.push_back(std::move(arena));
                 {
                     const PlayerRow you = PlayerRowOf(run, 0);
                     std::string label = you.label;
@@ -10898,9 +11196,19 @@ private:
                 perks.button = "X";
                 screen.items.push_back(std::move(perks));
                 std::string partnerLabel = "PARTNER   ", partnerHelp;
+                // REMOVE (the Online view's q-remove, 2026-12-24): the host's RB on a partner in its lobby asks REMOVE?, and RB again
+                // within a few seconds removes them (their game leaves and says why).
+                const bool removable = host && partner >= 0 && !starting;
+                const bool removeAsked = removable && Now() - g_lobbyRemoveAskAt <= kRemoveAskSeconds &&
+                                         g_lobbyRemoveAskOf != 0 && g_lobbyRemoveAskOf == online_sessions::PartnerMemberId();
                 if (invite) {
                     partnerLabel = "INVITE A FRIEND";
                     partnerHelp = "Choose your partner in Steam.";
+                } else if (removable) {
+                    partnerLabel = removeAsked ? "REMOVE?   RB AGAIN" : "REMOVE PARTNER";
+                    partnerHelp = removeAsked ? "RB again removes " + online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), "your partner") +
+                                                    " from your lobby." :
+                                                "Removes your partner from the lobby: RB, then RB\nagain. Their game leaves and says why.";
                 } else if (!host) {
                     partnerLabel += "HOST";
                     partnerHelp = "The host starts the arena once you are both ready.";
@@ -10915,10 +11223,13 @@ private:
                     partnerHelp = rejoinHost ? "Their game finds this lobby and rejoins with one press." :
                                                "Your partner can join with Browse Hosts or Quick Join.";
                 }
-                Item partnerRow{partnerLabel, partnerHelp, !invite, 0, invite ? "radio" : "person"};
+                Item partnerRow{partnerLabel, partnerHelp, !invite && !removable, 0, invite ? "radio" : "person"};
                 partnerRow.key = "lobby/partner";
                 if (invite) {
                     partnerRow.label = "INVITE";
+                    partnerRow.button = "RB";
+                } else if (removable) {
+                    partnerRow.label = removeAsked ? "REMOVE?" : "REMOVE";
                     partnerRow.button = "RB";
                 }
                 screen.items.push_back(std::move(partnerRow));
@@ -12185,22 +12496,24 @@ private:
                 break;
             }
             case ScreenId::OnlineHostArena: {
+                // The lobby strip's ARENA list (A on its tile): the host's own, before READY.
                 const auto stages = OnlineHostArenas();
                 if (index >= 0 && static_cast<std::size_t>(index) < stages.size()) {
-                    autopilot::SetOnlineHostStage(stages[index]);
-                    // A HOST ARENA chosen ends a START AT (test builds' B1: its boss's stage was the HOST ARENA).
-                    if (g->onlineStartAt > 1) {
-                        RM_LOGI("start at: START AT back to ARENA 1 (HOST ARENA %s chosen)", online_maps::Name(stages[index]));
-                        g->onlineStartAt = 1;
-                        g->onlineStartAtBoss = g->onlineStartAtWas = -1;
-                        g->onlineStartAtNightmare = false;
-                        online_sessions::SetHostStartAt(1);
+                    if (autopilot::RogueLobbyActive() && !LobbyRunEditable(run)) {
+                        d.outcome = Outcome::Denied;
+                        break;
                     }
+                    ChooseLobbyArena(stages[static_cast<std::size_t>(index)], "the ARENA list");
                 }
                 d.outcome = Outcome::Back;
                 break;
             }
             case ScreenId::OnlineRunLength: {
+                // In the Rogue lobby (the strip's LENGTH list): the host's own, before READY; BACK still goes back.
+                if (autopilot::RogueLobbyActive() && !LobbyRunEditable(run) && index < static_cast<int>(BuildLocked(id).items.size()) - 1) {
+                    d.outcome = Outcome::Denied;
+                    break;
+                }
                 // Ascension's row on top (the level of the runs this player hosts), RANKING under it.
                 if (AscensionRowShown(run)) {
                     if (index == 0) {
@@ -12216,7 +12529,7 @@ private:
                 --index;
                 const auto lengths = run.LadderLengths();
                 if (index >= 0 && index < static_cast<int>(lengths.size())) {
-                    if (!lengths[static_cast<std::size_t>(index)].open) {
+                    if (!lengths[static_cast<std::size_t>(index)].open || (autopilot::RogueLobbyActive() && !LobbyRunEditable(run))) {
                         d.outcome = Outcome::Denied;
                         break;
                     }
@@ -12228,9 +12541,13 @@ private:
                 break;
             }
             case ScreenId::OnlineCoop: {
-                // M11b B9: CONTINUE ONLINE RUN is the first row while a run is kept; the other rows keep their order.
+                // The Online view's doors (2026-12-24), each by its key.
+                // On the heap: a Screen here would take DecideLocked past the game thread's stack budget (scripts/stack_frames.py).
+                const std::unique_ptr<nativemenu::Screen> shown(new nativemenu::Screen(BuildLocked(id)));
+                const std::string key = index >= 0 && index < static_cast<int>(shown->items.size()) ? shown->items[static_cast<std::size_t>(index)].key
+                                                                                                     : std::string();
                 const auto* saved = run.OnlineContinue();
-                if (saved != nullptr && index == 0) {
+                if (key == "online:continue" && saved != nullptr) {
                     SetOnlineDaily(run, false, "CONTINUE ONLINE RUN");  // the saved run goes on as it was
                     const auto part = ReadSavedOnlineRun(*saved);
                     if (!part || !ArmOnlineContinue(run, *saved)) {
@@ -12253,48 +12570,55 @@ private:
                     d.outcome = Outcome::StartNativeMercenaries;
                     break;
                 }
-                const int row = index - (saved != nullptr ? 1 : 0);
-                if (row != 4 && row != 5 && row != 6) DropOnlineContinue();  // another way online (or none): a new run
-                // While DAILY FOR TWO is on, the day chose the map and the length.
-                if ((row == 4 || row == 5) && g_onlineDaily.on) {
-                    d.outcome = Outcome::Denied;
-                    break;
-                }
-                if (row == 4) {
-                    d.outcome = Outcome::Push;
-                    d.next = ScreenId::OnlineHostArena;
-                    break;
-                }
-                if (row == 5) {
-                    d.outcome = Outcome::Push;
-                    d.next = ScreenId::OnlineRunLength;
-                    break;
-                }
-                if (row == 6) {  // DAILY FOR TWO (online_daily_two.inc)
-                    d.outcome = SetOnlineDaily(run, !g_onlineDaily.on, "ONLINE CO-OP") ? Outcome::Refresh : Outcome::Denied;
-                    d.focus = "online:daily";
-                    break;
-                }
-                // M11b B9: ABANDON SAVED RUN (when one is kept) sits before BACK.
-                if (saved != nullptr && row == 7) {
+                if (key == "online:abandon" && saved != nullptr) {
+                    DropOnlineContinue();  // a CONTINUE that failed earlier is not this
                     d = AskFirst(ConfirmKind::AbandonOnline);  // the confirm card asks first (U5)
                     break;
                 }
-                if (row == (saved != nullptr ? 8 : 7)) {
+                if (key == "online:back") {
+                    DropOnlineContinue();  // a CONTINUE that failed earlier goes with the menu
                     host::CancelEarlyOnlineGate();
                     d.outcome = Outcome::Back;
                     break;
                 }
-                if (row == 0 || row == 1 || row == 2) {
-                    const std::string which = row == 0 ? "quick" : row == 1 ? "browse" : "host";
+                if (key == "online:quick" || key == "online:browse" || key == "online:host" || key == "online:daily") {
+                    DropOnlineContinue();  // another way online: a new run
+                    std::string which = key.substr(7);
+                    if (which == "daily") {
+                        // DAILY FOR TWO's door: the day's lobby, hosted now (the day picks the map, the length and both seats).
+                        if (!SetOnlineDaily(run, true, "ONLINE CO-OP")) {
+                            d.outcome = Outcome::Denied;
+                            break;
+                        }
+                        which = "host";
+                    } else {
+                        SetOnlineDaily(run, false, "ONLINE CO-OP");
+                    }
                     // DISCORD LOBBIES not answered yet: the confirm card asks once before the first public online play (F1
-                    // "post"; Quick Join and Browse Hosts can end up hosting), then the row goes on (ConfirmDecide).
+                    // "post"; Quick Join and Browse Hosts can end up hosting), then the door goes on (ConfirmDecide).
                     d = DiscordAskDue(which) ? AskFirst(ConfirmKind::DiscordLobby, which) : OnlinePublicRow(which);
                     break;
                 }
-                if (row == 3) {
-                    d.outcome = Outcome::Push;
-                    d.next = ScreenId::OnlinePrivate;
+                if (key == "online:invite") {
+                    DropOnlineContinue();
+                    SetOnlineDaily(run, false, "A FRIEND'S INVITE");
+                    host::CancelEarlyOnlineGate();
+                    if (!autopilot::OnlineInviteFlowAvailable()) {
+                        g->onlineMenuMode = 0;
+                        g->onlineMenuMessage = "STEAM INVITES UNAVAILABLE";
+                        onlinetry::Note("a Steam invite: invites unavailable");
+                        d.outcome = Outcome::Push;
+                        d.next = ScreenId::OnlineStatus;
+                        break;
+                    }
+                    g->onlineMenuMode = 6;
+                    g->onlineMenuMessage = "STEAM INVITE";
+                    online_sessions::ClearPrivateHostIntent();
+                    autopilot::SetOnlineMercenariesRole(1);
+                    autopilot::SetOnlineGuestMode(false, true);
+                    RM_LOGI("online menu: A FRIEND'S INVITE: RE5's native Steam join flow");
+                    onlinetry::Note("a Steam invite");
+                    d.outcome = Outcome::StartNativeMercenaries;
                     break;
                 }
                 d.outcome = Outcome::Denied;
@@ -12340,6 +12664,13 @@ private:
                 break;
             }
             case ScreenId::OnlineLobby: {
+                // The lobby's items by key (the Online view, 2026-12-24: the run's settings are the strip's, not items).
+                // On the heap: a Screen here would take DecideLocked past the game thread's stack budget (scripts/stack_frames.py).
+                const std::unique_ptr<nativemenu::Screen> shown(new nativemenu::Screen(BuildLocked(id)));
+                const std::string key = index >= 0 && index < static_cast<int>(shown->items.size()) ? shown->items[static_cast<std::size_t>(index)].key
+                                                                                                     : std::string();
+                index = key == "lobby/character" ? 1 : key == "lobby/perks" ? 2 : key == "lobby/partner" ? 3 : key == "lobby/ready" ? 4
+                        : key == "lobby/leave" ? 5 : -1;
                 const bool ready = autopilot::RogueLobbyReady();
                 const LobbyContinue going = OnlineLobbyContinue(run, autopilot::OnlineEntryIsHost());  // M11b B9
                 // DAILY FOR TWO: the day's seat, and whether this PC has played today's co-op daily.
@@ -12352,10 +12683,30 @@ private:
                     d.outcome = Outcome::Push;
                     d.next = index == 1 ? ScreenId::Characters : ScreenId::Perks;
                     if (index == 2) OpenPerks(run);  // PERKS: the character played's slots
-                } else if (index == 3 && autopilot::OnlineEntryIsHost() && online_sessions::RoguePrivateLobbyId() != 0 &&
+                } else if (index == 3 && autopilot::OnlineEntryIsHost() && online_sessions::InviteLobbyId() != 0 &&
                            autopilot::RogueLobbyPartnerState() < 0) {
                     autopilot::RequestPartyOverlay();
                     d.outcome = Outcome::Stay;
+                } else if (index == 3 && autopilot::OnlineEntryIsHost() && autopilot::RogueLobbyPartnerState() >= 0 &&
+                           autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::Starting) {
+                    // REMOVE (q-remove): the first RB asks, a second within a few seconds removes the partner.
+                    const double now = Now();
+                    const std::uint64_t partnerId = online_sessions::PartnerMemberId();
+                    if (now - g_lobbyRemoveAskAt > kRemoveAskSeconds || g_lobbyRemoveAskOf != partnerId) {
+                        g_lobbyRemoveAskAt = now;
+                        g_lobbyRemoveAskOf = partnerId;
+                        RM_LOGI("online view: REMOVE? asked on the partner (RB again removes them)");
+                        d.outcome = Outcome::Refresh;
+                    } else if (online_sessions::RemovePartner(partnerId)) {
+                        g_lobbyRemoveAskAt = -1.0e9;
+                        g_lobbyRemoveAskOf = 0;
+                        RM_LOGI("online view: the host removes its partner from the lobby");
+                        onlinetry::Note("the host removed its partner");
+                        g->toasts.Push("Your partner was removed from your lobby.");
+                        d.outcome = Outcome::Refresh;
+                    } else {
+                        d.outcome = Outcome::Denied;
+                    }
                 } else if (index == 4 && ready) {
                     // Unready (2026-11-30, the user: "in online lobbies you cannot 'unready' yourself, that should be a
                     // feature"): until RE5 starts the arena READY goes back, RE5's own ready with it (autopilot), and the
@@ -22179,6 +22530,14 @@ void DriveOnlineWear(double now) {
         }
     }
     const bool active = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
+    // The partner's card shows this player's record (the Online view's quick pick, 2026-12-24): the highest Ascension open, the
+    // runs started and the most arenas cleared in one run, as STATISTICS has them.
+    if (active) {
+        const auto& stats = g->run->profile().stats;
+        online_sessions::SetLocalRecord(lobbyrun::RecordValue(
+            {g->run->AscensionOpen(), static_cast<int>(std::clamp<std::int64_t>(stats.runs_started, 0, 9999999)),
+             static_cast<int>(std::clamp<std::int64_t>(stats.best_arena, 0, 9999))}));
+    }
     online_sessions::DriveWear(wear, perks, active);
     // The players' Steam names, the lobby cards' titles (L1 "the name is the title"; every build, test builds' logs read them too).
     online_sessions::DriveNames(sendlogs::EncodeName(SteamName()), active);
@@ -22191,7 +22550,8 @@ void DriveOnlineWear(double now) {
 std::optional<lobbypost::Lobby> HostedPublicLobby() {
     LobbyPostState& s = g_lobbyPost;
     const std::uint64_t id = g && g->run && g->onlineMenuMode == 3 ? online_sessions::CurrentLobbyId() : 0;
-    if (!id || id == s.rejoinLobby || online_sessions::RoguePrivateLobbyId() != 0 || online_sessions::HostRejoin() != 0) {
+    if (!id || id == s.rejoinLobby || online_sessions::RoguePrivateLobbyId() != 0 || online_sessions::HostRejoin() != 0 ||
+        !online_sessions::LobbyListed()) {  // FRIENDS ONLY (the Online view): not posted either
         if (id != s.hostedLobby) s.hostedLobby = 0;
         return std::nullopt;
     }
@@ -45509,6 +45869,13 @@ void DriveRogueLobby(std::uintptr_t menu) {
             g_rogueLobby.latch = true;
             g_lobbyHeardPartner = -2;
             opened = true;
+            // The Online view's state is the lobby's own.
+            g_lobbyRunWatch.Reset();
+            g_lobbyRunFlash.reset();
+            g_lobbyStripCursor = -1;
+            g_lobbyStripLast = -1;
+            g_lobbyRemoveAskAt = -1.0e9;
+            g_lobbyRemoveAskOf = 0;
             RM_LOGI("online lobby: the Rogue lobby is up (host %d)", autopilot::OnlineEntryIsHost() ? 1 : 0);
             onlinetry::Note(autopilot::OnlineEntryIsHost() ? "the lobby up (hosting)" : "in the host's lobby");
         }
@@ -45536,6 +45903,40 @@ void DriveRogueLobby(std::uintptr_t menu) {
         }
     }
     WearLobbyPick();
+    // The Online view (2026-12-24): the guest's watch on its host's run (a change takes READY back and flashes on its tile, the
+    // user's pick "unready"), and the host's REMOVE (this guest leaves and says why).
+    if (!autopilot::OnlineEntryIsHost()) {
+        const bool starting = autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::Starting;
+        if (const auto change = g_lobbyRunWatch.See(LobbyRunSettings(false), Now())) {
+            g_lobbyRunFlash = change;
+            static constexpr const char* kNames[lobbyrun::kTiles] = {"ARENA", "LENGTH", "ASCENSION", "RANKING", "START AT"};
+            const char* name = kNames[static_cast<int>(change->tile)];
+            const std::string from = LobbyTileValue(change->tile, change->from), to = LobbyTileValue(change->tile, change->to);
+            const bool unready = lobbyrun::GuestUnreadies(autopilot::RogueLobbyReady(), starting) && autopilot::TakeBackRogueLobbyReady();
+            RM_LOGI("online view: the host changed %s %s > %s%s", name, from.c_str(), to.c_str(), unready ? "; this player's READY taken back" : "");
+            nativemenu::Sound(unready ? nativemenu::SoundKind::Cancel : nativemenu::SoundKind::Move, menu);
+            if (unready) {
+                std::lock_guard lock(g->mutex);
+                g->toasts.Push(std::string("The host changed ") + name + ": " + from + " to " + to + ". Check it, then READY again.");
+            }
+        }
+        if (online_sessions::TakeRemovedFromLobby()) {
+            RM_LOGI("online view: removed by the host: leaving its lobby");
+            onlinetry::Note("removed by the host");
+            {
+                std::lock_guard lock(g->mutex);
+                g->toasts.Push("The host removed you from their lobby.");
+            }
+            {
+                std::lock_guard lock(g_rogueLobby.mutex);
+                g_rogueLobby.stack.clear();
+                g_rogueLobby.screen.reset();
+            }
+            g_lobbyFromQuickJoin = false;
+            autopilot::CancelOnlineEntry();
+            return;
+        }
+    }
     // q-sound (2026-12-10): the host hears its partner come into the lobby and get ready (the menus' decide sound).
     {
         int& heard = g_lobbyHeardPartner;
@@ -45600,7 +46001,26 @@ void DriveRogueLobby(std::uintptr_t menu) {
         level.fresh = false;
     }
     level.cursor = std::clamp(level.cursor, 0, std::max(0, n - 1));
-    if (pointerRow >= 0 && pointerRow < n) level.cursor = pointerRow;
+    // The run strip (the Online view, 2026-12-24): its tiles above the action bar; g_lobbyStripCursor -1 while the bar has the
+    // cursor. The mouse: a tile pointed ("TILE:<n>") or clicked ("TILE:<n>:A", ":LEFT", ":RIGHT" on its arrows).
+    const int tiles = level.id == ScreenId::OnlineLobby ? static_cast<int>(screen.lobby.strip.size()) : 0;
+    if (tiles == 0) g_lobbyStripCursor = -1;
+    else if (g_lobbyStripCursor >= tiles) g_lobbyStripCursor = tiles - 1;
+    std::string stripPress;  // a tile's press for the model ("STRIP:<key>:LEFT", ":RIGHT", ":A")
+    if (tiles > 0 && pointerPress.rfind("TILE:", 0) == 0) {
+        const std::string rest = pointerPress.substr(5);
+        const auto colon = rest.find(':');
+        const int at = std::atoi(rest.substr(0, colon).c_str());
+        if (at >= 0 && at < tiles) {
+            g_lobbyStripCursor = g_lobbyStripLast = at;
+            if (colon != std::string::npos)
+                stripPress = "STRIP:" + screen.lobby.strip[static_cast<std::size_t>(at)].key + ":" + rest.substr(colon + 1);
+        }
+    }
+    if (pointerRow >= 0 && pointerRow < n) {
+        level.cursor = pointerRow;
+        g_lobbyStripCursor = -1;
+    }
     // Lobby B: the lobby's own screen is its action bar, the items that carry a button; the cursor stays on them.
     std::vector<int> bar;
     if (!screen.lobby.cards.empty()) {
@@ -45610,12 +46030,15 @@ void DriveRogueLobby(std::uintptr_t menu) {
         if (!bar.empty() && std::find(bar.begin(), bar.end(), level.cursor) == bar.end()) level.cursor = bar.front();
     }
     const matchui::MenuButtons buttons = matchui::PrimaryMenuButtons();
-    // X, Y and RB choose the bar's action with that button from anywhere (pressed now, the primary pad's own).
+    // X, Y and RB choose the bar's action with that button from anywhere (pressed now, the primary pad's own); on the strip LB
+    // and RB go along its tiles instead, and the View button (M) is the host's FRIENDS ONLY.
     bool shortcut = false;
+    bool viewPress = false;
     {
         const int padUser = PrimaryPadUser();
-        const unsigned raw = !bar.empty() && padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & 0xC200u) : 0u;
-        const unsigned keys = !bar.empty() ? (matchui::KeyboardShortcutBits() & 0xC200u) : 0u;  // R, F and E on the keyboard
+        constexpr unsigned kMask = 0xC320u;  // X, Y, LB, RB and View
+        const unsigned raw = !bar.empty() && padUser >= 0 && padUser <= 3 ? (RawXInputButtonsOf(padUser) & kMask) : 0u;
+        const unsigned keys = !bar.empty() ? (matchui::KeyboardShortcutBits() & kMask) : 0u;  // R, F, Q, E and M on the keyboard
         unsigned pressed;
         {
             std::lock_guard lock(g_rogueLobby.mutex);
@@ -45623,11 +46046,18 @@ void DriveRogueLobby(std::uintptr_t menu) {
             g_rogueLobby.lastPad = raw;
             g_rogueLobby.lastKeys = keys;
         }
+        viewPress = level.id == ScreenId::OnlineLobby && (pressed & 0x0020u) != 0;
+        if (g_lobbyStripCursor >= 0 && (pressed & 0x0300u)) {
+            g_lobbyStripCursor = g_lobbyStripLast = lobbyrun::StepTile(g_lobbyStripCursor, tiles, (pressed & 0x0200u) ? 1 : -1);
+            nativemenu::Sound(nativemenu::SoundKind::Move, menu);
+            pressed &= ~0x0300u;
+        }
         const char* want = (pressed & 0x4000u) ? "X" : (pressed & 0x8000u) ? "Y" : (pressed & 0x0200u) ? "RB" : nullptr;
         for (int i : bar) {
             if (!want || screen.items[static_cast<std::size_t>(i)].button != want) continue;
             level.cursor = i;
             shortcut = true;
+            g_lobbyStripCursor = -1;
             break;
         }
     }
@@ -45644,7 +46074,26 @@ void DriveRogueLobby(std::uintptr_t menu) {
     int pops = 0;
     std::optional<ScreenId> past;  // Outcome::BackPast's screen
     bool leave = false;
-    if ((decide || cancel) && !latch) {
+    // The D-pad's up and down (as pressed): Up from the bar into the strip, Down from the strip back to it.
+    const auto pressedDir = [&](std::uintptr_t mask) { return (buttons.trigger & ReadOr<std::uint32_t>(mask, 0)) != 0; };
+    if ((decide || cancel) && !latch && g_lobbyStripCursor >= 0 && !shortcut) {
+        if (cancel) {
+            g_lobbyStripCursor = -1;  // B on the strip: back to the bar
+            nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
+        } else {
+            stripPress = "STRIP:" + screen.lobby.strip[static_cast<std::size_t>(g_lobbyStripCursor)].key + ":A";
+        }
+    } else if (g_lobbyStripCursor >= 0 && !decide && !cancel) {
+        if (const int side = matchui::MenuLeftRight(buttons); side != 0) {
+            stripPress = "STRIP:" + screen.lobby.strip[static_cast<std::size_t>(g_lobbyStripCursor)].key + (side < 0 ? ":LEFT" : ":RIGHT");
+        } else if (pressedDir(re5::addr::kMenuMaskDown)) {
+            g_lobbyStripCursor = -1;
+            nativemenu::Sound(nativemenu::SoundKind::Move, menu);
+        }
+    } else if (tiles > 0 && !decide && !cancel && pressedDir(re5::addr::kMenuMaskUp)) {
+        g_lobbyStripCursor = g_lobbyStripLast >= 0 && g_lobbyStripLast < tiles ? g_lobbyStripLast : std::min(2, tiles - 1);
+        nativemenu::Sound(nativemenu::SoundKind::Move, menu);
+    } else if ((decide || cancel) && !latch) {
         if (cancel) {
             nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
             pops = 1;
@@ -45701,6 +46150,24 @@ void DriveRogueLobby(std::uintptr_t menu) {
             nativemenu::Sound(nativemenu::SoundKind::Move, menu);
         }
     }
+    // A strip tile's press (its value stepped, or A: ARENA's and LENGTH's lists), and the host's View (FRIENDS ONLY).
+    if (!stripPress.empty()) {
+        const nativemenu::Decision d = g_menuModel.Press(level.id, stripPress, level.cursor);
+        if (d.outcome == Outcome::Refresh) {
+            nativemenu::Sound(stripPress.size() > 2 && stripPress.compare(stripPress.size() - 2, 2, ":A") == 0 ? nativemenu::SoundKind::Decide
+                                                                                                                  : nativemenu::SoundKind::Move, menu);
+        } else if (d.outcome == Outcome::Push) {
+            nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+            pushed.push_back(LobbyLevel{d.next});
+        } else if (d.outcome == Outcome::Denied) {
+            nativemenu::Sound(nativemenu::SoundKind::Deny, menu);
+        }
+    }
+    if (viewPress && pushed.empty() && pops == 0) {
+        const nativemenu::Decision d = g_menuModel.Press(level.id, "LISTING", level.cursor);
+        nativemenu::Sound(d.outcome == Outcome::Refresh ? nativemenu::SoundKind::Decide : nativemenu::SoundKind::Deny, menu);
+    }
+    screen.lobby.stripCursor = g_lobbyStripCursor;
     std::lock_guard lock(g_rogueLobby.mutex);
     if (g_rogueLobby.stack.empty()) return;
     g_rogueLobby.stack.back().cursor = level.cursor;
@@ -45758,6 +46225,9 @@ void RogueLobbyPointer(int row, bool choose, bool back) {
 // A tab or filter clicked on the SHOP's shelf in the Rogue lobby (its driver presses it).
 void RogueLobbyShelfPress(const std::string& press) {
     std::lock_guard lock(g_rogueLobby.mutex);
+    // A tile pointed at ("TILE:n") is a hover: it never replaces a press the driver has not read yet (a click, a chip).
+    const auto hover = [](const std::string& p) { return p.rfind("TILE:", 0) == 0 && p.find(':', 5) == std::string::npos; };
+    if (hover(press) && !g_rogueLobby.pointerPress.empty() && !hover(g_rogueLobby.pointerPress)) return;
     g_rogueLobby.pointerPress = press;
 }
 
@@ -45842,7 +46312,12 @@ bool DrawOnlineLobby() {
         const int row = mouse.valid && displayed && phase == lastPhase ? matchui::MenuHit(*displayed, screen, mouse.x, mouse.y) : -1;
         const std::string chip = mouse.valid && mouse.leftPresses && displayed && phase == lastPhase ? matchui::ShopChipAt(*displayed, mouse.x, mouse.y)
                                                                                                     : std::string();
+        // The run strip's tiles (the Online view): pointed at, a tile takes the cursor; clicked, its A or an arrow's step.
+        const std::string tile = mouse.valid && (mouse.moved || mouse.leftPresses) && displayed && phase == lastPhase
+                                     ? matchui::LobbyTileAt(*displayed, mouse.x, mouse.y, mouse.leftPresses > 0)
+                                     : std::string();
         if (!chip.empty()) RogueLobbyShelfPress(chip);  // the SHOP shelf's tab or filter
+        else if (!tile.empty() && !mouse.rightPresses) RogueLobbyShelfPress(tile);
         else if (row >= 0 && (mouse.moved || mouse.leftPresses)) RogueLobbyPointer(row, mouse.leftPresses > 0, false);
         else if (mouse.rightPresses) RogueLobbyPointer(-1, false, true);
     } else if (mouse.rightPresses && phase != OnlineEntryPhase::Starting && phase != OnlineEntryPhase::Returning) {

@@ -81,6 +81,25 @@ void __cdecl SetupDetour() {
             // handles the ready lobby. Verify its actual scene result below.
             if (voted >= 0 && SafeStore<int>(before->object + re5::off::kGameWorkStage, online_maps::NativeRow(voted)) && host)
                 ArmEarlyOnlineGate(voted);
+            // The Online view (the user's pick "inlobby", 2026-12-24): the host may change the arena in its lobby after RE5 made
+            // the session with another, so a run's first match loads the lobby's arena: its row on both PCs, as a map travel's
+            // replay writes the voted one above (the host's own pick, the guest's from its host's lobby).
+            if (voted < 0 && !autopilot::OnlineRematchArmed()) {
+                const int lobbyStage = OnlineSetupStage(host);
+                const int row = lobbyStage >= 0 ? online_maps::NativeRow(lobbyStage) : -1;
+                const int held = ReadOr<int>(before->object + re5::off::kGameWorkStage, -1);
+                if (row >= 0 && row != held) {
+                    const bool ok = SafeStore<int>(before->object + re5::off::kGameWorkStage, row);
+                    RM_LOGI("host: the first match loads the lobby's arena %s (row %d; the session was made with row %d)%s (%s)",
+                            online_maps::Name(lobbyStage), row, held, ok ? "" : ": NOT WRITTEN", host ? "host" : "guest");
+                } else if (row >= 0) {
+                    RM_LOGI("host: the first match's arena %s is the session's own (row %d) (%s)", online_maps::Name(lobbyStage), row,
+                            host ? "host" : "guest");
+                } else {
+                    RM_LOGW("host: the first match's arena is not known from the lobby (%d): the session's row %d loads (%s)", lobbyStage,
+                            held, host ? "host" : "guest");
+                }
+            }
             if (const int stage = OnlineSetupStage(host); online_maps::IsCampaign(stage)) onlineCampaign = stage;
             else if (autopilot::OnlineRematchArmed() && stage < 0) noCampaign = "the trip's replay is armed on another Duo session than RE5's live one";
             else noCampaign = "its online key " + std::to_string(stage) + " is not a campaign area";

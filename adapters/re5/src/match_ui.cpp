@@ -1099,6 +1099,17 @@ int StepAchievements(const MenuButtons& buttons, int cursor, const nativemenu::S
     return achlayout::Step(s, cursor, left ? Direction::Left : right ? Direction::Right : up ? Direction::Up : Direction::Down);
 }
 
+int StepDoors(const MenuButtons& buttons, int cursor, const nativemenu::Screen& screen, int textSize) {
+    const auto mask = [](std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0); };
+    const std::uint32_t bits = buttons.trigger | buttons.repeat;
+    const int dy = (bits & mask(re5::addr::kMenuMaskUp)) != 0 ? -1 : (bits & mask(re5::addr::kMenuMaskDown)) != 0 ? 1 : 0;
+    const int dx = dy != 0 ? 0 : (bits & mask(re5::addr::kMenuMaskLeft)) != 0 ? -1 : (bits & mask(re5::addr::kMenuMaskRight)) != 0 ? 1 : 0;
+    if (dx == 0 && dy == 0) return cursor;
+    std::vector<std::string> keys;
+    for (const auto& item : screen.items) keys.push_back(item.key);
+    return doorslayout::Step(doorslayout::Make(intermissionlayout::Make(false, textSize, false), keys, false), cursor, dx, dy);
+}
+
 int StepMusic(const MenuButtons& buttons, int cursor, int count) {
     const auto mask = [](std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0); };
     const std::uint32_t bits = buttons.trigger | buttons.repeat;

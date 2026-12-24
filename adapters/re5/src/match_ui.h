@@ -88,6 +88,8 @@ int StepMusic(const MenuButtons& buttons, int cursor, int count);
 int StepShop(const MenuButtons& buttons, int cursor, const nativemenu::ShopShelf& shelf, int textSize);
 /// ACHIEVEMENTS' tiles (achievements_layout.h): four ways inside the cursor's tab.
 int StepAchievements(const MenuButtons& buttons, int cursor, const nativemenu::Screen& screen, int textSize);
+/// ONLINE CO-OP's doors (doors_layout.h): the D-pad along a line of doors and between them.
+int StepDoors(const MenuButtons& buttons, int cursor, const nativemenu::Screen& screen, int textSize);
 /// The model the MUSIC screen and an album's songs are built and decided by, whichever model owns the other screens (the
 /// online screens' own included), and that the View button asks to open MUSIC (mod.cpp's).
 void SetMusicModel(nativemenu::Model* model);
@@ -148,6 +150,7 @@ struct ViewRow {
     float held = 0.0f;           // how full its bar is now (0..1)
     std::string tileNumber, tileCaption, tileSection;  // nativemenu::Item's: a STATISTICS tile
     healthbar::Change health;    // nativemenu::Item's: what it does to the player's health (none: no bar)
+    std::string help;            // nativemenu::Item's, for a screen whose items each show theirs (ONLINE CO-OP's doors)
 };
 struct View {
     std::string header;
@@ -213,6 +216,7 @@ struct View {
     bool musicButton = false;
     bool confirm = false;  // nativemenu::Screen::confirm: a confirm card, rows 0 (go on) and 1 (keep)
     bool stats = false;    // nativemenu::Screen::stats: STATISTICS' sections of tiles (every row)
+    bool doors = false;    // nativemenu::Screen::doors: ONLINE CO-OP's doors (every row, each with its help; doors_layout.h)
     std::string chooseWord, xWord, yWord;  // nativemenu::Screen's: the footer's words for A, X and Y (empty: the usual)
     int cursor = 0;
     bool confirmIsB = false;               // the game's confirm is the B button (its own setting): the glyphs swap

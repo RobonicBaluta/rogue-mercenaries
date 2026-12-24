@@ -162,6 +162,9 @@ void LogHostsListed(const std::vector<online_lobby::Listing>& listings) {
 bool g_browseMoved = false;
 // - Quick Join's pick, shown kQuickShowMs before it joins (q-quick): its native row, its name and when it was picked;
 int g_quickRow = -1;
+// Quick Join by level (the Online view workshop's q-qjlevel, 2026-12-24): the joining player's own highest Ascension open; a host
+// above it is skipped (-1: none skipped). Set as Quick Join starts.
+std::atomic<int> g_quickHighest{-1};
 std::array<char, 32> g_quickName{};
 std::uint64_t g_quickAt = 0;
 // - the host being joined, its row as it was chosen (q-joining).
@@ -406,10 +409,16 @@ std::uint32_t __stdcall MenuInputDetour(int pad, int mode) {
             t_entryScreen->state == 3 && t_entryScreen->localSeat == 0 && t_entryScreen->role == 0 &&
             t_entryScreen->partnerState >= 0 && t_entryScreen->partnerState != 2) {
             // In the Rogue lobby a confirm press is its own row's; its INVITE row asks through RequestPartyOverlay.
-            if (const auto lobby = online_sessions::RoguePrivateLobbyId();
-                lobby && (g_partyOverlayRequested.exchange(false) || lobby != g_shownInviteLobby || (!rogueLobby && (bits & confirm)))) {
-                g_shownInviteLobby = lobby;
-                OpenSteamPartyOverlay(lobby);
+            // Only a private (INVITE ONLY) lobby opens Steam's invite dialog by itself; a public or FRIENDS ONLY lobby
+            // opens it on RB alone (the Online view, 2026-12-24: RB invites either way).
+            if (const auto lobby = online_sessions::InviteLobbyId()) {
+                const bool asked = g_partyOverlayRequested.exchange(false);
+                const bool itself = online_sessions::RoguePrivateLobbyId() != 0 &&
+                                    (lobby != g_shownInviteLobby || (!rogueLobby && (bits & confirm)));
+                if (asked || itself) {
+                    g_shownInviteLobby = lobby;
+                    OpenSteamPartyOverlay(lobby);
+                }
             }
         }
         if (g_onlineInvite.load() && t_entryScreen->screen == entry::Screen::SearchType &&
@@ -931,7 +940,10 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
     const bool quick = g_onlineQuick.load();
     const bool listKnown = !invited && filtered && before == 3 && shown.state == online_lobby::State::Browsing && shown.count == nativeCount;
     int joinable = 0;
-    for (int i = 0; listKnown && i < nativeCount; ++i) joinable += shown.rows[static_cast<std::size_t>(i)].fit == online_lobby::Fit::Joinable ? 1 : 0;
+    for (int i = 0; listKnown && i < nativeCount; ++i) {
+        const auto& row = shown.rows[static_cast<std::size_t>(i)];
+        joinable += row.fit == online_lobby::Fit::Joinable && !(quick && online_lobby::AboveLevel(row, g_quickHighest.load())) ? 1 : 0;
+    }
     const auto rowJoinable = [&](int row) {
         return !listKnown || row < 0 || row >= nativeCount || shown.rows[static_cast<std::size_t>(row)].fit == online_lobby::Fit::Joinable;
     };
@@ -998,7 +1010,7 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
             }
             const bool measuring = online_sessions::PingStillMeasuring() && GetTickCount64() - g_listSettledAt < 6000;
             // (The list as the last frame read it: the frame after the search settles has it.)
-            const int pick = rows.count == nativeCount ? online_lobby::QuickJoinRow(rows.rows, rows.count, measuring) : -1;
+            const int pick = rows.count == nativeCount ? online_lobby::QuickJoinRow(rows.rows, rows.count, measuring, g_quickHighest.load()) : -1;
             // q-quick: the pick shows kQuickShowMs (its card), then joins; another pick (the list changed) starts again.
             const auto nowMs = GetTickCount64();
             if (pick < 0) g_quickRow = -1;
@@ -1373,6 +1385,20 @@ void SetOnlineHostStage(int stage) {
 }
 
 int OnlineHostStage() { return g_onlineHostStage.load(); }
+
+// The Online view workshop (2026-12-24, "inlobby": the arena chosen in the lobby): RE5 made the session with the arena of
+// then, and each PC's first match setup loads the lobby's (host.cpp SetupDetour writes its row on both, as a map travel's
+// replay does), so the host may change it while the lobby waits for READY; not once RE5 starts the arena.
+bool SetLobbyHostStage(int stage) {
+    const auto phase = OnlineEntryStatus();
+    if (!online_maps::Supported(stage) || (phase != OnlineEntryPhase::Idle && phase != OnlineEntryPhase::WaitingForPartner) ||
+        (phase == OnlineEntryPhase::WaitingForPartner && (g_entryRole.load() != 0 || OnlineRematchStage() >= 0)))
+        return false;
+    g_onlineHostStage = stage;
+    return true;
+}
+
+void SetQuickJoinHighest(int highest) { g_quickHighest = highest; }
 
 bool ArmOnlineRematch(bool host, int stage, std::uintptr_t session) {
     if (!session || session != netprobe::LiveSessionHandle() || !online_maps::Supported(stage) ||

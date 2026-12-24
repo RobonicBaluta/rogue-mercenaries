@@ -384,6 +384,7 @@ public:
         phase_ = Phase::Hidden; epoch_ = resultsId_ = offerId_ = 0; ownerSlot_ = 0xFF;
         offerCount_ = 0; rerollTokens_ = 0; offers_ = {}; pending_.reset(); resultsAcked_ = false; finishAllowed_ = false; summary_.clear(); error_.clear();
         intermissionEnabled_ = false; intermissionView_.reset(); intermissionPending_.reset(); gifts_ = 0;
+        again_ = false;
         intermissionRequest_ = 0; intermissionRefused_ = false;
         declinedPurchase_.reset();
         displayedIntermissionRevision_ = 0;
@@ -441,6 +442,9 @@ public:
                p == online_intermission::Phase::Stop || p == online_intermission::Phase::Pick ||
                (chosen && p == online_intermission::Phase::Chosen);
     }
+    // AGAIN TOGETHER at the run's end: offered (the game says, each arena), and chosen by this player.
+    void SetAgainOffered(bool offered) { std::lock_guard lock(mutex_); againOffered_ = offered; }
+    bool AgainChosen() const { std::lock_guard lock(mutex_); return again_; }
     bool AtSessionEnd() const {
         std::lock_guard lock(mutex_);
         return phase_ == Phase::Failed || (phase_ == Phase::Done &&
@@ -924,7 +928,9 @@ public:
                 if (index > organize) --index;
             }
             if (online_intermission::EndsSession(view.phase)) {
-                if (index == 0 && !pending_) {
+                const bool again = index == 1 && againOffered_ && view.phase == online_intermission::Phase::Finished;
+                if ((index == 0 || again) && !pending_) {
+                    again_ = again;  // the return is the same; the game reads this as it begins (ServiceOnlineStageReturn)
                     pending_ = Action{ActionKind::Leave, epoch_, resultsId_, offerId_, ownerSlot_, 0xFF};
                     return {Outcome::Refresh};
                 }
@@ -1162,6 +1168,13 @@ private:
             screen.items.push_back(Item{"STARTING NEXT ARENA", view.status, true});
         } else if (online_intermission::EndsSession(view.phase)) {
             screen.items.push_back(Item{"RETURN TO ONLINE CO-OP", view.status, false});
+            if (view.phase == online_intermission::Phase::Finished && againOffered_) {
+                // AGAIN TOGETHER (Y; the run's end card draws A and Y in its footer): both back into a lobby, the same host.
+                Item again{"AGAIN TOGETHER", "Both of you back into a lobby together: the same host and your last picks.", false};
+                again.key = "online/again";
+                again.button = "Y";
+                screen.items.push_back(std::move(again));
+            }
         } else {
             for (std::size_t i = 0; i < view.count; ++i) {
                 const auto& offer = view.rows[i];
@@ -1376,6 +1389,10 @@ private:
     std::optional<Action> pending_;
     bool resultsAcked_ = false;
     bool finishAllowed_ = false;
+    // AGAIN TOGETHER (the Online view workshop's q-again, 2026-12-24): offered at a run's end (not a day's run, which is one
+    // try), and whether this player chose it (Y) over RETURN TO ONLINE CO-OP.
+    bool againOffered_ = false;
+    bool again_ = false;
     bool intermissionEnabled_ = false, intermissionRefused_ = false;
     std::uint32_t intermissionRequest_ = 0;
     std::optional<std::pair<std::uint8_t, std::string>> declinedPurchase_;

@@ -1883,6 +1883,11 @@ void DrawLobbyCard(const Canvas& c, const Layout& panel, const nativemenu::Lobby
         }
         y += compact ? 4.0f : 8.0f;
     }
+    if (!card.record.empty()) {
+        // The partner's record (the Online view's q-record): their highest Ascension, runs and best arena.
+        c.Line(card.record, {text.left, y, text.right, y + small + 4.0f}, small, kDust);
+        y += small + (compact ? 6.0f : 12.0f);
+    }
     if (!card.missing.empty()) {
         Chip(c, "MODEL MISSING", text.left, y, small, IM_COL32(226, 65, 44, 255));
         y += small + 14.0f;
@@ -1911,25 +1916,106 @@ void DrawLobbyCard(const Canvas& c, const Layout& panel, const nativemenu::Lobby
 }
 
 // The Rogue lobby (Lobby B refined): the first arena's picture with its name and chips, the two cards, the action bar.
+// A strip tile's value arrows (an editable tile's, under the cursor): a triangle each side of `r`'s middle, dim at an end.
+void DrawTileArrows(const Canvas& c, Rect r, float size, bool atStart, bool atEnd) {
+    const float mid = (r.top + r.bottom) * 0.5f, half = size * 0.32f, deep = size * 0.42f;
+    const float lx = r.left + 4.0f, rx = r.right - 4.0f;
+    c.draw->AddTriangleFilled(c.At(lx, mid), c.At(lx + deep, mid - half), c.At(lx + deep, mid + half), atStart ? kRule : kGold);
+    c.draw->AddTriangleFilled(c.At(rx, mid), c.At(rx - deep, mid - half), c.At(rx - deep, mid + half), atEnd ? kRule : kGold);
+}
+
+// The run's strip (the Online view's pick "strip", 2026-12-24): its tiles, the cursor's framed (with its arrows when the host
+// may change it), each tile's tag (THE HOST'S, a change's CHANGED a » b, ABOVE YOUR HIGHEST), and the line under them.
+void DrawLobbyStrip(const Canvas& c, const Layout& panel, const View& v, const lobbylayout::Layout& l) {
+    const float small = panel.detailSize * 0.72f, label = panel.detailSize * 0.66f;
+    const float valueSize = panel.titleSize * (v.compact ? 0.55f : 0.74f);
+    const int cursor = v.lobby.stripCursor;
+    for (std::size_t i = 0; i < l.tiles.size() && i < v.lobby.strip.size(); ++i) {
+        const nativemenu::LobbyTile& t = v.lobby.strip[i];
+        const Rect r = l.tiles[i];
+        const bool on = static_cast<int>(i) == cursor;
+        c.Slab(r, on ? IM_COL32(61, 36, 18, 245) : kRow, kTileSlant);
+        if (t.stage >= 0 && c.Picture(t.stage, r, IM_COL32(255, 255, 255, 150))) {
+            // ARENA's picture clear on the right, dark under the words.
+            c.draw->AddRectFilledMultiColor(c.At(r.left, r.top), c.At(r.right, r.bottom), IM_COL32(39, 25, 16, 245), IM_COL32(39, 25, 16, 90),
+                                            IM_COL32(39, 25, 16, 90), IM_COL32(39, 25, 16, 245));
+        }
+        const float pad = v.compact ? 6.0f : 12.0f;
+        const Rect in{r.left + pad + kTileSlant * 0.5f, r.top + (v.compact ? 3.0f : 8.0f), r.right - pad - kTileSlant * 0.5f, r.bottom - 4.0f};
+        // The label, and the tag at the right of its line.
+        float tagLeft = in.right;
+        if (!t.tag.empty()) {
+            const ImU32 tagColour = t.flash || t.warn ? IM_COL32(226, 65, 44, 255) : kMuted;
+            const float w = std::min(c.Width(t.tag, small) + 14.0f, in.Width() * 0.75f);
+            tagLeft = in.right - w;
+            const Rect tag{tagLeft, in.top, in.right, in.top + small + 6.0f};
+            if (t.flash || t.warn) {
+                c.Slab(tag, tagColour, kChipSlant * 0.6f);
+                c.Centred(t.tag, tag, small, kPaper);
+            } else {
+                c.Line(t.tag, tag, small, tagColour, true);
+            }
+        }
+        c.Line(t.label, {in.left, in.top, tagLeft - 6.0f, in.top + small + 6.0f}, label, on ? kGold : kMuted);
+        // The value, between its arrows on an editable tile under the cursor.
+        const float valueTop = in.top + small + (v.compact ? 6.0f : 10.0f);
+        Rect value{in.left, valueTop, in.right, valueTop + valueSize + 4.0f};
+        if (on && v.lobby.stripEditable) {
+            DrawTileArrows(c, {r.left + kTileSlant * 0.5f, value.top, r.right - kTileSlant * 0.5f, value.bottom}, valueSize, t.atStart, t.atEnd);
+            value.left += valueSize * 0.5f;
+            value.right -= valueSize * 0.5f;
+        }
+        c.Title(t.value, value, valueSize, t.flash ? IM_COL32(255, 199, 77, 255) : kPaper);
+        if (!v.compact && !t.sub.empty())
+            c.Line(t.sub, {in.left, value.bottom + 2.0f, in.right, value.bottom + small + 6.0f}, small, kDust);
+        c.SlabFrame(r, on ? kGold : t.flash ? IM_COL32(226, 65, 44, 255) : kRowLine, kTileSlant, on || t.flash ? 2.0f : 1.0f);
+    }
+    // The line: the cursor's tile's help, else the lobby's own line; a warning tile's edge in red.
+    const bool onTile = cursor >= 0 && cursor < static_cast<int>(v.lobby.strip.size());
+    const std::string& line = onTile ? v.lobby.strip[static_cast<std::size_t>(cursor)].help : v.lobby.stripLine;
+    const bool warn = onTile && v.lobby.strip[static_cast<std::size_t>(cursor)].warn;
+    if (!line.empty()) {
+        c.Fill(l.stripLine, IM_COL32(18, 12, 7, 235));
+        c.Fill({l.stripLine.left, l.stripLine.top, l.stripLine.left + 4.0f, l.stripLine.bottom}, warn ? IM_COL32(226, 65, 44, 255) : kGold);
+        c.Line(intermissionlayout::Reflow(line), {l.stripLine.left + 14.0f, l.stripLine.top, l.stripLine.right - 8.0f, l.stripLine.bottom},
+               panel.detailSize * (v.compact ? 0.66f : 0.78f), kPaper);
+    }
+}
+
 void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
     const auto actions = LobbyActions(v);
-    const auto l = lobbylayout::Make(panel, static_cast<int>(actions.size()), v.compact);
-    c.Fill(l.banner, kCell);
-    if (c.Picture(v.lobby.stage, l.banner, IM_COL32(255, 255, 255, 190))) {
-        // Dark on the left for the words, the picture clear on the right.
-        c.draw->AddRectFilledMultiColor(c.At(l.banner.left, l.banner.top), c.At(l.banner.right, l.banner.bottom), IM_COL32(14, 9, 5, 235),
-                                        IM_COL32(14, 9, 5, 30), IM_COL32(14, 9, 5, 30), IM_COL32(14, 9, 5, 235));
-    }
-    c.Frame(l.banner, kRule);
+    const bool strip = !v.lobby.strip.empty();
+    const auto l = lobbylayout::Make(panel, static_cast<int>(actions.size()), v.compact, static_cast<int>(v.lobby.strip.size()));
     const float pad = v.compact ? 8.0f : 18.0f;
     const float titleSize = panel.titleSize * (v.compact ? 0.62f : 0.78f), small = panel.detailSize * 0.72f;
-    c.Line(v.lobby.title, {l.banner.left + pad, l.banner.top + pad * 0.7f, l.banner.right - pad, l.banner.top + pad * 0.7f + titleSize + 4.0f},
-           titleSize, kPaper);
-    float x = l.banner.left + pad;
-    const float chipTop = l.banner.bottom - pad * 0.7f - small - 8.0f;
-    for (const std::string& chip : v.lobby.chips) {
-        if (x + c.Width(chip, small) + 18.0f > l.banner.right - pad) break;
-        x += Chip(c, chip, x, chipTop, small, kGold) + 8.0f;
+    if (strip) {
+        // The title line: the lobby's title, its chips after it (the arena's picture is ARENA's tile's).
+        const float lineTitle = std::min(titleSize, l.banner.Height() - 6.0f);
+        const float titleW = std::min(c.Width(v.lobby.title, lineTitle) * 1.1f + 8.0f, l.banner.Width() * 0.5f);
+        c.Title(v.lobby.title, {l.banner.left, l.banner.top, l.banner.left + titleW, l.banner.bottom}, lineTitle, kPaper);
+        float x = l.banner.left + titleW + 14.0f;
+        const float chipTop = (l.banner.top + l.banner.bottom - small - 8.0f) * 0.5f;
+        for (const std::string& chip : v.lobby.chips) {
+            if (x + c.Width(chip, small) + 18.0f > l.banner.right) break;
+            x += Chip(c, chip, x, chipTop, small, kGold) + 8.0f;
+        }
+        DrawLobbyStrip(c, panel, v, l);
+    } else {
+        c.Fill(l.banner, kCell);
+        if (c.Picture(v.lobby.stage, l.banner, IM_COL32(255, 255, 255, 190))) {
+            // Dark on the left for the words, the picture clear on the right.
+            c.draw->AddRectFilledMultiColor(c.At(l.banner.left, l.banner.top), c.At(l.banner.right, l.banner.bottom), IM_COL32(14, 9, 5, 235),
+                                            IM_COL32(14, 9, 5, 30), IM_COL32(14, 9, 5, 30), IM_COL32(14, 9, 5, 235));
+        }
+        c.Frame(l.banner, kRule);
+        c.Line(v.lobby.title, {l.banner.left + pad, l.banner.top + pad * 0.7f, l.banner.right - pad, l.banner.top + pad * 0.7f + titleSize + 4.0f},
+               titleSize, kPaper);
+        float x = l.banner.left + pad;
+        const float chipTop = l.banner.bottom - pad * 0.7f - small - 8.0f;
+        for (const std::string& chip : v.lobby.chips) {
+            if (x + c.Width(chip, small) + 18.0f > l.banner.right - pad) break;
+            x += Chip(c, chip, x, chipTop, small, kGold) + 8.0f;
+        }
     }
     for (std::size_t i = 0; i < 2 && i < v.lobby.cards.size(); ++i) DrawLobbyCard(c, panel, v.lobby.cards[i], l.cards[i], v.compact, i == 1);
     if (v.lobby.cards.size() == 2) {
@@ -1946,15 +2032,110 @@ void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
     for (std::size_t i = 0; i < actions.size(); ++i) {
         const ViewRow& row = *actions[i];
         const Rect r = l.actions[i];
-        c.Slab(r, row.selected ? kGold : kRow, kChipSlant);
-        c.SlabFrame(r, row.selected ? kGold : kRowLine, kChipSlant, row.selected ? 2.0f : 1.0f);
+        const bool selected = row.selected && v.lobby.stripCursor < 0;  // the strip has the cursor: no action is lit
+        c.Slab(r, selected ? kGold : kRow, kChipSlant);
+        c.SlabFrame(r, selected ? kGold : kRowLine, kChipSlant, selected ? 2.0f : 1.0f);
         const float size = r.Height() * 0.6f;
         float left = r.left + 9.0f + kChipSlant * 0.5f;
         if (const float w = c.Button(v, row.button, left, (r.top + r.bottom - size) * 0.5f, size); w > 0.0f) left += w + 10.0f;
-        c.Line(row.label, {left, r.top, r.right - 8.0f, r.bottom}, word, row.locked ? kMuted : row.selected ? kInk : kPaper);
+        c.Line(row.label, {left, r.top, r.right - 8.0f, r.bottom}, word, row.locked ? kMuted : selected ? kInk : kPaper);
         if (row.locked) c.Slab(r, IM_COL32(20, 13, 8, 130), kChipSlant);
     }
     c.Line(v.lobby.note, {l.note.left + 8.0f, l.note.top, l.note.right, l.note.bottom}, small, kMuted, true);
+}
+
+// ONLINE CO-OP's doors (the Online view's pick "doors", 2026-12-24; doors_layout.h): the saved run's banner (A, and Y's
+// ABANDON on it), the three big doors with their icon, name, line and count, the two small ones, a test build's thin rows.
+void DrawDoors(const Canvas& c, const Layout& panel, const View& v) {
+    const auto l = doorslayout::Make(panel, DoorKeys(v), v.compact);
+    const float small = panel.detailSize * 0.72f, line = panel.detailSize * (v.compact ? 0.66f : 0.8f);
+    for (std::size_t i = 0; i < v.rows.size() && i < l.kinds.size(); ++i) {
+        const ViewRow& row = v.rows[i];
+        const Rect r = l.boxes[i];
+        const bool on = row.selected;
+        const ImU32 words = row.locked ? kMuted : kPaper;
+        switch (l.kinds[i]) {
+            case doorslayout::Kind::Banner: {
+                c.Slab(r, on ? IM_COL32(61, 36, 18, 245) : kRow, kRowSlant);
+                if (c.Picture(row.stage, r, IM_COL32(255, 255, 255, 160))) {
+                    c.draw->AddRectFilledMultiColor(c.At(r.left, r.top), c.At(r.right, r.bottom), IM_COL32(39, 25, 16, 250), IM_COL32(39, 25, 16, 70),
+                                                    IM_COL32(39, 25, 16, 70), IM_COL32(39, 25, 16, 250));
+                }
+                const float pad = v.compact ? 8.0f : 18.0f;
+                const Rect in{r.left + pad + kRowSlant * 0.5f, r.top + pad * 0.6f, r.right - pad, r.bottom - pad * 0.6f};
+                c.Line(row.label, {in.left, in.top, in.right, in.top + small + 6.0f}, small, on ? kGold : kMuted);
+                const float big = panel.titleSize * (v.compact ? 0.6f : 0.92f);
+                const float bigTop = in.top + small + (v.compact ? 4.0f : 8.0f);
+                c.Title(row.detail.empty() ? row.label : row.detail, {in.left, bigTop, in.right - 200.0f, bigTop + big + 4.0f}, big, words);
+                if (!v.compact) c.Line(intermissionlayout::Reflow(row.help), {in.left, bigTop + big + 8.0f, in.right - 220.0f, in.bottom}, small, kMuted);
+                // A on the banner itself (top right), Y's ABANDON under it.
+                const float size = v.compact ? 16.0f : 24.0f;
+                float x = in.right;
+                const float w = c.Width("CONTINUE", line) + 6.0f;  // a little room: no "CONTIN..." at the smallest size
+                c.Line("CONTINUE", {x - w, in.top, x, in.top + size}, line, kPaper, true);
+                c.Button(v, "A", x - w - 8.0f, in.top, size, true);
+                c.SlabFrame(r, on ? kGold : kRowLine, kRowSlant, on ? 2.0f : 1.0f);
+                break;
+            }
+            case doorslayout::Kind::Abandon: {
+                const float size = r.Height() * 0.7f;
+                const float w = c.Width(row.label, line) + 6.0f;
+                c.Line(row.label, {r.right - w, r.top, r.right, r.bottom}, line, kPaper, true);
+                c.Button(v, "Y", r.right - w - 8.0f, (r.top + r.bottom - size) * 0.5f, size, true);
+                break;
+            }
+            case doorslayout::Kind::Big: {
+                c.Slab(r, on ? IM_COL32(61, 36, 18, 245) : kRow, kTileSlant);
+                if (row.stage >= 0 && c.Picture(row.stage, {r.left, r.top + r.Height() * 0.45f, r.right, r.bottom}, IM_COL32(255, 255, 255, 90))) {
+                    // HOST's last arena, faint under its foot.
+                    c.draw->AddRectFilledMultiColor(c.At(r.left, r.top + r.Height() * 0.45f), c.At(r.right, r.bottom), IM_COL32(39, 25, 16, 255),
+                                                    IM_COL32(39, 25, 16, 255), IM_COL32(39, 25, 16, 120), IM_COL32(39, 25, 16, 120));
+                }
+                const float pad = v.compact ? 8.0f : 20.0f;
+                const Rect in{r.left + pad + kTileSlant * 0.5f, r.top + pad, r.right - pad - kTileSlant * 0.5f, r.bottom - pad * 0.8f};
+                const float icon = v.compact ? 26.0f : 52.0f;
+                c.Icon(row.icon, in.left, in.top, icon, row.locked ? kMuted : on ? kGold : kDust);
+                const float name = panel.titleSize * (v.compact ? 0.62f : 0.9f);
+                const float nameTop = in.top + icon + (v.compact ? 4.0f : 12.0f);
+                c.Title(row.label, {in.left, nameTop, in.right, nameTop + name + 4.0f}, name, on ? kGold : words);
+                const float detailH = row.detail.empty() ? 0.0f : small + 8.0f;
+                if (!v.compact)
+                    c.Block(row.help, {in.left, nameTop + name + 10.0f, in.right, in.bottom - detailH - 4.0f}, line, row.locked ? kMuted : kPaper);
+                if (!row.detail.empty()) c.Line(row.detail, {in.left, in.bottom - small - 6.0f, in.right, in.bottom}, small, kDust);
+                c.SlabFrame(r, on ? kGold : kRowLine, kTileSlant, on ? 2.0f : 1.0f);
+                if (row.locked) c.Slab(r, IM_COL32(20, 13, 8, 120), kTileSlant);
+                break;
+            }
+            case doorslayout::Kind::Small: {
+                c.Slab(r, on ? IM_COL32(61, 36, 18, 245) : kRow, kTileSlant);
+                const float pad = v.compact ? 6.0f : 16.0f;
+                const Rect in{r.left + pad + kTileSlant * 0.5f, r.top + pad * 0.6f, r.right - pad - kTileSlant * 0.5f, r.bottom - pad * 0.6f};
+                const float icon = std::min(in.Height(), v.compact ? 24.0f : 44.0f);
+                c.Icon(row.icon, in.left, (in.top + in.bottom - icon) * 0.5f, icon, row.locked ? kMuted : on ? kGold : kDust);
+                const float x = in.left + icon + (v.compact ? 8.0f : 16.0f);
+                const float name = panel.titleSize * (v.compact ? 0.5f : 0.66f);
+                const float detailW = row.detail.empty() ? 0.0f : c.Width(row.detail, small) + 12.0f;
+                c.Title(row.label, {x, in.top, in.right - detailW, in.top + name + 4.0f}, name, on ? kGold : words);
+                if (!row.detail.empty()) c.Line(row.detail, {in.right - detailW, in.top, in.right, in.top + name + 4.0f}, small, kDust, true);
+                if (!v.compact)
+                    c.Line(intermissionlayout::Reflow(row.help), {x, in.top + name + 8.0f, in.right, in.bottom}, small, kMuted);
+                c.SlabFrame(r, on ? kGold : kRowLine, kTileSlant, on ? 2.0f : 1.0f);
+                if (row.locked) c.Slab(r, IM_COL32(20, 13, 8, 120), kTileSlant);
+                break;
+            }
+            case doorslayout::Kind::Extra: {
+                c.Slab(r, on ? kGold : kRow, kChipSlant);
+                c.SlabFrame(r, on ? kGold : kRowLine, kChipSlant);
+                const std::string value = !row.value.empty() ? row.value : row.detail;
+                const float valueW = value.empty() ? 0.0f : c.Width(value, small) + 10.0f;
+                const Rect in{r.left + 10.0f + kChipSlant * 0.5f, r.top, r.right - 8.0f - kChipSlant * 0.5f, r.bottom};
+                c.Line(row.label, {in.left, in.top, in.right - valueW, in.bottom}, small, row.locked ? kMuted : on ? kInk : kPaper);
+                if (!value.empty()) c.Line(value, {in.right - valueW, in.top, in.right, in.bottom}, small, on ? kInk : kDust, true);
+                break;
+            }
+            case doorslayout::Kind::Hidden: break;
+        }
+    }
 }
 
 // The route vote's draw on the loading card (votedraw; the user's pick C "Slant Split" on the canvas "Split Vote
@@ -6732,6 +6913,18 @@ void DrawIntermissionPanel(const View& v, int seat) {
     }
     if (!v.lobby.cards.empty()) {
         DrawLobby(c, layout, v);  // its action bar stands for the footer's prompts
+        c.draw->PopClipRect();
+        return;
+    }
+    // ONLINE CO-OP's doors (the Online view, 2026-12-24): its own boxes; the footer's usual prompts.
+    if (v.doors) {
+        const int start = c.draw->VtxBuffer.Size;
+        DrawDoors(c, layout, v);
+        Rise(c, start, motion, now, 1, 18.0f);
+        Rect footer = layout.footer;
+        footer.right -= kPanelSlant * 1.25f;
+        DrawMessageStrip(c, layout);
+        c.Prompts(FooterPrompts(v, selected), footer, layout.detailSize * 0.85f, kMuted);
         c.draw->PopClipRect();
         return;
     }

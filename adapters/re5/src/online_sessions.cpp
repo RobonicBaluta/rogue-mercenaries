@@ -344,6 +344,34 @@ std::atomic<bool> g_hostStartAtNightmare{false};
 constexpr char kLobbyDailyKey[] = "RogueMercenariesDaily";
 std::atomic<std::uint32_t> g_hostDaily{0};
 
+// ---- The Online view workshop (2026-12-24, https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds) --------------------------------
+// The run's settings as the host's lobby last published them (RunSettingsText): the host changes them in the lobby's strip and
+// DriveWear publishes them again, so the guest's lobby (which reads them live) follows.
+std::string g_runPublished;
+// g_runPublished and the *Published values below: AdvertiseRogueLobby (RE5's create) and DriveOnlineView (DriveWear) both
+// write them.
+std::mutex g_viewMutex;
+// FRIENDS ONLY (the View button in the host's lobby while nobody has joined): its listing value "0", out of every search; a
+// friend still comes in through Steam's invite (RB).
+std::atomic<bool> g_lobbyListed{true};
+int g_listedPublished = -1;  // what this lobby says now (1, 0; -1 not known)
+// STARTING IN 5 (q-countdown): the seconds the host's start still waits, for the guest's lobby ("0": not counting).
+constexpr char kLobbyCountdownKey[] = "RogueMercenariesStartIn";
+std::atomic<int> g_hostCountdown{0};
+int g_countdownPublished = -1;
+// Remove the partner (q-remove): the removed player's Steam id; the guest whose id it is leaves the lobby.
+constexpr char kLobbyRemovedKey[] = "RogueMercenariesRemoved";
+std::atomic<std::uint64_t> g_partnerMember{0};  // the host's: its lobby's other member; the guest's: itself
+std::atomic<std::uint64_t> g_removeWanted{0};
+std::uint64_t g_removedPublished = 0;
+std::atomic<bool> g_removedMe{false};
+// Each player's record (q-record): "highest,runs,best" in their member data (online_lobby_run::RecordValue).
+constexpr char kLobbyRecordKey[] = "RogueMercenariesRecord";
+constexpr std::size_t kRecordLimit = 40;
+// AGAIN TOGETHER (q-again): the new lobby's id (online_rejoin::AgainId) as one player chose it, the host's in its lobby's data,
+// the guest's in its member data; each PC reads the other's on its way back to ONLINE CO-OP.
+constexpr char kLobbyAgainKey[] = "RogueMercenariesAgain";
+
 // ---- Each player's pick and Steam's relay network (2026-12-06) ----------------------------------------------------------
 // The pick ("character/skin", online_character_pick.h WearText): the player's lobby member data, the host's in the lobby's
 // data as well, so a searching guest's Browse Hosts lists it. The relay network's place ("ams=31+3/30+3,fra=..."): the host's
@@ -516,6 +544,9 @@ std::uint64_t g_wearLobby = 0;      // the lobby the pick and place were last pu
 std::uint64_t g_wearEntered = 0;    // the lobby a guest published in again once Steam's entry landed (DriveWear)
 std::string g_wearPublished;
 bool g_pingPublished = false;
+std::string g_localRecord;          // this player's record (g_wearMutex; online_lobby_run::RecordValue, "" none)
+std::string g_partnerRecord;        // the other player's as last read (g_wearMutex)
+std::string g_recordPublished = "-";
 void* g_netUtils = nullptr;
 std::atomic<int> g_netState{0};     // 0 not tried, 1 ready, -1 unavailable
 std::string g_localPing;            // this machine's place on the relay network (g_wearMutex; empty: not measured yet)
@@ -604,6 +635,13 @@ int EstimatePing(const std::string& place) {
     return ms >= 0 && ms < 10000 ? ms : -1;
 }
 
+// The run's settings the host's lobby says, as one text (what DriveWear compares to publish them again).
+std::string RunSettingsText() {
+    return std::to_string(autopilot::OnlineHostStage()) + "|" + std::to_string(g_hostRunArenas.load()) + "|" +
+           std::to_string(g_hostAscension.load()) + "|" + (g_hostUnranked.load() ? "1" : "0") + "|" + std::to_string(g_hostStartAt.load()) +
+           (g_hostStartAtNightmare.load() ? "n" : "");
+}
+
 bool AdvertiseRogueLobby(std::uint64_t lobby) {
     // A rejoin's lobby publishes its run's own build value: other players' searches (the plain tag) never list it, its
     // partner's (SetRejoinSearch) lists nothing else.
@@ -614,6 +652,16 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
     const auto set = ReadOr<SetLobbyDataFn>(methods + 0x50, nullptr);
     if (!set || !lobby || tag.empty() || !set(matchmaking, lobby, kLobbyKey, tag.c_str())) return false;
     if (!rejoin && !set(matchmaking, lobby, kLobbyListedKey, "1")) RM_LOGW("online lobby: the lobby could not be listed for searches");
+    {
+        std::lock_guard view(g_viewMutex);
+        g_lobbyListed = true;  // FRIENDS ONLY is the lobby's own: each one opens listed
+        g_listedPublished = rejoin ? 0 : 1;
+        g_hostCountdown = 0;
+        g_countdownPublished = 0;
+        g_removeWanted = 0;
+        g_removedPublished = 0;
+        g_runPublished = RunSettingsText();
+    }
     if (rejoin)
         RM_LOGI("online rejoin: this lobby goes on with the saved run %llu for the partner's rejoin search only",
                 static_cast<unsigned long long>(rejoin));
@@ -1289,6 +1337,7 @@ std::optional<int> HostLobbyRunArenas() {
 }
 
 void SetHostRunAscension(int level) { g_hostAscension = std::clamp(level, 0, 99); }
+int HostRunAscension() { return g_hostAscension.load(); }
 
 int HostLobbyAscension() {
     const auto level = Digits(HostLobbyValue(kLobbyAscensionKey), 2);  // a host before 0.3.7 publishes none: level 0
@@ -1336,6 +1385,98 @@ std::optional<int> HostLobbyBossProbe() {
     return stage ? std::optional<int>(static_cast<int>(*stage)) : std::nullopt;
 }
 
+// The lobby's other member: the host's guest, or the guest itself (a lobby holds two); 0 none.
+std::uint64_t OtherMember(std::uintptr_t matchmaking, std::uint64_t lobby, std::uint64_t owner) {
+    const auto methods = ReadOr<std::uintptr_t>(matchmaking, 0);
+    const auto memberCount = methods ? ReadOr<GetMemberCountFn>(methods + 0x44, nullptr) : nullptr;
+    const auto memberAt = methods ? ReadOr<GetMemberByIndexFn>(methods + 0x48, nullptr) : nullptr;
+    if (!memberCount || !memberAt || !owner) return 0;
+    const int members = std::clamp(memberCount(matchmaking, lobby), 0, 8);
+    for (int i = 0; i < members; ++i) {
+        std::uint64_t member = 0;
+        memberAt(matchmaking, &member, lobby, i);
+        if (member && member != owner) return member;
+    }
+    return 0;
+}
+
+// The Online view's lobby values (2026-12-24), from DriveWear: the host publishes the run's settings again as they change, its
+// FRIENDS ONLY, its countdown and a removal; each player its record (member data); the guest reads its own removal; both read
+// the other's record.
+void DriveOnlineView(std::uintptr_t matchmaking, std::uint64_t lobby, int role, std::uint64_t owner) {
+    const auto methods = ReadOr<std::uintptr_t>(matchmaking, 0);
+    const auto setLobby = methods ? ReadOr<SetLobbyDataFn>(methods + 0x50, nullptr) : nullptr;
+    const auto setMember = methods ? ReadOr<SetMemberDataFn>(methods + 0x64, nullptr) : nullptr;
+    const auto getMember = methods ? ReadOr<GetMemberDataFn>(methods + 0x60, nullptr) : nullptr;
+    if (!setLobby || !setMember || !getMember || role < 0) return;
+    const std::uint64_t other = OtherMember(matchmaking, lobby, owner);
+    g_partnerMember = other;
+    if (role == 0 && lobby == g_joinedLobby.load()) {
+        std::lock_guard view(g_viewMutex);
+        // The run's settings, once each change (the lobby's strip; the guest's lobby reads them live).
+        if (const std::string run = RunSettingsText(); run != g_runPublished) {
+            const std::string map = std::to_string(autopilot::OnlineHostStage()), arenas = std::to_string(g_hostRunArenas.load()),
+                              ascension = std::to_string(g_hostAscension.load()), startAt = std::to_string(g_hostStartAt.load());
+            const bool ok = setLobby(matchmaking, lobby, kLobbyMapKey, map.c_str()) && setLobby(matchmaking, lobby, kLobbyArenasKey, arenas.c_str()) &&
+                            setLobby(matchmaking, lobby, kLobbyAscensionKey, ascension.c_str()) &&
+                            setLobby(matchmaking, lobby, kLobbyUnrankedKey, g_hostUnranked.load() ? "1" : "0") &&
+                            setLobby(matchmaking, lobby, kLobbyStartAtKey, startAt.c_str()) &&
+                            setLobby(matchmaking, lobby, kLobbyStartAtNightmareKey, g_hostStartAtNightmare.load() ? "1" : "0");
+            if (ok) {
+                RM_LOGI("online view: the run's settings published again for the guest: arena %s, %s arenas, Ascension %s, %s, start at %s",
+                        map.c_str(), arenas.c_str(), ascension.c_str(), g_hostUnranked.load() ? "UNRANKED" : "RANKED", startAt.c_str());
+                g_runPublished = run;
+            }
+        }
+        // FRIENDS ONLY: never a rejoin's lobby (listed to its partner's search alone already).
+        if (const int listed = g_lobbyListed.load() ? 1 : 0; g_hostRejoin.load() == 0 && g_listedPublished >= 0 && listed != g_listedPublished) {
+            if (setLobby(matchmaking, lobby, kLobbyListedKey, listed ? "1" : "0")) {
+                g_listedPublished = listed;
+                RM_LOGI("online view: the lobby is %s", listed ? "PUBLIC again: listed for Quick Join and Browse Hosts" : "FRIENDS ONLY: out of every search, invites still come in");
+            }
+        }
+        if (const int left = g_hostCountdown.load(); left != g_countdownPublished) {
+            const std::string value = std::to_string(std::clamp(left, 0, 9));
+            if (setLobby(matchmaking, lobby, kLobbyCountdownKey, value.c_str())) g_countdownPublished = left;
+        }
+        if (const std::uint64_t removed = g_removeWanted.load(); removed && removed != g_removedPublished) {
+            const std::string value = std::to_string(removed);
+            if (setLobby(matchmaking, lobby, kLobbyRemovedKey, value.c_str())) {
+                g_removedPublished = removed;
+                RM_LOGI("online view: the host removed its partner (the lobby names them; their game leaves)");
+            }
+        }
+    }
+    if (role == 1 && other) {
+        const std::string removed = ReadLobbyDigits(lobby, kLobbyRemovedKey);
+        if (!removed.empty() && removed == std::to_string(other) && !g_removedMe.exchange(true))
+            RM_LOGI("online view: the host removed this player from its lobby");
+    }
+    // Each player's record, once each change; the other's as last read.
+    std::string local;
+    {
+        std::lock_guard lock(g_wearMutex);
+        local = g_localRecord;
+    }
+    if (!local.empty() && local != g_recordPublished) {
+        setMember(matchmaking, lobby, kLobbyRecordKey, local.c_str());
+        g_recordPublished = local;
+        RM_LOGI("online view: this player's record published (%s)", local.c_str());
+    }
+    const std::uint64_t them = role == 1 ? owner : other;
+    if (!them) {
+        std::lock_guard lock(g_wearMutex);
+        g_partnerRecord.clear();  // the partner left: a new one's card never shows the last one's record
+    } else {
+        const std::string theirs = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, them, kLobbyRecordKey)), kRecordLimit);
+        std::lock_guard lock(g_wearMutex);
+        if (theirs != g_partnerRecord) {
+            g_partnerRecord = theirs;
+            RM_LOGI("online view: the partner's record %s", theirs.empty() ? "not published" : theirs.c_str());
+        }
+    }
+}
+
 void DriveWear(const std::string& localWear, const std::string& localPerks, bool active) {
     {
         std::lock_guard lock(g_wearMutex);
@@ -1375,6 +1516,10 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_partnerLook.clear();
         g_partnerPerks.clear();
         g_partnerPing = -1;
+        g_partnerRecord.clear();
+        g_recordPublished = "-";
+        g_removedMe = false;
+        g_partnerMember = 0;
     }
     // A guest's member data set before Steam answers its lobby entry is dropped (2026-12-11 10:07:15.534, the Deck: its perks,
     // look, place and pick went 34 ms before "this guest is in the host's Steam lobby"; the PC never read its ping, and its
@@ -1384,6 +1529,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_wearPublished.clear();
         g_perksPublished = "-";
         g_lookPublished = "-";
+        g_recordPublished = "-";
         g_memberPingPublished = false;
         RM_LOGI("online lobby: this guest's pick, perks, look and place go again (Steam's lobby entry landed)");
     }
@@ -1493,6 +1639,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
             if (ms >= 0) g_partnerPing = ms;
         }
     }
+    DriveOnlineView(matchmaking, lobby, role, owner);
     if (role < 0 || partner.empty()) return;  // keep the last known through the arena's start and its replays
     std::lock_guard lock(g_wearMutex);
     if (partner != g_partnerWear) {
@@ -1504,6 +1651,88 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
 std::string PartnerWear() {
     std::lock_guard lock(g_wearMutex);
     return g_partnerWear;
+}
+
+// ---- The Online view (2026-12-24) ---------------------------------------------------------------------------------------------
+
+void SetLobbyListed(bool listed) {
+    if (g_lobbyListed.exchange(listed) != listed)
+        RM_LOGI("online view: FRIENDS ONLY %s (the host's View button)", listed ? "off" : "on");
+}
+bool LobbyListed() { return g_lobbyListed.load(); }
+
+std::uint64_t InviteLobbyId() {
+    if (const std::uint64_t id = RoguePrivateLobbyId()) return id;
+    // RB invites either way (the Online view's q-host): a public lobby, a FRIENDS ONLY one, a private one, an AGAIN TOGETHER
+    // one (a new run: the partner may not have come); a saved run's rejoin lobby stays its partner's.
+    const std::uint64_t rejoin = g_hostRejoin.load();
+    return autopilot::OnlineEntryRole() == 0 && (rejoin == 0 || online_rejoin::IsAgainId(rejoin)) ? g_joinedLobby.load() : 0;
+}
+
+void SetHostCountdown(int seconds) { g_hostCountdown = std::clamp(seconds, 0, 9); }
+
+int HostLobbyCountdown() {
+    const auto left = Digits(HostLobbyValue(kLobbyCountdownKey), 1);
+    return left ? static_cast<int>(*left) : 0;
+}
+
+bool RemovePartner(std::uint64_t partner) {
+    if (autopilot::OnlineEntryRole() != 0 || !partner || partner != g_partnerMember.load()) return false;
+    g_removeWanted = partner;
+    return true;
+}
+
+bool RemovingPartner() {
+    const std::uint64_t removed = g_removeWanted.load();
+    return autopilot::OnlineEntryRole() == 0 && removed != 0 && removed == g_partnerMember.load();
+}
+
+std::uint64_t PartnerMemberId() { return g_partnerMember.load(); }
+
+bool TakeRemovedFromLobby() { return g_removedMe.exchange(false); }
+
+void SetLocalRecord(const std::string& value) {
+    std::lock_guard lock(g_wearMutex);
+    g_localRecord = value.size() <= kRecordLimit ? value : std::string();
+}
+
+std::string PartnerRecord() {
+    std::lock_guard lock(g_wearMutex);
+    return g_partnerRecord;
+}
+
+bool SetAgainTogether(std::uint64_t id) {
+    const auto lobby = CurrentLobby();
+    const auto matchmaking = lobby ? Matchmaking() : 0;
+    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    const auto setLobby = methods ? ReadOr<SetLobbyDataFn>(methods + 0x50, nullptr) : nullptr;
+    const auto setMember = methods ? ReadOr<SetMemberDataFn>(methods + 0x64, nullptr) : nullptr;
+    if (!setLobby || !setMember || !id) return false;
+    // In the lobby's data (Steam takes it from its owner alone) and in this player's member data: whichever this PC is, the
+    // other reads one of them.
+    const std::string value = std::to_string(id);
+    const bool owner = setLobby(matchmaking, lobby, kLobbyAgainKey, value.c_str());
+    setMember(matchmaking, lobby, kLobbyAgainKey, value.c_str());
+    RM_LOGI("online again: AGAIN TOGETHER said in the Steam lobby (%s)", owner ? "its data, as its owner" : "this player's member data");
+    return true;
+}
+
+std::uint64_t LobbyAgainTogether() {
+    const auto lobby = CurrentLobby();
+    const auto matchmaking = lobby ? Matchmaking() : 0;
+    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    const auto getMember = methods ? ReadOr<GetMemberDataFn>(methods + 0x60, nullptr) : nullptr;
+    const auto ownerOf = methods ? ReadOr<GetLobbyOwnerFn>(methods + 0x8C, nullptr) : nullptr;
+    if (!getMember || !ownerOf) return 0;
+    std::uint64_t owner = 0;
+    ownerOf(matchmaking, &owner, lobby);
+    // Either may have said it: the lobby's value (its owner's) and every member's own.
+    std::uint64_t best = Digits(ReadLobbyDigits(lobby, kLobbyAgainKey), 20).value_or(0);
+    for (const std::uint64_t member : {owner, OtherMember(matchmaking, lobby, owner)}) {
+        if (!member || best) continue;
+        best = Digits(ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, member, kLobbyAgainKey)), 24), 20).value_or(0);
+    }
+    return best;
 }
 
 void SetLocalLook(const std::string& wire) {

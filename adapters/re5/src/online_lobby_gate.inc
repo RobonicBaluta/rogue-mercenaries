@@ -52,6 +52,8 @@ void DriveOnlineLobbyGate(double now) {
     static bool toldOff = false, toldNoSession = false, toldHostHeard = false;
     const bool lobby = autopilot::RogueLobbyActive() && g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
     if (!lobby) {
+        g_lobbyCountdownSince = -1.0;
+        online_sessions::SetHostCountdown(0);
         if (g_lobbyGateVerdict != Verdict::NoPartner || lastSent >= 0.0 || heardAt >= 0.0 || g_lobbySeatHold != online_costume::Hold::None) {
             autopilot::HoldHostStart(false);
             netprobe::ForgetLobbyHello();
@@ -79,13 +81,33 @@ void DriveOnlineLobbyGate(double now) {
                     seats == online_costume::Hold::Own ? autopilot::LobbySeatCostume() : autopilot::RogueLobbyPartnerCostume(),
                     seats == online_costume::Hold::Own ? autopilot::WornLobbyCostume() : autopilot::PartnerPickCostume());
     }
+    // STARTING IN 5 (the Online view's quick pick, 2026-12-24): once both are READY the host's start waits five seconds, the
+    // count on both PCs (the guest reads it from the lobby's data); a READY taken back stops it.
+    // REMOVE: the host's start waits while the removed partner leaves (their game reads it from the lobby's data).
+    bool counting = false;
+    const bool removing = host && online_sessions::RemovingPartner();
+    if (host) {
+        const bool bothReady = !removing && autopilot::RogueLobbyReady() && autopilot::RogueLobbyPartnerState() == 2;
+        if (!bothReady && g_lobbyCountdownSince >= 0.0) {
+            if (lobbyrun::CountdownHolds(g_lobbyCountdownSince, now))
+                RM_LOGI("online view: STARTING IN stopped: %s", removing ? "the host removes its partner" : "a READY was taken back");
+            g_lobbyCountdownSince = -1.0;
+        } else if (bothReady && g_lobbyCountdownSince < 0.0) {
+            g_lobbyCountdownSince = now;
+            RM_LOGI("online view: both READY: STARTING IN %d", static_cast<int>(lobbyrun::kCountdownSeconds));
+        }
+        online_sessions::SetHostCountdown(bothReady ? lobbyrun::CountdownLeft(g_lobbyCountdownSince, now) : 0);
+        counting = bothReady && lobbyrun::CountdownHolds(g_lobbyCountdownSince, now);
+    }
     const auto holdStart = [&](bool gate) {
         // The partner's game sets this seat by the pick this PC published, which reaches it up to a second after RE5's own word.
         const bool settling = now - g_lobbyPickAt < online_costume::kPickSettles;
-        autopilot::HoldHostStart(gate || settling || seats != online_costume::Hold::None,
-                                 gate ? "the partner's Rogue hello is heard"
-                                      : settling && seats == online_costume::Hold::None ? "the partner's game has this seat's last pick"
-                                                                                       : "both seats hold what their players chose");
+        autopilot::HoldHostStart(gate || settling || counting || removing || seats != online_costume::Hold::None,
+                                 gate       ? "the partner's Rogue hello is heard"
+                                 : removing ? "the removed partner leaves"
+                                 : counting ? "STARTING IN 5 runs out"
+                                 : settling && seats == online_costume::Hold::None ? "the partner's game has this seat's last pick"
+                                                                                   : "both seats hold what their players chose");
     };
     if (partnerHere && now >= nextHello && g->onlineIdentity.valid()) {
         nextHello = now + 1.0;

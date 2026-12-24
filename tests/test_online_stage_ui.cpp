@@ -694,6 +694,61 @@ TEST_CASE("Online intermission preserves a choice through retransmissions and sh
     CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Denied);
 }
 
+// AGAIN TOGETHER (the Online view workshop's q-again, 2026-12-24): Y beside RETURN at a run's end (not a day's run), the same
+// return either way, the choice kept for the game to say in the Steam lobby.
+TEST_CASE("A run's end offers AGAIN TOGETHER on Y, the same return with the choice kept", "[online][online_stage_ui][online_view]") {
+    namespace oi = rmre5::online_intermission;
+    const auto finishedModel = [](Model& ui, bool offered) {
+        REQUIRE(ui.BeginResults(10, 1, 20, "CLEAR"));
+        REQUIRE(ui.EnableIntermission(10, 1));
+        REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+        REQUIRE(ui.ConfirmResultsReady(10, 1, 20));
+        REQUIRE(ui.SetOffers(10, 1, 30, Offers(), 3));
+        REQUIRE(ui.Decide(nativemenu::ScreenId::MatchRewards, 0).outcome == nativemenu::Outcome::Refresh);
+        REQUIRE(ui.ResolveReward(10, 1, 30, 0, true));
+        ui.SetAgainOffered(offered);
+        oi::View view;
+        view.epoch = 10; view.revision = 1; view.phase = oi::Phase::Finished; view.owner = "P1 - Chris"; view.status = "Run over";
+        REQUIRE(ui.ShowIntermission(10, 1, view));
+    };
+    SECTION("offered: RETURN on A, AGAIN TOGETHER on Y") {
+        Model ui;
+        finishedModel(ui, true);
+        const auto screen = ui.Build(nativemenu::ScreenId::MatchResults);
+        REQUIRE(screen.items.size() == 2);
+        CHECK(screen.items[0].label == "RETURN TO ONLINE CO-OP");
+        CHECK(screen.items[1].label == "AGAIN TOGETHER");
+        CHECK(screen.items[1].button == "Y");
+        CHECK(screen.items[1].key == "online/again");
+        REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 1).outcome == nativemenu::Outcome::Refresh);
+        REQUIRE(ui.PendingAction());
+        CHECK(ui.PendingAction()->kind == ActionKind::Leave);  // the same return
+        CHECK(ui.AgainChosen());
+        CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Denied);  // one choice
+        CHECK(ui.AgainChosen());
+        ui.Reset();
+        CHECK_FALSE(ui.AgainChosen());
+    }
+    SECTION("RETURN is not AGAIN TOGETHER") {
+        Model ui;
+        finishedModel(ui, true);
+        REQUIRE(ui.Build(nativemenu::ScreenId::MatchResults).items.size() == 2);  // drawn as the player sees it
+        REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 0).outcome == nativemenu::Outcome::Refresh);
+        REQUIRE(ui.PendingAction());
+        CHECK(ui.PendingAction()->kind == ActionKind::Leave);
+        CHECK_FALSE(ui.AgainChosen());
+    }
+    SECTION("not offered (a day's run): RETURN alone") {
+        Model ui;
+        finishedModel(ui, false);
+        const auto screen = ui.Build(nativemenu::ScreenId::MatchResults);
+        REQUIRE(screen.items.size() == 1);
+        CHECK(screen.items[0].label == "RETURN TO ONLINE CO-OP");
+        CHECK(ui.Decide(nativemenu::ScreenId::MatchResults, 1).outcome == nativemenu::Outcome::Denied);
+        CHECK_FALSE(ui.PendingAction());
+    }
+}
+
 // The online vote as a map (2026-11-29, the user: "online map selection is the old one"): the road so far with its
 // letters, where the players are, the choices with their pictures.
 TEST_CASE("The online vote's map shows the partner's pick in the partner's colour", "[intermission][online_vote]") {

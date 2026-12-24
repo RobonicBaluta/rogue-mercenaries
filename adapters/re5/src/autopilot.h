@@ -68,6 +68,11 @@ void SetOnlineMercenariesRole(int role);
 /// Starting arena chosen on this host's Rogue menu, retained between lobbies.
 void SetOnlineHostStage(int stage);
 int OnlineHostStage();
+/// The arena changed in the host's lobby (the Online view, 2026-12-24): allowed while no entry runs or the host's lobby waits
+/// for READY (each PC's first setup loads it, host.cpp), never once RE5 starts the arena. False when refused.
+bool SetLobbyHostStage(int stage);
+/// Quick Join skips hosts above this Ascension level (the player's own highest; -1 none skipped).
+void SetQuickJoinHighest(int highest);
 // A replay stays within the current Duo session. Only the native ready lobby,
 // map screen and match setup may consume this one-shot selection.
 bool ArmOnlineRematch(bool host, int stage, std::uintptr_t session);

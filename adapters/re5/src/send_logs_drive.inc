@@ -937,7 +937,7 @@ void ChooseStartAt(const online_start_at::Choice& c, const char* why) {
     if (c == before) return;
     if (c.arena > 1) {
         const int was = autopilot::OnlineHostStage();
-        autopilot::SetOnlineHostStage(c.stage);
+        autopilot::SetLobbyHostStage(c.stage);  // the lobby's strip too (the Online view, 2026-12-24)
         if (autopilot::OnlineHostStage() != c.stage) {
             // The HOST ARENA cannot change now (an online entry under way): START AT stays as it was.
             RM_LOGW("start at: START AT %s refused (%s): the HOST ARENA cannot change now (it stays %s)", StartAtLabel(c).c_str(), why,
@@ -946,7 +946,7 @@ void ChooseStartAt(const online_start_at::Choice& c, const char* why) {
         }
         if (before.arena <= 1) g->onlineStartAtWas = was;
     } else {
-        if (g->onlineStartAtWas >= 0) autopilot::SetOnlineHostStage(g->onlineStartAtWas);
+        if (g->onlineStartAtWas >= 0) autopilot::SetLobbyHostStage(g->onlineStartAtWas);
         g->onlineStartAtWas = -1;
     }
     g->onlineStartAt = c.arena > 1 ? c.arena : 1;
@@ -956,6 +956,13 @@ void ChooseStartAt(const online_start_at::Choice& c, const char* why) {
     RM_LOGI("start at: START AT %s (%s); the HOST ARENA is %s (stage %d)", StartAtLabel(StartAtNow()).c_str(), why,
             online_maps::Name(autopilot::OnlineHostStage()), autopilot::OnlineHostStage());
 }
+
+// START AT in the host's lobby strip (the Online view, 2026-12-24: it moved there from ONLINE CO-OP): its tile while TEST BUILD
+// is on, its step as the row's was, and its words ("ARENA 8   NIGHTMARE JILL").
+nativemenu::Decision TestRowDecide(nativemenu::ScreenId id, const std::string& key, int step);  // below
+bool StartAtTileShown() { return TestBuild() && g->settings.testBuildOnline; }
+nativemenu::Decision StepStartAt(int step) { return TestRowDecide(nativemenu::ScreenId::OnlineCoop, kTestRowStartAt, step); }
+std::string StartAtTileText() { return StartAtLabel(StartAtNow()); }
 
 // START AT follows the HOST ARENA it set (2026-12-20, the second read): one changed some other way (a rejoin's saved run)
 // ends it, so the lobby never tells the guest of a boss start the host would not make. Every tick, cheap.
@@ -1033,23 +1040,13 @@ void TestBuildScreen(nativemenu::ScreenId id, nativemenu::Screen& screen) {
     } else if (id == ScreenId::RunCard) {
         screen.items.insert(screen.items.begin() + static_cast<std::ptrdiff_t>(TestRowsAt(screen, "MAKE A BUG REPORT")), SendNowRow(g->match.inMatch));
     } else if (id == ScreenId::OnlineCoop) {
-        // After RUN LENGTH (the host's choices): TEST BUILD (T1) and TESTS (T4).
-        const auto at = static_cast<std::ptrdiff_t>(TestRowsAt(screen, "RUN LENGTH"));
+        // After the doors (A FRIEND'S INVITE), before BACK: TEST BUILD (T1) and TESTS (T4). START AT is the lobby's strip's
+        // since the Online view (2026-12-24).
+        const auto at = static_cast<std::ptrdiff_t>(TestRowsAt(screen, "A FRIEND'S INVITE"));
         std::vector<nativemenu::Item> rows;
         rows.push_back(TestValueRow(testbuild::kRowLabel, testbuild::kRowHelp, {"ON", "OFF"}, g->settings.testBuildOnline ? 0 : 1, "skull",
                                     kTestRowOnline));
-        // B1: START AT, under TEST BUILD.
-        const auto choices = StartAtChoices();
-        if (choices.size() <= 1 && g->onlineStartAt > 1) ChooseStartAt({}, "the host's bosses are off");
-        std::vector<std::string> labels;
-        for (const auto& c : choices) labels.push_back(StartAtLabel(c));
-        nativemenu::Item startAt = TestValueRow("START AT",
-                                                choices.size() <= 1 ? "Test build: turn TEST BUILD on to open your hosted run at a boss."
-                                                                    : "Test build: your hosted run opens at this boss with top guns, a\nrocket launcher each and Naira for one shop. It posts nothing.",
-                                                labels, static_cast<int>(online_start_at::IndexOf(choices, StartAtNow())), "flag", kTestRowStartAt);
-        startAt.locked = choices.size() <= 1 || g_onlineDaily.on;  // DAILY FOR TWO opens at arena 1
-        if (g_onlineDaily.on) startAt.help = "Test build: DAILY FOR TWO is on: today's co-op daily\nopens at its first arena.";
-        rows.push_back(std::move(startAt));
+        if (StartAtChoices().size() <= 1 && g->onlineStartAt > 1) ChooseStartAt({}, "the host's bosses are off");
         const auto& s = g_sendLogs;
         nativemenu::Item tests{"TESTS", "This version's online checks: mark each WORKED, DIDN'T\nor NOT TRIED. The marks go with your next logs.",
                                s.sheet.checks.empty(), 0, "flag"};

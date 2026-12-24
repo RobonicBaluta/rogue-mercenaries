@@ -3,6 +3,7 @@
 #include "achievements_layout.h"
 #include "board_layout.h"
 #include "browse_layout.h"
+#include "doors_layout.h"
 #include "intermission_navigation.h"
 #include "lobby_layout.h"
 #include "match_ui.h"
@@ -68,6 +69,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.perks = screen.perks;
     view.confirm = screen.confirm;
     view.stats = screen.stats;
+    view.doors = screen.doors;
     view.chooseWord = screen.chooseWord;
     view.xWord = screen.xWord;
     view.yWord = screen.yWord;
@@ -159,6 +161,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         row.tileCaption = item.tileCaption;
         row.tileSection = item.tileSection;
         row.health = item.health;
+        if (screen.doors) row.help = item.help;
         view.rows.push_back(std::move(row));
     };
     if (view.portraits || view.music || view.splitPick || view.shop || view.achievements || view.perks) {
@@ -192,7 +195,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         if (view.totalItems > 0) add(cursor);
         return view;
     }
-    if (view.nameKeys || view.welcome || view.confirm || view.stats) {
+    if (view.nameKeys || view.welcome || view.confirm || view.stats || view.doors) {
         offset = 0;
         view.firstListed = 0;
         for (int i = 0; i < view.totalItems; ++i) add(i);
@@ -208,6 +211,29 @@ inline std::vector<const ViewRow*> LobbyActions(const View& view) {
     std::vector<const ViewRow*> out;
     for (const ViewRow& row : view.rows) {
         if (!row.button.empty()) out.push_back(&row);
+    }
+    return out;
+}
+
+// ONLINE CO-OP's doors' keys, in the items' order (every row is in a doors view).
+inline std::vector<std::string> DoorKeys(const View& view) {
+    std::vector<std::string> keys;
+    for (const ViewRow& row : view.rows) keys.push_back(row.key);
+    return keys;
+}
+
+// The Rogue lobby's strip tile under the pointer, for its driver (mod.cpp DriveRogueLobby): "TILE:<n>" pointed at, with ":A",
+// ":LEFT" or ":RIGHT" when `click` (its arrows' fifths); "" none.
+inline std::string LobbyTileAt(const View& view, float x, float y, bool click) {
+    if (view.lobby.cards.empty() || view.lobby.strip.empty()) return {};
+    const auto layout = intermissionlayout::Make(view.compact, view.textSize, false);
+    const auto l = lobbylayout::Make(layout, static_cast<int>(LobbyActions(view).size()), view.compact, static_cast<int>(view.lobby.strip.size()));
+    const int at = lobbylayout::TileAt(l, x, y);
+    if (at < 0) return {};
+    std::string out = "TILE:" + std::to_string(at);
+    if (click) {
+        const int side = lobbylayout::TileArrowAt(l.tiles[static_cast<std::size_t>(at)], x);
+        out += side < 0 ? ":LEFT" : side > 0 ? ":RIGHT" : ":A";
     }
     return out;
 }
@@ -269,10 +295,19 @@ inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
         return nullptr;
     }
     if (!view.lobby.cards.empty()) {
-        // The Rogue lobby: its action bar's buttons are its rows.
+        // The Rogue lobby: its action bar's buttons are its rows (the strip's tiles are LobbyTileAt's).
         const auto actions = LobbyActions(view);
-        const int at = lobbylayout::ActionAt(lobbylayout::Make(layout, static_cast<int>(actions.size()), view.compact), x, y);
+        const int at = lobbylayout::ActionAt(
+            lobbylayout::Make(layout, static_cast<int>(actions.size()), view.compact, static_cast<int>(view.lobby.strip.size())), x, y);
         return at >= 0 ? actions[static_cast<std::size_t>(at)] : nullptr;
+    }
+    if (view.doors) {
+        // ONLINE CO-OP's doors: each item's box.
+        const int at = doorslayout::At(doorslayout::Make(layout, DoorKeys(view), view.compact), x, y);
+        for (const ViewRow& row : view.rows) {
+            if (row.index == at) return &row;
+        }
+        return nullptr;
     }
     if (view.board) {
         const auto board = boardlayout::MakeBoard(layout);
@@ -389,7 +424,7 @@ inline std::string MotionKey(const View& view) {
 inline int ValueStepAt(const View& view, float x, float y) {
     const auto* row = MenuRowAt(view, x, y);
     if (!row || !row->stepper || row->value.empty() || row->cell || view.portraits || view.music || view.shop || view.board ||
-        view.nameKeys || view.welcome || !view.lobby.cards.empty() || !view.map.layers.empty())
+        view.nameKeys || view.welcome || !view.lobby.cards.empty() || !view.map.layers.empty() || view.doors)
         return 0;
     auto layout = intermissionlayout::Make(view.compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
     if (view.roulette.id != 0) layout = intermissionlayout::BelowRoulette(layout, intermissionlayout::RouletteBand(view.compact));

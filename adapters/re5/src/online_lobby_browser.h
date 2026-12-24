@@ -300,15 +300,20 @@ inline int ListingForRow(const std::string& rowName, int rowCount, const std::ve
     return found;
 }
 
+// Quick Join by level (the Online view workshop's q-qjlevel, 2026-12-24): a host whose Ascension is above `highest`, the
+// joining player's own highest open, is skipped (BROWSE HOSTS still lists it); -1: no limit.
+inline bool AboveLevel(const Row& row, int highest) { return highest >= 0 && row.ascension > highest; }
+
 // Quick Join's row: the lowest ping of those known (the first of equals), of the rows it can join. While some row's ping is unknown and still being
 // measured, -1 (wait); then the lowest known, or the first row when none is known.
-inline int QuickJoinRow(const std::array<Row, kMaxRows>& rows, int count, bool stillMeasuring) {
+inline int QuickJoinRow(const std::array<Row, kMaxRows>& rows, int count, bool stillMeasuring, int highest = -1) {
     count = std::clamp(count, 0, kMaxRows);
     int best = -1;
     bool allKnown = true;
     int first = -1;
     for (int i = 0; i < count; ++i) {
         if (rows[static_cast<std::size_t>(i)].fit != Fit::Joinable) continue;  // another version: never joined
+        if (AboveLevel(rows[static_cast<std::size_t>(i)], highest)) continue;    // above the player's own highest
         if (first < 0) first = i;
         const int ping = rows[static_cast<std::size_t>(i)].ping;
         if (ping < 0) {

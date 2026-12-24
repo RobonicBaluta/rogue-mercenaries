@@ -494,6 +494,21 @@ struct LobbyCard {
     std::string waited;     // "WAITING 2:14"
     std::string listing;    // "LISTED WORLDWIDE", "INVITE ONLY"
     std::shared_ptr<const namelook::Look> look;  // the Season Shop's look on the name (none: plain)
+    std::string record;     // the Online view's q-record: "HIGHEST ASC 7   RUNS 31   BEST ARENA 12" (the partner's; empty none)
+};
+// The Online view (the user's picks "strip" and "heat", 2026-12-24, https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds): the run's
+// settings as tiles under the lobby's title, the host's to change with left and right, the guest's to read.
+struct LobbyTile {
+    std::string key;     // "lobby/run/ascension"
+    std::string label;   // "ASCENSION"
+    std::string value;   // "3"
+    std::string sub;     // "+30% CREDITS"
+    std::string tag;     // "THE HOST'S", "CHANGED 2 » 3", "ABOVE YOUR HIGHEST (2)"
+    std::string help;    // the line under the strip while the cursor is on it
+    bool flash = false;  // the tag is a change the host just made (drawn hot)
+    bool warn = false;   // the tag warns (ABOVE YOUR HIGHEST)
+    bool atStart = false, atEnd = false;  // its value's arrows (an editable tile's) stop here
+    int stage = -1;      // ARENA's picture behind it
 };
 struct Lobby {
     std::string title;               // "FIRST ARENA   PUBLIC ASSEMBLY"
@@ -501,6 +516,10 @@ struct Lobby {
     std::vector<std::string> chips;  // "PRIVATE LOBBY", "2 OF 2 PLAYERS"
     std::vector<LobbyCard> cards;    // none: not the lobby
     std::string note;                // beside the action bar
+    std::vector<LobbyTile> strip;    // the run's tiles (none: the chips say the run)
+    int stripCursor = -1;            // the tile under the cursor (-1: the action bar has it)
+    bool stripEditable = false;      // the host's to change now
+    std::string stripLine;           // under the strip while the action bar has the cursor
 };
 
 // Browse Hosts as the workshop drew it (the user's answers, 2026-12-10, https://claude.ai/artifact/YEEgK7j9SRGRuGwFMLBrdk):
@@ -851,6 +870,9 @@ struct Screen {
     // tiles across the panel, each its portrait (Item::portrait) with its label under it, as big as MENU TEXT says; the
     // cursor's help in a strip under them (its first line a title) and its detail as a tag.
     bool portraits = false;
+    // ONLINE CO-OP as doors (the Online view, the user's pick "doors", 2026-12-24): a saved run's banner (its items keyed
+    // online:continue and online:abandon), three big doors and the small ones (doors_layout.h places them by key).
+    bool doors = false;
     std::string focus;        // the key of the item the cursor starts on when the screen opens (empty: the first)
     Roulette roulette;        // a style stage's boxes: the roulette over the loot's list (id 0: none)
     StageClear stageClear;    // the stage's end, played over the panel (id 0: none)

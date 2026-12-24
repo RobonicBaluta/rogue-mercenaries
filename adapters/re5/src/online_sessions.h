@@ -135,6 +135,30 @@ std::string PartnerLook();
 std::string PartnerPerks();
 int PartnerPing();
 
+// The Online view workshop (2026-12-24, https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds), each published by DriveWear:
+// - the run's settings (arena, length, Ascension, RANKING, START AT) again as the host changes them in its lobby's strip;
+// - FRIENDS ONLY: the host's lobby out of every search while nobody has joined (the View button); invites still come in
+//   (InviteLobbyId: the lobby Steam's invite dialog opens for, public or not: RB invites either way; 0 none);
+// - STARTING IN 5: the host's seconds left, and the guest's reading of them (0 not counting);
+// - the partner removed (the host's REMOVE): TakeRemovedFromLobby is true once on the guest whose host removed it;
+// - each player's record ("highest,runs,best", online_lobby_run::RecordValue) in their member data, and the partner's;
+// - AGAIN TOGETHER at a run's end: SetAgainTogether says the new lobby's id in the Steam lobby both are still in (its data as
+//   its owner, the player's member data either way), LobbyAgainTogether reads what either player said (0 nothing).
+void SetLobbyListed(bool listed);
+bool LobbyListed();
+std::uint64_t InviteLobbyId();
+void SetHostCountdown(int seconds);
+int HostLobbyCountdown();
+bool RemovePartner(std::uint64_t partner);  // the partner REMOVE? asked about (PartnerMemberId then); false if another
+bool RemovingPartner();                     // the host's removal sent and that partner still in its lobby
+std::uint64_t PartnerMemberId();            // the host's lobby's other member (0 none)
+bool TakeRemovedFromLobby();
+void SetLocalRecord(const std::string& value);
+std::string PartnerRecord();
+bool SetAgainTogether(std::uint64_t id);
+int HostRunAscension();  // the level this host's lobby publishes (SetHostRunAscension)
+std::uint64_t LobbyAgainTogether();
+
 // M11b C3: the lobbies the last host search found, with what each host published (online_lobby::Listing). Game thread.
 std::vector<online_lobby::Listing> ListedHosts();
 // True while this machine's own place on Steam's relay network is still being measured (ping estimates may come).

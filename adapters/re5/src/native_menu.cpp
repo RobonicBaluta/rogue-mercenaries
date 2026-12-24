@@ -1056,7 +1056,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                 for (int i = 0; i < std::abs(mouse.wheelSteps); ++i)
                     at = achlayout::Step(s, at, mouse.wheelSteps > 0 ? intermissionnav::Direction::Up : intermissionnav::Direction::Down);
                 if (at != level->cursor) MoveCursor(self, *level, at);
-            } else {
+            } else if (!(showPanel && g_screen.doors)) {  // the doors: the D-pad and the pointer alone (BACK and Y have no door)
                 MoveCursor(self, *level, std::clamp(level->cursor - mouse.wheelSteps, showPanel ? span.from : 0, (showPanel ? span.to : n) - 1));
             }
         }
@@ -1334,6 +1334,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                                   ? matchui::StepAchievements(matchui::PrimaryMenuButtons(), before, g_screen, matchui::MenuTextSize())
                               : showPanel && g_screen.portraits
                                   ? matchui::StepPortraits(matchui::PrimaryMenuButtons(), before, n, matchui::MenuTextSize())
+                              : showPanel && g_screen.doors ? matchui::StepDoors(matchui::PrimaryMenuButtons(), before, g_screen, matchui::MenuTextSize())
                               : showPanel && g_screen.nameKeys ? (typedNow ? before
                                                    : matchui::StepNameKeys(matchui::PrimaryMenuButtons(), before, g_screen.nameKeys->keys, n,
                                                                            g_screen.nameKeys->columns))
