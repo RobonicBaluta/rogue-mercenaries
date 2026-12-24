@@ -263,6 +263,16 @@ questionnaire goes" (each board its own: the first of each is a Daily Champion, 
   CO-OP, row for row; anon and authenticated may run it), `season` v9 (137e2f52's files with this achievements.ts and main's
   receipt.ts; achievements_data.ts stays at 137e2f52, read back equal). The bot's two weekly files on the VM.
 
+## Nightmare El Gigante's achievement, RANDOM's two (2026-12-24)
+
+- `functions/_shared/achievements_data.ts` from configs/achievements.json (scripts/achievements_sync.py): `feat-nm-gigante` (gold,
+  the game's feat `nightmare_boss:el_gigante`, desk nightmare-version-of-el-gigante, 24767871), and RANDOM's `feat-dice` (silver)
+  and `feat-wheel` (gold) with their PC looks `ach-feat-dice-title` and `ach-feat-wheel-badge` (desk random-character-and-skin,
+  4161c9b3). Before it the server dropped these claims (an id it does not know). No migration: PC looks are this file's alone.
+- Live 2026-12-24 (the user: "deploy"): `season` v10, all seven files from main 046d48ed (v9's six others were already equal to
+  them), read back equal file by file. Only `season` stores claims (state, wear_pc); `submit`, `season-desk`, `steam-link` and
+  `kofi` bundle the file too but never read it for claims, so they keep their older copy until their next deploy.
+
 ## Not built yet
 
 - The Steam sign-in that links a player (Steam's OpenID: no key needed; a one-time code in `link_codes`).

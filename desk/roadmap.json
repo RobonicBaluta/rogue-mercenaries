@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-24T10:05:05+01:00",
+ "updated": "2026-12-24T10:05:28+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -26012,7 +26012,7 @@
    "rank": 124,
    "stage": "testing",
    "created": "2026-12-23T18:03:27+01:00",
-   "updated": "2026-12-24T03:11:20+01:00",
+   "updated": "2026-12-24T10:05:28+01:00",
    "history": [
     {
      "at": "2026-12-23T18:03:27+01:00",
@@ -26069,9 +26069,15 @@
      "stage": "testing",
      "text": "In 0.3.9p",
      "version": "0.3.9p"
+    },
+    {
+     "at": "2026-12-24T10:05:28+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Server deployed (the user: \"deploy\"): season v10 knows feat-nm-gigante, so the achievement now counts on the server too (with RANDOM's feat-dice and feat-wheel, also waiting). Read back equal to main 046d48ed."
     }
    ],
-   "progress": "In 0.3.9p",
+   "progress": "Server deployed (the user: \"deploy\"): season v10 knows feat-nm-gigante, so the achievement now counts on the server too (with RANDOM's feat-dice and feat-wheel, also waiting). Read back equal to main 046d48ed.",
    "workshop": {
     "url": "https://claude.ai/artifact/3paz9Qk4NZfdNrP4QDM2aM",
     "title": "Nightmare El Gigante"
