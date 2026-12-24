@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-24T09:56:30+01:00",
+ "updated": "2026-12-24T10:05:05+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -26261,7 +26261,7 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 126,
-   "stage": "asked",
+   "stage": "workshop",
    "created": "2026-12-24T09:37:36+01:00",
    "links": [
     "https://discord.com/channels/1573994989816381571/1585548868374761542"
@@ -26269,7 +26269,7 @@
    "suggestions": [
     "1585548868374761542"
    ],
-   "updated": "2026-12-24T09:37:39+01:00",
+   "updated": "2026-12-24T10:05:05+01:00",
    "history": [
     {
      "at": "2026-12-24T09:37:36+01:00",
@@ -26282,15 +26282,30 @@
      "by": "you",
      "stage": "asked",
      "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-24T10:05:05+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Five questions on an UNRANKED kind of run where Enhanced Movement (and other mods) work as the player set it, off the boards: whether to add it at all (it reopens the 23 Dec 'every Rogue run' pick), where the player picks it (a RANKING row on RUN LENGTH, a MOD SETTINGS switch or its own Rogue menu row; real menu frames), which runs (every solo run, START RUN only, or online too), what it still earns (PC progress, Credits only, or nothing) and how it shows (HUD tag, a start note, or the end screen only); my pick on each, nine things decided without asking, an ideas box. Answers in the page's st"
     }
    ],
-   "sent": {
-    "what": "workshop",
-    "at": "2026-12-24T09:37:39+01:00"
-   }
+   "progress": "Five questions on an UNRANKED kind of run where Enhanced Movement (and other mods) work as the player set it, off the boards: whether to add it at all (it reopens the 23 Dec 'every Rogue run' pick), where the player picks it (a RANKING row on RUN LENGTH, a MOD SETTINGS switch or its own Rogue menu row; real menu frames), which runs (every solo run, START RUN only, or online too), what it still earns (PC progress, Credits only, or nothing) and how it shows (HUD tag, a start note, or the end screen only); my pick on each, nine things decided without asking, an ideas box. Answers in the page's st",
+   "workshop": {
+    "url": "https://claude.ai/artifact/48dn1U4LxdUsZrQZyiPFFz",
+    "title": "Unranked runs for mods"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/48dn1U4LxdUsZrQZyiPFFz",
+   "title": "Unranked runs for mods",
+   "date": "2026-12-24",
+   "state": "open",
+   "about": "Five questions on an UNRANKED kind of run where Enhanced Movement (and other mods) work as the player set it, off the boards: whether to add it at all (it reopens the 23 Dec 'every Rogue run' pick), where the player picks it (a RANKING row on RUN LENGTH, a MOD SETTINGS switch or its own Rogue menu row; real menu frames), which runs (every solo run, START RUN only, or online too), what it still earns (PC progress, Credits only, or nothing) and how it shows (HUD tag, a start note, or the end screen only); my pick on each, nine things decided without asking, an ideas box. Answers in the page's store answers/<id>, ideas/<id>."
+  },
   {
    "url": "https://claude.ai/artifact/GyW3FZptj8p3McLpKxk5MP",
    "title": "Drone view when you're down",
