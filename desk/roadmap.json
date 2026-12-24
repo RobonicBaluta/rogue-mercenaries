@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-24T17:07:23+01:00",
+ "updated": "2026-12-24T17:08:18+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -27241,9 +27241,9 @@
    "area": "online",
    "priority": "next",
    "rank": 129,
-   "stage": "decided",
+   "stage": "testing",
    "created": "2026-12-24T14:58:54+01:00",
-   "updated": "2026-12-24T15:44:34+01:00",
+   "updated": "2026-12-24T17:08:18+01:00",
    "history": [
     {
      "at": "2026-12-24T14:58:54+01:00",
@@ -27268,9 +27268,22 @@
      "by": "claude",
      "stage": "decided",
      "text": "Answered 2026-12-24 15:42-15:43, every pick mine, no notes, ideas or comments"
+    },
+    {
+     "at": "2026-12-24T15:46:04+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The Steam invite half first: the game hearing an invite on any screen (the box, the run note), JOIN GAME for a free seat, and RE5 started by Steam going straight to the lobby; reading RE5's invite and join code before writing any"
+    },
+    {
+     "at": "2026-12-24T17:08:18+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Steam half built, landed f76ee0e4 (on the Online view 06050a78) and installed on this PC and desktop-rjc1qut (test DLL A7CA5555E2457A81; the Deck offline). A friend's Steam invite now opens a box on the Rogue menu's main screen or ONLINE CO-OP (who, their bust, arena, run, seats; A JOIN, B NOT NOW); NOT NOW keeps it 5 minutes on ONLINE CO-OP's A FRIEND'S INVITE door as JOIN <NAME>'S GAME; in a solo run a toast and the RUN card's JOIN (save and leave, then join) and NOT NOW; online runs and lobbies only get a toast. Steam's JOIN GAME or Accept joins by itself after a 5 s count; RE5 started by S",
+     "commit": "f76ee0e4"
     }
    ],
-   "progress": "Answered 2026-12-24 15:42-15:43, every pick mine, no notes, ideas or comments",
+   "progress": "Steam half built, landed f76ee0e4 (on the Online view 06050a78) and installed on this PC and desktop-rjc1qut (test DLL A7CA5555E2457A81; the Deck offline). A friend's Steam invite now opens a box on the Rogue menu's main screen or ONLINE CO-OP (who, their bust, arena, run, seats; A JOIN, B NOT NOW); NOT NOW keeps it 5 minutes on ONLINE CO-OP's A FRIEND'S INVITE door as JOIN <NAME>'S GAME; in a solo run a toast and the RUN card's JOIN (save and leave, then join) and NOT NOW; online runs and lobbies only get a toast. Steam's JOIN GAME or Accept joins by itself after a 5 s count; RE5 started by S",
    "workshop": {
     "url": "https://claude.ai/artifact/7UfCpYkhniM568zURDoDYD",
     "title": "Better join"
@@ -27287,6 +27300,46 @@
     "Quick picks do: copy the JOIN link too (PC clipboard), invite your last partner (INVITE GRINDIN on the empty seat), switch the bot's lobby posts on (make the bot's key, its check on the leaderboards' server, deploy the bot's lobby files to the VM). Later: friends in RE5 now, your Discord status",
     "The page's decided-without-asking list stands (no note): Steam overlay accept from any screen, RE5 closed goes straight to the lobby, never pulled out of an online run, version told, JOIN through a short server link, card follows the lobby, name per DISCORD LOBBIES, one card per lobby, built on the Online view lobby with the Steam invite part first, both PCs log each step",
     "Proved first: invites heard on any screen, browser link to Steam to RE5 (running or closed), friends-only lobbies joinable by link or JOIN GAME, Steam's JOIN GAME for RE5"
+   ],
+   "checks": [
+    {
+     "text": "Host on one PC, sit on the Rogue menu's main screen on the other; the host invites (RB in the lobby): a box opens with their name, bust, arena and run; A JOIN puts you in their lobby with no Steam overlay",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "B NOT NOW on the box: ONLINE CO-OP's small A FRIEND'S INVITE door now reads JOIN <NAME>'S GAME (STEAM INVITE) with the seconds left; A on it joins",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "JOIN GAME on the host's name in Steam's friends list (or Accept on their invite) while RE5 runs: JOIN <NAME>'S GAME? counts 5 s and joins by itself; B stays in the menus",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In a solo arena: a toast says pause to answer; the RUN card has JOIN <NAME>'S GAME (hold 1 s: saves and leaves, then joins) and NOT NOW on top, and MOVE ME / END THIS ARENA still do what they say",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In an online run or lobby: only a toast, you stay; back at ONLINE CO-OP within 5 minutes the box opens",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "RE5 closed: JOIN GAME on the host's name starts RE5; at the Play menu the Rogue menu opens by itself with JOINING <NAME>'S GAME and joins after 5 s",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On another Rogue screen (SHOP, STATISTICS): a toast, then the box on the main screen; a full lobby: the box says it is full and JOIN does nothing",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "f76ee0e4"
    ]
   }
  ],
