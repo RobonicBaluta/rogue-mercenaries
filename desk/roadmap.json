@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-24T15:44:34+01:00",
+ "updated": "2026-12-24T17:07:23+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -27064,7 +27064,8 @@
     {
      "text": "Online, host (this PC): set RANKING to UNRANKED on ONLINE RUN LENGTH; ONLINE CO-OP's RUN LENGTH row says UNRANKED and the lobby shows UNRANKED OFF THE BOARDS, MODS FREE. Log: online unranked: the lobby says UNRANKED for the guest ...",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.4.0a"
     },
     {
      "text": "Online, guest (desktop-rjc1qut): BROWSE HOSTS shows an UNRANKED chip on the host's row before joining; in the run both PCs' Enhanced Movement works as set, both see the tag, both end screens say UNRANKED. Guest log: online unranked: received the host's UNRANKED from its lobby ...; both: leaderboards: online run online_N ... not posted: unranked",
@@ -27123,9 +27124,9 @@
    "area": "menus",
    "priority": "next",
    "rank": 128,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-24T14:26:51+01:00",
-   "updated": "2026-12-24T14:39:16+01:00",
+   "updated": "2026-12-24T17:07:22+01:00",
    "history": [
     {
      "at": "2026-12-24T14:26:51+01:00",
@@ -27144,14 +27145,93 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Seven questions and quick picks: the ONLINE CO-OP menu's shape (big doors / short list / join or host), public vs friends only, which run settings move into the lobby (arena, length, Ascension, ranking), the lobby's layout (run strip / RUN card / RUN tab), whose Ascension level, a change after the guest is READY, the look (Heat / arena behind / face-off); more lobby options as do/later/leave (STARTING IN 5, again together, remove the partner, the partner's record, Quick Join by level, quick lines, lobby tag, perk words, nudge). Today's screens drawn by the mod's own code; nothing built until a"
+    },
+    {
+     "at": "2026-12-24T14:58:11+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered 2026-12-24 14:56-14:57, every pick mine, no notes or ideas"
+    },
+    {
+     "at": "2026-12-24T16:04:42+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built in a worktree: the doors, the lobby's run strip (arena, length, Ascension, ranking; FRIENDS ONLY on View, RB invites), the guest's CHANGED flash and unready, STARTING IN 5, AGAIN TOGETHER, REMOVE, the partner's record, Quick Join by level. 2344 tests pass; a second read is on, then the landing and the install"
+    },
+    {
+     "at": "2026-12-24T17:07:22+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built, landed 06050a78 and installed (test DLL C619FB6B24A8F5A4 on this PC and desktop-rjc1qut; the Deck offline). ONLINE CO-OP is big doors; HOST opens a public lobby (View: FRIENDS ONLY; RB invites either way); the run's arena, length, Ascension and ranking are the host's tiles in the lobby, a change unreadies the guest with CHANGED a > b; STARTING IN 5, REMOVE, each partner's record, Quick Join by level and AGAIN TOGETHER at a run's end. A second read caught 9 bugs, all fixed (DecideLocked's stack, REMOVE during the count, REMOVE? on a new partner, BACK keeping a failed CONTINUE, the arena ",
+     "commit": "06050a78"
     }
    ],
-   "progress": "Seven questions and quick picks: the ONLINE CO-OP menu's shape (big doors / short list / join or host), public vs friends only, which run settings move into the lobby (arena, length, Ascension, ranking), the lobby's layout (run strip / RUN card / RUN tab), whose Ascension level, a change after the guest is READY, the look (Heat / arena behind / face-off); more lobby options as do/later/leave (STARTING IN 5, again together, remove the partner, the partner's record, Quick Join by level, quick lines, lobby tag, perk words, nudge). Today's screens drawn by the mod's own code; nothing built until a",
+   "progress": "Built, landed 06050a78 and installed (test DLL C619FB6B24A8F5A4 on this PC and desktop-rjc1qut; the Deck offline). ONLINE CO-OP is big doors; HOST opens a public lobby (View: FRIENDS ONLY; RB invites either way); the run's arena, length, Ascension and ranking are the host's tiles in the lobby, a change unreadies the guest with CHANGED a > b; STARTING IN 5, REMOVE, each partner's record, Quick Join by level and AGAIN TOGETHER at a run's end. A second read caught 9 bugs, all fixed (DecideLocked's stack, REMOVE during the count, REMOVE? on a new partner, BACK keeping a failed CONTINUE, the arena ",
    "workshop": {
     "url": "https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds",
     "title": "Online view"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "ONLINE CO-OP as big doors: the saved run's banner (A continue, Y abandon), QUICK JOIN, BROWSE HOSTS, HOST tiles, DAILY FOR TWO and a friend's invite as small tiles",
+    "HOST opens a public lobby; the View button switches it to FRIENDS ONLY and back while nobody has joined; RB invites either way",
+    "All four run settings move into the lobby (arena, length, Ascension, ranking), the host's; ONLINE CO-OP keeps only ways in (the arena's swap proved first)",
+    "Lobby A, the run strip: four tiles under the title, D-pad up into it, left/right change, a line explains the tile with Ascension's debuffs",
+    "Ascension stays the host's, up to the host's highest; the guest's tile says ABOVE YOUR HIGHEST when it is",
+    "A host change after the guest is READY drops the guest to CHOOSING and flashes CHANGED a > b on their tile",
+    "Look: Heat, as the other menus",
+    "Quick picks do: STARTING IN 5, AGAIN TOGETHER at a run's end, remove the partner, the partner's record on their card, QUICK JOIN skips levels above yours; later: quick lines, lobby tag, partner's perk words; leave: nudge"
+   ],
+   "checks": [
+    {
+     "text": "ONLINE CO-OP (either PC): big doors QUICK JOIN (a bolt), BROWSE HOSTS, HOST; small DAILY FOR TWO and A FRIEND'S INVITE; with a saved online run its banner on top (A continues, Y abandons after asking). The D-pad and the mouse move door to door; MENU TEXT small to large: nothing cut or overlapping; no run-length or Ascension rows here any more",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "HOST (this PC): under the lobby's title four tiles ARENA, LENGTH, ASCENSION, RANKING; D-pad up into them, left/right change the tile under the cursor, A on ARENA opens the arena list, LB/RB step tiles, the line under them says what the tile does (Ascension: its debuffs). Log: online view: the run's settings published again for the guest: ...",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "View (M) while alone in your lobby: the chip says FRIENDS ONLY INVITE WITH RB and the other PC's BROWSE HOSTS and QUICK JOIN don't find it; View again: PUBLIC LOBBY. RB opens Steam's invite in both, never by itself. Log: online view: the lobby is FRIENDS ONLY: out of every search ... (then PUBLIC again)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Guest (desktop-rjc1qut) joins: its tiles say THE HOST'S (ABOVE YOUR HIGHEST (n) on ASCENSION when the host's level is above the guest's). Guest READY, then the host changes a tile: the guest is back to CHOOSING and the tile flashes red CHANGED a » b for 5 s. Guest log: online view: the host changed ASCENSION a > b; this player's READY taken back",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Change ARENA after the guest joined, then both READY: STARTING IN 5 counts down on both (an UNREADY stops it), then both PCs load the arena the strip shows. Both logs: host: the first match loads the lobby's arena <name> (row N; the session was made with row M); host: online view: both READY: STARTING IN 5",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "REMOVE: the host's RB on the partner shows REMOVE? RB AGAIN; RB again: the guest's game leaves the lobby, says it was removed and is back at ONLINE CO-OP (one RB and a 4 s wait: nothing). RB RB during STARTING IN 5 stops the count and no arena starts. Logs: host online view: the host removes its partner from the lobby; guest online view: removed by the host: leaving its lobby",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Each lobby card shows the partner's record: HIGHEST ASC n RUNS n BEST ARENA n. Log: online view: the partner's record h,r,b",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "AGAIN TOGETHER: at an online run's end (not DAILY FOR TWO) the card has Y AGAIN TOGETHER beside RETURN; one presses Y, the other RETURN or Y: both go back to ONLINE CO-OP, then the host's game opens a lobby (AGAIN TOGETHER FOR YOUR PARTNER) and the guest's finds and joins it; both pick and READY again. Logs: online again: this player chose AGAIN TOGETHER ..., the partner chose AGAIN TOGETHER ..., ",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "QUICK JOIN from a PC whose highest Ascension is under a host's lobby level: that host is skipped (with nobody else hosting, its own lobby opens)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "06050a78"
+   ]
   },
   {
    "id": "better-join",
@@ -27222,7 +27302,7 @@
    "url": "https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds",
    "title": "Online view",
    "date": "2026-12-24",
-   "state": "open",
+   "state": "answered",
    "about": "Seven questions and quick picks: the ONLINE CO-OP menu's shape (big doors / short list / join or host), public vs friends only, which run settings move into the lobby (arena, length, Ascension, ranking), the lobby's layout (run strip / RUN card / RUN tab), whose Ascension level, a change after the guest is READY, the look (Heat / arena behind / face-off); more lobby options as do/later/leave (STARTING IN 5, again together, remove the partner, the partner's record, Quick Join by level, quick lines, lobby tag, perk words, nudge). Today's screens drawn by the mod's own code; nothing built until answered."
   },
   {
