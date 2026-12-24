@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-24T23:06:42+01:00",
+ "updated": "2026-12-24T23:43:12+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -27970,7 +27970,7 @@
    "rank": 129,
    "stage": "testing",
    "created": "2026-12-24T14:58:54+01:00",
-   "updated": "2026-12-24T20:37:47+01:00",
+   "updated": "2026-12-24T23:43:12+01:00",
    "history": [
     {
      "at": "2026-12-24T14:58:54+01:00",
@@ -28015,9 +28015,22 @@
      "stage": "testing",
      "text": "In 0.4.0a",
      "version": "0.4.0a"
+    },
+    {
+     "at": "2026-12-24T23:43:12+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Discord half landed 74614ac6, installed on this PC and desktop-rjc1qut (test DLL D1A559BB16043AF8; the Deck offline). LB POST ON DISCORD on the host's empty seat posts any lobby (friends only too), puts the JOIN link on the clipboard, reads POSTED m:ss AGO and works again after 2 minutes; RB INVITE <LAST PARTNER> sends the invite with no overlay. Server live (lobbies v4, two migrations); the bot deployed with its key (Co-op ping and the supporter roles made). First, by hand: a text channel named co-op-lobbies on Discord (the bot can't make channels)",
+     "commit": "74614ac6"
+    },
+    {
+     "at": "2026-12-24T23:43:12+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The second read caught, all fixed before landing: pings with made-up host ids (now once per host and once per place every 15 minutes, any two 2 minutes apart, only after the lobby row is kept), the friends scan beating a clicked JOIN link, clicks never used up, FRIENDS ONLY counted as playing, a press lost when the old lobby closed, \"[unknown]\" names, a long saved name. Not as on the page: Co-op ping isn't mentionable (the bot pings it), a lobby from an older game gets no JOIN button. Kept: the JOIN click is matched to RE5's start by address (a VPN or IPv6 can miss it)"
     }
    ],
-   "progress": "In 0.4.0a",
+   "progress": "The second read caught, all fixed before landing: pings with made-up host ids (now once per host and once per place every 15 minutes, any two 2 minutes apart, only after the lobby row is kept), the friends scan beating a clicked JOIN link, clicks never used up, FRIENDS ONLY counted as playing, a press lost when the old lobby closed, \"[unknown]\" names, a long saved name. Not as on the page: Co-op ping isn't mentionable (the bot pings it), a lobby from an older game gets no JOIN button. Kept: the JOIN click is matched to RE5's start by address (a VPN or IPv6 can miss it)",
    "workshop": {
     "url": "https://claude.ai/artifact/7UfCpYkhniM568zURDoDYD",
     "title": "Better join"
@@ -28070,10 +28083,51 @@
      "text": "On another Rogue screen (SHOP, STATISTICS): a toast, then the box on the main screen; a full lobby: the box says it is full and JOIN does nothing",
      "result": "",
      "note": ""
+    },
+    {
+     "text": "Discord first: make a text channel named co-op-lobbies (members read only; the bot's role sees, sends, attaches files, reads history); within 30 s the bot puts the Co-op ping buttons at its top",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Host from ONLINE CO-OP: the empty seat shows LB POST ON DISCORD and RB INVITE A STEAM FRIEND; LB (Q): a toast, POSTING..., then POSTED 0:05 AGO AGAIN IN 1:55 counting; LB again before 2:00 is refused",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "#co-op-lobbies shows the picture card (bust, name, character, the arena behind, run, Ascension, seats, version) with JOIN IN STEAM; LB again after 2 minutes moves the card to the newest",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Co-op ping: take it with the channel's button; the first LB pings it, another within 15 minutes moves the card without a ping; a lobby posted by itself (DISCORD LOBBIES on, public) never pings",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On the other PC with RE5 running: JOIN IN STEAM (or the clipboard link pasted in a browser) joins the lobby; once it is full or started the link's page says so",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "RE5 closed on the other PC: the JOIN link starts RE5 and at the Play menu the Rogue menu opens with JOINING <NAME>'S GAME, even when the two aren't Steam friends",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "FRIENDS ONLY (View in the lobby): LB still posts it, Browse Hosts and the hosts count don't list it; DISCORD LOBBIES OFF: LB posts it as \"A player\"",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Last partner: after one online arena together, host again with that partner in RE5: the seat reads RB INVITE <NAME>; RB sends it with no overlay (toast), their PC gets the invite box; RB again opens Steam's list",
+     "result": "",
+     "note": ""
     }
    ],
    "commits": [
-    "f76ee0e4"
+    "f76ee0e4",
+    "74614ac6"
    ],
    "version": "0.4.0a"
   },
@@ -28087,7 +28141,7 @@
    "rank": 130,
    "stage": "decided",
    "created": "2026-12-24T21:53:08+01:00",
-   "updated": "2026-12-24T23:06:42+01:00",
+   "updated": "2026-12-24T23:43:12+01:00",
    "history": [
     {
      "at": "2026-12-24T21:53:08+01:00",
@@ -28112,9 +28166,15 @@
      "by": "claude",
      "stage": "decided",
      "text": "Answered 2026-12-24 23:04-23:05: the run's tiles were the weird part; one grid, A opens a drop-down, the cards stay pictures only; B asks before leaving, the button line, the guest visits the tiles"
+    },
+    {
+     "at": "2026-12-24T23:43:12+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "From better join (landed 74614ac6, after this card's base 52449fdd): the host's empty seat now draws LB POST ON DISCORD and RB INVITE A STEAM FRIEND (or INVITE <LAST PARTNER>) as shoulder-button lines on the card, no cursor stop; the bar's partner item can read INVITE <NAME>. LB posts from anywhere in the lobby except while the run's strip has the cursor (there LB/RB still step tiles). With the one grid: keep LB (Q) as the post from anywhere, drop the strip's LB/RB tile steps, and show LB POST ON DISCORD on the button line while the host's seat is empty"
     }
    ],
-   "progress": "Answered 2026-12-24 23:04-23:05: the run's tiles were the weird part; one grid, A opens a drop-down, the cards stay pictures only; B asks before leaving, the button line, the guest visits the tiles",
+   "progress": "From better join (landed 74614ac6, after this card's base 52449fdd): the host's empty seat now draws LB POST ON DISCORD and RB INVITE A STEAM FRIEND (or INVITE <LAST PARTNER>) as shoulder-button lines on the card, no cursor stop; the bar's partner item can read INVITE <NAME>. LB posts from anywhere in the lobby except while the run's strip has the cursor (there LB/RB still step tiles). With the one grid: keep LB (Q) as the post from anywhere, drop the strip's LB/RB tile steps, and show LB POST ON DISCORD on the button line while the host's seat is empty",
    "workshop": {
     "url": "https://claude.ai/artifact/TmxgTY9Gx6dhW76SCoAxMi",
     "title": "Moving in the lobby"
