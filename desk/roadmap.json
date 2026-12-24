@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-24T15:12:44+01:00",
+ "updated": "2026-12-24T15:44:34+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -27161,9 +27161,9 @@
    "area": "online",
    "priority": "next",
    "rank": 129,
-   "stage": "workshop",
+   "stage": "decided",
    "created": "2026-12-24T14:58:54+01:00",
-   "updated": "2026-12-24T15:12:44+01:00",
+   "updated": "2026-12-24T15:44:34+01:00",
    "history": [
     {
      "at": "2026-12-24T14:58:54+01:00",
@@ -27182,14 +27182,32 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Seven questions: how a friend's Steam invite reaches you (a box in the game anywhere, menus only, or Steam's way from any screen), Steam's JOIN GAME on your name, where the lobby's Discord button sits, the button versus the automatic lobby posts, where the card goes (our #co-op-lobbies, Discord's own invite, a pasted link), the card's look and who gets pinged; quick picks (copy the JOIN link, invite your last partner, switch the bot's lobby posts on, friends in RE5 now, Discord status); nothing built until answered"
+    },
+    {
+     "at": "2026-12-24T15:44:34+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered 2026-12-24 15:42-15:43, every pick mine, no notes, ideas or comments"
     }
    ],
-   "progress": "Seven questions: how a friend's Steam invite reaches you (a box in the game anywhere, menus only, or Steam's way from any screen), Steam's JOIN GAME on your name, where the lobby's Discord button sits, the button versus the automatic lobby posts, where the card goes (our #co-op-lobbies, Discord's own invite, a pasted link), the card's look and who gets pinged; quick picks (copy the JOIN link, invite your last partner, switch the bot's lobby posts on, friends in RE5 now, Discord status); nothing built until answered",
+   "progress": "Answered 2026-12-24 15:42-15:43, every pick mine, no notes, ideas or comments",
    "workshop": {
     "url": "https://claude.ai/artifact/7UfCpYkhniM568zURDoDYD",
     "title": "Better join"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "A friend's Steam invite: a box in the game, anywhere (A). In a menu a box with the host's bust and lobby (arena, run, Ascension, seats, version), A JOIN, B NOT NOW; in a solo run a note at the top, pause to answer, JOIN leaves with SAVE AND LEAVE",
+    "JOIN GAME in Steam's friends list for any lobby with a free seat, public or friends only (A)",
+    "The Discord button on the empty seat (A): LB POST ON DISCORD next to RB INVITE A STEAM FRIEND; after posting POSTED 0:42 AGO, again after 2 minutes",
+    "Both (A): public lobbies keep posting themselves quietly as decided on 19 Dec; LB posts any lobby, friends only too, and on a public one moves the card to the newest and pings",
+    "The card goes to our server's #co-op-lobbies (A): anyone there can press JOIN, the first one gets the seat; sent through the mod's server, so the Deck can post too",
+    "The card's look: a picture card the bot draws like the Monday card (A): bust, name, character, the arena behind, run, Ascension, seats, version; JOIN IN STEAM under it",
+    "Pings: an opt-in Co-op ping role taken or dropped with a button at the top of #co-op-lobbies (A), at most once per host every 15 minutes; automatic posts never ping",
+    "Quick picks do: copy the JOIN link too (PC clipboard), invite your last partner (INVITE GRINDIN on the empty seat), switch the bot's lobby posts on (make the bot's key, its check on the leaderboards' server, deploy the bot's lobby files to the VM). Later: friends in RE5 now, your Discord status",
+    "The page's decided-without-asking list stands (no note): Steam overlay accept from any screen, RE5 closed goes straight to the lobby, never pulled out of an online run, version told, JOIN through a short server link, card follows the lobby, name per DISCORD LOBBIES, one card per lobby, built on the Online view lobby with the Steam invite part first, both PCs log each step",
+    "Proved first: invites heard on any screen, browser link to Steam to RE5 (running or closed), friends-only lobbies joinable by link or JOIN GAME, Steam's JOIN GAME for RE5"
+   ]
   }
  ],
  "workshops": [
@@ -27197,7 +27215,7 @@
    "url": "https://claude.ai/artifact/7UfCpYkhniM568zURDoDYD",
    "title": "Better join",
    "date": "2026-12-24",
-   "state": "open",
+   "state": "answered",
    "about": "Seven questions: how a friend's Steam invite reaches you (a box in the game anywhere, menus only, or Steam's way from any screen), Steam's JOIN GAME on your name, where the lobby's Discord button sits, the button versus the automatic lobby posts, where the card goes (our #co-op-lobbies, Discord's own invite, a pasted link), the card's look and who gets pinged; quick picks (copy the JOIN link, invite your last partner, switch the bot's lobby posts on, friends in RE5 now, Discord status); nothing built until answered"
   },
   {
