@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-24T11:10:30+01:00",
+ "updated": "2026-12-24T12:06:50+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -26267,7 +26267,7 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 126,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-24T09:37:36+01:00",
    "links": [
     "https://discord.com/channels/1573994989816381571/1585548868374761542"
@@ -26275,7 +26275,7 @@
    "suggestions": [
     "1585548868374761542"
    ],
-   "updated": "2026-12-24T11:02:19+01:00",
+   "updated": "2026-12-24T12:06:50+01:00",
    "history": [
     {
      "at": "2026-12-24T09:37:36+01:00",
@@ -26324,9 +26324,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Built and tested in the worktree (commit 5ff1c567): all tests pass (Win32, 12 shards), 9 new UNRANKED cases plus an UNRANKED daily, negative controls caught all 7 breaks, a second read's three fixes in (START RUN now always opens RUN LENGTH so RANKING is reachable on a fresh profile; no stale online UNRANKED before a run starts; ONLINE RUN LENGTH's cursor on the chosen length). Landing through the gate now; then the install."
+    },
+    {
+     "at": "2026-12-24T12:06:50+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "UNRANKED runs built, landed 2da9a511 and installed (test DLL EE9F7A1E541A7800 on this PC and desktop-rjc1qut; the Deck was offline, still BD026D6E). A RANKING row (RANKED / UNRANKED, left and right, kept between sessions) on RUN LENGTH under ASCENSION, on DAILY RUN and STYLE RUN under PLAY, and on ONLINE RUN LENGTH for the host. An UNRANKED run frees Enhanced Movement (and checks nothing), shows a sand UNRANKED tag under the enemy counter all run, keeps its kind through CONTINUE, pays Credits, unlocks, STATISTICS and PC achievements, and never queues its record (no boards, BOUNTY, server achie",
+     "commit": "2da9a511"
     }
    ],
-   "progress": "Built and tested in the worktree (commit 5ff1c567): all tests pass (Win32, 12 shards), 9 new UNRANKED cases plus an UNRANKED daily, negative controls caught all 7 breaks, a second read's three fixes in (START RUN now always opens RUN LENGTH so RANKING is reachable on a fresh profile; no stale online UNRANKED before a run starts; ONLINE RUN LENGTH's cursor on the chosen length). Landing through the gate now; then the install.",
+   "progress": "UNRANKED runs built, landed 2da9a511 and installed (test DLL EE9F7A1E541A7800 on this PC and desktop-rjc1qut; the Deck was offline, still BD026D6E). A RANKING row (RANKED / UNRANKED, left and right, kept between sessions) on RUN LENGTH under ASCENSION, on DAILY RUN and STYLE RUN under PLAY, and on ONLINE RUN LENGTH for the host. An UNRANKED run frees Enhanced Movement (and checks nothing), shows a sand UNRANKED tag under the enemy counter all run, keeps its kind through CONTINUE, pays Credits, unlocks, STATISTICS and PC achievements, and never queues its record (no boards, BOUNTY, server achie",
    "workshop": {
     "url": "https://claude.ai/artifact/48dn1U4LxdUsZrQZyiPFFz",
     "title": "Unranked runs for mods"
@@ -26339,6 +26346,51 @@
     "What it earns: everything on this PC (Credits, unlocks, STATISTICS, the PC's achievements CAREER/FEATS/SECRETS/CHARACTERS); not the boards, BOUNTY, or the server's achievements and events",
     "How it shows: a small UNRANKED tag under the enemy counter for the whole run, and an UNRANKED chip on the end screen",
     "Decided without asking, no note against: called UNRANKED; frees all of Enhanced Movement and checks nothing; a run's kind is set at its start (CONTINUE RUN keeps it); never queued to send; every player gets it; ranked runs as in 0.3.9p; MOD SETTINGS' EM line says limited in ranked runs and the version note points to UNRANKED; the unlocked package and developer mode get the same row; no server chan"
+   ],
+   "checks": [
+    {
+     "text": "START RUN: RUN LENGTH has a RANKING row under ASCENSION (on top if no level is open) saying RANKED. RIGHT or A turns it to UNRANKED, its box says what that means and the header says UNRANKED. Close and restart the game: it still says UNRANKED (adapter.log: unranked: RANKING is UNRANKED (mods free, never on the boards) for the next runs)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "DAILY RUN and STYLE RUN show the same RANKING row under PLAY with the same pick; an UNRANKED daily still uses the day's try and its place line says UNRANKED, NOT SENT",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Play an UNRANKED run with Enhanced Movement on: its dodge, gun changes, speeds and drone work as you set them and no first-arena EM note shows; a sand UNRANKED tag sits under ENEMIES LEFT all run (with RE5's own HUD: at the top middle). Log: unranked: the run run_00NN is UNRANKED ... and unranked: in an UNRANKED run: Enhanced Movement is not limited",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Quit that run in arena 2 and CONTINUE RUN: still UNRANKED, the tag still there, Enhanced Movement still free",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "End the UNRANKED run: the end screen has an UNRANKED chip (Not sent to the leaderboards. Your mods worked as you set them.) where the leaderboard chip was; Credits paid and STATISTICS counted; LEADERBOARDS shows nothing new (log: leaderboards: run run_00NN's record stays off the boards (unranked))",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Set RANKING back to RANKED and start a run: Enhanced Movement is limited again (the note, no dodge) and the run posts to the boards as before",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, host (this PC): set RANKING to UNRANKED on ONLINE RUN LENGTH; ONLINE CO-OP's RUN LENGTH row says UNRANKED and the lobby shows UNRANKED OFF THE BOARDS, MODS FREE. Log: online unranked: the lobby says UNRANKED for the guest ...",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, guest (desktop-rjc1qut): BROWSE HOSTS shows an UNRANKED chip on the host's row before joining; in the run both PCs' Enhanced Movement works as set, both see the tag, both end screens say UNRANKED. Guest log: online unranked: received the host's UNRANKED from its lobby ...; both: leaderboards: online run online_N ... not posted: unranked",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "2da9a511"
    ]
   },
   {
