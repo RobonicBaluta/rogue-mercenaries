@@ -963,6 +963,35 @@ nativemenu::Decision TestRowDecide(nativemenu::ScreenId id, const std::string& k
 bool StartAtTileShown() { return TestBuild() && g->settings.testBuildOnline; }
 nativemenu::Decision StepStartAt(int step) { return TestRowDecide(nativemenu::ScreenId::OnlineCoop, kTestRowStartAt, step); }
 std::string StartAtTileText() { return StartAtLabel(StartAtNow()); }
+// Its list (Moving in the lobby, 2026-12-24: A on a tile opens its choices): each choice's words in StartAtChoices' order and
+// the one now; none while there is nothing to choose (the host's bosses off, DAILY FOR TWO's arena 1), as the step's refusal.
+std::vector<std::string> StartAtTileChoices(int& now) {
+    now = 0;
+    const auto choices = StartAtChoices();
+    if (choices.size() <= 1 || g_onlineDaily.on) return {};
+    const auto at = StartAtNow();
+    std::vector<std::string> out;
+    for (std::size_t i = 0; i < choices.size(); ++i) {
+        if (choices[i] == at) now = static_cast<int>(i);
+        out.push_back(StartAtLabel(choices[i]));
+    }
+    return out;
+}
+// The list's choice `index` (StartAtChoices' ordinal) taken.
+nativemenu::Decision SetStartAt(int index) {
+    nativemenu::Decision d;
+    d.outcome = nativemenu::Outcome::Denied;
+    const auto choices = StartAtChoices();
+    if (choices.size() <= 1 || g_onlineDaily.on || index < 0 || index >= static_cast<int>(choices.size())) return d;
+    if (choices[static_cast<std::size_t>(index)] == StartAtNow()) {
+        d.outcome = nativemenu::Outcome::Stay;
+        return d;
+    }
+    ChooseStartAt(choices[static_cast<std::size_t>(index)], "the lobby's list");
+    // Refused (the HOST ARENA cannot change now): it stays as it was, and the list closes with the refusal's sound.
+    d.outcome = StartAtNow() == choices[static_cast<std::size_t>(index)] ? nativemenu::Outcome::Refresh : nativemenu::Outcome::Denied;
+    return d;
+}
 
 // START AT follows the HOST ARENA it set (2026-12-20, the second read): one changed some other way (a rejoin's saved run)
 // ends it, so the lobby never tells the guest of a boss start the host would not make. Every tick, cheap.

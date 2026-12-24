@@ -93,6 +93,60 @@ inline int TileArrowAt(const Rect& tile, float x) {
     return x < tile.left + fifth ? -1 : x >= tile.right - fifth ? 1 : 0;
 }
 
+// A strip tile's open list (Moving in the lobby's "A drop-down of its choices", 2026-12-24): under the line beneath the strip
+// (the line keeps the highlighted choice's words), from its tile's left edge (kept inside the panel), over the cards and above
+// the bar. As many rows as fit, opened with the cursor's in the middle where it can and scrolled only as the cursor leaves the
+// rows shown (DropFirst); a mark at the top and the foot when more are above or below.
+struct Drop {
+    Rect box;               // the list's panel (empty: no list)
+    std::vector<Rect> rows;  // the rows shown, top to bottom
+    int first = 0;           // the choice in the first row
+    bool moreAbove = false, moreBelow = false;
+    float mark = 0.0f;       // the marks' room at the top and the foot
+};
+// The list's first row shown: `first` kept while the cursor is among the rows shown (so the mouse's highlight never scrolls it
+// under the pointer), moved just enough to show the cursor otherwise; -1 (a list just opened): the cursor in the middle.
+inline int DropFirst(int first, int cursor, int shown, int count) {
+    if (shown <= 0 || count <= shown) return 0;
+    if (first < 0) first = cursor - shown / 2;
+    first = std::clamp(first, cursor - shown + 1, cursor);
+    return std::clamp(first, 0, count - shown);
+}
+
+// `first`: the row the list showed first last frame (lobbynav::State::dropFirst; -1 none yet).
+inline Drop MakeDrop(const Layout& l, int tile, int count, int cursor, bool compact, int first = -1) {
+    Drop d;
+    if (tile < 0 || tile >= static_cast<int>(l.tiles.size()) || count <= 0) return d;
+    const Rect& t = l.tiles[static_cast<std::size_t>(tile)];
+    const float right = l.banner.right;
+    const float width = std::min(std::max(t.Width(), compact ? 200.0f : 360.0f), right - l.banner.left);
+    const float left = std::max(l.banner.left, std::min(t.left, right - width));
+    const float rowH = compact ? 22.0f : 36.0f;
+    d.mark = compact ? 9.0f : 14.0f;
+    const float top = (l.stripLine.bottom > l.stripLine.top ? l.stripLine.bottom : t.bottom) + (compact ? 2.0f : 4.0f);
+    const float room = l.bar.top - (compact ? 4.0f : 8.0f) - top - d.mark * 2.0f;
+    const int fit = std::max(1, static_cast<int>(room / rowH));
+    const int shown = std::min(count, fit);
+    cursor = std::clamp(cursor, 0, count - 1);
+    d.first = DropFirst(first, cursor, shown, count);
+    d.moreAbove = d.first > 0;
+    d.moreBelow = d.first + shown < count;
+    d.box = {left, top, left + width, top + d.mark * 2.0f + rowH * static_cast<float>(shown)};
+    for (int i = 0; i < shown; ++i) {
+        const float y = top + d.mark + rowH * static_cast<float>(i);
+        d.rows.push_back({left, y, left + width, y + rowH});
+    }
+    return d;
+}
+
+// The list's choice under (x, y): its ordinal in the whole list; -1 elsewhere (its marks included).
+inline int DropAt(const Drop& d, float x, float y) {
+    for (std::size_t i = 0; i < d.rows.size(); ++i) {
+        if (d.rows[i].Contains(x, y)) return d.first + static_cast<int>(i);
+    }
+    return -1;
+}
+
 // The action under (x, y): its ordinal in the bar; -1 elsewhere.
 inline int ActionAt(const Layout& l, float x, float y) {
     for (std::size_t i = 0; i < l.actions.size(); ++i) {

@@ -508,8 +508,24 @@ struct LobbyCard {
     std::string record;     // the Online view's q-record: "HIGHEST ASC 7   RUNS 31   BEST ARENA 12" (the partner's; empty none)
     std::vector<SeatAction> actions;  // the host's empty seat: LB POST ON DISCORD, RB INVITE (better join)
 };
+// One choice in a strip tile's list (Moving in the lobby's "A drop-down of its choices", 2026-12-24): what it says, the line
+// under the strip while it is highlighted, and what the model sets when it is taken ("STRIP:<tile key>:SET:<pick>").
+struct LobbyChoice {
+    std::string value;   // "PUBLIC ASSEMBLY", "SHORT", "3", "UNRANKED", "ARENA 8   NIGHTMARE JILL"
+    std::string detail;  // beside it, dim: "8 ARENAS", "+30% CREDITS"
+    std::string help;    // the line under the strip
+    std::string pick;    // the model's: a stage, a length id, a level, "ranked" or "unranked", START AT's ordinal
+    bool now = false;    // the tile's value now
+    int stage = -1;      // ARENA's: the picture its tile shows while it is highlighted
+};
+// A prompt on the line under the strip: a button ("LR", "UD", "A", "B", "VIEW") and its word (drawn as the player's pad, keys
+// or mouse; lobby_nav.h HintPrompts).
+struct LobbyHint {
+    std::string button;
+    std::string label;
+};
 // The Online view (the user's picks "strip" and "heat", 2026-12-24, https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds): the run's
-// settings as tiles under the lobby's title, the host's to change with left and right, the guest's to read.
+// settings as tiles under the lobby's title, the host's to change (Moving in the lobby: A opens a tile's list), the guest's to read.
 struct LobbyTile {
     std::string key;     // "lobby/run/ascension"
     std::string label;   // "ASCENSION"
@@ -519,8 +535,10 @@ struct LobbyTile {
     std::string help;    // the line under the strip while the cursor is on it
     bool flash = false;  // the tag is a change the host just made (drawn hot)
     bool warn = false;   // the tag warns (ABOVE YOUR HIGHEST)
-    bool atStart = false, atEnd = false;  // its value's arrows (an editable tile's) stop here
+    bool atStart = false, atEnd = false;  // its value's arrows (an editable tile's, the mouse's) stop here
     int stage = -1;      // ARENA's picture behind it
+    std::vector<LobbyChoice> choices;  // its list (an editable tile's; none: A changes nothing)
+    int nowChoice = 0;                 // the list's choice that is its value now (the list opens on it)
 };
 struct Lobby {
     std::string title;               // "FIRST ARENA   PUBLIC ASSEMBLY"
@@ -531,7 +549,11 @@ struct Lobby {
     std::vector<LobbyTile> strip;    // the run's tiles (none: the chips say the run)
     int stripCursor = -1;            // the tile under the cursor (-1: the action bar has it)
     bool stripEditable = false;      // the host's to change now
-    std::string stripLine;           // under the strip while the action bar has the cursor
+    std::string stripLine;           // the line under the strip (the cursor's help: its driver writes it each frame)
+    int dropTile = -1;               // the tile whose list is open (-1: none)
+    int dropCursor = -1;             // the open list's highlighted choice
+    int dropFirst = -1;              // its first row shown (lobbylayout::DropFirst)
+    std::vector<LobbyHint> hints;    // the line's prompts, at its right
 };
 
 // Browse Hosts as the workshop drew it (the user's answers, 2026-12-10, https://claude.ai/artifact/YEEgK7j9SRGRuGwFMLBrdk):

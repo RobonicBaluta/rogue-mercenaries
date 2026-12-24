@@ -9,6 +9,7 @@
 #include "intermission_layout.h"
 #include "intermission_view.h"
 #include "lobby_layout.h"
+#include "lobby_nav.h"
 #include "match_ui.h"
 #include "music_layout.h"
 #include "music_player.h"
@@ -291,10 +292,10 @@ struct Canvas {
         glyphs::DrawKey(draw, At(right ? left - w : left, top), size * scale, cap);
         return w;
     }
-    // A row of button prompts in `r`, right-aligned (or from its left).
-    void Prompts(const std::vector<Prompt>& row, Rect r, float size, ImU32 color, bool fromLeft = false) const {
-        glyphs::DrawRow(draw, Font(size), size * scale, At(r.left, 0).x, At(r.right, 0).x, At(0, (r.top + r.bottom) * 0.5f).y, row,
-                        color, fromLeft);
+    // A row of button prompts in `r`, right-aligned (or from its left); its width.
+    float Prompts(const std::vector<Prompt>& row, Rect r, float size, ImU32 color, bool fromLeft = false) const {
+        return glyphs::DrawRow(draw, Font(size), size * scale, At(r.left, 0).x, At(r.right, 0).x, At(0, (r.top + r.bottom) * 0.5f).y,
+                               row, color, fromLeft) / scale;
     }
     // A map's picture as it fills `r`: its texture and uv, cut to r's shape; false when it has none.
     struct StageCut {
@@ -1822,7 +1823,8 @@ float DrawPing(const Canvas& c, int ms, Rect r, float size) {
 // shoulder buttons too (better join: LB POST ON DISCORD, RB's invite), each its button, word and the line under it.
 void DrawLobbyCard(const Canvas& c, const View& v, const Layout& panel, const nativemenu::LobbyCard& card, Rect box, bool compact, bool right) {
     c.Slab(box, kRow, kRowSlant);
-    c.SlabFrame(box, card.mine ? kGold : kRowLine, kRowSlant, 2.0f);
+    // No gold on your own card (Moving in the lobby, 2026-12-24: the cards are no stops, and gold is the cursor's); its name says it.
+    c.SlabFrame(box, kRowLine, kRowSlant, 2.0f);
     const float pad = compact ? 8.0f : 14.0f;
     const Rect in{box.left + pad + kRowSlant * 0.5f, box.top + pad, box.right - pad - kRowSlant * 0.5f, box.bottom - pad};
     const float nameSize = panel.titleSize * (compact ? 0.62f : 0.8f), nameH = nameSize + 12.0f;
@@ -1842,7 +1844,7 @@ void DrawLobbyCard(const Canvas& c, const View& v, const Layout& panel, const na
         c.Fill(label, IM_COL32(20, 13, 8, 215));
         c.Centred(card.seenAs, label, small, kPaper);
     }
-    c.Frame(portrait, card.mine ? kGold : kRule);
+    c.Frame(portrait, kRule);
     // The name strip: the player's Steam name as the card's title.
     c.Fill(strip, IM_COL32(20, 13, 8, 230));
     const std::string name = card.empty ? std::string("WAITING FOR A PARTNER") : card.name;
@@ -1937,8 +1939,9 @@ void DrawTileArrows(const Canvas& c, Rect r, float size, bool atStart, bool atEn
     c.draw->AddTriangleFilled(c.At(rx, mid), c.At(rx - deep, mid - half), c.At(rx - deep, mid + half), atEnd ? kRule : kGold);
 }
 
-// The run's strip (the Online view's pick "strip", 2026-12-24): its tiles, the cursor's framed (with its arrows when the host
-// may change it), each tile's tag (THE HOST'S, a change's CHANGED a » b, ABOVE YOUR HIGHEST), and the line under them.
+// The run's strip (the Online view's pick "strip", 2026-12-24): its tiles, the cursor's framed (with its arrows for the mouse when
+// the host may change it and no list is open), each tile's tag (THE HOST'S, a change's CHANGED a » b, ABOVE YOUR HIGHEST), and
+// the line under them: the cursor's help on the left, its moves as prompts on the right (Moving in the lobby, 2026-12-24).
 void DrawLobbyStrip(const Canvas& c, const Layout& panel, const View& v, const lobbylayout::Layout& l) {
     const float small = panel.detailSize * 0.72f, label = panel.detailSize * 0.66f;
     const float valueSize = panel.titleSize * (v.compact ? 0.55f : 0.74f);
@@ -1973,7 +1976,7 @@ void DrawLobbyStrip(const Canvas& c, const Layout& panel, const View& v, const l
         // The value, between its arrows on an editable tile under the cursor.
         const float valueTop = in.top + small + (v.compact ? 6.0f : 10.0f);
         Rect value{in.left, valueTop, in.right, valueTop + valueSize + 4.0f};
-        if (on && v.lobby.stripEditable) {
+        if (on && v.lobby.stripEditable && v.input == prompts::Input::Mouse && v.lobby.dropTile < 0) {
             DrawTileArrows(c, {r.left + kTileSlant * 0.5f, value.top, r.right - kTileSlant * 0.5f, value.bottom}, valueSize, t.atStart, t.atEnd);
             value.left += valueSize * 0.5f;
             value.right -= valueSize * 0.5f;
@@ -1983,15 +1986,70 @@ void DrawLobbyStrip(const Canvas& c, const Layout& panel, const View& v, const l
             c.Line(t.sub, {in.left, value.bottom + 2.0f, in.right, value.bottom + small + 6.0f}, small, kDust);
         c.SlabFrame(r, on ? kGold : t.flash ? IM_COL32(226, 65, 44, 255) : kRowLine, kTileSlant, on || t.flash ? 2.0f : 1.0f);
     }
-    // The line: the cursor's tile's help, else the lobby's own line; a warning tile's edge in red.
+    // The line: the cursor's help (its driver's words: the tile's, the list's highlighted choice's, the bar's action's, LEAVE?),
+    // a warning tile's edge in red; the moves the cursor has there at its right, as the player's pad, keys or mouse show them.
     const bool onTile = cursor >= 0 && cursor < static_cast<int>(v.lobby.strip.size());
-    const std::string& line = onTile ? v.lobby.strip[static_cast<std::size_t>(cursor)].help : v.lobby.stripLine;
-    const bool warn = onTile && v.lobby.strip[static_cast<std::size_t>(cursor)].warn;
-    if (!line.empty()) {
+    const std::string& line = v.lobby.stripLine;
+    const bool warn = onTile && v.lobby.dropTile < 0 && v.lobby.strip[static_cast<std::size_t>(cursor)].warn;
+    const auto hints = lobbynav::HintPrompts(v.lobby.hints, v.input, v.confirmIsB, v.confirmKey, v.backKey);
+    if (!line.empty() || !hints.empty()) {
+        const float size = panel.detailSize * (v.compact ? 0.66f : 0.78f);
         c.Fill(l.stripLine, IM_COL32(18, 12, 7, 235));
         c.Fill({l.stripLine.left, l.stripLine.top, l.stripLine.left + 4.0f, l.stripLine.bottom}, warn ? IM_COL32(226, 65, 44, 255) : kGold);
-        c.Line(intermissionlayout::Reflow(line), {l.stripLine.left + 14.0f, l.stripLine.top, l.stripLine.right - 8.0f, l.stripLine.bottom},
-               panel.detailSize * (v.compact ? 0.66f : 0.78f), kPaper);
+        const float prompts = hints.empty() ? 0.0f
+                                            : c.Prompts(hints, {l.stripLine.left + 14.0f, l.stripLine.top, l.stripLine.right - 8.0f, l.stripLine.bottom},
+                                                        size, kMuted);
+        std::string words = intermissionlayout::Reflow(line);
+        std::replace(words.begin(), words.end(), '\n', ' ');
+        c.Line(words, {l.stripLine.left + 14.0f, l.stripLine.top, l.stripLine.right - 8.0f - (prompts > 0.0f ? prompts + 18.0f : 0.0f), l.stripLine.bottom},
+               size, kPaper);
+    }
+}
+
+// A strip tile's open list (Moving in the lobby's "A drop-down of its choices", 2026-12-24; lobby_layout.h MakeDrop): its rows
+// over the cards, the highlighted one gold, the value now marked NOW, a mark at the top and the foot while more are above or
+// below. Drawn after everything else in the lobby.
+void DrawLobbyDrop(const Canvas& c, const Layout& panel, const View& v, const lobbylayout::Layout& l) {
+    const int tile = v.lobby.dropTile;
+    if (tile < 0 || tile >= static_cast<int>(v.lobby.strip.size())) return;
+    const nativemenu::LobbyTile& t = v.lobby.strip[static_cast<std::size_t>(tile)];
+    const auto d = lobbylayout::MakeDrop(l, tile, static_cast<int>(t.choices.size()), v.lobby.dropCursor, v.compact, v.lobby.dropFirst);
+    if (d.rows.empty()) return;
+    c.Fill({d.box.left + 6.0f, d.box.top + 6.0f, d.box.right + 6.0f, d.box.bottom + 6.0f}, IM_COL32(0, 0, 0, 120));
+    c.Fill(d.box, IM_COL32(24, 16, 10, 250));
+    // Its tile's edge carried down to it: the list is that tile's.
+    const Rect& from = l.tiles[static_cast<std::size_t>(tile)];
+    c.Fill({std::max(from.left, d.box.left) + 10.0f, from.bottom, std::max(from.left, d.box.left) + 13.0f, d.box.top}, kGold);
+    c.Frame(d.box, kGold);
+    const float valueSize = panel.rowSize * (v.compact ? 0.78f : 0.9f), small = panel.detailSize * 0.72f;
+    const float pad = v.compact ? 8.0f : 14.0f;
+    for (std::size_t i = 0; i < d.rows.size(); ++i) {
+        const int at = d.first + static_cast<int>(i);
+        if (at < 0 || at >= static_cast<int>(t.choices.size())) break;
+        const nativemenu::LobbyChoice& ch = t.choices[static_cast<std::size_t>(at)];
+        const Rect r = d.rows[i];
+        const bool on = at == v.lobby.dropCursor;
+        if (on) c.Fill({r.left + 3.0f, r.top + 1.0f, r.right - 3.0f, r.bottom - 1.0f}, kGold);
+        float right = r.right - pad;
+        if (ch.now) {
+            const float w = c.Width("NOW", small) + 4.0f;
+            c.Line("NOW", {right - w, r.top, right, r.bottom}, small, on ? kInk : kGold, true);
+            right -= w + 12.0f;
+        }
+        const float valueW = std::min(c.Width(ch.value, valueSize) + 2.0f, (right - r.left - pad) * 0.62f);
+        c.Line(ch.value, {r.left + pad, r.top, r.left + pad + valueW, r.bottom}, valueSize, on ? kInk : kPaper);
+        if (!ch.detail.empty())
+            c.Line(ch.detail, {r.left + pad + valueW + 12.0f, r.top, right, r.bottom}, small, on ? kInk : kDust, true);
+    }
+    // More above or below: a small triangle in the list's top or foot.
+    const float mid = (d.box.left + d.box.right) * 0.5f, half = d.mark * 0.45f;
+    if (d.moreAbove) {
+        const float y = d.box.top + d.mark * 0.5f;
+        c.draw->AddTriangleFilled(c.At(mid, y - half * 0.6f), c.At(mid + half, y + half * 0.6f), c.At(mid - half, y + half * 0.6f), kGold);
+    }
+    if (d.moreBelow) {
+        const float y = d.box.bottom - d.mark * 0.5f;
+        c.draw->AddTriangleFilled(c.At(mid - half, y - half * 0.6f), c.At(mid + half, y - half * 0.6f), c.At(mid, y + half * 0.6f), kGold);
     }
 }
 
@@ -2055,6 +2113,7 @@ void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
         if (row.locked) c.Slab(r, IM_COL32(20, 13, 8, 130), kChipSlant);
     }
     c.Line(v.lobby.note, {l.note.left + 8.0f, l.note.top, l.note.right, l.note.bottom}, small, kMuted, true);
+    if (strip) DrawLobbyDrop(c, panel, v, l);
 }
 
 // ONLINE CO-OP's doors (the Online view's pick "doors", 2026-12-24; doors_layout.h): the saved run's banner (A, and Y's

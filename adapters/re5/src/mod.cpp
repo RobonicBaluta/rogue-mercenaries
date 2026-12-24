@@ -182,6 +182,7 @@
 #include "online_lobby_gate.h"
 #include "online_lobby_role.h"
 #include "online_lobby_run.h"
+#include "lobby_nav.h"
 #include "online_save_mark.h"
 #include "online_saved_board.h"
 #include "online_fight_keep.h"
@@ -641,6 +642,8 @@ bool TestBuildPress(nativemenu::ScreenId id, const std::string& button, int& ind
 bool StartAtTileShown();
 nativemenu::Decision StepStartAt(int step);
 std::string StartAtTileText();
+std::vector<std::string> StartAtTileChoices(int& now);  // its list's words (Moving in the lobby), the one now
+nativemenu::Decision SetStartAt(int index);             // that list's choice taken
 // "A new version is out" (update_notice.inc, below; the "A mod launcher" workshop, 2026-12-17): its card above the Rogue menu.
 void UpdateNoticeScreen(nativemenu::ScreenId id, nativemenu::Screen& screen);
 bool UpdateNoticeDecide(nativemenu::ScreenId id, nativemenu::Decision& d);
@@ -8216,8 +8219,7 @@ int DailyPortrait(const rm::DailyPlan& plan) { return OutfitPortrait(plan.charac
 namespace lobbyrun = online_lobby_run;
 lobbyrun::Watch g_lobbyRunWatch;                  // the guest's watch on its host's settings
 std::optional<lobbyrun::Change> g_lobbyRunFlash;  // the last change it saw
-int g_lobbyStripCursor = -1;                      // the strip's tile under the cursor (-1: the action bar has it)
-int g_lobbyStripLast = -1;                        // the tile Up goes back to (-1: ASCENSION's)
+lobbynav::State g_lobbyNav;                       // the cursor over its tiles and bar, a tile's open list, LEAVE? (lobby_nav.h)
 double g_lobbyRemoveAskAt = -1.0e9;               // the host's first REMOVE press (RB again within 4 s removes)
 std::uint64_t g_lobbyRemoveAskOf = 0;             // the partner it asked about (another one is asked again)
 double g_lobbyCountdownSince = -1.0;              // both READY since (STARTING IN 5, the host's)
@@ -8324,7 +8326,8 @@ nativemenu::Decision StepLobbyLength(rm::RunController& run, int step) {
     return d;
 }
 
-// A strip tile stepped (-1 left, +1 right) or pressed (0, A: ARENA's and LENGTH's lists, the next value of the others).
+// A strip tile stepped (-1 left, +1 right: the mouse's arrows on it) or pressed (0: ARENA's and LENGTH's screens, the next value
+// of the others; nothing sends it since a tile's A opens its list, SetLobbyTile).
 nativemenu::Decision StepLobbyTile(rm::RunController& run, const std::string& key, int step) {
     nativemenu::Decision d;
     d.outcome = nativemenu::Outcome::Denied;
@@ -8352,6 +8355,53 @@ nativemenu::Decision StepLobbyTile(rm::RunController& run, const std::string& ke
     if (key == kLobbyTileKeys[2]) return AscensionRowShown(run) ? StepAscension(run, step == 0 ? 1 : step, step == 0) : d;
     if (key == kLobbyTileKeys[3]) return StepRanking(run, step == 0 ? 1 : step, step == 0);
     if (key == kLobbyTileKeys[4] && StartAtTileShown()) return StepStartAt(step == 0 ? 1 : step);
+    return d;
+}
+
+// A tile's list's choice taken (Moving in the lobby, 2026-12-24: "STRIP:<tile key>:SET:<pick>"), its pick as the lobby's Build
+// wrote it (nativemenu::LobbyChoice::pick): an arena's stage, a length's id, an Ascension level, "ranked" or "unranked", START
+// AT's ordinal. The value the run has already: Stay (the list just closes).
+nativemenu::Decision SetLobbyTile(rm::RunController& run, const std::string& key, const std::string& pick) {
+    nativemenu::Decision d;
+    d.outcome = nativemenu::Outcome::Denied;
+    if (!LobbyRunEditable(run) || pick.empty()) return d;
+    const auto stay = [&] {
+        d.outcome = nativemenu::Outcome::Stay;
+        return d;
+    };
+    if (key == kLobbyTileKeys[0]) {
+        const int stage = std::atoi(pick.c_str());
+        const auto stages = OnlineHostArenas();
+        if (std::find(stages.begin(), stages.end(), stage) == stages.end()) return d;
+        if (stage == autopilot::OnlineHostStage()) return stay();
+        if (ChooseLobbyArena(stage, "the lobby's list")) d.outcome = nativemenu::Outcome::Refresh;
+        return d;
+    }
+    if (key == kLobbyTileKeys[1]) {
+        for (const auto& v : run.LadderLengths()) {
+            if (v.id != pick) continue;
+            if (!v.open) return d;
+            if (OnlineRunLengthId(run) == v.id) return stay();
+            g->onlineRunLength = v.id;
+            online_sessions::SetHostRunArenas(OnlineRunArenas(run));
+            RM_LOGI("online view: the run's length is %s (%d arenas; the lobby's list)", g->onlineRunLength.c_str(), OnlineRunArenas(run));
+            d.outcome = nativemenu::Outcome::Refresh;
+            return d;
+        }
+        return d;
+    }
+    if (key == kLobbyTileKeys[2]) {
+        if (!AscensionRowShown(run)) return d;
+        const int level = std::atoi(pick.c_str());
+        if (level == run.AscensionPick()) return stay();
+        return StepAscension(run, level - run.AscensionPick(), false);
+    }
+    if (key == kLobbyTileKeys[3]) {
+        const bool unranked = pick == "unranked";
+        if (unranked == run.UnrankedPick()) return stay();
+        return StepRanking(run, unranked ? 1 : -1, false);
+    }
+    if (key == kLobbyTileKeys[4] && StartAtTileShown()) return SetStartAt(std::atoi(pick.c_str()));
     return d;
 }
 
@@ -9943,7 +9993,11 @@ private:
             case ScreenId::OnlineLobby: {
                 // The Online view (2026-12-24): the run strip's tiles ("STRIP:<tile key>:LEFT", ":RIGHT", ":A") and the host's
                 // View button (FRIENDS ONLY while nobody has joined).
-                if (button.rfind("STRIP:", 0) == 0) {
+                if (button.rfind("STRIP:", 0) == 0 && button.find(":SET:", 6) != std::string::npos) {
+                    // A tile's list's choice taken (Moving in the lobby): "STRIP:<tile key>:SET:<pick>".
+                    const auto set = button.find(":SET:", 6);
+                    d = SetLobbyTile(run, button.substr(6, set - 6), button.substr(set + 5));
+                } else if (button.rfind("STRIP:", 0) == 0) {
                     const auto colon = button.rfind(':');
                     const std::string key = button.substr(6, colon == std::string::npos || colon < 6 ? std::string::npos : colon - 6);
                     const std::string what = colon == std::string::npos ? std::string() : button.substr(colon + 1);
@@ -10995,7 +11049,8 @@ private:
                     lobby.stripEditable = editable;
                     const bool flashing = !host && g_lobbyRunFlash && Now() - g_lobbyRunFlash->at < lobbyrun::kFlashSeconds;
                     const std::string fixedTag = !host ? "THE HOST'S" : going == LobbyContinue::Continuing ? "THE SAVED RUN'S" : dailyTwo ? "TODAY'S" : "";
-                    const std::string how = editable ? "Left and right change it." :
+                    // The host's own: no words for how (the line's prompts say A CHANGE as the pad, the keys or the mouse have it).
+                    const std::string how = editable ? "" :
                                             !host ? "The host chooses it." :
                                             going == LobbyContinue::Continuing ? "Your saved run keeps it." :
                                             dailyTwo ? "Today's co-op daily sets it." :
@@ -11016,18 +11071,28 @@ private:
                         return lobby.strip.back();
                     };
                     {
-                        auto& t = add(lobbyrun::Tile::Arena, "ARENA", "FIRST OF THE RUN",
-                                      "Where the run starts. " + how + (editable ? " A lists every arena." : ""));
+                        auto& t = add(lobbyrun::Tile::Arena, "ARENA", "FIRST OF THE RUN", "Where the run starts. " + how);
                         t.stage = s.stage;
                         if (editable) {
                             const auto stages = OnlineHostArenas();
                             t.atStart = stages.empty() || stages.front() == s.stage;
                             t.atEnd = stages.empty() || stages.back() == s.stage;
+                            // Its list (Moving in the lobby, 2026-12-24): every arena the host's runs start at, the highlighted
+                            // one's picture on the tile.
+                            for (const int stage : stages) {
+                                nativemenu::LobbyChoice c;
+                                c.value = Upper(online_maps::Name(stage));
+                                c.help = std::string("The run starts at ") + online_maps::Name(stage) + ". Both PCs load it.";
+                                c.pick = std::to_string(stage);
+                                c.stage = stage;
+                                c.now = stage == s.stage;
+                                if (c.now) t.nowChoice = static_cast<int>(t.choices.size());
+                                t.choices.push_back(std::move(c));
+                            }
                         }
                     }
                     {
-                        auto& t = add(lobbyrun::Tile::Length, "LENGTH", LobbyLengthName(run, s.arenas),
-                                      "How many arenas the run has. " + how + (editable ? " A lists them." : ""));
+                        auto& t = add(lobbyrun::Tile::Length, "LENGTH", LobbyLengthName(run, s.arenas), "How many arenas the run has. " + how);
                         if (editable) {
                             const auto lengths = run.LadderLengths();
                             std::vector<std::string> open;
@@ -11037,6 +11102,21 @@ private:
                             const std::string now = OnlineRunLengthId(run);
                             t.atStart = open.empty() || now.empty() || open.front() == now;
                             t.atEnd = open.empty() || open.back() == now || (now.empty() && open.size() == 1);
+                            // Its list: the open lengths, as ONLINE RUN LENGTH says them.
+                            const bool bosses = g->settings.onlineBosses;
+                            for (const auto& v : lengths) {
+                                if (!v.open) continue;
+                                nativemenu::LobbyChoice c;
+                                c.value = v.endless ? std::string("ENDLESS") : std::to_string(v.arenas) + " ARENAS";
+                                if (const std::string name = Upper(Plain(v.name)); name != c.value) c.detail = name;
+                                c.help = v.endless ? std::string("No last arena: the run goes on until both of you fall.") + (bosses ? "" : " No boss online yet.")
+                                         : bosses ? std::to_string(v.arenas) + " arenas, the bosses on theirs."
+                                                  : std::to_string(v.arenas) + " regular arenas: online arenas have no boss yet.";
+                                c.pick = v.id;
+                                c.now = v.id == now || (now.empty() && t.choices.empty());
+                                if (c.now) t.nowChoice = static_cast<int>(t.choices.size());
+                                t.choices.push_back(std::move(c));
+                            }
                         }
                     }
                     {
@@ -11050,6 +11130,25 @@ private:
                             t.atStart = level == 0;
                             t.atEnd = level >= run.AscensionOpen();
                             if (run.AscensionOpen() > 0) t.value += " OF " + std::to_string(run.AscensionOpen());
+                            // Its list: OFF and each open level, its credits and the debuff it adds.
+                            const int pick = run.AscensionPick();
+                            for (int lv = 0; run.AscensionOpen() > 0 && lv <= run.AscensionOpen(); ++lv) {
+                                nativemenu::LobbyChoice c;
+                                c.value = lv > 0 ? std::to_string(lv) : std::string("OFF");
+                                if (lv > 0) {
+                                    const auto* debuff = run.AscensionDebuff(lv);
+                                    c.detail = "+" + AscensionPercent(run.AscensionCreditsMult(lv)) + " CREDITS" +
+                                               (debuff != nullptr ? "   " + Upper(Plain(debuff->name)) : std::string());
+                                    c.help = "Ascension " + std::to_string(lv) + ": " + LobbyDebuffLine(run, lv) + ".";
+                                } else {
+                                    c.detail = "NO DEBUFFS";
+                                    c.help = "No Ascension: the run as before.";
+                                }
+                                c.pick = std::to_string(lv);
+                                c.now = lv == pick;
+                                if (c.now) t.nowChoice = lv;
+                                t.choices.push_back(std::move(c));
+                            }
                         }
                         // The guest's warning (the pick "host": the run plays at the host's level; a win opens the guest's next
                         // level only at the guest's own highest).
@@ -11069,6 +11168,17 @@ private:
                         if (editable) {
                             t.atStart = !s.unranked;
                             t.atEnd = s.unranked;
+                            for (const bool unranked : {false, true}) {
+                                nativemenu::LobbyChoice c;
+                                c.value = unranked ? "UNRANKED" : "RANKED";
+                                c.detail = unranked ? "OFF THE BOARDS" : "ON THE BOARDS";
+                                c.help = unranked ? "Off the boards: each PC's mods work as its player set them."
+                                                  : "On the boards: Enhanced Movement is limited in the run.";
+                                c.pick = unranked ? "unranked" : "ranked";
+                                c.now = unranked == run.UnrankedPick();
+                                if (c.now) t.nowChoice = unranked ? 1 : 0;
+                                t.choices.push_back(std::move(c));
+                            }
                         }
                     }
                     if (host ? StartAtTileShown() : online_sessions::HostLobbyTestBuild()) {
@@ -11076,17 +11186,29 @@ private:
                         std::string boss = host && s.startAt > 1 ? StartAtTileText() : std::string();
                         const auto gap = boss.find("   ");
                         boss = gap == std::string::npos ? std::string() : boss.substr(gap + 3);
-                        add(lobbyrun::Tile::StartAt, "START AT", boss.empty() ? std::string("TEST BUILD") : boss,
-                            "Test build: the run opens at this boss with top guns and a rocket launcher each. It posts nothing. " + how);
+                        auto& t = add(lobbyrun::Tile::StartAt, "START AT", boss.empty() ? std::string("TEST BUILD") : boss,
+                                      "Test build: the run opens at this boss with top guns and a rocket launcher each. It posts nothing. " + how);
+                        if (host && editable) {
+                            int nowAt = 0;
+                            const auto words = StartAtTileChoices(nowAt);  // "ARENA 8   NIGHTMARE JILL"
+                            for (std::size_t i = 0; i < words.size(); ++i) {
+                                nativemenu::LobbyChoice c;
+                                const auto cut = words[i].find("   ");
+                                c.value = words[i].substr(0, cut);
+                                if (cut != std::string::npos) c.detail = words[i].substr(cut + 3);
+                                c.help = i == 0 ? std::string("A normal run from arena 1.")
+                                                : std::string("The run opens at this boss with top guns and a rocket launcher each. It posts nothing.");
+                                c.pick = std::to_string(i);
+                                c.now = static_cast<int>(i) == nowAt;
+                                t.choices.push_back(std::move(c));
+                            }
+                            t.nowChoice = nowAt;
+                        }
                     }
-                    // The line under the strip while the action bar has the cursor.
+                    // The line under the strip is the driver's (the cursor's help and moves, DriveRogueLobby); the View button's
+                    // prompt goes on it while the host may make its lobby FRIENDS ONLY, or public again.
                     const bool canList = host && partner < 0 && !rejoinHost && online_sessions::RoguePrivateLobbyId() == 0 && !starting;
-                    lobby.stripLine = editable ? std::string("UP: THE RUN'S SETTINGS") + (canList ? (online_sessions::LobbyListed() ? "   VIEW (M): FRIENDS ONLY" : "   VIEW (M): PUBLIC AGAIN") : "") :
-                                      host && going == LobbyContinue::Continuing ? std::string("Your saved run goes on as it was saved.") :
-                                      host && dailyTwo ? std::string("Today's co-op daily sets the run.") :
-                                      host ? std::string("You are READY: unready (Y) to change the run.") :
-                                      s.ascension > 0 ? "ASCENSION " + std::to_string(s.ascension) + ": " + LobbyDebuffLine(run, s.ascension) :
-                                                        std::string("The host sets the run. A change takes your READY back.");
+                    if (canList) lobby.hints.push_back({"VIEW", online_sessions::LobbyListed() ? "FRIENDS ONLY" : "PUBLIC AGAIN"});
                 }
                 {
                     nativemenu::LobbyCard you;
@@ -46092,6 +46214,60 @@ void WearLobbyPick() {
     if (autopilot::WearLobbyCostume(costume) < 0) RM_LOGW("online lobby: this player's pick (costume slot %d) could not be worn yet", costume);
 }
 
+// The lobby's screen as its cursor leaves it this frame (Moving in the lobby, 2026-12-24): the tile under it, an open list (the
+// highlighted arena's picture on ARENA's tile), LEAVE?, and the line under the strip: the help of what the cursor is on, its
+// moves there as prompts at the line's right (lobby_nav.h HintPrompts draws them as the pad's, the keys' or the mouse's).
+void DecorateRogueLobby(nativemenu::Screen& screen, int cursor) {
+    nativemenu::Lobby& lobby = screen.lobby;
+    const int tiles = static_cast<int>(lobby.strip.size());
+    const lobbynav::State& s = g_lobbyNav;
+    const bool onTile = s.tile >= 0 && s.tile < tiles;
+    lobby.stripCursor = onTile ? s.tile : -1;
+    lobby.dropTile = -1;
+    lobby.dropCursor = -1;
+    std::vector<nativemenu::LobbyHint> listing = std::move(lobby.hints);  // the Build's: the View button's FRIENDS ONLY
+    lobby.hints.clear();
+    if (onTile && s.drop >= 0 && s.drop < static_cast<int>(lobby.strip[static_cast<std::size_t>(s.tile)].choices.size())) {
+        nativemenu::LobbyTile& t = lobby.strip[static_cast<std::size_t>(s.tile)];
+        const nativemenu::LobbyChoice& c = t.choices[static_cast<std::size_t>(s.drop)];
+        lobby.dropTile = s.tile;
+        lobby.dropCursor = s.drop;
+        lobby.dropFirst = s.dropFirst;
+        lobby.stripLine = c.help.empty() ? t.help : c.help;
+        if (c.stage >= 0) t.stage = c.stage;
+        lobby.hints = {{"UD", "CHOOSE"}, {"A", "SET"}, {"B", "KEEP"}};
+        return;  // the View button waits for the list
+    }
+    if (onTile) {
+        const nativemenu::LobbyTile& t = lobby.strip[static_cast<std::size_t>(s.tile)];
+        lobby.stripLine = t.help;
+        lobby.hints = {{"LR", "MOVE"}, {"UD", "ROWS"}};
+        if (lobby.stripEditable && !t.choices.empty()) lobby.hints.push_back({"A", "CHANGE"});
+    } else if (cursor >= 0 && cursor < static_cast<int>(screen.items.size())) {
+        nativemenu::Item& item = screen.items[static_cast<std::size_t>(cursor)];
+        if (s.leaveAsk && item.key == "lobby/leave") {
+            item.label = "LEAVE?";
+            lobby.stripLine = "Leave this lobby? Press again to leave; anything else stays.";
+            lobby.hints = {{"B", "LEAVE"}};
+        } else {
+            std::string line = item.help;
+            std::replace(line.begin(), line.end(), '\n', ' ');  // one line here
+            lobby.stripLine = std::move(line);
+            lobby.hints = {{"LR", "MOVE"}};
+            if (tiles > 0) lobby.hints.push_back({"UD", "THE RUN"});
+        }
+    }
+    if (!s.leaveAsk) {
+        // Better join's LB POST ON DISCORD while the host's seat is empty (its card draws it too): LB works from anywhere here.
+        for (const nativemenu::LobbyCard& card : lobby.cards) {
+            for (const nativemenu::SeatAction& a : card.actions) {
+                if (a.button == "LB") lobby.hints.push_back({"LB", a.label});
+            }
+        }
+    }
+    for (auto& h : listing) lobby.hints.push_back(std::move(h));
+}
+
 void DriveRogueLobby(std::uintptr_t menu) {
     using nativemenu::Outcome;
     using nativemenu::ScreenId;
@@ -46110,8 +46286,7 @@ void DriveRogueLobby(std::uintptr_t menu) {
             // The Online view's state is the lobby's own.
             g_lobbyRunWatch.Reset();
             g_lobbyRunFlash.reset();
-            g_lobbyStripCursor = -1;
-            g_lobbyStripLast = -1;
+            g_lobbyNav = {};
             g_lobbyRemoveAskAt = -1.0e9;
             g_lobbyRemoveAskOf = 0;
             RM_LOGI("online lobby: the Rogue lobby is up (host %d)", autopilot::OnlineEntryIsHost() ? 1 : 0);
@@ -46239,26 +46414,6 @@ void DriveRogueLobby(std::uintptr_t menu) {
         level.fresh = false;
     }
     level.cursor = std::clamp(level.cursor, 0, std::max(0, n - 1));
-    // The run strip (the Online view, 2026-12-24): its tiles above the action bar; g_lobbyStripCursor -1 while the bar has the
-    // cursor. The mouse: a tile pointed ("TILE:<n>") or clicked ("TILE:<n>:A", ":LEFT", ":RIGHT" on its arrows).
-    const int tiles = level.id == ScreenId::OnlineLobby ? static_cast<int>(screen.lobby.strip.size()) : 0;
-    if (tiles == 0) g_lobbyStripCursor = -1;
-    else if (g_lobbyStripCursor >= tiles) g_lobbyStripCursor = tiles - 1;
-    std::string stripPress;  // a tile's press for the model ("STRIP:<key>:LEFT", ":RIGHT", ":A")
-    if (tiles > 0 && pointerPress.rfind("TILE:", 0) == 0) {
-        const std::string rest = pointerPress.substr(5);
-        const auto colon = rest.find(':');
-        const int at = std::atoi(rest.substr(0, colon).c_str());
-        if (at >= 0 && at < tiles) {
-            g_lobbyStripCursor = g_lobbyStripLast = at;
-            if (colon != std::string::npos)
-                stripPress = "STRIP:" + screen.lobby.strip[static_cast<std::size_t>(at)].key + ":" + rest.substr(colon + 1);
-        }
-    }
-    if (pointerRow >= 0 && pointerRow < n) {
-        level.cursor = pointerRow;
-        g_lobbyStripCursor = -1;
-    }
     // Lobby B: the lobby's own screen is its action bar, the items that carry a button; the cursor stays on them.
     std::vector<int> bar;
     if (!screen.lobby.cards.empty()) {
@@ -46267,9 +46422,28 @@ void DriveRogueLobby(std::uintptr_t menu) {
         }
         if (!bar.empty() && std::find(bar.begin(), bar.end(), level.cursor) == bar.end()) level.cursor = bar.front();
     }
+    // Moving in the lobby (the workshop answered 2026-12-24, https://claude.ai/artifact/TmxgTY9Gx6dhW76SCoAxMi; lobby_nav.h): the
+    // lobby itself is one grid, the run's tiles over the action bar (left and right along a row, up and down between them), a
+    // tile's A opens its list, B asks LEAVE? first. The screens it opens (CHARACTERS, PERKS, ...) move as lists, below.
+    const bool grid = level.id == ScreenId::OnlineLobby && !bar.empty();
+    const int tiles = grid ? static_cast<int>(screen.lobby.strip.size()) : 0;
+    const auto facts = [&](int tile) {
+        lobbynav::Facts f;
+        f.tiles = tiles;
+        f.editable = screen.lobby.stripEditable;
+        if (tile >= 0 && tile < tiles) {
+            const nativemenu::LobbyTile& t = screen.lobby.strip[static_cast<std::size_t>(tile)];
+            f.choices = static_cast<int>(t.choices.size());
+            f.now = t.nowChoice;
+        }
+        f.onLeave = level.cursor >= 0 && level.cursor < n && screen.items[static_cast<std::size_t>(level.cursor)].key == "lobby/leave";
+        return f;
+    };
+    if (grid && lobbynav::Settle(g_lobbyNav, facts(g_lobbyNav.tile)))
+        RM_LOGI("online lobby: a tile's list closed by itself (READY, the arena starting or its choices gone)");
     const matchui::MenuButtons buttons = matchui::PrimaryMenuButtons();
-    // X, Y and RB choose the bar's action with that button from anywhere (pressed now, the primary pad's own); on the strip LB
-    // and RB go along its tiles instead, and the View button (M) is the host's FRIENDS ONLY.
+    // X, Y and RB choose the bar's action with that button from anywhere (pressed now, the primary pad's own; R, F and E on the
+    // keyboard), LB (Q) is the host's POST ON DISCORD and the View button (M) its FRIENDS ONLY; none while a tile's list is open.
     bool shortcut = false;
     bool viewPress = false;
     bool postPress = false;
@@ -46285,24 +46459,20 @@ void DriveRogueLobby(std::uintptr_t menu) {
             g_rogueLobby.lastPad = raw;
             g_rogueLobby.lastKeys = keys;
         }
-        viewPress = level.id == ScreenId::OnlineLobby && (pressed & 0x0020u) != 0;
-        if (g_lobbyStripCursor >= 0 && (pressed & 0x0300u)) {
-            g_lobbyStripCursor = g_lobbyStripLast = lobbyrun::StepTile(g_lobbyStripCursor, tiles, (pressed & 0x0200u) ? 1 : -1);
-            nativemenu::Sound(nativemenu::SoundKind::Move, menu);
-            pressed &= ~0x0300u;
-        }
-        // LB off the strip: the host's POST ON DISCORD, drawn on its empty seat (better join; a shoulder button, no cursor stop).
-        postPress = level.id == ScreenId::OnlineLobby && (pressed & 0x0100u) != 0;
-        const char* want = (pressed & 0x4000u) ? "X" : (pressed & 0x8000u) ? "Y" : (pressed & 0x0200u) ? "RB" : nullptr;
+        const bool listOpen = grid && g_lobbyNav.drop >= 0;
+        viewPress = level.id == ScreenId::OnlineLobby && !listOpen && (pressed & 0x0020u) != 0;
+        // LB: the host's POST ON DISCORD, drawn on its empty seat (better join; a shoulder button from anywhere in the lobby, no
+        // cursor stop); not while a tile's list is open.
+        postPress = level.id == ScreenId::OnlineLobby && !listOpen && (pressed & 0x0100u) != 0;
+        const char* want = listOpen ? nullptr : (pressed & 0x4000u) ? "X" : (pressed & 0x8000u) ? "Y" : (pressed & 0x0200u) ? "RB" : nullptr;
         for (int i : bar) {
             if (!want || screen.items[static_cast<std::size_t>(i)].button != want) continue;
             level.cursor = i;
             shortcut = true;
-            g_lobbyStripCursor = -1;
             break;
         }
     }
-    const bool decide = (buttons.trigger & nativemenu::PadBits(re5::off::kPadDecideMask)) != 0 || pointerChoose || shortcut;
+    const bool decide = (buttons.trigger & nativemenu::PadBits(re5::off::kPadDecideMask)) != 0 || (!grid && pointerChoose);
     const bool cancel = (buttons.trigger & nativemenu::PadBits(re5::off::kPadCancelMask)) != 0 || pointerBack;
     bool latch;
     {
@@ -46315,104 +46485,242 @@ void DriveRogueLobby(std::uintptr_t menu) {
     int pops = 0;
     std::optional<ScreenId> past;  // Outcome::BackPast's screen
     bool leave = false;
-    // The D-pad's up and down (as pressed): Up from the bar into the strip, Down from the strip back to it.
-    const auto pressedDir = [&](std::uintptr_t mask) { return (buttons.trigger & ReadOr<std::uint32_t>(mask, 0)) != 0; };
-    if ((decide || cancel) && !latch && g_lobbyStripCursor >= 0 && !shortcut) {
-        if (cancel) {
-            g_lobbyStripCursor = -1;  // B on the strip: back to the bar
-            nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
-        } else {
-            stripPress = "STRIP:" + screen.lobby.strip[static_cast<std::size_t>(g_lobbyStripCursor)].key + ":A";
+    // A row's A: its Decide, and what that does to the lobby's screens.
+    const auto decideRow = [&](int row) {
+        if (row < 0 || row >= n) return;
+        // The solo screens' locked rows go to their Decide as in the Play menu, which buys them or says why not (a perk still to
+        // buy is a locked row; 2026-11-30, the user: "can't buy perks from online lobby (why?)"). The lobby's own locked rows
+        // (CHARACTER and PERKS once READY or on a saved run) stay shut.
+        if (screen.items[static_cast<std::size_t>(row)].locked && level.id == ScreenId::OnlineLobby) {
+            nativemenu::Sound(nativemenu::SoundKind::Deny, menu);
+            return;
         }
-    } else if (g_lobbyStripCursor >= 0 && !decide && !cancel) {
-        if (const int side = matchui::MenuLeftRight(buttons); side != 0) {
-            stripPress = "STRIP:" + screen.lobby.strip[static_cast<std::size_t>(g_lobbyStripCursor)].key + (side < 0 ? ":LEFT" : ":RIGHT");
-        } else if (pressedDir(re5::addr::kMenuMaskDown)) {
-            g_lobbyStripCursor = -1;
-            nativemenu::Sound(nativemenu::SoundKind::Move, menu);
+        const nativemenu::Decision d = g_menuModel.Decide(level.id, row);
+        switch (d.outcome) {
+            case Outcome::Stay: break;
+            case Outcome::Denied: nativemenu::Sound(nativemenu::SoundKind::Deny, menu); break;
+            case Outcome::Refresh:
+                nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+                nextFocus = d.focus;
+                break;
+            case Outcome::Push:
+                nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+                pushed.push_back(LobbyLevel{d.next});
+                break;
+            case Outcome::Back:
+            case Outcome::BackTo:  // the run map's alone (no lobby screen gives it): as Back
+                nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
+                pops = 1;
+                break;
+            case Outcome::BackPast:
+                nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+                past = d.next;
+                break;
+            case Outcome::Close:
+            case Outcome::StartRun:
+            case Outcome::StartNativeMercenaries:
+                nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+                pops = 1000;  // back to the lobby; LEAVE has left already
+                break;
         }
-    } else if (tiles > 0 && !decide && !cancel && pressedDir(re5::addr::kMenuMaskUp)) {
-        g_lobbyStripCursor = g_lobbyStripLast >= 0 && g_lobbyStripLast < tiles ? g_lobbyStripLast : std::min(2, tiles - 1);
-        nativemenu::Sound(nativemenu::SoundKind::Move, menu);
-    } else if ((decide || cancel) && !latch) {
-        if (cancel) {
-            nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
-            pops = 1;
-        } else if (n > 0 && (!screen.items[static_cast<std::size_t>(level.cursor)].locked || level.id != ScreenId::OnlineLobby)) {
-            // The solo screens' locked rows go to their Decide as in the Play menu, which buys them or says why not (a perk
-            // still to buy is a locked row; 2026-11-30, the user: "can't buy perks from online lobby (why?)"). The lobby's own
-            // locked rows (CHARACTER and PERKS once READY or on a saved run) stay shut.
-            const nativemenu::Decision d = g_menuModel.Decide(level.id, level.cursor);
-            switch (d.outcome) {
-                case Outcome::Stay: break;
-                case Outcome::Denied: nativemenu::Sound(nativemenu::SoundKind::Deny, menu); break;
-                case Outcome::Refresh:
-                    nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
-                    nextFocus = d.focus;
-                    break;
-                case Outcome::Push:
-                    nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
-                    pushed.push_back(LobbyLevel{d.next});
-                    break;
-                case Outcome::Back:
-                case Outcome::BackTo:  // the run map's alone (no lobby screen gives it): as Back
-                    nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
-                    pops = 1;
-                    break;
-                case Outcome::BackPast:
-                    nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
-                    past = d.next;
-                    break;
-                case Outcome::Close:
-                case Outcome::StartRun:
-                case Outcome::StartNativeMercenaries:
-                    nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
-                    pops = 1000;  // back to the lobby; LEAVE has left already
-                    break;
+    };
+    if (grid) {
+        using lobbynav::Act;
+        lobbynav::Result r;
+        lobbynav::Key key = lobbynav::Key::None;
+        int press = -1;          // the bar's action to press (its item)
+        std::string stripPress;  // for the model: a tile's step (the mouse's arrows) or its list's choice taken
+        bool setting = false;    // stripPress takes a list's choice
+        if (shortcut) {
+            // X, Y or RB: the bar has the cursor, on that action, pressed.
+            if (g_lobbyNav.tile >= 0) g_lobbyNav.lastTile = g_lobbyNav.tile;
+            g_lobbyNav.tile = -1;
+            g_lobbyNav.leaveAsk = false;
+            press = level.cursor;
+        }
+        // The mouse: a tile pointed at ("TILE:<n>") or clicked (":A", ":LEFT" and ":RIGHT" its arrows), an open list's row ("DROP:<n>",
+        // ":A" clicked), the bar's action (pointed at, clicked); a right click is B.
+        const auto parse = [](const std::string& rest, int& at, std::string& what) {
+            const auto colon = rest.find(':');
+            at = std::atoi(rest.substr(0, colon).c_str());
+            what = colon == std::string::npos ? std::string() : rest.substr(colon + 1);
+        };
+        bool fromPointer = false;
+        bool clicked = false;  // the mouse pressed something this frame (a pointing only moves the cursor: the keys still count)
+        const bool onBar = pointerRow >= 0 && std::find(bar.begin(), bar.end(), pointerRow) != bar.end();
+        const auto pointBar = [&] {
+            fromPointer = true;
+            const bool listOpen = g_lobbyNav.drop >= 0;
+            r = lobbynav::PointBar(g_lobbyNav, pointerChoose);  // a click while a list is open only closes it
+            if (!listOpen) {
+                level.cursor = pointerRow;
+                if (r.act == Act::BarPress) press = pointerRow;
+                r = {};
             }
-        } else {
-            nativemenu::Sound(nativemenu::SoundKind::Deny, menu);
+            clicked = pointerChoose;
+        };
+        if (press >= 0) {
+            // A shortcut pressed: the mouse waits for the next frame.
+        } else if (onBar && pointerChoose) {
+            pointBar();  // a click on the bar first: a tile's pointing read in the same frame never takes its place
+        } else if (pointerPress.rfind("TILE:", 0) == 0) {
+            int at = -1;
+            std::string what;
+            parse(pointerPress.substr(5), at, what);
+            if (at >= 0 && at < tiles) {
+                fromPointer = true;
+                clicked = !what.empty();
+                if (what.empty()) {
+                    r = lobbynav::PointTile(g_lobbyNav, at, facts(at));
+                } else if ((what == "LEFT" || what == "RIGHT") && g_lobbyNav.drop < 0) {
+                    lobbynav::PointTile(g_lobbyNav, at, facts(at));
+                    stripPress = "STRIP:" + screen.lobby.strip[static_cast<std::size_t>(at)].key + ":" + what;
+                } else {
+                    r = lobbynav::ClickTile(g_lobbyNav, at, facts(at));
+                }
+            }
+        } else if (pointerPress.rfind("DROP:", 0) == 0) {
+            int at = -1;
+            std::string what;
+            parse(pointerPress.substr(5), at, what);
+            fromPointer = true;
+            clicked = !what.empty();
+            r = what.empty() ? lobbynav::PointChoice(g_lobbyNav, at, facts(g_lobbyNav.tile))
+                             : lobbynav::ClickChoice(g_lobbyNav, at, facts(g_lobbyNav.tile));
+        } else if (onBar) {
+            pointBar();
         }
-    } else if (!bar.empty() && !decide && !cancel) {
-        // Along the bar: left and right, as it is laid out (up and down too); the user, 2026-11-29: "they are left to right
-        // but you have to press up and down".
-        const auto at = std::find(bar.begin(), bar.end(), level.cursor) - bar.begin();
-        const int after = matchui::StepBar(buttons, static_cast<int>(at), static_cast<int>(bar.size()));
-        if (after != at && after >= 0 && after < static_cast<int>(bar.size())) {
-            level.cursor = bar[static_cast<std::size_t>(after)];
-            nativemenu::Sound(nativemenu::SoundKind::Move, menu);
+        // The pad and the keyboard: one press a frame (A and B as pressed, the directions repeating while held), after the
+        // mouse's pointing (which only moved the cursor).
+        if (!clicked && press < 0 && stripPress.empty()) {
+            if ((decide || cancel) && !latch) {
+                key = cancel ? lobbynav::Key::B : lobbynav::Key::A;
+            } else if (!decide && !cancel) {
+                const std::uint32_t bits = buttons.trigger | buttons.repeat;
+                const auto held = [&](std::uintptr_t mask) { return (bits & ReadOr<std::uint32_t>(mask, 0)) != 0; };
+                key = held(re5::addr::kMenuMaskUp)     ? lobbynav::Key::Up
+                      : held(re5::addr::kMenuMaskDown) ? lobbynav::Key::Down
+                      : held(re5::addr::kMenuMaskLeft) ? lobbynav::Key::Left
+                      : held(re5::addr::kMenuMaskRight) ? lobbynav::Key::Right
+                                                        : lobbynav::Key::None;
+            }
+            if (key != lobbynav::Key::None) {
+                r = lobbynav::Step(g_lobbyNav, key, facts(g_lobbyNav.tile));
+                fromPointer = false;
+            }
         }
-    } else if (n > 1 && !decide && !cancel) {
-        const int after = screen.shop        ? matchui::StepShop(buttons, level.cursor, *screen.shop, matchui::MenuTextSize())
-                          : screen.portraits ? matchui::StepPortraits(buttons, level.cursor, n, matchui::MenuTextSize())
-                                             : matchui::StepList(buttons, level.cursor, n);
-        if (after != level.cursor && after >= 0 && after < n) {
-            level.cursor = after;
-            nativemenu::Sound(nativemenu::SoundKind::Move, menu);
+        switch (r.act) {
+            case Act::None: break;
+            case Act::Move:
+                if (!fromPointer) nativemenu::Sound(nativemenu::SoundKind::Move, menu);  // the pointer moves quietly, as on the bar
+                break;
+            case Act::BarMove: {
+                const int at = static_cast<int>(std::find(bar.begin(), bar.end(), level.cursor) - bar.begin());
+                const int after = std::clamp(at + (key == lobbynav::Key::Left ? -1 : 1), 0, static_cast<int>(bar.size()) - 1);
+                if (after != at) {
+                    level.cursor = bar[static_cast<std::size_t>(after)];
+                    nativemenu::Sound(nativemenu::SoundKind::Move, menu);
+                }
+                break;
+            }
+            case Act::BarPress: press = level.cursor; break;
+            case Act::Deny: nativemenu::Sound(nativemenu::SoundKind::Deny, menu); break;
+            case Act::Open:
+                nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+                if (g_lobbyNav.tile >= 0 && g_lobbyNav.tile < tiles) {
+                    const nativemenu::LobbyTile& t = screen.lobby.strip[static_cast<std::size_t>(g_lobbyNav.tile)];
+                    RM_LOGI("online lobby: %s's list opened (%d choices, on %s)", t.label.c_str(), static_cast<int>(t.choices.size()),
+                            t.value.c_str());
+                }
+                break;
+            case Act::Set:
+                if (g_lobbyNav.tile >= 0 && g_lobbyNav.tile < tiles) {
+                    const nativemenu::LobbyTile& t = screen.lobby.strip[static_cast<std::size_t>(g_lobbyNav.tile)];
+                    if (r.index >= 0 && r.index < static_cast<int>(t.choices.size())) {
+                        stripPress = "STRIP:" + t.key + ":SET:" + t.choices[static_cast<std::size_t>(r.index)].pick;
+                        setting = true;
+                    }
+                }
+                break;
+            case Act::Keep:
+                nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
+                RM_LOGI("online lobby: a tile's list closed, its value kept");
+                break;
+            case Act::AskLeave:
+                // B (the quick pick "B asks before leaving"): the cursor on LEAVE, which asks LEAVE?; B again leaves.
+                for (int i : bar) {
+                    if (screen.items[static_cast<std::size_t>(i)].key == "lobby/leave") level.cursor = i;
+                }
+                nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
+                RM_LOGI("online lobby: B asked LEAVE?");
+                break;
+            case Act::Leave: {
+                nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
+                // As LEAVE's own A does: nothing of a saved run goes on into the next lobby.
+                std::lock_guard lock(g->mutex);
+                DropOnlineContinue();
+                pops = 1;  // B on the lobby itself: it leaves (below)
+                break;
+            }
         }
-    }
-    // A strip tile's press (its value stepped, or A: ARENA's and LENGTH's lists), and the host's View (FRIENDS ONLY).
-    if (!stripPress.empty()) {
-        const nativemenu::Decision d = g_menuModel.Press(level.id, stripPress, level.cursor);
-        if (d.outcome == Outcome::Refresh) {
-            nativemenu::Sound(stripPress.size() > 2 && stripPress.compare(stripPress.size() - 2, 2, ":A") == 0 ? nativemenu::SoundKind::Decide
-                                                                                                                  : nativemenu::SoundKind::Move, menu);
-        } else if (d.outcome == Outcome::Push) {
-            nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
-            pushed.push_back(LobbyLevel{d.next});
-        } else if (d.outcome == Outcome::Denied) {
-            nativemenu::Sound(nativemenu::SoundKind::Deny, menu);
+        if (press >= 0) decideRow(press);
+        // A tile's step (the mouse's arrows) or its list's choice taken.
+        if (!stripPress.empty()) {
+            const nativemenu::Decision d = g_menuModel.Press(level.id, stripPress, level.cursor);
+            if (d.outcome == Outcome::Refresh || (setting && d.outcome == Outcome::Stay)) {
+                nativemenu::Sound(setting ? nativemenu::SoundKind::Decide : nativemenu::SoundKind::Move, menu);
+            } else if (d.outcome == Outcome::Push) {
+                nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+                pushed.push_back(LobbyLevel{d.next});
+            } else if (d.outcome == Outcome::Denied) {
+                nativemenu::Sound(nativemenu::SoundKind::Deny, menu);
+            }
+            if (setting && d.outcome == Outcome::Refresh) {
+                // The new value on its tile at once (the next frame's Build would show it a frame late), the list closed.
+                screen = g_menuModel.Build(level.id);
+                lobbynav::Settle(g_lobbyNav, facts(g_lobbyNav.tile));
+            }
+        }
+    } else {
+        if (pointerRow >= 0 && pointerRow < n) level.cursor = pointerRow;
+        if ((decide || cancel) && !latch) {
+            if (cancel) {
+                nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
+                pops = 1;
+            } else if (n > 0) {
+                decideRow(level.cursor);
+            }
+        } else if (n > 1 && !decide && !cancel) {
+            const int after = screen.shop        ? matchui::StepShop(buttons, level.cursor, *screen.shop, matchui::MenuTextSize())
+                              : screen.portraits ? matchui::StepPortraits(buttons, level.cursor, n, matchui::MenuTextSize())
+                                                 : matchui::StepList(buttons, level.cursor, n);
+            if (after != level.cursor && after >= 0 && after < n) {
+                level.cursor = after;
+                nativemenu::Sound(nativemenu::SoundKind::Move, menu);
+            }
         }
     }
     if (viewPress && pushed.empty() && pops == 0) {
         const nativemenu::Decision d = g_menuModel.Press(level.id, "LISTING", level.cursor);
         nativemenu::Sound(d.outcome == Outcome::Refresh ? nativemenu::SoundKind::Decide : nativemenu::SoundKind::Deny, menu);
+        g_lobbyNav.leaveAsk = false;  // anything but B takes LEAVE? back
     }
     if (postPress && pushed.empty() && pops == 0) {
         const nativemenu::Decision d = g_menuModel.Press(level.id, "POST", level.cursor);
         nativemenu::Sound(d.outcome == Outcome::Refresh ? nativemenu::SoundKind::Decide : nativemenu::SoundKind::Deny, menu);
+        g_lobbyNav.leaveAsk = false;  // anything but B takes LEAVE? back
     }
-    screen.lobby.stripCursor = g_lobbyStripCursor;
+    if (grid && g_lobbyNav.drop >= 0 && g_lobbyNav.tile >= 0 && g_lobbyNav.tile < static_cast<int>(screen.lobby.strip.size())) {
+        // The open list's scroll, as the lobby's view lays it out (DrawOnlineLobby: not compact, MENU TEXT's size): kept while its
+        // cursor is among the rows shown, so the mouse's highlight never scrolls it under the pointer.
+        const auto ll = lobbylayout::Make(intermissionlayout::Make(false, matchui::MenuTextSize(), false), static_cast<int>(bar.size()), false,
+                                          static_cast<int>(screen.lobby.strip.size()));
+        g_lobbyNav.dropFirst = lobbylayout::MakeDrop(ll, g_lobbyNav.tile,
+                                                     static_cast<int>(screen.lobby.strip[static_cast<std::size_t>(g_lobbyNav.tile)].choices.size()),
+                                                     g_lobbyNav.drop, false, g_lobbyNav.dropFirst)
+                                   .first;
+    }
+    if (grid) DecorateRogueLobby(screen, level.cursor);
     std::lock_guard lock(g_rogueLobby.mutex);
     if (g_rogueLobby.stack.empty()) return;
     g_rogueLobby.stack.back().cursor = level.cursor;
@@ -46470,8 +46778,11 @@ void RogueLobbyPointer(int row, bool choose, bool back) {
 // A tab or filter clicked on the SHOP's shelf in the Rogue lobby (its driver presses it).
 void RogueLobbyShelfPress(const std::string& press) {
     std::lock_guard lock(g_rogueLobby.mutex);
-    // A tile pointed at ("TILE:n") is a hover: it never replaces a press the driver has not read yet (a click, a chip).
-    const auto hover = [](const std::string& p) { return p.rfind("TILE:", 0) == 0 && p.find(':', 5) == std::string::npos; };
+    // A tile or an open list's row pointed at ("TILE:n", "DROP:n") is a hover: it never replaces a press the driver has not read
+    // yet (a click, a chip).
+    const auto hover = [](const std::string& p) {
+        return (p.rfind("TILE:", 0) == 0 || p.rfind("DROP:", 0) == 0) && p.find(':', 5) == std::string::npos;
+    };
     if (hover(press) && !g_rogueLobby.pointerPress.empty() && !hover(g_rogueLobby.pointerPress)) return;
     g_rogueLobby.pointerPress = press;
 }

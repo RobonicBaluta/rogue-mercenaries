@@ -222,17 +222,25 @@ inline std::vector<std::string> DoorKeys(const View& view) {
     return keys;
 }
 
-// The Rogue lobby's strip tile under the pointer, for its driver (mod.cpp DriveRogueLobby): "TILE:<n>" pointed at, with ":A",
-// ":LEFT" or ":RIGHT" when `click` (its arrows' fifths); "" none.
+// The Rogue lobby's strip tile under the pointer, for its driver (mod.cpp DriveRogueLobby): "TILE:<n>" pointed at, with ":A"
+// when `click` (":LEFT" or ":RIGHT" on its arrows' fifths, drawn for the mouse on the host's tiles while no list is open); an
+// open list's row "DROP:<n>" (its ordinal in the list, ":A" clicked); "" none.
 inline std::string LobbyTileAt(const View& view, float x, float y, bool click) {
     if (view.lobby.cards.empty() || view.lobby.strip.empty()) return {};
     const auto layout = intermissionlayout::Make(view.compact, view.textSize, false);
     const auto l = lobbylayout::Make(layout, static_cast<int>(LobbyActions(view).size()), view.compact, static_cast<int>(view.lobby.strip.size()));
+    const int open = view.lobby.dropTile;
+    if (open >= 0 && open < static_cast<int>(view.lobby.strip.size())) {
+        const auto d = lobbylayout::MakeDrop(l, open, static_cast<int>(view.lobby.strip[static_cast<std::size_t>(open)].choices.size()),
+                                             view.lobby.dropCursor, view.compact, view.lobby.dropFirst);
+        if (const int row = lobbylayout::DropAt(d, x, y); row >= 0) return "DROP:" + std::to_string(row) + (click ? ":A" : "");
+    }
     const int at = lobbylayout::TileAt(l, x, y);
     if (at < 0) return {};
     std::string out = "TILE:" + std::to_string(at);
     if (click) {
-        const int side = lobbylayout::TileArrowAt(l.tiles[static_cast<std::size_t>(at)], x);
+        const bool arrows = view.input == prompts::Input::Mouse && view.lobby.stripEditable && open < 0;
+        const int side = arrows ? lobbylayout::TileArrowAt(l.tiles[static_cast<std::size_t>(at)], x) : 0;
         out += side < 0 ? ":LEFT" : side > 0 ? ":RIGHT" : ":A";
     }
     return out;

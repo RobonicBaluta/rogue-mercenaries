@@ -444,6 +444,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_join_reason.cpp
         tests/test_online_ask.cpp
         tests/test_online_invite.cpp
+        tests/test_lobby_nav.cpp
         tests/test_online_stuck.cpp
         tests/test_online_supply.cpp
         tests/test_drone_view.cpp
