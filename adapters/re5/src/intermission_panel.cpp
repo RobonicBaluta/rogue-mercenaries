@@ -3823,6 +3823,23 @@ void DrawBoard(const Canvas& c, const Layout& layout, const View& v, const Motio
             right -= w + 16.0f;
         }
         float x = b.info.left;
+        // The two-player boards' lengths (RT; the Online leaderboards workshop, 2026-12-24: "a length chip on RT"), before the
+        // tab's line.
+        if (tabInfo->lengths && !t.lengths.empty()) {
+            const float glyph = 18.0f, top = b.info.top + (b.info.Height() - glyph) * 0.5f;
+            const float rtW = c.Button(v, "RT", x, top, glyph);
+            x += rtW > 0.0f ? rtW + 8.0f : 0.0f;
+            for (std::size_t i = 0; i < t.lengths.size(); ++i) {
+                const bool on = static_cast<int>(i) == t.length;
+                const float w = c.Width(t.lengths[i], 13.0f) + 22.0f;
+                const Rect r{x, b.info.top + 1.0f, x + w, b.info.bottom - 1.0f};
+                c.Slab(r, on ? kDust : kCell, kChipSlant);
+                if (!on) c.SlabFrame(r, kRowLine, kChipSlant);
+                c.Centred(t.lengths[i], r, 13.0f, on ? kInk : kMuted);
+                x += w + 5.0f;
+            }
+            x += 14.0f;
+        }
         for (std::size_t i = 0; i < tabInfo->info.size(); ++i) {
             if (i > 0) {
                 const float mid = (b.info.top + b.info.bottom) * 0.5f;
@@ -3991,9 +4008,13 @@ std::vector<Prompt> BoardPrompts(const View& v) {
     AddPrompt(out, v, "LBRB", "Board");
     AddPrompt(out, v, "Y", "Period");
     if (v.board && !v.board->emSides.empty()) AddPrompt(out, v, "LT", "EM");
-    AddPrompt(out, v, "X", "Character");
     const nativemenu::BoardTable::Row* here =
         v.board && v.cursor >= 0 && v.cursor < static_cast<int>(v.board->rows.size()) ? &v.board->rows[static_cast<std::size_t>(v.cursor)] : nullptr;
+    // RT's lengths on the two-player boards (2026-12-24).
+    if (here != nullptr && here->tab >= 0 && here->tab < static_cast<int>(v.board->tabs.size()) &&
+        v.board->tabs[static_cast<std::size_t>(here->tab)].lengths && !v.board->lengths.empty())
+        AddPrompt(out, v, "RT", "Length");
+    AddPrompt(out, v, "X", "Character");
     AddPrompt(out, v, "A", here != nullptr && here->entry ? "Open run" : "Ask again");
     if (v.board && v.board->canJump) AddPrompt(out, v, "R3", "Jump to you");
     if (v.musicButton) AddPrompt(out, v, "VIEW", "Music");

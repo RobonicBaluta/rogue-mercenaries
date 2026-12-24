@@ -145,13 +145,15 @@ TEST_CASE("The service's answers: done, there already, refused, join first, deni
     CHECK(RetryDelay(40) == 600.0);
 }
 
-TEST_CASE("LEADERBOARDS' tabs: the daily, each length, endless, co-op and style, and what each asks", "[leaderboard]") {
+TEST_CASE("LEADERBOARDS' tabs: the daily, online, each length, endless, split screen and style, and what each asks", "[leaderboard]") {
     const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(shipped.ok());
     const auto tabs = Tabs(shipped.content->economy());
     std::vector<std::string> titles;
     for (const Tab& t : tabs) titles.push_back(t.title);
-    CHECK(titles == std::vector<std::string>{"DAILY", "SHORT", "LONG", "MARATHON", "ENDLESS", "CO-OP", "STYLE"});
+    // The Online leaderboards workshop (2026-12-24): "ONLINE second, right after DAILY; SPLIT SCREEN its own tab where CO-OP
+    // was"; DAILY FOR TWO's own day board.
+    CHECK(titles == std::vector<std::string>{"DAILY", "ONLINE", "DAILY FOR TWO", "SHORT", "LONG", "MARATHON", "ENDLESS", "SPLIT SCREEN", "STYLE"});
 
     const auto body = [&](std::size_t i) { return nlohmann::json::parse(BoardBody(tabs[i], "2026-12-02", "me", 20)); };
     const auto daily = body(0);
@@ -160,25 +162,26 @@ TEST_CASE("LEADERBOARDS' tabs: the daily, each length, endless, co-op and style,
     CHECK(daily["p_player"] == "me");
     CHECK(daily["p_limit"] == 20);
     CHECK_FALSE(daily.contains("p_players"));
-    const auto shortRuns = body(1);
+    const auto shortRuns = body(3);
     CHECK(shortRuns["p_board"] == "runs");
     CHECK(shortRuns["p_length"] == "short");
     CHECK(shortRuns["p_players"] == 1);
     CHECK(shortRuns["p_endless"] == false);
     CHECK_FALSE(shortRuns.contains("p_by_arenas"));
     CHECK_FALSE(shortRuns.contains("p_day"));
-    const auto endless = body(4);
+    const auto endless = body(6);
     CHECK(endless["p_endless"] == true);
     // Every board ranks by its points (2026-12-21: ENDLESS and CO-OP ranked by arenas cleared first), and says so.
     CHECK_FALSE(endless.contains("p_by_arenas"));
-    CHECK(tabs[4].about == "Solo endless runs, by score.");
-    CHECK(tabs[5].about == "Two-player runs (split screen or online), by score.");
+    CHECK(tabs[6].about == "Solo endless runs, by score.");
+    CHECK(tabs[1].about == "Online runs for two, by score.");
+    CHECK(tabs[7].about == "Split-screen runs for two, by score.");
     CHECK_FALSE(endless.contains("p_length"));
-    const auto coop = body(5);
-    CHECK(coop["p_players"] == 2);
-    CHECK_FALSE(coop.contains("p_by_arenas"));
-    CHECK_FALSE(coop.contains("p_endless"));
-    CHECK(body(6)["p_board"] == "style");
+    const auto split = body(7);
+    CHECK(split["p_players"] == 2);
+    CHECK_FALSE(split.contains("p_by_arenas"));
+    CHECK_FALSE(split.contains("p_endless"));
+    CHECK(body(8)["p_board"] == "style");
     // No player yet (the unlocked package never joins): no own row asked.
     CHECK_FALSE(nlohmann::json::parse(BoardBody(tabs[0], "2026-12-02", "", 20)).contains("p_player"));
 
@@ -186,23 +189,27 @@ TEST_CASE("LEADERBOARDS' tabs: the daily, each length, endless, co-op and style,
     RunReceipt r;
     r.board = "runs";
     r.length_id = "long";
-    CHECK(TabFor(tabs, r) == 2);
+    CHECK(TabFor(tabs, r) == 4);
     r.length_id = "short";
-    CHECK(TabFor(tabs, r) == 1);
+    CHECK(TabFor(tabs, r) == 3);
     r.endless = true;
     r.length_id = "endless";
-    CHECK(TabFor(tabs, r) == 4);
+    CHECK(TabFor(tabs, r) == 6);
     r.players = 2;
-    CHECK(TabFor(tabs, r) == 5);  // two players: CO-OP, endless or not
+    CHECK(TabFor(tabs, r) == 7);  // two players on one PC: SPLIT SCREEN, endless or not
     r.endless = false;
     r.length_id = "long";
-    CHECK(TabFor(tabs, r) == 5);
+    CHECK(TabFor(tabs, r) == 7);
+    r.online = true;
+    CHECK(TabFor(tabs, r) == 1);  // online: ONLINE
+    r.coop_day = "2026-12-24";
+    CHECK(TabFor(tabs, r) == 2);  // a co-op daily's: DAILY FOR TWO
     r = RunReceipt{};
     r.board = "daily";
     r.length_id = "short";
     CHECK(TabFor(tabs, r) == 0);
     r.board = "style";
-    CHECK(TabFor(tabs, r) == 6);
+    CHECK(TabFor(tabs, r) == 8);
     r.board = "runs";
     r.length_id = "unknown";
     CHECK(TabFor(tabs, r) == -1);
@@ -256,7 +263,7 @@ TEST_CASE("board_view2's rows carry their Ascension level and the raised score t
     const auto up = NextUp(*page, page->rows[1]);
     REQUIRE(up.has_value());
     CHECK(up->points == 26279);
-    CHECK(std::string(kViewPath) == "/rest/v1/rpc/board_view4");  // board_view3 with WITH EM / WITHOUT EM (2026-12-24)
+    CHECK(std::string(kViewPath) == "/rest/v1/rpc/board_view5");  // board_view4 with ONLINE and SPLIT SCREEN apart (2026-12-24)
 }
 
 TEST_CASE("board_view's rows carry their run: its arenas, hits, perks, version and when it was posted", "[leaderboard]") {
@@ -293,8 +300,8 @@ TEST_CASE("board_view's rows carry their run: its arenas, hits, perks, version a
 TEST_CASE("What board_view is asked: the tab's filters, the period, a character, the player and the rows around them", "[leaderboard]") {
     const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(shipped.ok());
-    const auto tabs = Tabs(shipped.content->economy());  // DAILY, SHORT, LONG, MARATHON, ENDLESS, CO-OP, STYLE
-    REQUIRE(tabs.size() == 7);
+    const auto tabs = Tabs(shipped.content->economy());  // DAILY, ONLINE, DAILY FOR TWO, SHORT, LONG, MARATHON, ENDLESS, SPLIT SCREEN, STYLE
+    REQUIRE(tabs.size() == 9);
     const auto daily = nlohmann::json::parse(ViewBody(tabs[0], Period::Today, "", "2026-12-03", "me", 10, 2));
     CHECK(daily["p_board"] == "daily");
     CHECK(daily["p_period"] == "today");
@@ -303,7 +310,7 @@ TEST_CASE("What board_view is asked: the tab's filters, the period, a character,
     CHECK(daily["p_limit"] == 10);
     CHECK(daily["p_around"] == 2);
     CHECK_FALSE(daily.contains("p_character"));
-    const auto shortTab = nlohmann::json::parse(ViewBody(tabs[1], Period::Week, "sheva", "2026-12-03", "", 10, 0));
+    const auto shortTab = nlohmann::json::parse(ViewBody(tabs[3], Period::Week, "sheva", "2026-12-03", "", 10, 0));
     CHECK(shortTab["p_period"] == "week");
     CHECK(shortTab["p_length"] == "short");
     CHECK(shortTab["p_players"] == 1);
@@ -311,8 +318,9 @@ TEST_CASE("What board_view is asked: the tab's filters, the period, a character,
     CHECK(shortTab["p_character"] == "sheva");
     CHECK_FALSE(shortTab.contains("p_player"));
     CHECK_FALSE(shortTab.contains("p_around"));
-    const auto endless = nlohmann::json::parse(ViewBody(tabs[4], Period::All, "", "2026-12-03", "", 10, 0));
+    const auto endless = nlohmann::json::parse(ViewBody(tabs[6], Period::All, "", "2026-12-03", "", 10, 0));
     CHECK(endless["p_period"] == "all");
+    CHECK_FALSE(endless.contains("p_online"));  // the solo boards: every run, as before
     CHECK_FALSE(endless.contains("p_by_arenas"));
     CHECK(endless["p_endless"] == true);
     // Y goes round the three.
@@ -488,4 +496,86 @@ TEST_CASE("A record the boards are done with leaves the outbox and the profile",
     CHECK(h.rc.DropFromOutbox(record));
     CHECK(h.rc.profile().leaderboard_outbox.empty());
     CHECK_FALSE(h.rc.DropFromOutbox(record));
+}
+
+TEST_CASE("Online leaderboards: ONLINE and SPLIT SCREEN asked apart, RT's lengths, DAILY FOR TWO's day, each row's pair", "[leaderboard][online_boards]") {
+    // The Online leaderboards workshop (2026-12-24, https://claude.ai/artifact/6nfPgj38P1dpLfbMhnbTUn), the user: "I don't see
+    // any online leadeboards, please fix"; their picks: ONLINE second, SPLIT SCREEN its own tab, a length chip on RT on the
+    // two-player boards, a record whose partner's never comes shown at once, one player in both seats counted once.
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(shipped.ok());
+    const auto tabs = Tabs(shipped.content->economy());
+    REQUIRE(tabs.size() == 9);
+    const Tab& online = tabs[1];
+    const Tab& two = tabs[2];
+    const Tab& split = tabs[7];
+    CHECK((online.online == 1 && online.lengths && !online.coop_daily && online.players == 2));
+    CHECK((two.online == 1 && two.coop_daily && two.today && !two.lengths));
+    CHECK((split.online == 0 && split.lengths && split.players == 2));
+    for (std::size_t i = 0; i < tabs.size(); ++i) {
+        if (i != 1 && i != 7) CHECK_FALSE(tabs[i].lengths);  // the solo boards have their own lengths
+    }
+
+    // The chips: ALL LENGTHS, each ladder length, ENDLESS.
+    const auto chips = LengthChips(shipped.content->economy());
+    std::vector<std::string> titles;
+    for (const LengthChip& c : chips) titles.push_back(c.title);
+    CHECK(titles == std::vector<std::string>{"ALL LENGTHS", "SHORT", "LONG", "MARATHON", "ENDLESS"});
+
+    // ONLINE asks online runs for two (every length, or one chip's); SPLIT SCREEN the others.
+    const auto ask = [&](const Tab& tab, const LengthChip* chip) {
+        return nlohmann::json::parse(ViewBody(tab, Period::Week, "", "2026-12-24", "me", 10, 1, EmSide::All, chip));
+    };
+    const auto all = ask(online, nullptr);
+    CHECK(all["p_online"] == true);
+    CHECK(all["p_players"] == 2);
+    CHECK_FALSE(all.contains("p_length"));
+    CHECK_FALSE(all.contains("p_endless"));
+    CHECK_FALSE(all.contains("p_coop_day"));
+    CHECK_FALSE(ask(online, &chips[0]).contains("p_length"));  // ALL LENGTHS
+    const auto shortOnline = ask(online, &chips[1]);
+    CHECK(shortOnline["p_length"] == "short");
+    CHECK(shortOnline["p_endless"] == false);
+    const auto endlessSplit = ask(split, &chips[4]);
+    CHECK(endlessSplit["p_online"] == false);
+    CHECK(endlessSplit["p_endless"] == true);
+    CHECK_FALSE(endlessSplit.contains("p_length"));
+    // A chip means nothing on a board without lengths.
+    CHECK(ask(tabs[3], &chips[2])["p_length"] == "short");
+    // DAILY FOR TWO: its day's co-op dailies.
+    const auto daily2 = nlohmann::json::parse(ViewBody(two, Period::Today, "", "2026-12-24", "me", 10, 1));
+    CHECK(daily2["p_coop_day"] == "2026-12-24");
+    CHECK(daily2["p_online"] == true);
+    CHECK(daily2["p_board"] == "runs");
+
+    // The chip a run's record is under (from its run's end: "starts on the run's own length").
+    RunReceipt r;
+    r.board = "runs";
+    r.players = 2;
+    r.online = true;
+    r.length_id = "long";
+    CHECK(LengthChipFor(chips, r) == 2);
+    r.endless = true;
+    r.length_id = "endless";
+    CHECK(LengthChipFor(chips, r) == 4);
+    r.endless = false;
+    r.length_id = "nothing";
+    CHECK(LengthChipFor(chips, r) == 0);
+
+    // board_view5's rows: online, and how much of the pair is there.
+    const char* body = R"([{"place":1,"entries":3,"player":"p-a","name":"Doro","partner":"p-b","partner_name":"SpiderFudgeX",
+      "partner_character":null,"online":true,"pair_state":"lone","total":42081,"ranked":42081},
+      {"place":2,"entries":3,"player":"p-c","name":"OsoLibertoso","partner":null,"online":true,"pair_state":"both","total":30000,"ranked":30000},
+      {"place":3,"entries":3,"player":"p-d","name":"Couch","partner":null,"online":false,"pair_state":null,"total":1000,"ranked":1000}])";
+    const auto page = ParsePage(body);
+    REQUIRE(page.has_value());
+    REQUIRE(page->rows.size() == 3);
+    CHECK(page->rows[0].Lone());
+    CHECK(page->rows[0].online);
+    CHECK(page->rows[0].partner == "p-b");
+    CHECK(page->rows[0].partner_character.empty());
+    CHECK(page->rows[1].BothSeats());
+    CHECK(page->rows[1].partner.empty());
+    CHECK_FALSE(page->rows[2].online);
+    CHECK(page->rows[2].pair_state.empty());
 }

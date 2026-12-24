@@ -64,9 +64,13 @@ async function board(args = "") {
 const host = (partner) => ({ pair: { host: true, partner } });
 const guest = (partner) => ({ pair: { host: false, partner } });
 
-test("an online pair is one row: the host's record, its guest beside it; each record alone shows nothing", async () => {
+// Since 20261224234500_online_boards.sql (the Online leaderboards workshop, 2026-12-24) a record whose partner's has not come
+// shows at once, its partner named (board_online_sql.mjs): it was off the boards until then.
+test("an online pair is one row: the host's record, its guest beside it; the host's alone shows at once", async () => {
   await addRun(H, "online_1", { total: 50000, ...host(G) });
-  assert.equal((await board()).length, 0, "the host's record alone: not on the board");
+  const alone = await board();
+  assert.deepEqual(alone.map((r) => [r.player, r.partner, r.partner_name, r.partner_character]), [[H, G, "Grindin", null]],
+    "the host's record alone: on the board, its partner named");
   await addRun(G, "online_1", { total: 50000, character: "sheva", skin: "sheva_bsaa", ...guest(H) });
   await addRun(S, "split_1", { online: false, total: 40000 });  // split screen: one player's row, as before
   const rows = await board();
@@ -98,30 +102,29 @@ test("each duo's best run counts once, whoever hosted; a player is in the row th
   assert.deepEqual(mine.map((r) => [r.player, r.partner]), [[G, H], [H, X]]);
 });
 
-test("a pair needs both records on the boards, each naming the other where it names one", async () => {
-  const before = (await board()).length;
-  // The host names G; X's guest record is not G's.
-  await addRun(H, "online_4", { total: 99000, ...host(G) });
-  await addRun(X, "online_4", { total: 99000, ...guest(H) });
-  // The guest names someone else.
-  await addRun(S, "online_5", { total: 98000, ...host("") });
-  await addRun(X, "online_5", { total: 98000, ...guest(G) });
-  // One record held for a look (hidden): no pair.
+test("a pair needs both records on the boards, each naming the other where it names one; else one record of it shows", async () => {
+  // One record held for a look (hidden): neither shows.
   await addRun(X, "online_6", { total: 97000, ...host("") });
   await addRun(S, "online_6", { total: 97000, ...guest(""), hidden: true });
-  // A blocked player's record: no pair.
+  // A blocked player's record: neither shows.
   await addRun(K, "online_7", { total: 96000, ...host("") });
   await addRun(S, "online_7", { total: 96000, ...guest(K) });
-  // Two hosts, no guest.
+  const before = await board();
+  assert.ok(!before.some((r) => ["online_6", "online_7"].includes(r.run_id)));
+  // The host names G; X's guest record is not G's: no pair, the host's record shows, G named.
+  await addRun(H, "online_4", { total: 99000, ...host(G) });
+  await addRun(X, "online_4", { total: 99000, ...guest(H) });
+  // The guest names someone else: no pair, the host's record shows, nobody named.
+  await addRun(S, "online_5", { total: 98000, ...host("") });
+  await addRun(X, "online_5", { total: 98000, ...guest(G) });
+  // Two hosts, no guest: the first to arrive.
   await addRun(X, "online_8", { total: 95000, ...host("") });
   await addRun(S, "online_8", { total: 95000, ...host("") });
-  assert.equal((await board()).length, before);
   // An online record from before the pair: one player's row, as before.
   await addRun(O, "online_9", { total: 30000 });
   const rows = await board();
-  assert.equal(rows.length, before + 1);
-  assert.deepEqual(rows.at(-1).player, O);
-  assert.equal(rows.at(-1).partner, null);
+  assert.deepEqual(rows.map((r) => [r.run_id, r.player, r.partner]),
+    [["online_4", H, G], ["online_5", S, null], ["online_8", X, null], ["online_9", O, null]]);
   // The runs' columns from the stored record.
   const cols = await q("select run_id, player_id, pair_host, pair_partner, paired from public.runs where run_id in ('online_1', 'online_9') order by id");
   assert.deepEqual(cols.map((c) => [c.run_id, c.pair_host, c.pair_partner, c.paired]),

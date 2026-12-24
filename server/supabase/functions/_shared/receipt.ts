@@ -53,6 +53,10 @@ export interface Receipt {
   // under the run's id, saying whether it hosted and its partner's player id ("" not known). The CO-OP board (board_view3)
   // shows the two as one row. Only on an online record.
   pair?: { host: boolean; partner: string };
+  // DAILY FOR TWO's day (2026-12-24, the "Online leaderboards" workshop's quick pick: its own day board, pairs only, one try a
+  // pair): an online record of that day's co-op daily. It posts on the runs board as any online run (runs.coop_day, one a
+  // player a day); a record from before it has none.
+  coop_day?: string;
 }
 
 /** The bounds of a plausible arena. Generous on purpose: they stop made-up numbers, not good runs. */
@@ -179,14 +183,22 @@ export function refusal(r: unknown, now: number, versions: ReadonlySet<string>):
   if (kills > (x.kills as number)) return "the kills do not add up";
   if (!x.endless && (x.arenas_cleared as number) > (x.arena_count as number)) return "more arenas than the run has";
 
+  const today = utcDay(now);
+  const yesterday = utcDay(now - 86400000);
+  const sinceMidnight = now - Date.parse(today + "T00:00:00Z");
+  const isToday = (day: unknown) => day === today || (day === yesterday && sinceMidnight <= LIMITS.graceSeconds * 1000);
   if (x.board === "daily") {
     if (!DAY.test(x.day as string) || (x.players as number) !== 1) return "bad daily";
-    const today = utcDay(now);
-    const yesterday = utcDay(now - 86400000);
-    const sinceMidnight = now - Date.parse(today + "T00:00:00Z");
-    if (x.day !== today && !(x.day === yesterday && sinceMidnight <= LIMITS.graceSeconds * 1000)) return "not today's daily";
+    if (!isToday(x.day)) return "not today's daily";
   } else if (x.day !== "") {
     return "a day on a board without days";
+  }
+  // A co-op daily's record that comes late (the game offline that day) still goes on its day's board: only a day to come is
+  // refused.
+  if (x.coop_day !== undefined) {
+    if (typeof x.coop_day !== "string" || !DAY.test(x.coop_day)) return "bad co-op daily";
+    if (x.board !== "runs" || x.online !== true || x.players !== 2) return "a co-op daily that is not online";
+    if (x.coop_day > today) return "a co-op daily of a day to come";
   }
   return null;
 }

@@ -1,7 +1,8 @@
 // ONLINE CO-OP as doors (the Online view workshop's pick "doors", 2026-12-24, https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds):
 // a saved run's banner across the top (A goes on, Y abandons), QUICK JOIN, BROWSE HOSTS and HOST as three big doors under it,
 // DAILY FOR TWO and A FRIEND'S INVITE as two small ones, and a test build's own rows in a thin line at the foot. BACK is B's
-// (no box). The same boxes draw the screen, move its cursor and take the mouse.
+// (no box). The same boxes draw the screen, move its cursor and take the mouse. LEADERBOARDS is a third small door beside
+// DAILY FOR TWO (the Online leaderboards workshop's quick pick, 2026-12-24: it opens the boards on ONLINE).
 #pragma once
 
 #include <algorithm>
@@ -20,7 +21,7 @@ enum class Kind {
     Banner,   // the saved run (A)
     Abandon,  // its Y, a button on the banner
     Big,      // QUICK JOIN, BROWSE HOSTS, HOST
-    Small,    // DAILY FOR TWO, A FRIEND'S INVITE
+    Small,    // DAILY FOR TWO, LEADERBOARDS, A FRIEND'S INVITE
     Extra,    // a test build's rows
     Hidden,   // BACK (B)
 };
@@ -29,7 +30,7 @@ inline Kind KindOf(std::string_view key) {
     if (key == "online:continue") return Kind::Banner;
     if (key == "online:abandon") return Kind::Abandon;
     if (key == "online:quick" || key == "online:browse" || key == "online:host") return Kind::Big;
-    if (key == "online:daily" || key == "online:invite") return Kind::Small;
+    if (key == "online:daily" || key == "online:boards" || key == "online:invite") return Kind::Small;
     if (key == "online:back") return Kind::Hidden;
     return Kind::Extra;
 }

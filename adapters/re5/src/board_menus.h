@@ -97,11 +97,12 @@ inline std::string PlaceLine(std::int64_t place, rm::leaderboard::Period period,
 }
 
 /// What a tab's strip says: the daily's day and draw (`dailyInfo`, from the adapter), else what the board ranks.
-inline std::vector<std::string> TabInfo(const rm::leaderboard::Tab& tab, std::string_view today, const std::vector<std::string>& dailyInfo) {
+inline std::vector<std::string> TabInfo(const rm::leaderboard::Tab& tab, std::string_view today, const std::vector<std::string>& dailyInfo,
+                                        const std::vector<std::string>& dailyTwoInfo = {}) {
     std::vector<std::string> info;
     if (tab.today) {
         info.push_back(metamenus::Caps(rm::DailyLabel(today)));
-        for (const std::string& line : dailyInfo) info.push_back(line);
+        for (const std::string& line : tab.coop_daily ? dailyTwoInfo : dailyInfo) info.push_back(line);
         return info;
     }
     std::string about = tab.about;
@@ -122,13 +123,22 @@ struct BoardScreenParts {
 // An online pair's row (2026-12-21, the "Online: the same run as solo" workshop's L, L1 "pair": one CO-OP row for the two, the
 // host's name first, both busts): its key's player part ("<host>+<partner>"; a one-player row's its player), its name ("HOST &
 // GUEST") and who played it.
+// The Online leaderboards workshop (2026-12-24): a record whose partner's has not come is the row of its side only, its partner
+// named when the record knows them (no partner's character: one bust); one player in both seats is their name once.
 inline std::string RowKey(const rm::leaderboard::Row& r) { return r.partner.empty() ? r.player : r.player + "+" + r.partner; }
 inline std::string RowName(const rm::leaderboard::Row& r, const metamenus::TextFn& plain) {
-    return r.partner.empty() ? plain(r.name) : plain(r.name) + " & " + plain(r.partner_name);
+    return r.partner.empty() || r.partner_name.empty() ? plain(r.name) : plain(r.name) + " & " + plain(r.partner_name);
 }
 inline std::string RowWho(const rm::Content& content, const rm::leaderboard::Row& r) {
     const std::string host = metamenus::Who(content, r.character_id, r.skin_id);
-    return r.partner.empty() ? host : host + " & " + metamenus::Who(content, r.partner_character, r.partner_skin);
+    return r.partner.empty() || r.partner_character.empty() ? host : host + " & " + metamenus::Who(content, r.partner_character, r.partner_skin);
+}
+// The preview's ONLINE line ("" none): who hosted and with whom, or how much of the pair is there.
+inline std::string OnlineLine(const rm::leaderboard::Row& r, const metamenus::TextFn& plain) {
+    if (r.BothSeats()) return "Both seats: " + plain(r.name);
+    if (r.Lone()) return r.partner_name.empty() ? plain(r.name) + "'s record only" : plain(r.partner_name) + "'s record to come";
+    if (!r.partner.empty()) return "Host " + plain(r.name) + ", with " + plain(r.partner_name);
+    return {};
 }
 
 struct BoardInputs {
@@ -140,7 +150,11 @@ struct BoardInputs {
     rm::leaderboard::EmSide em = rm::leaderboard::EmSide::All;  // Enhanced Movement's side (LT)
     std::string characterName;          // the filter's character ("" all)
     std::vector<std::string> dailyInfo; // the daily's draw: "Sheva Alomar (BSAA)", "Short, 4 arenas", "Perks: ..."
+    std::vector<std::string> dailyTwoInfo;  // DAILY FOR TWO's: "Chris Redfield (BSAA) & Sheva Alomar (Tribal)", "Short, 4 arenas"
     std::string dailyNote;              // "Resets in 8h 54m"
+    // The two-player boards' length chip (RT): the chips and the one shown (nullptr: none).
+    const std::vector<rm::leaderboard::LengthChip>* lengthChips = nullptr;
+    int lengthChip = 0;
 };
 
 inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInputs& in, const metamenus::TextFn& plain = metamenus::Same,
@@ -153,6 +167,10 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
     for (int s = 0; s < 3; ++s) table->emSides.push_back(EmSideTitle(static_cast<EmSide>(s)));
     table->emSide = static_cast<int>(in.em);
     table->character = in.characterName.empty() ? std::string("ALL CHARACTERS") : metamenus::Caps(in.characterName);
+    if (in.lengthChips != nullptr) {
+        for (const LengthChip& chip : *in.lengthChips) table->lengths.push_back(chip.title);
+        table->length = std::clamp(in.lengthChip, 0, std::max(0, static_cast<int>(table->lengths.size()) - 1));
+    }
     if (in.tabs == nullptr || in.boards == nullptr) {
         out.table = table;
         return out;
@@ -165,8 +183,9 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
         const std::string key = "lb/" + std::to_string(i);
         nativemenu::BoardTable::Tab t;
         t.title = tab.title;
-        t.info = TabInfo(tab, in.today, in.dailyInfo);
+        t.info = TabInfo(tab, in.today, in.dailyInfo, in.dailyTwoInfo);
         if (tab.today) t.note = in.dailyNote;
+        t.lengths = tab.lengths && !table->lengths.empty();
         if (b.page) {
             t.count = metamenus::Caps(metamenus::Count(b.page->entries, "player", "players")) + " " +
                       metamenus::Caps(PeriodWords(in.period));
@@ -193,7 +212,10 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
         } else if (b.page && !in.me.empty()) {
             t.youTitle = "YOU";
             t.youSub = "not on this board " + PeriodWords(in.period);
-            t.youLine = tab.today ? "Play today's daily to get on it." : "Finish a run to get on it.";
+            t.youLine = tab.coop_daily       ? "Host or join today's DAILY FOR TWO in ONLINE CO-OP to get on it."
+                        : tab.today          ? "Play today's daily to get on it."
+                        : tab.online == 1    ? "Finish an online run to get on it."
+                                             : "Finish a run to get on it.";
         }
         table->tabs.push_back(std::move(t));
 
@@ -217,6 +239,7 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
         }
         if (b.page->rows.empty()) {
             placeholder("NO RUNS YET", in.em == EmSide::With ? "No one has posted a run with Enhanced Movement here yet."
+                                       : tab.coop_daily && in.period == Period::Today ? "No pair has posted today's DAILY FOR TWO yet: play it to be the first."
                                        : tab.today && in.period == Period::Today ? "No one has posted today's daily yet: play it to be the first."
                                                                                 : "No one has posted here yet: finish a run to be the first.");
             continue;
@@ -238,7 +261,7 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             row.rank = static_cast<int>(std::min<std::int64_t>(r.place, 1000000));
             row.place = std::to_string(r.place);
             row.name = RowName(r, plain);
-            if (portrait && !r.partner.empty()) row.partnerPortrait = portrait(r.partner_character, r.partner_skin);
+            if (portrait && !r.partner.empty() && !r.partner_character.empty()) row.partnerPortrait = portrait(r.partner_character, r.partner_skin);
             row.score = rm::score::FormatPoints(r.ranked);
             row.asc = r.ascension > 0 ? std::to_string(r.ascension) : std::string("-");
             row.arenas = r.endless ? std::to_string(r.arenas_cleared) : std::to_string(r.arenas_cleared) + "/" + std::to_string(r.arena_count);
@@ -253,7 +276,7 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             row.sub = PlaceLine(r.place, in.period, r.verified);
             row.stats.push_back({"SCORE", rm::score::FormatPoints(r.ranked)});
             row.stats.push_back({"WHO", RowWho(content, r)});
-            if (!r.partner.empty()) row.stats.push_back({"ONLINE", "Host " + plain(r.name) + ", with " + plain(r.partner_name)});
+            if (const std::string online = OnlineLine(r, plain); !online.empty()) row.stats.push_back({"ONLINE", online});
             if (r.em) row.stats.push_back({"WITH EM", "Enhanced Movement on"});
             if (r.ascension > 0) row.stats.push_back({"ASCENSION " + std::to_string(r.ascension), AscensionLine(r)});
             if (!r.arenas.empty()) row.stats.push_back({"BOSS", BossesLine(r.arenas)});
@@ -308,6 +331,7 @@ struct RunCardInputs {
     rm::leaderboard::Period period = rm::leaderboard::Period::Today;
     bool hideBest = false;
     std::function<std::string(std::int64_t run)> report;  // the report's state for a run ("" none)
+    std::string length;  // the length chip's on a two-player board ("SHORT"; "" every length)
 };
 
 struct RunCardParts {
@@ -324,7 +348,7 @@ inline RunCardParts RunCards(const rm::Content& content, const RunCardInputs& in
     const Tab& tab = *in.tab;
     const Page& page = *in.page;
     const Row* mine = Mine(page, in.me);
-    const std::string boardName = tab.title + ", " +
+    const std::string boardName = tab.title + (in.length.empty() ? std::string() : " " + in.length) + ", " +
                                   (tab.today && in.period == Period::Today ? metamenus::Caps(rm::DailyLabel(in.today))
                                                                            : metamenus::Caps(PeriodWords(in.period)));
     for (std::size_t k = 0; k < page.rows.size(); ++k) {
@@ -344,7 +368,7 @@ inline RunCardParts RunCards(const rm::Content& content, const RunCardInputs& in
         card.character = metamenus::Caps(CharacterName(content, r.character_id));
         card.outfit = SkinName(content, r.character_id, r.skin_id) + " outfit";
         card.portrait = portrait ? portrait(r.character_id, r.skin_id) : -1;
-        if (!r.partner.empty()) {  // an online pair's (L1 "pair"): the guest's bust beside the host's
+        if (!r.partner.empty() && !r.partner_character.empty()) {  // an online pair's (L1 "pair"): the guest's bust beside the host's
             card.partnerCharacter = metamenus::Caps(CharacterName(content, r.partner_character));
             card.partnerOutfit = SkinName(content, r.partner_character, r.partner_skin) + " outfit";
             card.partnerPortrait = portrait ? portrait(r.partner_character, r.partner_skin) : -1;
@@ -568,17 +592,19 @@ inline const rm::leaderboard::Row* LandingRow(const rm::leaderboard::Page& page,
     return rm::leaderboard::Mine(page, me);
 }
 
+// `length`: the length chip's title on a two-player board ("SHORT"; "" every length). A row of this side's record only (its
+// partner's not in yet) says so (the Online leaderboards workshop, 2026-12-24); one player in both seats too.
 inline std::optional<nativemenu::BoardLanding> LandingOf(const rm::leaderboard::Tab& tab, const rm::leaderboard::Page& page, std::string_view me,
                                         rm::leaderboard::Period period, std::int64_t before, std::string_view runId,
                                         const metamenus::TextFn& plain = metamenus::Same, bool pair = false,
-                                        std::string_view partner = {}, std::int64_t ranked = 0) {
+                                        std::string_view partner = {}, std::int64_t ranked = 0, std::string_view length = {}) {
     using namespace rm::leaderboard;
     const Row* mine = LandingRow(page, me, runId, pair, partner, ranked);
     if (mine == nullptr) return std::nullopt;
     nativemenu::BoardLanding l;
     std::string board = tab.title;
     for (std::size_t i = 1; i < board.size(); ++i) board[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(board[i])));
-    l.title = "SENT TO THE " + metamenus::Caps(board) + " BOARD";
+    l.title = "SENT TO THE " + metamenus::Caps(board) + " BOARD" + (length.empty() ? std::string() : ", " + std::string(length));
     l.place = metamenus::Caps(Ordinal(mine->place));
     l.of = "of " + rm::score::FormatPoints(page.entries) + " " + PeriodWords(period);
     const bool best = !runId.empty() && mine->run_id == runId;
@@ -587,10 +613,13 @@ inline std::optional<nativemenu::BoardLanding> LandingOf(const rm::leaderboard::
     if (best && before > 0) l.chips.push_back("NEW BEST");
     if (!best) l.chips.push_back("YOUR BEST STANDS");
     if (const int top = TopPercent(mine->place, page.entries); top > 0 && page.entries >= 10) l.chips.push_back("TOP " + std::to_string(top) + " PERCENT");
+    if (mine->BothSeats()) l.chips.push_back("BOTH SEATS");
     for (const Row* r : Around(page, mine->place, 2)) {
         l.nearby.push_back({std::to_string(r->place), RowName(*r, plain), rm::score::FormatPoints(r->ranked), r->Played(me)});
     }
-    if (mine->place == 1) {
+    if (mine->Lone() && mine->run_id == runId) {
+        l.line = "Shown with your side only until your partner's record comes.";
+    } else if (mine->place == 1) {
         l.line = "First place.";
     } else if (const auto up = NextUp(page, *mine)) {
         l.line = rm::score::FormatPoints(up->points) + " points to " + Ordinal(up->place) + ".";

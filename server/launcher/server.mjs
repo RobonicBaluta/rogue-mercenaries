@@ -14,6 +14,7 @@
 //   POST /api/hello               a signed-in launcher says what it runs (the desk's "who runs what")
 //   POST /api/logout              forgets the launcher's token
 //   GET  /api/admin/testers       the check-ins, for Rogue Desk (x-desk-key)
+//   GET  /boards?tab=&period=&length=   the game's leaderboards on a web page (boards.mjs; the Online leaderboards workshop)
 //
 // The environment (/etc/rm-bot.env gives DISCORD_TOKEN; /etc/rm-launcher.env the rest):
 //   RL_DATA (/srv/rm-launcher), RL_PORT (8790), RL_PUBLIC_URL (https://152.70.9.24,https://152-70-9-24.nip.io: the
@@ -30,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import {
     SHA, VERSION, sha256, keyMatches, readChannels, blobSets, blobAccess, channelsReply, latestReply, newsText, hasRole, checkin,
 } from './lib.mjs';
+import { makeBoards } from './boards.mjs';
 
 const NONCE = /^[0-9a-f]{32,64}$/;
 const TOKEN = /^[0-9a-f]{64}$/;
@@ -212,6 +214,8 @@ export function makeServer(opt) {
         res.end(html);
     }
 
+    const boards = opt.boards || makeBoards({ log });
+
     function clientIp(req) {
         const remote = req.socket.remoteAddress || '';
         if (remote !== '127.0.0.1' && remote !== '::1' && remote !== '::ffff:127.0.0.1') return remote;
@@ -340,6 +344,7 @@ export function makeServer(opt) {
             return json(res, 200, { testers: list, latest: latestReply(c.channels), signedIn: Object.keys(tokens).length });
         }
         if (req.method === 'GET' && (p === '/' || p === '/index.html')) return page(res, 200, homePage(c.channels));
+        if (req.method === 'GET' && (p === '/boards' || p === '/boards/')) return page(res, 200, await boards.page(url.searchParams));
         return fail(res, 404, 'not here');
     }
 
@@ -406,6 +411,7 @@ function homePage(channels) {
 <body><main><h1>Rogue Launcher</h1><p>Installs and updates Rogue Mercenaries, the Resident Evil 5 mod, and switches between its versions.</p>
 ${pub ? `<p>Newest version: <b>${pub}</b></p>` : ''}
 ${l ? `<a class="btn" href="/download/RogueLauncher.exe">Download Rogue Launcher ${l.version}</a>` : '<p>The launcher is not up yet.</p>'}
+<p style="margin-top:18px"><a style="color:#f08a24;font-weight:700" href="/boards">The leaderboards</a>: every board, online runs included.</p>
 <p style="margin-top:18px;font-size:14px">Also on <a style="color:#f08a24" href="https://www.nexusmods.com/residentevil5goldedition/mods/1274">Nexus Mods</a>.</p></main></body></html>`;
 }
 

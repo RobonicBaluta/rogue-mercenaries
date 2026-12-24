@@ -279,13 +279,36 @@ TEST_CASE("Online run on the boards: each PC's record has the host's arenas, the
     CHECK(u.receipt_refusal == "unlocked");
     CHECK(unlocked.rc.profile().leaderboard_outbox.empty());
 
-    // A co-op daily ranks with the other runs for two: the daily board is one player's a day.
+    // A co-op daily ranks with the other runs for two: the daily board is one player's a day. Its day goes with it, for
+    // DAILY FOR TWO's own board (the Online leaderboards workshop, 2026-12-24), in the record and back.
     RunSummary daily = s;
     daily.daily_date = "2026-12-21";
     CHECK(MakeReceipt(daily, ReceiptContext{"v", false}, 1, false, false).board == "daily");
     const RunReceipt coop = MakeOnlineReceipt(daily, ReceiptContext{"v", false}, false, true, kPartner);
     CHECK(coop.board == "runs");
     CHECK(coop.day.empty());
+    CHECK(coop.coop_day == "2026-12-21");
+    CHECK(ReceiptRefusal(coop).empty());
+    const auto coopJson = nlohmann::json::parse(SerializeReceipt(coop));
+    CHECK(coopJson["coop_day"] == "2026-12-21");
+    CHECK(coopJson["day"] == "");
+    const auto back = ParseReceipt(SerializeReceipt(coop));
+    REQUIRE(back.has_value());
+    CHECK(*back == coop);
+    // Any other online run has none; nor may a run that is not online.
+    CHECK_FALSE(nlohmann::json::parse(SerializeReceipt(MakeOnlineReceipt(s, ReceiptContext{"v", false}, false, true, kPartner))).contains("coop_day"));
+    RunReceipt offline = coop;
+    offline.online = false;
+    offline.pair_host = false;
+    offline.partner.clear();
+    CHECK(ReceiptRefusal(offline) == "pair");
+    auto solo = nlohmann::json::parse(SerializeReceipt(coop));
+    solo["online"] = false;
+    solo.erase("pair");
+    CHECK_FALSE(ParseReceipt(solo.dump()).has_value());
+    // One player in both seats (one leaderboards file on both PCs): the record names its own player as the partner, and the
+    // board counts the run once (board_view5's "both").
+    CHECK(MakeOnlineReceipt(s, ReceiptContext{"v", false}, false, false, kPartner).partner == kPartner);
 }
 
 TEST_CASE("Online run on the boards: a run that earned the finale has its 13 arenas; a length not known, at least its clears",
@@ -694,7 +717,7 @@ TEST_CASE("After an online run: its landing is the run's own row, else its duo's
     CHECK_FALSE(rmre5::boardmenus::LandingOf(tabs[0], page, "me", leaderboard::Period::Week, 0, "online_9", rmre5::metamenus::Same, true, "p-nobody", 95000).has_value());
 }
 
-TEST_CASE("CO-OP board: an online pair's one row, the host first, both busts, and either player's own", "[online][online_boards][menu]") {
+TEST_CASE("ONLINE board: an online pair's one row, the host first, both busts, and either player's own", "[online][online_boards][menu]") {
     const char* body = R"([{"place":1,"entries":2,"player":"p-host","name":"SUPER HOT","character":"chris","skin":"chris_bsaa",
       "total":50000,"ranked":50000,"arenas_cleared":4,"arena_count":4,"partner":"p-guest","partner_name":"Grindin",
       "partner_verified":true,"partner_character":"sheva","partner_skin":"sheva_bsaa","run_id":"online_77"},
@@ -725,7 +748,7 @@ TEST_CASE("CO-OP board: an online pair's one row, the host first, both busts, an
     const auto tabs = leaderboard::Tabs(content->economy());
     std::size_t coop = tabs.size();
     for (std::size_t i = 0; i < tabs.size(); ++i)
-        if (tabs[i].title == "CO-OP") coop = i;
+        if (tabs[i].title == "ONLINE") coop = i;  // CO-OP until 2026-12-24 (the Online leaderboards workshop)
     REQUIRE(coop < tabs.size());
     std::vector<rmre5::boardmenus::Board> boards(tabs.size());
     boards[coop].page = *page;
@@ -847,4 +870,97 @@ TEST_CASE("a saved online run given up is sent to the boards with the arenas it 
     CHECK(back.partner.empty());
     CHECK(back.perks.empty());
     CHECK_FALSE(back.developer);
+}
+
+TEST_CASE("ONLINE board: a record whose partner's has not come, one player in both seats, RT's lengths and the door", "[online][online_boards][menu]") {
+    // The Online leaderboards workshop (2026-12-24): "show it at once, with the partner named; the two become one row when the
+    // partner's arrives"; "count it, one row with the name once (BOTH SEATS)"; "a length chip on RT"; "a LEADERBOARDS door in
+    // ONLINE CO-OP".
+    const char* body = R"([{"place":1,"entries":3,"player":"p-oso","name":"OsoLibertoso","character":"hunk","skin":"hunk_default",
+      "total":66839,"ranked":66839,"arenas_cleared":4,"arena_count":4,"partner":null,"online":true,"pair_state":"both","run_id":"online_5"},
+      {"place":2,"entries":3,"player":"p-doro","name":"Doro","character":"claire","skin":"claire_default","total":42081,"ranked":42081,
+      "arenas_cleared":4,"arena_count":4,"partner":"p-spider","partner_name":"SpiderFudgeX","partner_verified":false,
+      "partner_character":null,"partner_skin":null,"online":true,"pair_state":"lone","run_id":"online_6"},
+      {"place":3,"entries":3,"player":"p-x","name":"Alone","character":"chris","skin":"chris_bsaa","total":1000,"ranked":1000,
+      "arenas_cleared":1,"arena_count":4,"partner":null,"online":true,"pair_state":"lone","run_id":"online_7"}])";
+    const auto page = leaderboard::ParsePage(body);
+    REQUIRE(page.has_value());
+    REQUIRE(page->rows.size() == 3);
+    const auto& both = page->rows[0];
+    const auto& lone = page->rows[1];
+    CHECK(rmre5::boardmenus::RowName(both, rmre5::metamenus::Same) == "OsoLibertoso");
+    CHECK(rmre5::boardmenus::RowName(lone, rmre5::metamenus::Same) == "Doro & SpiderFudgeX");
+    CHECK(rmre5::boardmenus::RowName(page->rows[2], rmre5::metamenus::Same) == "Alone");
+    CHECK(rmre5::boardmenus::OnlineLine(both, rmre5::metamenus::Same) == "Both seats: OsoLibertoso");
+    CHECK(rmre5::boardmenus::OnlineLine(lone, rmre5::metamenus::Same) == "SpiderFudgeX's record to come");
+    CHECK(rmre5::boardmenus::OnlineLine(page->rows[2], rmre5::metamenus::Same) == "Alone's record only");
+    // A partner the board could not name (no players row): the record's own name only, never "Doro & ".
+    auto unnamed = lone;
+    unnamed.partner_name.clear();
+    CHECK(rmre5::boardmenus::RowName(unnamed, rmre5::metamenus::Same) == "Doro");
+    CHECK(rmre5::boardmenus::OnlineLine(unnamed, rmre5::metamenus::Same) == "Doro's record only");
+
+    const auto content = Shipped();
+    const auto tabs = leaderboard::Tabs(content->economy());
+    const auto chips = leaderboard::LengthChips(content->economy());
+    REQUIRE(tabs.size() > 1);
+    REQUIRE(tabs[1].title == "ONLINE");
+    std::vector<rmre5::boardmenus::Board> boards(tabs.size());
+    boards[1].page = *page;
+    rmre5::boardmenus::BoardInputs in;
+    in.tabs = &tabs;
+    in.boards = &boards;
+    in.me = "p-doro";
+    in.today = "2026-12-24";
+    in.period = leaderboard::Period::Week;
+    in.lengthChips = &chips;
+    in.lengthChip = 1;
+    const auto parts = rmre5::boardmenus::BoardScreen(*content, in, rmre5::metamenus::Same, [](const std::string& c, const std::string&) {
+        return c.empty() ? -2 : 7;
+    });
+    REQUIRE(parts.table);
+    const auto& t = *parts.table;
+    CHECK(t.lengths == std::vector<std::string>{"ALL LENGTHS", "SHORT", "LONG", "MARATHON", "ENDLESS"});
+    CHECK(t.length == 1);
+    CHECK(t.tabs[1].lengths);
+    CHECK_FALSE(t.tabs[0].lengths);
+    CHECK(t.tabs[1].info.front() == "Online runs for two, by score.");
+    // The lone row: one bust (no partner's character), the partner named, the preview says whose record it is.
+    const auto row = std::find_if(t.rows.begin(), t.rows.end(), [](const auto& r) { return r.name == "Doro & SpiderFudgeX"; });
+    REQUIRE(row != t.rows.end());
+    CHECK(row->partnerPortrait == -1);
+    CHECK(row->mine);
+    CHECK(std::any_of(row->stats.begin(), row->stats.end(), [](const auto& s) { return s.label == "ONLINE" && s.value == "SpiderFudgeX's record to come"; }));
+    const auto who = std::find_if(parts.items.begin(), parts.items.end(), [](const auto& i) { return i.label == "Doro & SpiderFudgeX"; });
+    REQUIRE(who != parts.items.end());
+    CHECK(who->help.find(" & ") == std::string::npos);  // one character: the record's own
+    const auto seats = std::find_if(t.rows.begin(), t.rows.end(), [](const auto& r) { return r.name == "OsoLibertoso"; });
+    REQUIRE(seats != t.rows.end());
+    CHECK(std::any_of(seats->stats.begin(), seats->stats.end(), [](const auto& s) { return s.value == "Both seats: OsoLibertoso"; }));
+    // The run card of a lone row: no partner's bust.
+    rmre5::boardmenus::RunCardInputs card;
+    card.tab = &tabs[1];
+    card.page = &*page;
+    card.me = "p-doro";
+    card.period = leaderboard::Period::Week;
+    card.length = "SHORT";
+    const auto runs = rmre5::boardmenus::RunCards(*content, card, rmre5::metamenus::Same, [](const std::string&, const std::string&) { return 7; });
+    REQUIRE(runs.runs);
+    CHECK((*runs.runs)[1].partnerPortrait == -1);
+    CHECK((*runs.runs)[1].partnerCharacter.empty());
+    CHECK((*runs.runs)[1].board == "ONLINE SHORT, THIS WEEK");
+
+    // The run's end: the lone record says so; one player in both seats, BOTH SEATS.
+    const auto landed = rmre5::boardmenus::LandingOf(tabs[1], *page, "p-doro", leaderboard::Period::All, 0, "online_6",
+                                                     rmre5::metamenus::Same, true, "p-spider", 42081, "SHORT");
+    REQUIRE(landed.has_value());
+    CHECK(landed->title == "SENT TO THE ONLINE BOARD, SHORT");
+    CHECK(landed->place == "2ND");
+    CHECK(landed->line == "Shown with your side only until your partner's record comes.");
+    const auto seated = rmre5::boardmenus::LandingOf(tabs[1], *page, "p-oso", leaderboard::Period::All, 0, "online_5",
+                                                     rmre5::metamenus::Same, true, "p-oso", 66839);
+    REQUIRE(seated.has_value());
+    CHECK(seated->title == "SENT TO THE ONLINE BOARD");
+    CHECK(std::find(seated->chips.begin(), seated->chips.end(), "BOTH SEATS") != seated->chips.end());
+    CHECK(seated->line == "First place.");
 }

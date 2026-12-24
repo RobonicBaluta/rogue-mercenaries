@@ -54,11 +54,11 @@ TEST_CASE("Times read without a colon: minutes and seconds, hours past an hour",
 TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its rows and the player's place", "[menu]") {
     const auto content = Shipped();
     const auto tabs = rm::leaderboard::Tabs(content->economy());
-    REQUIRE(tabs.size() == 7);
+    REQUIRE(tabs.size() == 9);  // DAILY, ONLINE, DAILY FOR TWO, SHORT, LONG, MARATHON, ENDLESS, SPLIT SCREEN, STYLE
     std::vector<boardmenus::Board> boards(tabs.size());
     boards[0].waiting = true;                          // DAILY: asked
-    boards[1].error = "no connection (error 12007)";   // SHORT: no answer
-    boards[2].page = rm::leaderboard::Page{};          // LONG: nobody yet
+    boards[3].error = "no connection (error 12007)";   // SHORT: no answer
+    boards[4].page = rm::leaderboard::Page{};          // LONG: nobody yet
     rm::leaderboard::Page endless;
     endless.entries = 341;
     endless.rows = {RowOf(1, "p1", "BSAA_Ghost", 82410, 9), RowOf(2, "p2", "KijujuRunner", 79955, 8), RowOf(11, "p11", "Kirk_Pilot", 61230, 6),
@@ -67,7 +67,7 @@ TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its 
     endless.rows[0].hits = 2;
     endless.rows[0].version = "0.3.4h";
     endless.rows[0].arenas = {{1, "Village", false, 21800, 200.0, 61, 0, true}, {2, "Mines", true, 22950, 225.0, 64, 1, true}};
-    boards[4].page = endless;                          // ENDLESS
+    boards[6].page = endless;                          // ENDLESS
 
     boardmenus::BoardInputs in;
     in.tabs = &tabs;
@@ -80,7 +80,7 @@ TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its 
     const auto parts = boardmenus::BoardScreen(*content, in, metamenus::Same, [](const std::string&, const std::string&) { return 7; });
     REQUIRE(parts.table);
     const auto& t = *parts.table;
-    REQUIRE(t.tabs.size() == 7);
+    REQUIRE(t.tabs.size() == 9);
     REQUIRE(t.rows.size() == parts.items.size());
     CHECK(t.periods == std::vector<std::string>{"TODAY", "THIS WEEK", "ALL TIME"});
     CHECK(t.period == 1);
@@ -88,7 +88,7 @@ TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its 
     // The daily's strip: its day, then its draw; its note.
     CHECK(t.tabs[0].info.front() == "3 DEC 2026");
     CHECK(t.tabs[0].note == "Resets in 8h 54m");
-    CHECK(t.tabs[1].info.front().find("Solo runs of") == 0);
+    CHECK(t.tabs[3].info.front().find("Solo runs of") == 0);
     // Loading, not answering and empty boards are one placeholder each.
     const auto find = [&](const std::string& key) -> std::size_t {
         for (std::size_t i = 0; i < parts.items.size(); ++i) {
@@ -99,14 +99,14 @@ TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its 
     };
     CHECK(t.tabs[0].status == "LOADING");
     CHECK(t.rows[find("lb/0")].entry == false);
-    CHECK(t.tabs[1].status == "NO ANSWER");
-    CHECK(parts.items[find("lb/1")].help.find("error 12007") != std::string::npos);
-    CHECK(parts.items[find("lb/2")].label == "NO RUNS YET");
-    CHECK(t.tabs[2].count == "0 PLAYERS THIS WEEK");
+    CHECK(t.tabs[3].status == "NO ANSWER");
+    CHECK(parts.items[find("lb/3")].help.find("error 12007") != std::string::npos);
+    CHECK(parts.items[find("lb/4")].label == "NO RUNS YET");
+    CHECK(t.tabs[4].count == "0 PLAYERS THIS WEEK");
     // A board's rows: every column, the Steam mark, the gap before the places far below, the preview.
-    CHECK(t.tabs[4].count == "341 PLAYERS THIS WEEK");
-    const auto& first = t.rows[find("lb/4/p1")];
-    CHECK(first.tab == 4);
+    CHECK(t.tabs[6].count == "341 PLAYERS THIS WEEK");
+    const auto& first = t.rows[find("lb/6/p1")];
+    CHECK(first.tab == 6);
     CHECK(first.place == "1");
     CHECK(first.name == "BSAA_Ghost");
     CHECK(first.score == "82,410");
@@ -128,24 +128,24 @@ TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its 
     }
     CHECK(boss);
     CHECK(version);
-    CHECK(parts.items[find("lb/4/p1")].portrait == 7);
-    CHECK(parts.items[find("lb/4/p1")].category == "ENDLESS");
-    CHECK(t.rows[find("lb/4/p2")].hits == "-");     // board_page's rows: no hits
-    CHECK(t.rows[find("lb/4/p11")].gapBefore);       // places 3 to 10 are not on the page
-    CHECK_FALSE(t.rows[find("lb/4/me")].gapBefore);
-    CHECK(t.rows[find("lb/4/me")].mine);
+    CHECK(parts.items[find("lb/6/p1")].portrait == 7);
+    CHECK(parts.items[find("lb/6/p1")].category == "ENDLESS");
+    CHECK(t.rows[find("lb/6/p2")].hits == "-");     // board_page's rows: no hits
+    CHECK(t.rows[find("lb/6/p11")].gapBefore);       // places 3 to 10 are not on the page
+    CHECK_FALSE(t.rows[find("lb/6/me")].gapBefore);
+    CHECK(t.rows[find("lb/6/me")].mine);
     CHECK(t.canJump);
     // The player's own place: its ordinal, top percent, the points to the next one up.
-    CHECK(t.tabs[4].youTitle == "YOU, 12TH");
-    CHECK(t.tabs[4].youSub == "top 4 percent");
-    CHECK(t.tabs[4].youLine == "58,630 points, 2,600 points behind 11th.");
-    CHECK(t.tabs[2].youTitle == "YOU");  // on no board yet
-    CHECK(t.tabs[2].youSub == "not on this board this week");
+    CHECK(t.tabs[6].youTitle == "YOU, 12TH");
+    CHECK(t.tabs[6].youSub == "top 4 percent");
+    CHECK(t.tabs[6].youLine == "58,630 points, 2,600 points behind 11th.");
+    CHECK(t.tabs[4].youTitle == "YOU");  // on no board yet
+    CHECK(t.tabs[4].youSub == "not on this board this week");
     CHECK(t.tabs[0].youTitle.empty());   // still loading
     // R3's row and the tab of a key.
-    CHECK(boardmenus::MineIndex(parts.items, 4, "me") == static_cast<int>(find("lb/4/me")));
-    CHECK(boardmenus::MineIndex(parts.items, 2, "me") == -1);
-    CHECK(boardmenus::TabOfKey("lb/4/me") == 4);
+    CHECK(boardmenus::MineIndex(parts.items, 6, "me") == static_cast<int>(find("lb/6/me")));
+    CHECK(boardmenus::MineIndex(parts.items, 4, "me") == -1);
+    CHECK(boardmenus::TabOfKey("lb/6/me") == 6);
     CHECK(boardmenus::TabOfKey("lb/12") == 12);
     CHECK(boardmenus::TabOfKey("run/me") == -1);
 
@@ -154,12 +154,12 @@ TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its 
     screen.items = parts.items;
     const int second = intermissionnav::CategoryJump(screen, 0, true);
     REQUIRE(second > 0);
-    CHECK(parts.items[static_cast<std::size_t>(second)].key == "lb/1");
-    CHECK(parts.items[static_cast<std::size_t>(intermissionnav::CategoryJump(screen, 0, false))].key == "lb/6");
+    CHECK(parts.items[static_cast<std::size_t>(second)].key == "lb/1");  // ONLINE, loading
+    CHECK(parts.items[static_cast<std::size_t>(intermissionnav::CategoryJump(screen, 0, false))].key == "lb/8");
     // A placeholder that loads keeps the cursor on its board, and so does a row gone from a new period's page.
-    CHECK(intermissionnav::RestoreCursor(screen, 0, "lb/4") == static_cast<int>(find("lb/4/p1")));
-    CHECK(intermissionnav::RestoreCursor(screen, 0, "lb/4/gone") == static_cast<int>(find("lb/4/p1")));
-    CHECK(intermissionnav::RestoreCursor(screen, 3, "lb/2/gone") == static_cast<int>(find("lb/2")));
+    CHECK(intermissionnav::RestoreCursor(screen, 0, "lb/6") == static_cast<int>(find("lb/6/p1")));
+    CHECK(intermissionnav::RestoreCursor(screen, 0, "lb/6/gone") == static_cast<int>(find("lb/6/p1")));
+    CHECK(intermissionnav::RestoreCursor(screen, 3, "lb/4/gone") == static_cast<int>(find("lb/4")));
 }
 
 TEST_CASE("LEADERBOARDS' Enhanced Movement chips: ALL, WITHOUT EM, WITH EM; ALL's rows tagged EM, a side's not", "[menu][emlimits]") {
@@ -297,7 +297,7 @@ TEST_CASE("A run opened: every arena beside the player's best, perks, totals and
     page.rows[1].run = 40;
     page.rows[1].arenas = {{1, "Village", false, 15900, 210.0, 50, 2, true}, {2, "The Mines", true, 16800, 230.0, 55, 3, true}};
     boardmenus::RunCardInputs in;
-    in.tab = &tabs[1];
+    in.tab = &tabs[3];  // SHORT
     in.page = &page;
     in.me = "me";
     in.today = "2026-12-03";

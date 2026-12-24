@@ -4666,6 +4666,10 @@ struct BoardsState {
     // Enhanced Movement's side chosen with LT (2026-12-24, the Enhanced Movement in runs workshop: "BOARDS gets a WITH EM /
     // WITHOUT EM filter, and each side ranks on its own"); none: this game's own (BoardEmSide).
     std::optional<rm::leaderboard::EmSide> em;
+    // The two-player boards' length chip (RT; 2026-12-24, the Online leaderboards workshop: "a length chip on RT on the
+    // two-player boards"): the chips and the one shown (0: ALL LENGTHS).
+    std::vector<rm::leaderboard::LengthChip> lengthChips;
+    int lengthChip = 0;
     // A run opened (LEADERBOARDS' A): its board and player; X hides the player's best beside it.
     int openTab = -1;
     std::string openPlayer;
@@ -4705,6 +4709,7 @@ struct BoardsState {
         // the side it was found on stays.
         bool em = false;
         bool ownEm = false;
+        int lengthChip = 0;  // on a two-player board, the run's own length's chip (2026-12-24)
     } landing;
     // NAME
     std::string draft;
@@ -4768,6 +4773,7 @@ void LoadBoardsIdentity(const Paths& paths, const Settings& settings) {
     g_boards.who = *who;
     g_boards.loaded = true;
     g_boards.tabs = rm::leaderboard::Tabs(g->content->economy());
+    g_boards.lengthChips = rm::leaderboard::LengthChips(g->content->economy());
     g_boards.boards.assign(g_boards.tabs.size(), {});
     g_boards.boardCalls.assign(g_boards.tabs.size(), 0);
     g_boards.boardTimes.assign(g_boards.tabs.size(), -1.0);
@@ -4793,11 +4799,17 @@ std::string RecordRunId(const std::string& record) {
 // WITH EM, where its runs rank).
 rm::leaderboard::EmSide BoardEmSide() { return g_boards.em.value_or(rm::leaderboard::OwnEmSide(g->run->EnhancedMovement())); }
 
-// A board's call (board_view): the tab, the period, Enhanced Movement's side and the character chosen, the top ten, the
-// player's own row and the one either side of it (the place to chase).
+// The length chip `i` (nullptr: none, or ALL LENGTHS).
+const rm::leaderboard::LengthChip* BoardLengthChip(int i) {
+    return i > 0 && i < static_cast<int>(g_boards.lengthChips.size()) ? &g_boards.lengthChips[static_cast<std::size_t>(i)] : nullptr;
+}
+
+// A board's call (board_view): the tab, the period, Enhanced Movement's side, the length chip (the two-player boards) and the
+// character chosen, the top ten, the player's own row and the one either side of it (the place to chase).
 int PostBoard(std::size_t i, const std::string& today) {
     return boardnet::Post(rm::leaderboard::kViewPath, rm::leaderboard::ViewBody(g_boards.tabs[i], g_boards.period, g_boards.character, today,
-                                                                                g_boards.who.id, 10, 1, BoardEmSide()));
+                                                                                g_boards.who.id, 10, 1, BoardEmSide(),
+                                                                                BoardLengthChip(g_boards.lengthChip)));
 }
 
 // Asks for the boards LEADERBOARDS shows: those never asked, older than two minutes or of another day, and `tab` (-1: none).
@@ -4840,7 +4852,15 @@ DailyPlace g_dailyPlace;
 
 int DailyBoardTab() {
     for (std::size_t i = 0; i < g_boards.tabs.size(); ++i) {
-        if (g_boards.tabs[i].today) return static_cast<int>(i);
+        if (g_boards.tabs[i].today && !g_boards.tabs[i].coop_daily) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+// ONLINE's tab (the Online leaderboards workshop, 2026-12-24: online runs for two); -1 none.
+int OnlineBoardTab() {
+    for (std::size_t i = 0; i < g_boards.tabs.size(); ++i) {
+        if (g_boards.tabs[i].online == 1 && !g_boards.tabs[i].coop_daily) return static_cast<int>(i);
     }
     return -1;
 }
@@ -4931,7 +4951,8 @@ rm::leaderboard::Period LandingPeriod(const rm::leaderboard::Tab& tab) {
 int PostLanding() {
     const auto& tab = g_boards.tabs[static_cast<std::size_t>(g_boards.landing.tab)];
     return boardnet::Post(rm::leaderboard::kViewPath, rm::leaderboard::ViewBody(tab, LandingPeriod(tab), "", DailyToday(), g_boards.who.id, 3, 2,
-                                                                                rm::leaderboard::OwnEmSide(g_boards.landing.em)));
+                                                                                rm::leaderboard::OwnEmSide(g_boards.landing.em),
+                                                                                BoardLengthChip(g_boards.landing.lengthChip)));
 }
 
 // A finished run's results: where it stands on its board is asked before its record goes (the place it starts from), then
@@ -4960,6 +4981,9 @@ void StartLanding(const rm::RunSummary& s) {
     g_boards.landing.partner = s.receipt.partner;
     g_boards.landing.ranked = std::llround(static_cast<double>(s.receipt.total) * (1.0 + 0.1 * s.receipt.ascension));  // the boards' ranked
     g_boards.landing.em = g_boards.landing.ownEm = s.receipt.enhanced_movement;  // its side: WITH EM, WITHOUT EM
+    // A two-player board's: among the runs of its own length (ONLINE SHORT), as LEADERBOARDS opens from it.
+    if (g_boards.tabs[static_cast<std::size_t>(tab)].lengths)
+        g_boards.landing.lengthChip = rm::leaderboard::LengthChipFor(g_boards.lengthChips, s.receipt);
     g_boards.landing.call = PostLanding();
     RM_LOGI("leaderboards: run %s's place on the %s board asked (%s, %s)", s.run_id.c_str(), g_boards.tabs[static_cast<std::size_t>(tab)].title.c_str(),
             waiting ? "before it is sent" : "it was sent before", s.receipt.enhanced_movement ? "WITH EM" : "WITHOUT EM");
@@ -4971,6 +4995,7 @@ std::optional<nativemenu::BoardLanding> LandingFor(const rm::RunSummary& s) {
     const auto& l = g_boards.landing;
     if (l.runId != s.run_id || l.tab < 0 || l.tab >= static_cast<int>(g_boards.tabs.size())) return std::nullopt;
     const auto& tab = g_boards.tabs[static_cast<std::size_t>(l.tab)];
+    const rm::leaderboard::LengthChip* length = BoardLengthChip(l.lengthChip);
     const std::string board = "the " + Capitalised(LowerAscii(tab.title)) + " board";
     nativemenu::BoardLanding out;
     switch (l.stage) {
@@ -4995,13 +5020,14 @@ std::optional<nativemenu::BoardLanding> LandingFor(const rm::RunSummary& s) {
             if (l.page) {
                 // The place before is its own side's: a pair found on the other (its partner's Enhanced Movement) is new there.
                 if (auto landing = boardmenus::LandingOf(tab, *l.page, g_boards.who.id, LandingPeriod(tab), l.em == l.ownEm ? l.before : 0,
-                                                         s.run_id, Plain, l.pair, l.partner, l.ranked)) {
+                                                         s.run_id, Plain, l.pair, l.partner, l.ranked,
+                                                         length != nullptr ? length->title : std::string())) {
                     if (l.em) landing->title += " WITH EM";
                     return landing;
                 }
             }
-            if (l.pair) {  // an online run: its row waits for the partner's record (L1 "pair")
-                out.pending = "Posted. It shows on " + board + " once your partner's run is there too.";
+            if (l.pair) {  // an online run: its row is asked again a while (its partner's record may be held, or on the other side)
+                out.pending = "Posted. Finding its place on " + board + "...";
                 return out;
             }
             return std::nullopt;
@@ -5031,8 +5057,8 @@ void AskOnlineLandingAgain(const std::string& runId, double now) {
     if (!l.ownEm) l.em = l.asks % 2 == 1;  // its partner's record may say Enhanced Movement: WITH EM first, then every other ask
     l.stage = Stage::After;
     l.call = PostLanding();
-    RM_LOGI("leaderboards: online run %s is not on the CO-OP board yet (its partner's record?); asked again (%d, %s)", runId.c_str(), l.asks,
-            l.em ? "WITH EM" : "WITHOUT EM");
+    RM_LOGI("leaderboards: online run %s is not on the %s board yet; asked again (%d, %s)", runId.c_str(),
+            g_boards.tabs[static_cast<std::size_t>(l.tab)].title.c_str(), l.asks, l.em ? "WITH EM" : "WITHOUT EM");
 }
 
 // The report's line for a run on the run card ("" none); a first press's arming lasts five seconds.
@@ -9256,6 +9282,13 @@ private:
             }
             if (!perks.empty()) in.dailyInfo.push_back("Perks: " + metamenus::Join(perks));
         }
+        // DAILY FOR TWO's strip (2026-12-24): the day's pair and length.
+        if (plan.valid() && !plan.partner_character_id.empty()) {
+            in.dailyTwoInfo.push_back(DailyWho(plan.character_id, plan.skin_id) + " & " + DailyWho(plan.partner_character_id, plan.partner_skin_id));
+            if (!plan.length_id.empty()) in.dailyTwoInfo.push_back(DailyLength(plan.length_id));
+        }
+        in.lengthChips = &g_boards.lengthChips;
+        in.lengthChip = g_boards.lengthChip;
         const auto left = 86400 - static_cast<long long>(std::time(nullptr)) % 86400;
         in.dailyNote = "Resets in " + std::to_string(left / 3600) + "h " + std::to_string((left / 60) % 60) + "m";
         auto parts = boardmenus::BoardScreen(run.content(), in, Plain, BoardPortrait);
@@ -10181,6 +10214,19 @@ private:
                     AskBoards(Now());
                     d.outcome = Outcome::Refresh;
                     d.focus = "lb/" + std::to_string(tab);
+                } else if (button == "RT") {
+                    // The two-player boards' length (2026-12-24): ALL LENGTHS, SHORT, LONG, MARATHON, ENDLESS, round.
+                    if (tab < 0 || tab >= static_cast<int>(g_boards.tabs.size()) || !g_boards.tabs[static_cast<std::size_t>(tab)].lengths ||
+                        g_boards.lengthChips.size() < 2) {
+                        d.outcome = Outcome::Denied;
+                    } else {
+                        g_boards.lengthChip = (g_boards.lengthChip + 1) % static_cast<int>(g_boards.lengthChips.size());
+                        RM_LOGI("leaderboards: the two-player boards' length %s", g_boards.lengthChips[static_cast<std::size_t>(g_boards.lengthChip)].title.c_str());
+                        ResetBoards();
+                        AskBoards(Now());
+                        d.outcome = Outcome::Refresh;
+                        d.focus = "lb/" + std::to_string(tab);
+                    }
                 } else if (button == "R3") {
                     int at = boardmenus::MineIndex(parts.items, tab, g_boards.who.id);
                     for (int t = 0; at < 0 && t < static_cast<int>(g_boards.tabs.size()); ++t) at = boardmenus::MineIndex(parts.items, t, g_boards.who.id);
@@ -10611,7 +10657,7 @@ private:
                         case MainRow::Leaderboards: {
                             // The notice (the user's pick, 2026-12-02: on by default, with a notice): the first time the
                             // menu opens on this row, its help says what is sent; sending starts once it was shown.
-                            Item item{"LEADERBOARDS", "Today's daily, the runs by length, co-op and\nstyle runs: everyone's best.", false, 0, "medal"};
+                            Item item{"LEADERBOARDS", "Today's daily, online runs, the runs by length,\nsplit screen and style: everyone's best.", false, 0, "medal"};
                             item.key = "main:leaderboards";
                             if (BoardsNoticePending()) {
                                 // The first time (the Leaderboards Refined canvas's FirstRun, 2026-12-03): a card above the
@@ -10839,6 +10885,7 @@ private:
                 in.period = g_boards.period;
                 in.hideBest = g_boards.hideBest;
                 in.report = ReportLine;
+                if (const auto* chip = BoardLengthChip(g_boards.lengthChip); chip != nullptr && in.tab->lengths) in.length = chip->title;
                 auto parts = boardmenus::RunCards(run.content(), in, Plain, BoardPortrait);
                 DressRunCards(parts, g_boards.openPlayer);  // the player's look, LIFETIME BOUNTY and seasons (season_drive.inc)
                 screen.items = std::move(parts.items);
@@ -10961,6 +11008,14 @@ private:
                                      ".\nOpens your lobby of today's co-op daily now. One try a day.";
                     }
                     screen.items.push_back(std::move(daily));
+                }
+                if (g_boards.loaded && OnlineBoardTab() >= 0) {
+                    // The Online leaderboards workshop's quick pick (2026-12-24): "A small door beside DAILY FOR TWO that opens
+                    // LEADERBOARDS on ONLINE".
+                    Item boards{"LEADERBOARDS", "The online boards: every pair's best run,\nby length, this week and all time.", false, 0, "medal"};
+                    boards.key = "online:boards";
+                    boards.detail = "ONLINE";
+                    screen.items.push_back(std::move(boards));
                 }
                 Item invite{"A FRIEND'S INVITE", "Accept your friend's RE5 invite in Steam's\noverlay and you're in their lobby.", !available, 0, "person"};
                 invite.key = "online:invite";
@@ -12795,6 +12850,19 @@ private:
                     d = DiscordAskDue(which) ? AskFirst(ConfirmKind::DiscordLobby, which) : OnlinePublicRow(which);
                     break;
                 }
+                if (key == "online:boards") {
+                    // LEADERBOARDS on ONLINE (the first time's card first, as from the Rogue menu); B comes back here.
+                    const int tab = OnlineBoardTab();
+                    if (!g_boards.loaded || tab < 0) {
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
+                    g_boards.focusTab = tab;
+                    RM_LOGI("online menu: LEADERBOARDS, on ONLINE");
+                    d.outcome = Outcome::Push;
+                    d.next = BoardsNoticePending() ? ScreenId::LeaderboardWelcome : ScreenId::Leaderboards;
+                    break;
+                }
                 if (key == "online:invite" && InviteRowKept()) {
                     // A friend's Steam invite kept (better join, steam_invite.inc): the door reads JOIN <NAME>'S GAME and joins it.
                     SetOnlineDaily(run, false, "A FRIEND'S INVITE");
@@ -13712,6 +13780,14 @@ private:
                     d.next = ScreenId::RunDetails;
                 } else if (index == 2 && run.last_summary()) {
                     g_boards.focusTab = rm::leaderboard::TabFor(g_boards.tabs, run.last_summary()->receipt);
+                    // A two-player board among the runs of the run's own length (2026-12-24, "starts on the run's own length").
+                    if (g_boards.focusTab >= 0 && g_boards.tabs[static_cast<std::size_t>(g_boards.focusTab)].lengths) {
+                        const int chip = rm::leaderboard::LengthChipFor(g_boards.lengthChips, run.last_summary()->receipt);
+                        if (chip != g_boards.lengthChip) {
+                            g_boards.lengthChip = chip;
+                            ResetBoards();
+                        }
+                    }
                     // On the run's own Enhanced Movement side (the landing's: an online pair's may be its partner's).
                     const auto& l = g_boards.landing;
                     const bool em = l.runId == run.last_summary()->run_id ? l.em : run.last_summary()->receipt.enhanced_movement;

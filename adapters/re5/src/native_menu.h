@@ -600,8 +600,12 @@ struct BoardTable {
         std::string status;             // "LOADING", "NO ANSWER": over an empty table ("" none)
         // The player's own place on it (empty title: none): "YOU, 12TH", "top 4 percent", "58,630 points, 2,600 behind 11th."
         std::string youTitle, youSub, youLine;
+        bool lengths = false;  // RT's length chips show on it (ONLINE, SPLIT SCREEN; the Online leaderboards workshop, 2026-12-24)
     };
     std::vector<Tab> tabs;
+    // The two-player boards' lengths (RT): "ALL LENGTHS", "SHORT", ..., "ENDLESS" (none: no chips), the one shown.
+    std::vector<std::string> lengths;
+    int length = 0;
     std::vector<std::string> periods;  // "TODAY", "THIS WEEK", "ALL TIME"
     int period = 0;
     // Enhanced Movement's sides (LT; 2026-12-24, the Enhanced Movement in runs workshop: "BOARDS gets a WITH EM / WITHOUT EM

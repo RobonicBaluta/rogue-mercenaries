@@ -176,6 +176,27 @@ std::vector<Tab> Tabs(const EconomyConfig& economy) {
         t.about = "Today's daily run: the same for everyone, one try.";
         tabs.push_back(std::move(t));
     }
+    {
+        Tab t;
+        t.title = "ONLINE";
+        t.board = "runs";
+        t.players = 2;
+        t.online = 1;
+        t.lengths = true;
+        t.about = "Online runs for two, by score.";
+        tabs.push_back(std::move(t));
+    }
+    if (economy.daily.enabled) {
+        Tab t;
+        t.title = "DAILY FOR TWO";
+        t.board = "runs";
+        t.today = true;
+        t.players = 2;
+        t.online = 1;
+        t.coop_daily = true;
+        t.about = "Today's DAILY FOR TWO: the same pair for everyone, one try a pair.";
+        tabs.push_back(std::move(t));
+    }
     if (economy.ladder.enabled) {
         for (const auto& length : economy.ladder.lengths) {
             Tab t;
@@ -203,10 +224,12 @@ std::vector<Tab> Tabs(const EconomyConfig& economy) {
     }
     {
         Tab t;
-        t.title = "CO-OP";
+        t.title = "SPLIT SCREEN";
         t.board = "runs";
         t.players = 2;
-        t.about = "Two-player runs (split screen or online), by score.";
+        t.online = 0;
+        t.lengths = true;
+        t.about = "Split-screen runs for two, by score.";
         tabs.push_back(std::move(t));
     }
     if (economy.style.enabled) {
@@ -220,11 +243,34 @@ std::vector<Tab> Tabs(const EconomyConfig& economy) {
     return tabs;
 }
 
+std::vector<LengthChip> LengthChips(const EconomyConfig& economy) {
+    std::vector<LengthChip> chips;
+    chips.push_back({"ALL LENGTHS", "", -1});
+    if (!economy.ladder.enabled) return chips;
+    const auto upper = [](std::string s) {
+        for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return s;
+    };
+    for (const auto& length : economy.ladder.lengths) chips.push_back({upper(length.name.empty() ? length.id : length.name), length.id, 0});
+    if (!economy.ladder.endless.id.empty())
+        chips.push_back({upper(economy.ladder.endless.name.empty() ? std::string("Endless") : economy.ladder.endless.name), "", 1});
+    return chips;
+}
+
+int LengthChipFor(const std::vector<LengthChip>& chips, const RunReceipt& record) {
+    for (std::size_t i = 1; i < chips.size(); ++i) {
+        if (record.endless ? chips[i].endless == 1 : chips[i].endless == 0 && chips[i].length == record.length_id) return static_cast<int>(i);
+    }
+    return 0;
+}
+
 int TabFor(const std::vector<Tab>& tabs, const RunReceipt& record) {
     for (std::size_t i = 0; i < tabs.size(); ++i) {
         const Tab& t = tabs[i];
         if (t.board != record.board) continue;
         if (t.players > 0 && t.players != record.players) continue;
+        if ((t.online == 1 && !record.online) || (t.online == 0 && record.online)) continue;
+        if (t.coop_daily != !record.coop_day.empty()) continue;
         if (t.endless == 1 && !record.endless) continue;
         if (t.endless == 0 && record.endless) continue;
         if (!t.length.empty() && t.length != record.length_id) continue;
@@ -283,6 +329,9 @@ std::optional<Page> ParsePage(std::string_view body) {
             }
             // board_view4's (2026-12-24): Enhanced Movement in the run's game.
             if (const auto em = r.find("em"); em != r.end() && em->is_boolean()) row.em = em->get<bool>();
+            // board_view5's (2026-12-24): online, and how much of the pair is there.
+            if (const auto on = r.find("online"); on != r.end() && on->is_boolean()) row.online = on->get<bool>();
+            if (const auto ps = r.find("pair_state"); ps != r.end() && ps->is_string()) row.pair_state = ps->get<std::string>();
             // board_view's: the run, its hits, perks, version, when it was posted and its arenas.
             if (const auto run = r.find("run"); run != r.end() && run->is_number_integer()) row.run = run->get<std::int64_t>();
             if (const auto id = r.find("run_id"); id != r.end() && id->is_string()) row.run_id = id->get<std::string>();
@@ -375,12 +424,18 @@ EmSide NextEmSide(EmSide side) {
 }
 
 std::string ViewBody(const Tab& tab, Period period, std::string_view character, std::string_view day, std::string_view player_id,
-                     int limit, int around, EmSide em) {
+                     int limit, int around, EmSide em, const LengthChip* length) {
     json j = {{"p_board", tab.board}, {"p_period", PeriodId(period)}, {"p_limit", limit}};
     if (!day.empty()) j["p_day"] = std::string(day);
     if (!tab.length.empty()) j["p_length"] = tab.length;
     if (tab.players > 0) j["p_players"] = tab.players;
     if (tab.endless >= 0) j["p_endless"] = tab.endless == 1;
+    if (tab.lengths && length != nullptr) {
+        if (!length->length.empty()) j["p_length"] = length->length;
+        if (length->endless >= 0) j["p_endless"] = length->endless == 1;
+    }
+    if (tab.online >= 0) j["p_online"] = tab.online == 1;
+    if (tab.coop_daily && !day.empty()) j["p_coop_day"] = std::string(day);
     if (!character.empty()) j["p_character"] = std::string(character);
     if (!player_id.empty()) j["p_player"] = std::string(player_id);
     if (around > 0) j["p_around"] = around;

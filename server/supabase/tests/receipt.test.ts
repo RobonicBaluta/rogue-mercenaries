@@ -68,6 +68,17 @@ test("an online run's pair: its side and its partner's id, on an online record f
   assert.match(refusal(record({ online: true, pair: { host: true, partner: P } }), NOW, VERSIONS)!, /not online/);  // one player
 });
 
+test("DAILY FOR TWO's day: an online record for two on the runs board, of today or a day before (a late record)", () => {
+  const online = { players: 2, online: true, pair: { host: true, partner: "" } };
+  assert.equal(refusal(record({ ...online, coop_day: "2026-12-02" }), NOW, VERSIONS), null);
+  assert.equal(refusal(record({ ...online, coop_day: "2026-12-01" }), NOW, VERSIONS), null);  // sent late: its own day's board
+  assert.match(refusal(record({ ...online, coop_day: "2026-12-03" }), NOW, VERSIONS)!, /a day to come/);
+  assert.match(refusal(record({ ...online, coop_day: "today" }), NOW, VERSIONS)!, /bad co-op daily/);
+  assert.match(refusal(record({ ...online, coop_day: 20261202 }), NOW, VERSIONS)!, /bad co-op daily/);
+  assert.match(refusal(record({ coop_day: "2026-12-02" }), NOW, VERSIONS)!, /not online/);  // solo
+  assert.match(refusal(record({ players: 2, coop_day: "2026-12-02" }), NOW, VERSIONS)!, /not online/);  // split screen
+});
+
 test("a total that is not its arenas', or counts that don't add up, are refused", () => {
   assert.match(refusal(record({ total: 99999 }), NOW, VERSIONS)!, /total/);
   assert.match(refusal(record({ arenas_cleared: 2 }), NOW, VERSIONS)!, /cleared/);

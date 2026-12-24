@@ -779,7 +779,10 @@ void DriveSeason(double now) {
         g_season.partnerWire = theirs;
         std::string id;
         g_season.partner = SeasonLookOfWire(theirs, &id);
-        g_season.partnerLookId = id != g_boards.who.id ? id : std::string();
+        // The record's partner; this player's own id when both seats are theirs (one leaderboards file on both PCs: the
+        // Online leaderboards workshop, 2026-12-24, "count it": one row, the name once).
+        g_season.partnerLookId = id;
+        if (!id.empty() && id == g_boards.who.id) RM_LOGI("season: the partner's look has this player's own leaderboards id: both seats are theirs");
         rm::season::Look look;
         g_season.partnerLook = !theirs.empty() && rm::season::ParseLookWire(theirs, &look, nullptr) ? rm::season::Known(*g_season.catalogue, look)
                                                                                                    : rm::season::Look{};

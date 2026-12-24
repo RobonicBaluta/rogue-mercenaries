@@ -80,7 +80,11 @@ struct RunReceipt {
     // which only the two PCs know), saying whether it hosted and naming its partner's leaderboards id when it knows it; the
     // board shows the pair once both records are there and neither is held. Only in an online record ("pair" in its JSON).
     bool pair_host = false;
-    std::string partner;  // the partner's leaderboards id (a lowercase UUID), "" unknown
+    std::string partner;  // the partner's leaderboards id (a lowercase UUID), "" unknown; this player's own: both seats
+    // DAILY FOR TWO's day (the Online leaderboards workshop, 2026-12-24: "its own day board, pairs only, one try a pair"): an
+    // online record of that day's co-op daily ("2026-12-24"), "" any other run. It ranks on the runs board as any online run
+    // (BOUNTY and the rest count it so), and on DAILY FOR TWO's tab. Only in an online record ("coop_day" in its JSON).
+    std::string coop_day;
     bool operator==(const RunReceipt&) const = default;
 };
 
@@ -94,7 +98,8 @@ std::int64_t ArenasTotal(const RunReceipt& r);
 /// "total" (not its arenas' scores added up, or below zero), "save" (an older save was put back), "rules" (changed rule files).
 std::string ReceiptRefusal(const RunReceipt& r);
 /// An online run's record (each PC its own; L1 "pair"): `s` this PC's (the host's run with this PC's banking), two players,
-/// online, with the pair's side and the partner's leaderboards id ("" unknown; anything that is no id is left out).
+/// online, with the pair's side and the partner's leaderboards id ("" unknown; anything that is no id is left out). A co-op
+/// daily's (DAILY FOR TWO) goes on the runs board with its day in `coop_day`.
 RunReceipt MakeOnlineReceipt(const RunSummary& s, const ReceiptContext& context, bool developer, bool host, std::string_view partner);
 /// One line of JSON, and back (nullopt for anything that is not a receipt of a known schema).
 std::string SerializeReceipt(const RunReceipt& r);

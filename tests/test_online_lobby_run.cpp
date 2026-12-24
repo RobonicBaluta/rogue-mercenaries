@@ -287,4 +287,15 @@ TEST_CASE("ONLINE CO-OP's doors: the banner, three big doors, two small, the tes
         CHECK(s.boxes[8].bottom <= p.footer.top);
         CHECK(s.boxes[2].Height() > 150.0f);
     }
+    // LEADERBOARDS (the Online leaderboards workshop's quick pick, 2026-12-24): a third small door, between DAILY FOR TWO and
+    // A FRIEND'S INVITE; BROWSE HOSTS down lands on it.
+    CHECK(dl::KindOf("online:boards") == dl::Kind::Small);
+    const auto three = dl::Make(panel, {"online:quick", "online:browse", "online:host", "online:daily", "online:boards", "online:invite", "online:back"}, false);
+    CHECK(three.boxes[4].top == Catch::Approx(three.boxes[3].top));
+    CHECK(three.boxes[4].left > three.boxes[3].right);
+    CHECK(three.boxes[5].left > three.boxes[4].right);
+    CHECK(three.boxes[5].right <= panel.help.right + 0.5f);
+    CHECK(dl::Step(three, 1, 0, 1) == 4);
+    CHECK(dl::Step(three, 3, 1, 0) == 4);
+    CHECK(dl::Step(three, 4, 0, -1) == 1);
 }

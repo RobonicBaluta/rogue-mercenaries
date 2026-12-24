@@ -35,7 +35,10 @@ inline constexpr const char* kBoardPath = "/rest/v1/rpc/board_page";
 // (20261221150000_boards_by_points.sql, 2026-12-21).
 // board_view4 (2026-12-24, the Enhanced Movement in runs workshop's "a board of their own"): board_view3 with p_em, WITH EM and
 // WITHOUT EM each ranked on its own, and each row's em (20261224100000_em_boards.sql).
-inline constexpr const char* kViewPath = "/rest/v1/rpc/board_view4";
+// board_view5 (2026-12-24, the Online leaderboards workshop, https://claude.ai/artifact/6nfPgj38P1dpLfbMhnbTUn): board_view4 with
+// p_online (ONLINE, SPLIT SCREEN) and p_coop_day (DAILY FOR TWO's runs); an online record whose partner's has not come shows
+// at once, its partner named; one player in both seats one row; each row's online and pair_state (20261224234500_online_boards.sql).
+inline constexpr const char* kViewPath = "/rest/v1/rpc/board_view5";
 inline constexpr const char* kReportPath = "/functions/v1/report";
 
 /// Who the player is on the boards, and their choices.
@@ -92,20 +95,37 @@ double RetryDelay(int failures);
 
 /// A tab of the LEADERBOARDS screen and the board_page call it makes.
 struct Tab {
-    std::string title;      // "DAILY", "SHORT", "ENDLESS", "CO-OP", "STYLE"
+    std::string title;      // "DAILY", "ONLINE", "DAILY FOR TWO", "SHORT", "ENDLESS", "SPLIT SCREEN", "STYLE"
     std::string board;      // "daily", "runs" or "style"
-    bool today = false;     // the day's board (the daily)
+    bool today = false;     // the day's board (the daily, DAILY FOR TWO)
     std::string length;     // a length id ("" any)
     int players = 0;        // 1 or 2 (0 any)
     int endless = -1;       // 1 endless runs only, 0 none, -1 any
     std::string about;      // a line saying what it ranks
+    // The Online leaderboards workshop (2026-12-24): online runs only (1, ONLINE and DAILY FOR TWO), none (0, SPLIT SCREEN) or
+    // any (-1); RT's length chip on it (the two-player boards: "a length chip on RT"); DAILY FOR TWO's day board.
+    int online = -1;
+    bool lengths = false;
+    bool coop_daily = false;
 };
-/// DAILY, then one tab a ladder length (solo, not endless), ENDLESS, CO-OP (two-player runs of any length) and STYLE.
+/// DAILY, ONLINE (online runs for two, any length: the workshop's "ONLINE second, right after DAILY"), DAILY FOR TWO (its day
+/// board), then one tab a ladder length (solo, not endless), ENDLESS, SPLIT SCREEN (split-screen runs for two, "its own tab
+/// where CO-OP was") and STYLE.
 std::vector<Tab> Tabs(const EconomyConfig& economy);
+/// The two-player boards' length chip (RT; C on the keyboard): ALL LENGTHS, each ladder length, ENDLESS.
+struct LengthChip {
+    std::string title;   // "ALL LENGTHS", "SHORT", "ENDLESS"
+    std::string length;  // its length id ("" any)
+    int endless = -1;    // 1 endless runs only, 0 none, -1 any
+};
+std::vector<LengthChip> LengthChips(const EconomyConfig& economy);
+/// The chip a run's record ranks under (its length's; ENDLESS for an endless run); 0 (ALL LENGTHS) when none fits.
+int LengthChipFor(const std::vector<LengthChip>& chips, const RunReceipt& record);
 /// board_page's arguments: the tab's filters, the day for the daily, the player's own row, the first `limit` places.
 std::string BoardBody(const Tab& tab, std::string_view day, std::string_view player_id, int limit);
-/// The tab a run's record ranks on (the run's end screen's place, 2026-12-02): the daily's, the style board's, CO-OP for two
-/// players, ENDLESS for an endless run, else its length's; -1 none.
+/// The tab a run's record ranks on (the run's end screen's place, 2026-12-02): the daily's, the style board's, ONLINE for an
+/// online run (DAILY FOR TWO for a co-op daily's), SPLIT SCREEN for two players on one PC, ENDLESS for an endless run, else its
+/// length's; -1 none.
 int TabFor(const std::vector<Tab>& tabs, const RunReceipt& record);
 
 /// An arena of a row's run, as its record has it (board_view's `arenas`).
@@ -165,6 +185,13 @@ struct Row {
     std::string partner_skin;
     // board_view4's (2026-12-24): Enhanced Movement was in the run's game (either PC's, for an online pair).
     bool em = false;
+    // board_view5's (2026-12-24, the Online leaderboards workshop): an online run's; "pair" both records, "lone" one side's so
+    // far (its partner named when the record knows them, no partner's character), "both" one player in both seats (no
+    // partner); "" not online, or an online record from before the pair.
+    bool online = false;
+    std::string pair_state;
+    [[nodiscard]] bool Lone() const { return pair_state == "lone"; }
+    [[nodiscard]] bool BothSeats() const { return pair_state == "both"; }
     /// Whether `id` played the row's run (its player, or an online pair's partner).
     [[nodiscard]] bool Played(std::string_view id) const { return !id.empty() && (player == id || partner == id); }
 };
@@ -189,9 +216,11 @@ EmSide NextEmSide(EmSide side);        // ALL, WITHOUT EM, WITH EM, round (the c
 /// The side a game with (or without) Enhanced Movement plays on.
 [[nodiscard]] inline EmSide OwnEmSide(bool em) { return em ? EmSide::With : EmSide::Without; }
 /// board_view's arguments: board_page's, with the period, one character's runs ("" all), `day` today's date (UTC),
-/// `around` places each side of the player's own, and the Enhanced Movement side (p_em; left out for ALL).
+/// `around` places each side of the player's own, the Enhanced Movement side (p_em; left out for ALL) and, on a tab with
+/// lengths, the length chip's (nullptr or ALL LENGTHS: every length). ONLINE and SPLIT SCREEN say p_online; DAILY FOR TWO
+/// p_coop_day (`day`).
 std::string ViewBody(const Tab& tab, Period period, std::string_view character, std::string_view day, std::string_view player_id,
-                     int limit, int around, EmSide em = EmSide::All);
+                     int limit, int around, EmSide em = EmSide::All, const LengthChip* length = nullptr);
 
 /// A run reported from the run card (Y): {id, secret, run, reason}, and what the answer means.
 std::string ReportBody(const Identity& who, std::int64_t run, std::string_view reason);

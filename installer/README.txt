@@ -229,9 +229,11 @@ PLAY
                    albums: the Rogue soundtracks; Y plays a taste of each song. VOICES:
                    who the Merchant and the announcer are; Y lets one speak.
     STATISTICS   - your records, the best daily and style runs, and your last run.
-    LEADERBOARDS - the online leaderboards: today's daily, solo runs by length, endless,
-                   co-op and style runs, everyone's best and your own place, a tab each
-                   (LB and RB, or Q and E). Press a board's first row to load it again.
+    LEADERBOARDS - the online leaderboards: today's daily, online runs, today's daily
+                   for two, solo runs by length, endless, split screen and style runs,
+                   everyone's best and your own place, a tab each (LB and RB, or Q and
+                   E). RT (C) picks a length on ONLINE and SPLIT SCREEN. Press a board's
+                   first row to load it again.
     MOD SETTINGS - in tabs (LB and RB, Q and E, or click one).
                    HUD: HUD picks who draws your health, ammo and the enemies left in a
                    run, ROGUE (the mod) or RE5 (the game); HUD SIZE, MENU TEXT, and TOP
@@ -285,6 +287,12 @@ ONLINE LEADERBOARDS
       sent either: it is for playing with your mods as you set them.
     - Runs played with Enhanced Movement rank on a side of their own: LT (Z) on the
       leaderboards shows ALL, WITHOUT EM or WITH EM.
+    - Online runs have their own board, ONLINE (and DAILY FOR TWO for the daily for
+      two); split-screen runs theirs, SPLIT SCREEN. An online run shows as soon as one
+      player's record is in, with the partner named, and becomes the pair's one row
+      when the other's comes. One player in both seats counts once (BOTH SEATS).
+      ONLINE CO-OP has a LEADERBOARDS door, and every board is on a web page too:
+      https://152.70.9.24/boards
     - Fair play: changed rule files or an older save put back keep a run off the
       boards; one over the rules' most or with a trainer's marks waits for a look (a
       card in the game says why).

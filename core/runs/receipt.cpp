@@ -97,8 +97,10 @@ bool PartnerId(std::string_view s) {
 
 RunReceipt MakeOnlineReceipt(const RunSummary& s, const ReceiptContext& context, bool developer, bool host, std::string_view partner) {
     RunReceipt r = MakeReceipt(s, context, 2, true, developer);
-    // A co-op daily ranks with the other two-player runs: the daily board is one player's a day.
+    // A co-op daily ranks with the other two-player runs: the daily board is one player's a day. Its day goes with it, for
+    // DAILY FOR TWO's own board (2026-12-24).
     if (r.board == "daily") {
+        r.coop_day = r.day;
         r.board = "runs";
         r.day.clear();
     }
@@ -123,6 +125,7 @@ std::string ReceiptRefusal(const RunReceipt& r) {
     if (r.save_mismatch) return "save";
     if (r.rules_changed) return "rules";
     if (!r.online && (r.pair_host || !r.partner.empty())) return "pair";  // a pair is an online run's
+    if (!r.coop_day.empty() && (!r.online || r.players != 2 || r.board != "runs")) return "pair";  // a co-op daily is too
     return {};
 }
 
@@ -167,6 +170,7 @@ std::string SerializeReceipt(const RunReceipt& r) {
     if (!r.online) return j.dump();
     json online = j;  // an online run's pair (2026-12-21)
     online["pair"] = {{"host", r.pair_host}, {"partner", r.partner}};
+    if (!r.coop_day.empty()) online["coop_day"] = r.coop_day;  // DAILY FOR TWO's day (2026-12-24)
     return online.dump();
 }
 
@@ -223,6 +227,11 @@ std::optional<RunReceipt> ParseReceipt(std::string_view text) {
         if (!r.online || !it->is_object() || !flag(*it, "host", r.pair_host) || !str(*it, "partner", r.partner) ||
             (!r.partner.empty() && !PartnerId(r.partner)))
             return std::nullopt;
+    }
+    // DAILY FOR TWO's day (2026-12-24): only in an online record, a date.
+    if (const auto it = j.find("coop_day"); it != j.end()) {
+        if (!r.online || !it->is_string() || it->get<std::string>().size() != 10) return std::nullopt;
+        r.coop_day = it->get<std::string>();
     }
     // Its Ascension level: a record from before 0.3.7 has none (level 0).
     if (const auto asc = j.find("ascension"); asc != j.end()) {

@@ -1091,9 +1091,9 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                 if (RawXInputLeftTriggerOf(user) > 128) raw |= 0x10000u;
                 if (RawXInputRightTriggerOf(user) > 128) raw |= 0x20000u;
             }
-            // The boards' Z too: LT, Enhanced Movement's side (2026-12-24).
+            // The boards' Z too: LT, Enhanced Movement's side (2026-12-24); and C, RT, the two-player boards' length (2026-12-24).
             const bool board = showPanel && g_screen.board != nullptr;
-            if (!typing) raw |= matchui::KeyboardShortcutBits() & (shelf ? 0x3C320u : board ? 0x1C320u : 0xC320u);
+            if (!typing) raw |= matchui::KeyboardShortcutBits() & (shelf || board ? 0x3C320u : 0xC320u);
             // Capturing: Q, E, R, F and M are keys to pick there, the pad's LB, RB, X and Y wait; what is held then stays held after
             // (no press as the capture ends: M picked would open MUSIC over the card that asks about it).
             const unsigned pressed = capturing ? 0u : raw & ~g_lastTabButtons;
@@ -1126,6 +1126,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                 if (pressed & 0x0080u) press = "R3";
                 else if (pressed & 0x0010u) press = "START";
                 else if (pressed & 0x10000u) press = "LT";
+                else if (board && (pressed & 0x20000u)) press = "RT";
             }
         }
         // A press that rebuilt or left the screen ends this frame's input: what follows (the cursor's moves, A and B) read the

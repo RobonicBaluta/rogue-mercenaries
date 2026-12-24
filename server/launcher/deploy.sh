@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rogue Launcher's server on the Oracle VM, next to the Discord bot: `bash server/launcher/deploy.sh` from the repo.
 # Safe to run again: it sets up what is missing (Caddy for HTTPS, the rm-launcher service, /srv/rm-launcher, the
-# firewall's ports 80/443 kept over a reboot, /etc/rm-launcher.env), sends server.mjs and lib.mjs to /opt/rm-launcher
+# firewall's ports 80/443 kept over a reboot, /etc/rm-launcher.env), sends server.mjs, lib.mjs and boards.mjs to /opt/rm-launcher
 # and restarts the service.
 #
 # Secrets never travel on a command line and never sit in the repo: the Discord bot token is the bot's own, read by the
@@ -108,9 +108,9 @@ UNIT
 
 # 2. The code, then a restart and the service's first lines.
 echo "› sending the server to $HOST"
-tar -cf - server.mjs lib.mjs | "${SSH[@]}" 'set -e
+tar -cf - server.mjs lib.mjs boards.mjs | "${SSH[@]}" 'set -e
   sudo rm -rf /tmp/rl-new && sudo mkdir -p /tmp/rl-new && sudo tar -xf - -C /tmp/rl-new
-  sudo cp /tmp/rl-new/server.mjs /tmp/rl-new/lib.mjs /opt/rm-launcher/ && sudo rm -rf /tmp/rl-new
+  sudo cp /tmp/rl-new/server.mjs /tmp/rl-new/lib.mjs /tmp/rl-new/boards.mjs /opt/rm-launcher/ && sudo rm -rf /tmp/rl-new
   sudo chown -R root:root /opt/rm-launcher && sudo chmod 644 /opt/rm-launcher/*.mjs
   sudo systemctl restart rm-launcher
   for i in $(seq 1 15); do sudo journalctl -u rm-launcher --since "-20s" --no-pager -o cat | grep -qE "launcher server on|missing|Error" && break; sleep 1; done
