@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-24T03:11:52+01:00",
+ "updated": "2026-12-24T09:56:30+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -25766,7 +25766,7 @@
    "rank": 123,
    "stage": "testing",
    "created": "2026-12-23T17:30:55+01:00",
-   "updated": "2026-12-24T03:11:20+01:00",
+   "updated": "2026-12-24T09:56:30+01:00",
    "history": [
     {
      "at": "2026-12-23T17:30:55+01:00",
@@ -25823,14 +25823,33 @@
      "stage": "testing",
      "text": "In 0.3.9p",
      "version": "0.3.9p"
+    },
+    {
+     "at": "2026-12-24T09:56:29+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Your follow-ups, as you said ('whatever I said in the questionnaire goes'): each board its own places (WITHOUT EM and WITH EM each their own Daily Champion, podium, top 10, record firsts and World First; the Monday card shows both), and QOL off in runs"
+    },
+    {
+     "at": "2026-12-24T09:56:30+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built the boards split. LEADERBOARDS has an Enhanced Movement filter on LT (Z on the keyboard): ALL, WITHOUT EM, WITH EM, each side with its own places, opening on your game's side; ALL tags EM runs. The run's end, DAILY RUN's place and the boards from the run's end use the run's own side; an online run is WITH EM when either PC had it. On the server (live now): the new board view, and each side's own Daily Champion, podium, top 10, record-board firsts and World First. The Discord bot's Monday card shows WITH EM's best as a second picture when anyone played that side (live on the bot). The des",
+     "commit": "046d48ed"
+    },
+    {
+     "at": "2026-12-24T09:56:30+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Needs you: QOL Fixes (QOL.dll, which Enhanced Movement 4.0 loads): to turn its switches off in runs I need to read QOL.dll itself, since its switches are in its own closed code. Download it from its Steam guide (steamcommunity.com/sharedfiles/filedetails/?id=1533171339) and put it in E:\\Descargas, or say to leave QOL as it is. Everything else on this card is built and ready to test."
     }
    ],
-   "progress": "In 0.3.9p",
+   "progress": "Built the boards split. LEADERBOARDS has an Enhanced Movement filter on LT (Z on the keyboard): ALL, WITHOUT EM, WITH EM, each side with its own places, opening on your game's side; ALL tags EM runs. The run's end, DAILY RUN's place and the boards from the run's end use the run's own side; an online run is WITH EM when either PC had it. On the server (live now): the new board view, and each side's own Daily Champion, podium, top 10, record-board firsts and World First. The Discord bot's Monday card shows WITH EM's best as a second picture when anyone played that side (live on the bot). The des",
    "workshop": {
     "url": "https://claude.ai/artifact/5Az4uLtpqPjQiEgTJM8z5P",
     "title": "Enhanced Movement in runs"
    },
-   "waiting": "Two follow-ups on the workshop page are still open before the boards split is built: 'places' (which board the daily places and the Monday card come from: each board, WITHOUT EM only, or all runs) and 'qol' (EM's QOL.dll: send its runs, block them, or later). Answer them on https://claude.ai/artifact/5Az4uLtpqPjQiEgTJM8z5P; the in-run limits are built and waiting for your test.",
+   "waiting": "QOL Fixes (QOL.dll, which Enhanced Movement 4.0 loads): to turn its switches off in runs I need to read QOL.dll itself, since its switches are in its own closed code. Download it from its Steam guide (steamcommunity.com/sharedfiles/filedetails/?id=1533171339) and put it in E:\\Descargas, or say to leave QOL as it is. Everything else on this card is built and ready to test.",
    "decisions": [
     "Where: every Rogue run, solo and online, from the first arena to the end screen; the story, the game's own Mercenaries and its menus keep all of EM",
     "Dodge any time: off in runs (the game's own dodge prompts and Josh's Perfect Dodge stay)",
@@ -25842,7 +25861,9 @@
     "Boards: a board of their own - BOARDS gets WITH EM / WITHOUT EM, each side ranks on its own",
     "A new EM version starts as usual; the limits hold whatever its version; the MODS line says NEW VERSION",
     "Players are told by the MODS line (RUNNING · LIMITED IN RUNS) plus one note at the first run with EM and after a new EM version",
-    "The page's 'decided without asking' list stands (no note): Rogue holds the limits itself during the run, the player's EM settings file is never written, look and controls stay, each PC limits its own player online, no fair-play mark for a refusal, docs say what is limited"
+    "The page's 'decided without asking' list stands (no note): Rogue holds the limits itself during the run, the player's EM settings file is never written, look and controls stay, each PC limits its own player online, no fair-play mark for a refusal, docs say what is limited",
+    "Places (the follow-up; you, 2026-12-24: 'whatever I said in the questionnaire goes'): each board its own. WITHOUT EM and WITH EM each have their own Daily Champion, top 3 and top 10, record-board firsts and World First, and the Monday card shows both",
+    "QOL (the follow-up): off in runs, as answered. Its switches live in QOL.dll's own closed code, so for now the log says when it is in the game; turning them off needs its DLL"
    ],
    "checks": [
     {
@@ -25879,10 +25900,51 @@
      "text": "MOD SETTINGS > MODS with Enhanced Movement 3.5 instead: the line reads LIMITED IN RUNS and its help names no drone",
      "result": "",
      "note": ""
+    },
+    {
+     "text": "LEADERBOARDS without Enhanced Movement in the game: under the board tabs, after TODAY / THIS WEEK / ALL TIME, an LT button (Z on the keyboard) and three chips ALL / WITHOUT EM / WITH EM, WITHOUT EM lit; the footer shows LT (Z) EM",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "LT (Z) steps ALL, WITHOUT EM, WITH EM and round, the boards loading again each time. WITHOUT EM never shows a run played with Enhanced Movement; WITH EM shows only those, numbered from 1 with its own player count; an empty WITH EM board says no one has posted a run with Enhanced Movement there yet",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "ALL: a run played with Enhanced Movement has an EM tag after the name, and its preview on the right a WITH EM line",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With Enhanced Movement in the game: LEADERBOARDS opens on WITH EM. Finish a run: its end says SENT TO THE ... BOARD WITH EM with its place on that side, and X there opens the boards on WITH EM",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "DAILY RUN's place line (after today's daily): with Enhanced Movement in the game it is your place on the WITH EM daily board, without it on WITHOUT EM",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online with Enhanced Movement on one PC only: the CO-OP run shows on WITH EM on both PCs' boards, and each PC's run end finds its place there",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rogue Desk's Boards tab: an Enhanced Movement filter (With and without EM, Without EM, With EM) beside Version; a run played with it says 'with EM' in its line",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On the keyboard, NAME's Z still types a Z (the boards' Z doesn't reach it)",
+     "result": "",
+     "note": ""
     }
    ],
    "commits": [
-    "506d4557"
+    "506d4557",
+    "046d48ed"
    ],
    "version": "0.3.9p"
   },
@@ -26190,6 +26252,42 @@
     "342ceb60"
    ],
    "version": "0.3.9p"
+  },
+  {
+   "id": "offline-unranked-mode-for-mods",
+   "title": "Offline/Unranked Mode for Mods",
+   "ask": "TarantulaFudge's suggestion on Discord #suggestions: \"Offline/Unranked Mode for Mods\"\n\nI think the online co-op/leaderboards are really cool features, but they aren't really my cup of tea. In regards to 0.3.9 versions blocking some enhanced movement settings (dodge) and parry, I get why it is troublesome. But I would really like to play offline rogue mercenaries with these mods. For me RE is not really that fun without them.",
+   "source": "Discord #suggestions: \"Offline/Unranked Mode for Mods\" by TarantulaFudge, 2026-12-24",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 126,
+   "stage": "asked",
+   "created": "2026-12-24T09:37:36+01:00",
+   "links": [
+    "https://discord.com/channels/1573994989816381571/1585548868374761542"
+   ],
+   "suggestions": [
+    "1585548868374761542"
+   ],
+   "updated": "2026-12-24T09:37:39+01:00",
+   "history": [
+    {
+     "at": "2026-12-24T09:37:36+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-24T09:37:39+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    }
+   ],
+   "sent": {
+    "what": "workshop",
+    "at": "2026-12-24T09:37:39+01:00"
+   }
   }
  ],
  "workshops": [

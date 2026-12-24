@@ -259,6 +259,9 @@ questionnaire goes" (each board its own: the first of each is a Daily Champion, 
 - The bot's Monday card (`lib/weekly.js`) reads board_view4 for each side: WITHOUT EM's picture, and WITH EM's beside it when
   anyone played that side.
 - Tests on PGlite: `board_em_sql.mjs` (3); `achievements.test.ts` (each side's places and record boards).
+- Live 2026-12-24: the migration (as `em_boards`, 20261224023739; board_view4 with p_em null equal to board_view3 on SHORT and
+  CO-OP, row for row; anon and authenticated may run it), `season` v9 (137e2f52's files with this achievements.ts and main's
+  receipt.ts; achievements_data.ts stays at 137e2f52, read back equal). The bot's two weekly files on the VM.
 
 ## Not built yet
 
