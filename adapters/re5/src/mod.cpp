@@ -79,6 +79,7 @@
 #include "online_costume_watch.h"
 #include "online_daily_two.h"
 #include "online_drops.h"
+#include "online_invite.h"
 #include "supply_crates.h"
 #include "u8_grenade.h"
 #include "intermission_item_icons.h"
@@ -644,6 +645,19 @@ std::string StartAtTileText();
 void UpdateNoticeScreen(nativemenu::ScreenId id, nativemenu::Screen& screen);
 bool UpdateNoticeDecide(nativemenu::ScreenId id, nativemenu::Decision& d);
 bool UpdateNoticePress(nativemenu::ScreenId id, const std::string& button);
+// Better join (steam_invite.inc, below; the Better join workshop, 2026-12-24): a friend's Steam invite on any screen, Steam's
+// JOIN GAME and its start of RE5 for a lobby: the box above the Rogue menu, PRIVATE PARTY's row, the RUN card's rows.
+void SteamInviteScreen(nativemenu::ScreenId id, nativemenu::Screen& screen);
+bool SteamInviteDecide(nativemenu::ScreenId id, int index, nativemenu::Decision& d);
+bool SteamInvitePress(nativemenu::ScreenId id, const std::string& button);
+bool InviteRowKept();
+nativemenu::Decision InviteDoorJoin();
+int InviteRunCardRows();
+int InviteRunCardBuiltRows();
+void InsertInviteRunCardRows(nativemenu::Screen& screen, bool active);
+bool InviteRunCardJoin();
+void InviteRunCardNotNow();
+void DriveSteamInvite(double now);
 // The RUN card and the STUCK? card online (the Online: What's Next workshop, 2026-12-09, N2 "agree"): online_run_card.inc.
 bool OnlineRunCardOn();
 nativemenu::Screen OnlineRunCardScreen();
@@ -7791,6 +7805,7 @@ LobbyContinue OnlineLobbyContinue(const rm::RunController& run, bool host) {
 }
 
 #include "online_rejoin.inc"  // one-press rejoin after a stop or a drop (N5 "press"): CONTINUE ONLINE RUN by itself
+#include "steam_invite.inc"  // better join: a friend's Steam invite on any screen, JOIN GAME, Steam's start for a lobby
 
 // RUN LENGTH's ASCENSION row (the user's Ascension Workshop, answered 2026-12-07: "A row on RUN LENGTH": left and right change
 // it, the box lists what's on, it starts at your highest): on top once a level is open (Uroboros Wesker beaten). Its box: the
@@ -9663,6 +9678,7 @@ private:
         screen.items.push_back(std::move(build));
         screen.items.push_back(SoundCardRow());  // the SOUND rows in the fight (sound_keys.inc)
         screen.items.push_back(Item{"BACK", "Back to the fight.", false, 0, ""});
+        InsertInviteRunCardRows(screen, active);  // a friend's Steam invite on top (steam_invite.inc), the rows below keep their order
         return screen;
     }
 
@@ -9670,6 +9686,23 @@ private:
         if (IsOnlineMercenaries()) return OnlineRunCardDecide(index);
         nativemenu::Decision d;
         const bool active = run.phase() == rm::Phase::ArenaActive && !IsOnlineMercenaries();
+        // A friend's Steam invite (steam_invite.inc): its JOIN is SAVE AND LEAVE, then the join at the menus; NOT NOW.
+        if (const int inviteRows = InviteRunCardBuiltRows(); inviteRows > 0 && index >= 0) {
+            if (index == 1) {
+                InviteRunCardNotNow();
+                d.outcome = Outcome::Refresh;
+                return d;
+            }
+            if (index == 0) {
+                if (!active || !InviteRunCardJoin()) {
+                    d.outcome = Outcome::Denied;
+                    return d;
+                }
+                index = kSaveLeave;
+            } else {
+                index -= inviteRows;
+            }
+        }
         if (index < 0 || index == kRunCardBack) {
             d.outcome = Outcome::Back;
             return d;
@@ -9801,6 +9834,7 @@ private:
         }
         if (TestBuildPress(id, button, index, d, [&] { return BuildLocked(id); })) return d;  // test builds' (send_logs_drive.inc)
         if (UpdateNoticePress(id, button)) return d;  // the new version's card (update_notice.inc)
+        if (SteamInvitePress(id, button)) return d;   // a friend's Steam invite (steam_invite.inc)
         if (button == "VIEW") {
             // The View button (the keyboard's M): the MUSIC screen from any Rogue screen, and away again (the user's Music
             // Menu answer, 2026-12-08: "the dedicated button").
@@ -10193,6 +10227,7 @@ private:
         TestBuildScreen(id, screen);  // test builds' rows and screens (send_logs_drive.inc)
         if (id == ScreenId::ModSettings) drawnSettings_ = settingstabs::KeysOf(screen);
         UpdateNoticeScreen(id, screen);  // "a new version is out" (update_notice.inc)
+        SteamInviteScreen(id, screen);   // a friend's Steam invite (steam_invite.inc)
         AttachRefineReveal(id, screen);
         if (g->coopPlayers == 2 && (id == ScreenId::Characters || id == ScreenId::Skins || id == ScreenId::CreditShop ||
                                     id == ScreenId::Perks || id == ScreenId::PerkList)) {
@@ -12369,6 +12404,7 @@ private:
         // Test builds' rows and screens (send_logs_drive.inc); the rows after theirs keep their indices here.
         if (TestBuildDecide(id, index, d, [&] { return BuildLocked(id); })) return d;
         if (UpdateNoticeDecide(id, d)) return d;  // the new version's card (update_notice.inc)
+        if (SteamInviteDecide(id, index, d)) return d;  // a friend's Steam invite (steam_invite.inc)
         auto purchase = [&](rm::UnlockKind kind, const std::string& unlockId, std::int64_t cost) {
             if (run.profile().credits.balance() < cost) {
                 d.outcome = Outcome::Denied;
@@ -12597,6 +12633,12 @@ private:
                     // DISCORD LOBBIES not answered yet: the confirm card asks once before the first public online play (F1
                     // "post"; Quick Join and Browse Hosts can end up hosting), then the door goes on (ConfirmDecide).
                     d = DiscordAskDue(which) ? AskFirst(ConfirmKind::DiscordLobby, which) : OnlinePublicRow(which);
+                    break;
+                }
+                if (key == "online:invite" && InviteRowKept()) {
+                    // A friend's Steam invite kept (better join, steam_invite.inc): the door reads JOIN <NAME>'S GAME and joins it.
+                    SetOnlineDaily(run, false, "A FRIEND'S INVITE");
+                    d = InviteDoorJoin();
                     break;
                 }
                 if (key == "online:invite") {
@@ -43198,6 +43240,7 @@ private:
         nativemenu::OnGameTick();
         autopilot::OnGameTick();
         { ProfileScope p("tick:DriveOnlineRejoin"); DriveOnlineRejoin(now); }  // N5 "press": back to the saved run by itself
+        { ProfileScope p("tick:DriveSteamInvite"); DriveSteamInvite(now); }  // better join: a friend's Steam invite on any screen
         DriveHostPublicNext(now);  // Browse Hosts' empty list: its HOST PUBLIC (2026-12-10)
         DriveLobbyPost(now);  // a public host's lobby on the lobbies' server, ONLINE CO-OP's count (F1 "post")
         online_sessions::KeepRogueLobbiesHidden();  // Rogue lobbies out of RE5's own search once Steam is up (V1 "hide")

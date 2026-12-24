@@ -427,6 +427,13 @@ std::uint32_t __stdcall MenuInputDetour(int pad, int mode) {
             const auto invite = online_sessions::PollInvite();
             if (invite == InviteStatus::Ready) return confirm; // continue to the native browser's join step
             if (invite == InviteStatus::Unavailable || invite == InviteStatus::Incompatible) FailOnlineEntry();
+            // Better join: a kept invite's JOIN (the invite box, the RUN card, Steam's start) goes in as Steam's accept, and no
+            // overlay opens for it.
+            if (invite == InviteStatus::Waiting && online_sessions::InviteReplayQueued()) {
+                g_partyOverlayRequested = false;
+                if (!online_sessions::ReplayQueuedInvite()) FailOnlineEntry();
+                return 0;
+            }
             if (invite == InviteStatus::Waiting && (g_partyOverlayRequested.exchange(false) || (bits & confirm)))
                 OpenSteamPartyOverlay(0);
             return 0;

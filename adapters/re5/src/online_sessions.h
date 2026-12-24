@@ -178,4 +178,44 @@ InviteStatus PollInvite();
 InviteStatus InviteProgress();
 bool QueueInviteJoin(std::uintptr_t manager);
 
+// ---- Better join (online_invite.h; the user's answers on the Better join workshop, 2026-12-24) ---------------------------
+// A friend's Steam invite heard on any screen: this mod's own Steam callbacks for LobbyInvite_t (a friend's invite reached this
+// game) and GameLobbyJoinRequested_t (accepted in Steam's own UI, or JOIN GAME on a friend's name), registered once Steam is up
+// (HearInvites, each tick until then). RE5's own listener's accept outside the invite screen is taken too, and RE5's own invite
+// prompt only runs for a lobby handed back to it (HandInviteToRe5: not a Rogue lobby).
+struct HeardInvite {
+    std::uint64_t lobby = 0;
+    std::uint64_t from = 0;  // the friend (0: not named)
+    bool accepted = false;   // GameLobbyJoinRequested_t (else LobbyInvite_t)
+};
+void HearInvites();
+std::vector<HeardInvite> TakeHeardInvites();
+// The invited lobby: Steam is asked for its data (RequestLobbyInfo), then it is read as Browse Hosts reads a listed host.
+void RequestLobbyInfo(std::uint64_t lobby);
+struct InvitedLobby {
+    bool known = false;  // Steam has its data
+    bool rogue = false;  // a Rogue lobby (its build value)
+    online_lobby::Listing listing;
+    int members = -1;
+    std::uint64_t owner = 0;
+    bool daily = false;  // DAILY FOR TWO
+};
+InvitedLobby ReadInvitedLobby(std::uint64_t lobby);
+/// A Steam friend's name as this PC's Steam has it (printable ASCII kept; "" not known).
+std::string FriendName(std::uint64_t person);
+/// Friends playing RE5 in a lobby now (Steam's friends list), for a start by Steam whose lobby id did not reach the game.
+struct FriendLobby {
+    std::uint64_t person = 0;
+    std::uint64_t lobby = 0;
+};
+std::vector<FriendLobby> FriendsInLobbies();
+/// The JOIN of a kept invite: queued now, it goes to RE5's own listener as if Steam had just sent it once WaitForInvite(true)
+/// waits (ReplayQueuedInvite, autopilot's invite wait); its data is asked for, PollInvite turns Ready and the invite's native
+/// join follows. 0 clears it. WaitForInvite clears it too.
+void QueueInviteReplay(std::uint64_t lobby, std::uint64_t from);
+bool InviteReplayQueued();
+bool ReplayQueuedInvite();
+/// Not a Rogue lobby: the accept goes to RE5's own listener and its own invite prompt, as before this mod took invites.
+bool HandInviteToRe5(std::uint64_t lobby, std::uint64_t from);
+
 }  // namespace rmre5::online_sessions

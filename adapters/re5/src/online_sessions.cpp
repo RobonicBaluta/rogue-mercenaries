@@ -22,6 +22,7 @@
 #include "memory.h"
 #include "online_daily_two.h"
 #include "online_handshake_codec.h"
+#include "online_invite.h"
 #include "online_maps.h"
 #include "online_rejoin.h"
 #include "online_start_at.h"
@@ -84,6 +85,14 @@ std::string g_inviteTag;
 // the guest's lobby reads them when the lobby it joined no longer answers (2026-11-30: the Deck's CONTINUE lobby named no
 // saved run, so it was "not your saved run" and READY stayed shut).
 std::map<std::string, std::string> g_inviteValues;
+// Better join (online_invite.h): the invites heard outside the invite screen (this mod's own Steam callbacks and RE5's listener),
+// for the game tick's box (TakeHeardInvites); the kept invite's JOIN, queued for the invite wait (ReplayQueuedInvite); and the
+// lobby handed back to RE5's own invite prompt (not a Rogue lobby: HandInviteToRe5).
+std::mutex g_heardMutex;
+std::vector<HeardInvite> g_heard;  // g_heardMutex
+std::atomic<std::uint64_t> g_replayLobby{0}, g_replayFrom{0};
+std::atomic<std::uint64_t> g_stockLobby{0};
+std::atomic<bool> g_stockPromptOffSaid{false};
 
 constexpr char kLobbyKey[] = "RogueMercenariesBuild";
 // Browse Hosts as the workshop drew it (the user's answers, 2026-12-10, B5 "grey"): every Rogue lobby open to a search says
@@ -806,8 +815,39 @@ bool NativeInviteReady(std::uint64_t lobby) {
            ReadOr<std::uint8_t>(listener + 0x20, 0) == 1;
 }
 
+// An invite heard outside the invite screen (better join), kept for the game tick's box. Steam's thread of callbacks or the
+// game's own: only the list is touched here.
+void NoteHeard(std::uint64_t lobby, std::uint64_t from, bool accepted, const char* by) {
+    if (!onlineinvite::LobbyId(lobby)) {
+        RM_LOGW("online invite: %s named no lobby (%llu): nothing to join", by, static_cast<unsigned long long>(lobby));
+        return;
+    }
+    // The lobby this game is joining or in (the overlay's Accept after A FRIEND'S INVITE took the first invite, or the
+    // host's INVITE pressed again): not a new invite (the second read, 2026-12-24).
+    if (lobby == g_invitedLobby.load() || lobby == g_joinedLobby.load() || lobby == CurrentLobby()) {
+        RM_LOGI("online invite: %s: lobby %llu is the one this game is in or joining: not a new invite", by,
+                static_cast<unsigned long long>(lobby));
+        return;
+    }
+    {
+        std::lock_guard lock(g_heardMutex);
+        if (g_heard.size() >= 16) g_heard.erase(g_heard.begin());
+        g_heard.push_back(HeardInvite{lobby, from, accepted});
+    }
+    RM_LOGI("online invite: %s: %s for lobby %llu (%s)", by, accepted ? "accepted in Steam (an invite or JOIN GAME)" : "a friend's invite",
+            static_cast<unsigned long long>(lobby), from ? "the friend named" : "no friend named");
+}
+
 void __fastcall InviteAcceptedDetour(std::uintptr_t listener, void*, const void* event) {
-    const bool managed = g_waitForInvite.load() && listener == ReadOr<std::uintptr_t>(kInviteListener, 0);
+    const bool ours = listener == ReadOr<std::uintptr_t>(kInviteListener, 0);
+    const bool managed = g_waitForInvite.load() && ours;
+    const auto heard = reinterpret_cast<std::uintptr_t>(event);
+    if (!managed && ours && RogueInvitesAvailable() && ReadOr<std::uint64_t>(heard, 0) != g_stockLobby.load()) {
+        // Better join: an accept outside the invite screen. RE5's own prompt would take the player into its stock join (no Rogue
+        // lobby, no run): the mod's box answers it (this mod's own callback hears it as well; the box keeps one).
+        NoteHeard(ReadOr<std::uint64_t>(heard, 0), ReadOr<std::uint64_t>(heard + 8, 0), true, "RE5's invite listener");
+        return;
+    }
     const auto lobby = managed ? ReadOr<std::uint64_t>(reinterpret_cast<std::uintptr_t>(event), 0) : 0;
     if (lobby) {
         {
@@ -874,6 +914,16 @@ void __fastcall LobbyEnterDetour(std::uintptr_t transport, void*, const void* ev
 
 void __fastcall InvitePromptDetour(std::uintptr_t prompt, void*) {
     if (g_waitForInvite.load() || g_inviteQueued.load()) return;
+    // Better join: the mod's box answers every invite while Rogue's invites are available; RE5's own prompt (its stock join, no
+    // Rogue lobby) runs only for a lobby handed back to it (HandInviteToRe5: not a Rogue lobby).
+    if (RogueInvitesAvailable()) {
+        const auto listener = ReadOr<std::uintptr_t>(kInviteListener, 0);
+        const auto stock = g_stockLobby.load();
+        if (!stock || !listener || ReadOr<std::uint64_t>(listener + 0x10, 0) != stock) {
+            if (!g_stockPromptOffSaid.exchange(true)) RM_LOGI("online invite: RE5's own invite prompt is off (the mod's invite box answers invites)");
+            return;
+        }
+    }
     // A late Steam callback for the lobby just cancelled should not pull the
     // player into RE5's stock invite dialog after Rogue has returned.
     const auto lobby = g_invitedLobby.load();
@@ -1230,6 +1280,8 @@ bool RogueInvitesAvailable() { return RogueDiscoveryAvailable() && g_inviteHooks
 void WaitForInvite(bool waiting) {
     g_waitForInvite = false;
     g_inviteQueued = false;
+    g_replayLobby = 0;  // a kept invite's JOIN is queued after this (QueueInviteReplay)
+    g_replayFrom = 0;
     g_inviteProgress = InviteStatus::Waiting;
     if (waiting) {
         ForgetInviteValues();
@@ -1760,6 +1812,33 @@ int PartnerPing() {
     return g_partnerPing;
 }
 
+namespace {
+// A host's lobby as Browse Hosts lists it (and the invite box shows it): what its host published, against `ours` (this
+// machine's build value, a rejoin search's its run's own).
+online_lobby::Listing ListingOf(std::uint64_t lobby, const std::string& ours) {
+    online_lobby::Listing listing;
+    listing.name = ReadLobbyText(lobby, "Name", 64);  // RE5's own value, its row's text
+    if (const auto stage = Digits(ReadLobbyDigits(lobby, kLobbyMapKey), 3); stage && online_maps::Supported(static_cast<int>(*stage)))
+        listing.stage = static_cast<int>(*stage);
+    listing.wear = ReadLobbyText(lobby, kLobbyWearKey, kWearLimit);
+    listing.ping = EstimatePing(ReadLobbyText(lobby, kLobbyPingKey, kPingLimit));
+    const std::string build = ReadLobbyText(lobby, kLobbyKey, kBuildLimit);
+    listing.fit = online_lobby::FitOf(build, ours);
+    if (listing.fit == online_lobby::Fit::OtherVersion) listing.version = online_lobby::TagVersion(build);
+    if (listing.fit != online_lobby::Fit::Joinable) listing.files = online_lobby::TagFiles(build);
+    if (const auto arenas = Digits(ReadLobbyDigits(lobby, kLobbyArenasKey), 2)) listing.arenas = static_cast<int>(*arenas);
+    if (const auto level = Digits(ReadLobbyDigits(lobby, kLobbyAscensionKey), 2)) listing.ascension = static_cast<int>(*level);
+    if (const auto unranked = Digits(ReadLobbyDigits(lobby, kLobbyUnrankedKey), 1)) listing.unranked = *unranked == 1;
+    if (const auto run = Digits(ReadLobbyDigits(lobby, kLobbyContinueKey), 20); run && *run) {
+        const auto arena = Digits(ReadLobbyDigits(lobby, kLobbyContinueArenaKey), 3);
+        listing.savedArena = arena && *arena ? std::max(1, savemark::Arena(static_cast<int>(*arena))) : 1;
+    }
+    listing.perks = ReadLobbyText(lobby, kLobbyPerksKey, kPerksLimit);
+    listing.look = ReadLobbyText(lobby, kLobbyLookKey, kLookLimit);
+    return listing;
+}
+}  // namespace
+
 std::vector<online_lobby::Listing> ListedHosts() {
     std::vector<online_lobby::Listing> out;
     const auto matchmaking = g_discoveryLayout.load() ? Matchmaking() : 0;
@@ -1772,26 +1851,7 @@ std::vector<online_lobby::Listing> ListedHosts() {
         std::uint64_t lobby = 0;
         lobbyAt(matchmaking, &lobby, i);
         if (!lobby) break;  // past the last result: k_steamIDNil
-        online_lobby::Listing listing;
-        listing.name = ReadLobbyText(lobby, "Name", 64);  // RE5's own value, its row's text
-        if (const auto stage = Digits(ReadLobbyDigits(lobby, kLobbyMapKey), 3); stage && online_maps::Supported(static_cast<int>(*stage)))
-            listing.stage = static_cast<int>(*stage);
-        listing.wear = ReadLobbyText(lobby, kLobbyWearKey, kWearLimit);
-        listing.ping = EstimatePing(ReadLobbyText(lobby, kLobbyPingKey, kPingLimit));
-        const std::string build = ReadLobbyText(lobby, kLobbyKey, kBuildLimit);
-        listing.fit = online_lobby::FitOf(build, ours);
-        if (listing.fit == online_lobby::Fit::OtherVersion) listing.version = online_lobby::TagVersion(build);
-        if (listing.fit != online_lobby::Fit::Joinable) listing.files = online_lobby::TagFiles(build);
-        if (const auto arenas = Digits(ReadLobbyDigits(lobby, kLobbyArenasKey), 2)) listing.arenas = static_cast<int>(*arenas);
-        if (const auto level = Digits(ReadLobbyDigits(lobby, kLobbyAscensionKey), 2)) listing.ascension = static_cast<int>(*level);
-        if (const auto unranked = Digits(ReadLobbyDigits(lobby, kLobbyUnrankedKey), 1)) listing.unranked = *unranked == 1;
-        if (const auto run = Digits(ReadLobbyDigits(lobby, kLobbyContinueKey), 20); run && *run) {
-            const auto arena = Digits(ReadLobbyDigits(lobby, kLobbyContinueArenaKey), 3);
-            listing.savedArena = arena && *arena ? std::max(1, savemark::Arena(static_cast<int>(*arena))) : 1;
-        }
-        listing.perks = ReadLobbyText(lobby, kLobbyPerksKey, kPerksLimit);
-        listing.look = ReadLobbyText(lobby, kLobbyLookKey, kLookLimit);
-        out.push_back(std::move(listing));
+        out.push_back(ListingOf(lobby, ours));
     }
     return out;
 }
@@ -1955,6 +2015,197 @@ void DriveNames(const std::string& localName, bool active) {
 std::string PartnerName() {
     std::lock_guard lock(g_nameMutex);
     return g_partnerName;
+}
+
+
+// ---- Better join (online_invite.h; the user's answers on the Better join workshop, 2026-12-24) ---------------------------
+namespace {
+// Steam's callbacks this mod registers itself, laid out as RE5's own (its listener's at +0x30, vtable 0x010A5DD4, registered by
+// 0x00414DC0): +0 the table, +4 the flags Steam keeps, +8 the callback's number. The table as MSVC lays out CCallbackBase:
+// Run(param, io failure, call) first, then Run(param), then GetCallbackSizeBytes (RE5's 0x0041F470, 0x00414DB0, 0x00414DA0).
+struct OwnSteamCallback {
+    const void* const* table;
+    std::uint8_t flags;
+    int number;
+};
+constexpr int kLobbyInviteCallback = 503;        // LobbyInvite_t: the inviter, the lobby, the game (24 bytes)
+constexpr int kLobbyJoinRequested = 333;         // GameLobbyJoinRequested_t: the lobby, the friend (16 bytes)
+constexpr std::uintptr_t kRegisterCallbackImport = 0x00F4A44C;  // SteamAPI_RegisterCallback, as 0x00414DED calls it
+constexpr std::uintptr_t kSteamFriendsImport = 0x00F4A440;      // SteamFriends(), as 0x0040D432 calls it
+constexpr std::uint32_t kRe5AppId = 21690;
+std::atomic<int> g_hearing{0};  // 0 not yet (Steam not up), 1 registered, -1 could not
+
+void OwnCallbackHeard(const OwnSteamCallback* self, const void* data) {
+    const auto at = reinterpret_cast<std::uintptr_t>(data);
+    if (!self || !at) return;
+    if (self->number == kLobbyInviteCallback) {
+        const auto from = ReadOr<std::uint64_t>(at, 0), lobby = ReadOr<std::uint64_t>(at + 8, 0), game = ReadOr<std::uint64_t>(at + 16, 0);
+        if (game != 0 && (game & 0xFFFFFF) != kRe5AppId) return;  // another game's lobby
+        // The player waits on A FRIEND'S INVITE: the friend's invite is the one, no accept in Steam's overlay needed.
+        if (g_waitForInvite.load() && g_invitedLobby.load() == 0 && onlineinvite::LobbyId(lobby)) {
+            QueueInviteReplay(lobby, from);
+            RM_LOGI("online invite: a friend's invite reached A FRIEND'S INVITE's wait: it is taken (lobby %llu)",
+                    static_cast<unsigned long long>(lobby));
+            return;
+        }
+        NoteHeard(lobby, from, false, "Steam (LobbyInvite)");
+        return;
+    }
+    if (self->number != kLobbyJoinRequested) return;
+    // On the invite screen RE5's own listener takes the accept (InviteAcceptedDetour, managed).
+    if (g_waitForInvite.load()) return;
+    NoteHeard(ReadOr<std::uint64_t>(at, 0), ReadOr<std::uint64_t>(at + 8, 0), true, "Steam (GameLobbyJoinRequested)");
+}
+void __fastcall OwnCallbackRun(const OwnSteamCallback* self, void*, const void* data) { OwnCallbackHeard(self, data); }
+void __fastcall OwnCallbackRunResult(const OwnSteamCallback* self, void*, const void* data, bool, std::uint64_t) { OwnCallbackHeard(self, data); }
+int __fastcall OwnCallbackSize(const OwnSteamCallback* self, void*) { return self && self->number == kLobbyInviteCallback ? 24 : 16; }
+const void* const kOwnCallbackTable[] = {reinterpret_cast<const void*>(&OwnCallbackRunResult), reinterpret_cast<const void*>(&OwnCallbackRun),
+                                         reinterpret_cast<const void*>(&OwnCallbackSize)};
+OwnSteamCallback g_inviteCallback{kOwnCallbackTable, 0, kLobbyInviteCallback};
+OwnSteamCallback g_acceptCallback{kOwnCallbackTable, 0, kLobbyJoinRequested};
+
+std::uintptr_t SteamFriendsNow() {
+    using Accessor = std::uintptr_t(__cdecl*)();
+    const auto get = ReadOr<Accessor>(kSteamFriendsImport, nullptr);
+    return get ? get() : 0;
+}
+
+// ISteamFriends' first slots, the same in every version (RE5's own calls: 0x0040D43C GetFriendCount(4), 0x0040D468
+// GetFriendByIndex with its hidden pointer, 0x0040F338 GetFriendPersonaName); slot 8 GetFriendGamePlayed after them.
+using FriendCountFn = int(__thiscall*)(std::uintptr_t, int flags);
+using FriendByIndexFn = std::uint64_t*(__thiscall*)(std::uintptr_t, std::uint64_t* out, int index, int flags);
+using FriendNameFn = const char*(__thiscall*)(std::uintptr_t, std::uint64_t person);
+using FriendGameFn = bool(__thiscall*)(std::uintptr_t, std::uint64_t person, void* info);
+using LobbyDataCountFn = int(__thiscall*)(std::uintptr_t, std::uint64_t lobby);
+struct FriendGameInfo {  // FriendGameInfo_t
+    std::uint64_t game;
+    std::uint32_t ip;
+    std::uint16_t port, queryPort;
+    std::uint64_t lobby;
+};
+static_assert(sizeof(FriendGameInfo) == 24, "FriendGameInfo_t is 24 bytes");
+}  // namespace
+
+void HearInvites() {
+    if (g_hearing.load() != 0 || !g_installed.load() || !g_inviteHooks.load()) return;
+    const auto matchmaking = ReadOr<MatchmakingAccessor>(kSteamMatchmakingImport, nullptr);
+    const auto steam = matchmaking ? matchmaking() : 0;
+    if (!steam || !ReadOr<std::uintptr_t>(steam, 0)) return;  // Steam not up yet
+    using RegisterFn = void(__cdecl*)(void*, int);
+    const auto reg = ReadOr<RegisterFn>(kRegisterCallbackImport, nullptr);
+    const HMODULE api = ModuleOf(reinterpret_cast<const void*>(ReadOr<std::uintptr_t>(kSteamMatchmakingImport, 0)));
+    if (!reg || !api || ModuleOf(reinterpret_cast<const void*>(reg)) != api ||
+        !BytesMatch(0x00414DED, "FF 15 4C A4 F4 00") || !BytesMatch(0x00414DD4, "FF 15 48 A4 F4 00")) {
+        g_hearing = -1;
+        RM_LOGW("online invite: Steam's callback registration is not where it should be; invites are heard by RE5's listener only");
+        return;
+    }
+    reg(&g_inviteCallback, kLobbyInviteCallback);
+    reg(&g_acceptCallback, kLobbyJoinRequested);
+    g_hearing = 1;
+    RM_LOGI("online invite: listening for Steam invites and JOIN GAME on every screen (this mod's own callbacks, flags %u and %u)",
+            g_inviteCallback.flags, g_acceptCallback.flags);
+}
+
+std::vector<HeardInvite> TakeHeardInvites() {
+    std::lock_guard lock(g_heardMutex);
+    return std::exchange(g_heard, {});
+}
+
+void RequestLobbyInfo(std::uint64_t lobby) {
+    const auto matchmaking = lobby ? Matchmaking() : 0;
+    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    const auto request = methods ? ReadOr<RequestLobbyDataFn>(methods + 0x70, nullptr) : nullptr;
+    if (!request) return;
+    const bool sent = request(matchmaking, lobby);
+    RM_LOGI("online invite: asked Steam for lobby %llu's data (%s)", static_cast<unsigned long long>(lobby), sent ? "sent" : "Steam refused");
+}
+
+InvitedLobby ReadInvitedLobby(std::uint64_t lobby) {
+    InvitedLobby out;
+    const auto matchmaking = lobby ? Matchmaking() : 0;
+    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    if (!methods) return out;
+    const auto dataCount = ReadOr<LobbyDataCountFn>(methods + 0x54, nullptr);
+    const auto memberCount = ReadOr<GetMemberCountFn>(methods + 0x44, nullptr);
+    const auto ownerOf = ReadOr<GetLobbyOwnerFn>(methods + 0x8C, nullptr);
+    out.known = dataCount && dataCount(matchmaking, lobby) > 0;
+    if (!out.known) return out;
+    out.rogue = !ReadLobbyText(lobby, kLobbyKey, kBuildLimit).empty();
+    out.listing = ListingOf(lobby, DiscoveryTag());
+    if (memberCount) out.members = memberCount(matchmaking, lobby);
+    if (ownerOf) ownerOf(matchmaking, &out.owner, lobby);
+    out.daily = !ReadLobbyDigits(lobby, kLobbyDailyKey).empty();
+    return out;
+}
+
+std::string FriendName(std::uint64_t person) {
+    const auto friends = person ? SteamFriendsNow() : 0;
+    const auto methods = friends ? ReadOr<std::uintptr_t>(friends, 0) : 0;
+    const auto name = methods ? ReadOr<FriendNameFn>(methods + 0x1C, nullptr) : nullptr;
+    const auto text = name ? reinterpret_cast<std::uintptr_t>(name(friends, person)) : 0;
+    std::string out;
+    for (std::size_t i = 0; text && i < 128; ++i) {
+        char c = 0;
+        if (!SafeRead(text + i, c) || !c) break;
+        if (c >= 0x20 && c <= 0x7E) out.push_back(c);  // the menus' font: ASCII
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    while (!out.empty() && out.front() == ' ') out.erase(out.begin());
+    return out;
+}
+
+std::vector<FriendLobby> FriendsInLobbies() {
+    std::vector<FriendLobby> out;
+    const auto friends = SteamFriendsNow();
+    const auto methods = friends ? ReadOr<std::uintptr_t>(friends, 0) : 0;
+    const auto count = methods ? ReadOr<FriendCountFn>(methods + 0x0C, nullptr) : nullptr;
+    const auto at = methods ? ReadOr<FriendByIndexFn>(methods + 0x10, nullptr) : nullptr;
+    const auto playing = methods ? ReadOr<FriendGameFn>(methods + 0x20, nullptr) : nullptr;
+    if (!count || !at || !playing) return out;
+    constexpr int kImmediate = 4;  // k_EFriendFlagImmediate: the player's own friends
+    const int n = std::clamp(count(friends, kImmediate), 0, 2000);
+    for (int i = 0; i < n; ++i) {
+        std::uint64_t person = 0;
+        at(friends, &person, i, kImmediate);
+        FriendGameInfo info{};
+        if (!person || !playing(friends, person, &info)) continue;
+        if ((info.game & 0xFFFFFF) == kRe5AppId && onlineinvite::LobbyId(info.lobby)) out.push_back(FriendLobby{person, info.lobby});
+    }
+    return out;
+}
+
+void QueueInviteReplay(std::uint64_t lobby, std::uint64_t from) {
+    g_replayFrom = from;
+    g_replayLobby = lobby;
+}
+
+bool InviteReplayQueued() { return g_replayLobby.load() != 0; }
+
+bool ReplayQueuedInvite() {
+    const auto lobby = g_replayLobby.load();
+    if (!lobby || !g_waitForInvite.load() || g_invitedLobby.load() != 0) return false;
+    g_replayLobby = 0;
+    const auto listener = ReadOr<std::uintptr_t>(kInviteListener, 0);
+    if (!listener || ReadOr<std::uintptr_t>(listener, 0) != kInviteListenerVtable || !g_originalInvite) {
+        RM_LOGW("online invite: RE5's invite listener is not there: the kept invite can't be joined");
+        return false;
+    }
+    const std::uint64_t event[2] = {lobby, g_replayFrom.load()};  // GameLobbyJoinRequested_t
+    RM_LOGI("online invite: the kept invite (lobby %llu) goes to RE5's invite listener as Steam's accept",
+            static_cast<unsigned long long>(lobby));
+    InviteAcceptedDetour(listener, nullptr, event);
+    return true;
+}
+
+bool HandInviteToRe5(std::uint64_t lobby, std::uint64_t from) {
+    const auto listener = ReadOr<std::uintptr_t>(kInviteListener, 0);
+    if (!lobby || !listener || ReadOr<std::uintptr_t>(listener, 0) != kInviteListenerVtable || !g_originalInvite) return false;
+    g_stockLobby = lobby;
+    const std::uint64_t event[2] = {lobby, from};
+    RM_LOGI("online invite: lobby %llu is not a Rogue lobby: handed to RE5's own invite prompt", static_cast<unsigned long long>(lobby));
+    g_originalInvite(listener, event);
+    return true;
 }
 
 }  // namespace rmre5::online_sessions

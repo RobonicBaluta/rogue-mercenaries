@@ -2019,6 +2019,14 @@ void RequestRefresh() { g_refreshRequested.store(true); }
 void RequestStartNativeMercenaries() { g_startNativeRequested.store(true); }
 void OpenOnPlayMenu(ScreenId screen) { g_openOnMenu = static_cast<int>(screen); }
 void CancelOpenOnPlayMenu() { g_openOnMenu = -1; }
+bool OpenOnPlayMenuIfFree(ScreenId screen) {
+    int none = -1;
+    return g_openOnMenu.compare_exchange_strong(none, static_cast<int>(screen));
+}
+void CancelOpenOnPlayMenuOf(ScreenId screen) {
+    int want = static_cast<int>(screen);
+    g_openOnMenu.compare_exchange_strong(want, -1);
+}
 void OpenAbove(ScreenId card) { g_openAbove = static_cast<int>(card); }
 void CancelOpenAbove(ScreenId card) {
     int was = static_cast<int>(card);

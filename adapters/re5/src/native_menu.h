@@ -99,7 +99,10 @@ enum class ScreenId {
     // The Sound and keys workshop (2026-12-22, sound_keys.inc): the RUN card's SOUND (MOD SETTINGS' SOUND rows in the fight),
     // and a KEYS row's controller combo (X: LB with RB, R3, L3, A, B, X or Y).
     SoundSettings,
-    PadPick
+    PadPick,
+    // Better join (the Better join workshop, 2026-12-24, steam_invite.inc): a friend's Steam invite, Steam's JOIN GAME or Steam's
+    // start of RE5 for a lobby, above the main screen or ONLINE CO-OP (OpenAbove): who, their lobby, A JOIN, B NOT NOW.
+    InviteCard
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -1059,6 +1062,10 @@ void CancelOpenAbove(ScreenId card);
 /// Mercenaries row, with no run (the game's Mercenaries menu, played as the game plays it).
 void DecideMercenariesOnPlayMenu();
 void CancelOpenOnPlayMenu();
+/// OpenOnPlayMenu only while nothing else waits to open (a run's results, ONLINE CO-OP after an online run): true when
+/// `screen` was put there by this call. CancelOpenOnPlayMenuOf takes back `screen` alone (another screen put there since stays).
+bool OpenOnPlayMenuIfFree(ScreenId screen);
+void CancelOpenOnPlayMenuOf(ScreenId screen);
 // True once (then cleared) after the player chose START RUN.
 bool TakeChosen();
 bool Chosen();
