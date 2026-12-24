@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-24T21:02:22+01:00",
+ "updated": "2026-12-24T22:05:53+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -28076,9 +28076,84 @@
     "f76ee0e4"
    ],
    "version": "0.4.0a"
+  },
+  {
+   "id": "onlline-menu",
+   "title": "onlline menu",
+   "ask": "it is not very clear how to move between the cards in the menu of the lobby, kinda weird",
+   "source": "You, 2026-12-24",
+   "area": "menus",
+   "priority": "next",
+   "rank": 130,
+   "stage": "workshop",
+   "created": "2026-12-24T21:53:08+01:00",
+   "updated": "2026-12-24T22:05:53+01:00",
+   "history": [
+    {
+     "at": "2026-12-24T21:53:08+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-24T21:53:08+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-24T22:05:53+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "How the pad should move in the lobby. Today Up lands on ASCENSION, left/right change a tile instead of moving, the way along the tiles is LB/RB (never shown), Down on the bar moves sideways, B on the bar leaves at once, and your card's gold frame looks like the cursor. The page asks which part felt weird, how the pad moves (my pick: one grid), how A changes a tile (drop-down), whether the cards are stops (both), and six quick picks. It has a drawn lobby to try each way with an on-screen pad."
+    }
+   ],
+   "progress": "How the pad should move in the lobby. Today Up lands on ASCENSION, left/right change a tile instead of moving, the way along the tiles is LB/RB (never shown), Down on the bar moves sideways, B on the bar leaves at once, and your card's gold frame looks like the cursor. The page asks which part felt weird, how the pad moves (my pick: one grid), how A changes a tile (drop-down), whether the cards are stops (both), and six quick picks. It has a drawn lobby to try each way with an on-screen pad.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/TmxgTY9Gx6dhW76SCoAxMi",
+    "title": "Moving in the lobby"
+   },
+   "waiting": ""
+  },
+  {
+   "id": "online-leaderboards",
+   "title": "online leaderboards",
+   "ask": "I don't see any online leadeboards, please fix",
+   "source": "You, 2026-12-24",
+   "area": "menus",
+   "priority": "next",
+   "rank": 131,
+   "stage": "asked",
+   "created": "2026-12-24T21:53:45+01:00",
+   "updated": "2026-12-24T21:53:45+01:00",
+   "history": [
+    {
+     "at": "2026-12-24T21:53:45+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-24T21:53:45+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    }
+   ],
+   "sent": {
+    "what": "workshop",
+    "at": "2026-12-24T21:53:45+01:00"
+   }
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/TmxgTY9Gx6dhW76SCoAxMi",
+   "title": "Moving in the lobby",
+   "date": "2026-12-24",
+   "state": "open",
+   "about": "How the pad should move in the lobby. Today Up lands on ASCENSION, left/right change a tile instead of moving, the way along the tiles is LB/RB (never shown), Down on the bar moves sideways, B on the bar leaves at once, and your card's gold frame looks like the cursor. The page asks which part felt weird, how the pad moves (my pick: one grid), how A changes a tile (drop-down), whether the cards are stops (both), and six quick picks. It has a drawn lobby to try each way with an on-screen pad."
+  },
   {
    "url": "https://claude.ai/artifact/7UfCpYkhniM568zURDoDYD",
    "title": "Better join",
