@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-24T14:39:16+01:00",
+ "updated": "2026-12-24T15:12:44+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -27152,9 +27152,54 @@
     "title": "Online view"
    },
    "waiting": ""
+  },
+  {
+   "id": "better-join",
+   "title": "better join",
+   "ask": "better ways to join someone from steam invite and a button to send a discord card to join them (with a button).",
+   "source": "You, 2026-12-24",
+   "area": "online",
+   "priority": "next",
+   "rank": 129,
+   "stage": "workshop",
+   "created": "2026-12-24T14:58:54+01:00",
+   "updated": "2026-12-24T15:12:44+01:00",
+   "history": [
+    {
+     "at": "2026-12-24T14:58:54+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-24T14:58:54+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-24T15:12:44+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Seven questions: how a friend's Steam invite reaches you (a box in the game anywhere, menus only, or Steam's way from any screen), Steam's JOIN GAME on your name, where the lobby's Discord button sits, the button versus the automatic lobby posts, where the card goes (our #co-op-lobbies, Discord's own invite, a pasted link), the card's look and who gets pinged; quick picks (copy the JOIN link, invite your last partner, switch the bot's lobby posts on, friends in RE5 now, Discord status); nothing built until answered"
+    }
+   ],
+   "progress": "Seven questions: how a friend's Steam invite reaches you (a box in the game anywhere, menus only, or Steam's way from any screen), Steam's JOIN GAME on your name, where the lobby's Discord button sits, the button versus the automatic lobby posts, where the card goes (our #co-op-lobbies, Discord's own invite, a pasted link), the card's look and who gets pinged; quick picks (copy the JOIN link, invite your last partner, switch the bot's lobby posts on, friends in RE5 now, Discord status); nothing built until answered",
+   "workshop": {
+    "url": "https://claude.ai/artifact/7UfCpYkhniM568zURDoDYD",
+    "title": "Better join"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/7UfCpYkhniM568zURDoDYD",
+   "title": "Better join",
+   "date": "2026-12-24",
+   "state": "open",
+   "about": "Seven questions: how a friend's Steam invite reaches you (a box in the game anywhere, menus only, or Steam's way from any screen), Steam's JOIN GAME on your name, where the lobby's Discord button sits, the button versus the automatic lobby posts, where the card goes (our #co-op-lobbies, Discord's own invite, a pasted link), the card's look and who gets pinged; quick picks (copy the JOIN link, invite your last partner, switch the bot's lobby posts on, friends in RE5 now, Discord status); nothing built until answered"
+  },
   {
    "url": "https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds",
    "title": "Online view",
