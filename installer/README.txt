@@ -159,8 +159,8 @@ OTHER RE5 MODS (THE PLUGINS FOLDER)
       RogueMercenaries\mods\Enhanced Movement, like a skin's. Nothing else: not its
       dinput8.dll, not its plugins or nativePC_MT folders. The first start unpacks it;
       from the next one it runs. MOD SETTINGS says ENHANCED MOVEMENT LIMITED IN RUNS when
-      it runs (in a Rogue run its dodge, gun and speed changes and drone are off), or
-      what is missing and the one thing to do. Installed already the way its
+      it runs (in a ranked Rogue run its dodge, gun and speed changes and drone are off;
+      an UNRANKED run keeps them), or what is missing and the one thing to do. Installed already the way its
       own page says? That works too (its dinput8.dll is a plugin loader: it loads Rogue
       Mercenaries from plugins, so keep RogueMercenaries.dll there).
     - Project Bingo (RE4 Enemies) by Cixon64, Toukii and iZacky (Nexus mod 1326): put its
@@ -280,6 +280,10 @@ ONLINE LEADERBOARDS
     - Runs wait on your PC while you are offline and go out later.
     - The unlocked package never sends runs, nor does a run played with developer
       settings (invulnerable, a damage multiplier, the Tester).
+    - An UNRANKED run (the RANKING row of RUN LENGTH, DAILY RUN or STYLE RUN) is never
+      sent either: it is for playing with your mods as you set them.
+    - Runs played with Enhanced Movement rank on a side of their own: LT (Z) on the
+      leaderboards shows ALL, WITHOUT EM or WITH EM.
     - Fair play: changed rule files or an older save put back keep a run off the
       boards; one over the rules' most or with a trainer's marks waits for a look (a
       card in the game says why).
@@ -1633,6 +1637,30 @@ ONLINE LEADERBOARDS
     - New in 0.3.9p: online, when the partner is lost on the way to the next arena, the
       run's stop says who left and the game goes back to ONLINE CO-OP so the rejoin can
       start (it sat on an error box).
+    - New in 0.4.0: the public release of everything the tester builds brought since
+      0.3.9b (the New in 0.3.9c to 0.3.9p lines above): online co-op plays the whole run
+      as solo does, with your own Naira, the shop's refines, perks, skills, "?" stops,
+      hourglasses, Daily for Two and the leaderboards with BOUNTY; NIGHTMARES; new
+      arenas with night and fog; the fight HUD, MOD SETTINGS' tabs, SOUND and KEYS;
+      voices; RANDOM; and many fixes. The online bosses stay in test builds (see ONLINE
+      CO-OP).
+    - New in 0.4.0: UNRANKED runs, to play with your mods as you set them (a player's
+      idea). RUN LENGTH has a RANKING row under ASCENSION, and DAILY RUN and STYLE RUN
+      have it under PLAY: RANKED, as before, or UNRANKED. An UNRANKED run leaves
+      Enhanced Movement, QOL Fixes and your other mods as you set them and is never sent
+      to the leaderboards (no BOUNTY); it pays Credits, unlocks, STATISTICS and this
+      PC's achievements as any run. An UNRANKED tag sits under the enemy counter all run
+      and the end screen says UNRANKED. Online the host picks it, and BROWSE HOSTS and
+      the lobby show it before anyone joins.
+    - New in 0.4.0: Enhanced Movement has boards of its own. On the leaderboards LT (Z
+      on the keyboard) shows ALL, WITHOUT EM or WITH EM, and each side counts its own
+      places; ALL marks the runs played with Enhanced Movement EM. Your run's end and
+      DAILY RUN show your place on your run's side.
+    - New in 0.4.0: QOL Fixes in ranked runs. Six of its game switches are held off in a
+      ranked run and come back after it: SkipDyingState, ProDyingBarOverride,
+      DisableInventoryReloads, ExtraAICommands, RE4MercsScoring and FourPlayerMercs. Its
+      fixes, look and controls stay. MOD SETTINGS > MODS has a QOL FIXES line while it
+      is in the game; UNRANKED runs keep all of it.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
