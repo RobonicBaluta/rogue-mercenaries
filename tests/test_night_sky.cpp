@@ -3,6 +3,7 @@
 // of the maps very uncomfortable."): every map night falls on has its sky made night from Desperate Escape's, the darkening
 // is light, and the pictures are drawn as the look says.
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <functional>
 #include <string>
@@ -93,6 +94,58 @@ TEST_CASE("every map night falls on has its sky made night from Desperate Escape
     }
 }
 
+TEST_CASE("each map's night clouds are the night's own size, as its sky model lays them (Discord \"Night Mode Is Weird\")", "[night_sky]") {
+    // MrPatriot, 2026-12-24: "On the Campaign entrance map, the Skybox is sideways". The Checkpoint's sky model lays its
+    // picture ten times round the sky; the whole night drawn into it stood the clouds on end.
+    const ns::Config config = Shipped();
+    const ns::Sky* night = config.Of("night");
+    REQUIRE(night != nullptr);
+    CHECK(night->repeats == Catch::Approx(3.13));  // Desperate Escape's own sky model (s702_01_tenkyu)
+    REQUIRE(night->rows.size() >= 2);
+    CHECK(ns::ElevationAt(night->rows, night->horizon) == Catch::Approx(0.0).margin(1.0));  // its horizon is the horizon
+    int skies = 0;
+    for (const ns::Target& t : night->targets) {
+        if (t.fill != ns::Fill::Sky) continue;
+        INFO(t.texture);
+        ++skies;
+        CHECK(t.repeats >= 2.5);  // every map's sky model lays its picture round more than once
+        REQUIRE(t.rows.size() >= 2);
+        // The clouds as wide as in Desperate Escape, measured on what is drawn: a night whose red climbs 4 a column (and
+        // starts again every 64) drawn into a picture of the map's; its climb a column there, over the degrees its model
+        // gives that column, is the night's columns a degree, as in Desperate Escape.
+        constexpr int kNightW = 1024, kOwnW = 512;
+        const ns::Picture saw = Filled(kNightW, 64, [](int x, int) { return dxt::Rgba{static_cast<std::uint8_t>(x * 4 % 256), 60, 80, 255}; });
+        const ns::Picture made = ns::ComposeSky(Filled(kOwnW, 64, [](int, int) { return dxt::Rgba{190, 210, 240, 255}; }), saw, *night, t, ns::Grade{});
+        REQUIRE(made.Ok());
+        const double across = ns::Across(night->repeats, t.repeats);
+        const int seen = across == std::round(across) ? kOwnW : kOwnW * 7 / 10;  // a share's seam band left out
+        std::vector<double> climbs;
+        for (int x = 0; x + 8 < seen; ++x) climbs.push_back((made.At(x + 8, 2).r - made.At(x, 2).r) / 8.0);
+        std::nth_element(climbs.begin(), climbs.begin() + static_cast<std::ptrdiff_t>(climbs.size() / 2), climbs.end());
+        const double nightColumns = climbs[climbs.size() / 2] / 4.0;  // a column of its own: its saw starting again left out
+        const double ownDegrees = 360.0 / t.repeats / kOwnW;
+        CHECK(nightColumns / ownDegrees == Catch::Approx(kNightW * night->repeats / 360.0).epsilon(0.16));
+        // Its photo's horizon is near the true one (a table that is not its model's would miss it).
+        CHECK(std::abs(ns::ElevationAt(t.rows, t.horizon)) <= 9.0);
+    }
+    CHECK(skies == 12);
+    const ns::Target* checkpoint = night->Find("stage\\s100\\scr\\scr00\\n-sky_im");
+    REQUIRE(checkpoint != nullptr);
+    CHECK(ns::Across(night->repeats, checkpoint->repeats) < 0.35);  // a third of the night, no longer all of it
+    const ns::Target* assembly = night->Find("stage\\s400\\scr\\scr01\\y-s400-skya_bm");
+    REQUIRE(assembly != nullptr);
+    CHECK(ns::Across(night->repeats, assembly->repeats) == 1.0);  // Public Assembly's was right: one whole night
+    CHECK(ns::Across(3.13, 1.5) == 2.0);
+    CHECK(ns::Across(4.0, 4.4) == 1.0);
+    // Not known on either side: one whole night across, as before the models were measured.
+    CHECK(ns::Across(0.0, 4.0) == 1.0);
+    CHECK(ns::Across(3.13, 0.0) == 1.0);
+    const ns::Config bare = ns::Parse(json::parse(R"({"looks": {"night": {"archive": "s702", "texture": "n", "repeats": 3.13,
+        "pictures": [{"texture": "a", "fill": "sky", "horizon": 0.8}]}}})"));
+    REQUIRE(bare.errors.empty());
+    CHECK(ns::Across(bare.Of("night")->repeats, bare.Of("night")->targets.at(0).repeats) == 1.0);
+}
+
 TEST_CASE("night is seen through: the light dimmed a little, shade the game's own, a thin fog", "[night_sky][map_looks]") {
     const auto content = test::Load(ReadContentSources(test::ConfigDir()));
     const auto* night = content->economy().map_looks.Find("night");
@@ -152,6 +205,117 @@ TEST_CASE("a sky picture gets the night's clouds over its own land made night", 
     CHECK(made.At(1, 22).b == night.At(0, 22 * 16 / 24).b);
 }
 
+TEST_CASE("a sky laid round many times gets a share of the night across, joined to itself where it repeats", "[night_sky]") {
+    // The night: its columns go once round in a wave (it joins itself, as the game's does), its rows marked by green.
+    constexpr double kPi = 3.14159265358979323846;
+    const ns::Picture night = Filled(32, 32, [](int x, int y) {
+        if (y >= 16) return dxt::Rgba{5, 5, 5, 255};
+        return dxt::Rgba{static_cast<std::uint8_t>(std::lround(100.0 + 80.0 * std::cos(2.0 * kPi * x / 32.0))), static_cast<std::uint8_t>(y * 7), 90, 255};
+    });
+    const ns::Picture day = Day(64, 32);
+    ns::Sky sky;
+    sky.horizon = 0.5;
+    sky.repeats = 2.0;
+    ns::Target t;
+    t.fill = ns::Fill::Sky;
+    t.horizon = 0.75;
+    t.repeats = 8.0;  // a quarter of the night across
+    REQUIRE(ns::Across(sky.repeats, t.repeats) == Catch::Approx(0.25));
+    // The share starts on a flat of the wave (its crest or its trough): its eight columns and the two before them that its
+    // seam blends in (11..20 round the trough at 16, 27..4 round the crest at 0) differ least.
+    const int s0 = static_cast<int>(std::lround(ns::CalmestStart(night, 16, 0.25) * 32));
+    CHECK((s0 == 13 || s0 == 29));
+    const auto col = [&](int c) { return ((c % 32) + 32) % 32; };
+    const ns::Grade land = ns::GradeFor({70.0, 140.0, 60.0}, {80.0, 90.0, 100.0}, 0.25, 0.6);
+    const ns::Picture made = ns::ComposeSky(day, night, sky, t, land);
+    REQUIRE(made.Ok());
+    // Eight of the night's columns over the picture's 64, rows stretched as before (row 4 of 24: the night's 2 of 16).
+    CHECK(made.At(0, 4).r == night.At(s0, 2).r);
+    CHECK(made.At(16, 4).r == night.At(col(s0 + 2), 2).r);
+    CHECK(made.At(40, 4).r == night.At(col(s0 + 5), 2).r);  // the whole night across put column 20 here
+    CHECK(made.At(40, 4).g == night.At(col(s0 + 5), 2).g);
+    CHECK(std::abs(static_cast<int>(made.At(63, 4).r) - static_cast<int>(night.At(col(s0 - 1), 2).r)) <= 2);
+    for (int x = 1; x < 64; ++x) {
+        INFO("column " << x);
+        CHECK(std::abs(static_cast<int>(made.At(x, 4).r) - static_cast<int>(made.At(x - 1, 4).r)) <= 16);
+    }
+    // A night that climbs across (and drops at its end): wherever the share starts, its last column would be far from the
+    // night's before its first. The seam leads it there, where the model lays the next one, smoothly.
+    const ns::Picture climb = Filled(32, 32, [](int x, int y) {
+        if (y >= 16) return dxt::Rgba{5, 5, 5, 255};
+        return dxt::Rgba{static_cast<std::uint8_t>(40 + 6 * x), static_cast<std::uint8_t>(y * 7), 90, 255};
+    });
+    const int c0 = static_cast<int>(std::lround(ns::CalmestStart(climb, 16, 0.25) * 32));
+    const ns::Picture joined = ns::ComposeSky(day, climb, sky, t, land);
+    REQUIRE(joined.Ok());
+    CHECK(joined.At(0, 4).r == climb.At(c0, 2).r);
+    REQUIRE(std::abs(climb.At(col(c0 + 7), 2).r - climb.At(col(c0 - 1), 2).r) > 20);  // what it would be without the seam
+    CHECK(std::abs(static_cast<int>(joined.At(63, 4).r) - static_cast<int>(climb.At(col(c0 - 1), 2).r)) <= 2);
+    const int ownStep = std::abs(static_cast<int>(climb.At(col(c0 - 1), 2).r) - static_cast<int>(climb.At(c0, 2).r));
+    CHECK(std::abs(static_cast<int>(joined.At(63, 4).r) - static_cast<int>(joined.At(0, 4).r)) <= ownStep + 2);
+    for (int x = 1; x < 64; ++x) {
+        INFO("column " << x);
+        CHECK(std::abs(static_cast<int>(joined.At(x, 4).r) - static_cast<int>(joined.At(x - 1, 4).r)) <= 8);
+    }
+    // Nearly a whole night across is one whole night: its last column the night's last, no blend.
+    t.repeats = 2.2;
+    REQUIRE(ns::Across(sky.repeats, t.repeats) == 1.0);
+    const ns::Picture one = ns::ComposeSky(day, night, sky, t, land);
+    CHECK(one.At(63, 4).r == night.At(31, 2).r);
+    CHECK(one.At(32, 4).r == night.At(16, 2).r);
+    CHECK(ns::CalmestStart(night, 16, 1.0) == 0.0);
+    // A night with one bright cloud: the share is taken clear of it, its two ends alike.
+    const ns::Picture cloud = Filled(64, 32, [](int x, int y) {
+        if (y >= 16) return dxt::Rgba{5, 5, 5, 255};
+        return x >= 10 && x < 14 ? dxt::Rgba{230, 230, 240, 255} : dxt::Rgba{60, 70, 80, 255};
+    });
+    const double from = ns::CalmestStart(cloud, 16, 0.25);
+    const int f0 = static_cast<int>(std::lround(from * 64));
+    for (int i = -4; i < 16; ++i) {  // its 16 columns and the 4 before them its seam blends in
+        INFO("column " << (f0 + i + 64) % 64);
+        CHECK(cloud.At((f0 + i + 64) % 64, 8).r == 60);
+    }
+    // ... and none of the cloud anywhere in what is drawn.
+    ns::Target eight = t;
+    eight.repeats = 8.0;  // a quarter of the night across again
+    const ns::Picture clear = ns::ComposeSky(day, cloud, sky, eight, land);
+    REQUIRE(clear.Ok());
+    for (int x = 0; x < 64; ++x) {
+        INFO("column " << x);
+        CHECK(clear.At(x, 4).r == 60);
+    }
+}
+
+TEST_CASE("each row of a sky gets the night's row at the same elevation", "[night_sky]") {
+    const ns::Picture night = Filled(32, 32, [](int, int y) {
+        if (y >= 16) return dxt::Rgba{5, 5, 5, 255};
+        return dxt::Rgba{60, static_cast<std::uint8_t>(y * 7), 90, 255};
+    });
+    const ns::Picture day = Day(64, 32);
+    const ns::Grade land = ns::GradeFor({70.0, 140.0, 60.0}, {60.0, 60.0, 90.0}, 0.25, 0.6);
+    ns::Sky sky;
+    sky.horizon = 0.5;
+    sky.rows = {{0.0, 90.0}, {0.25, 30.0}, {0.5, 0.0}};  // its top quarter is the zenith's 60 degrees
+    ns::Target t;
+    t.fill = ns::Fill::Sky;
+    t.horizon = 0.75;
+    t.rows = {{0.0, 90.0}, {0.75, 0.0}};  // evenly down to its horizon
+    CHECK(ns::ElevationAt(t.rows, 0.375) == Catch::Approx(45.0));
+    CHECK(ns::RowAtElevation(sky.rows, 45.0) == Catch::Approx(0.1875));
+    CHECK(ns::RowAtElevation(sky.rows, -20.0) == Catch::Approx(0.5));  // past the end: the end's
+    const ns::Picture made = ns::ComposeSky(day, night, sky, t, land);
+    REQUIRE(made.Ok());
+    CHECK(made.At(10, 12).g == night.At(0, 6).g);    // 45 degrees: the night's row 6 (stretched would be its row 8)
+    CHECK(made.At(10, 23).g == night.At(0, 15).g);   // just over its horizon: the night's last sky row
+    CHECK(made.At(10, 0).g == night.At(0, 0).g);     // the zenith
+    CHECK(made.At(10, 28).g < 140);                  // its land, made night
+    // A row the model puts under the night's horizon gets the night's last sky row, never its land.
+    t.rows = {{0.0, 90.0}, {0.5, 0.0}, {0.75, -10.0}};
+    const ns::Picture low = ns::ComposeSky(day, night, sky, t, land);
+    CHECK(low.At(10, 20).g == night.At(0, 15).g);
+    CHECK(low.At(10, 20).g != night.At(0, 16).g);
+}
+
 TEST_CASE("a graded picture takes the night's hue and brightness and is never brighter", "[night_sky]") {
     const std::array<double, 3> night{60.0, 70.0, 80.0};
     const ns::Grade cloud = ns::GradeFor({200.0, 205.0, 215.0}, night, 0.25, 1.0);
@@ -180,7 +344,7 @@ TEST_CASE("the night's levels match the game's, and a picture with holes keeps t
         const ns::Made made = ns::MakeNight(own, dxt1, night, sky, t);
         INFO(made.how);
         REQUIRE(made.levels.size() == own.size());
-        CHECK(made.how == "sky");
+        CHECK(made.how == "sky, 1.00 of the night across from 0.00, rows stretched");
         for (std::size_t i = 0; i < own.size(); ++i) CHECK(made.levels[i].size() == own[i].blocks.size());
         const ns::Picture top = ns::Decode(made.levels[0], 64, 32, dxt1);
         REQUIRE(top.Ok());
@@ -248,6 +412,13 @@ TEST_CASE("look_skies.json is refused where it can not work", "[night_sky]") {
     CHECK(errors(R"({"looks": {"night": {"archive": "s702", "texture": "x", "pictures": [{"texture": "A", "fill": "grade"}, {"texture": "a", "fill": "land"}]}}})") == 1);  // twice
     CHECK(errors(R"({"looks": {"night": {"texture": "x", "pictures": []}}})") == 1);  // no archive
     CHECK(errors(R"({"looks": {"night": {"archive": "s702", "texture": "x", "horizon": 1.5, "pictures": []}}})") == 1);
+    // A model's rows: [row, degrees], rows growing and degrees falling; its repeats; both a sky's alone.
+    CHECK(errors(R"({"looks": {"night": {"archive": "s702", "texture": "x", "repeats": 3.13, "rows": [[0, 90], [0.9, 0]], "pictures": [{"texture": "a", "fill": "sky", "horizon": 0.8, "repeats": 10, "rows": [[0, 90], [0.5, 20], [1, -2]]}]}}})") == 0);
+    CHECK(errors(R"({"looks": {"night": {"archive": "s702", "texture": "x", "rows": [[0, 90], [0.9, 10], [0.5, 0]], "pictures": []}}})") == 1);
+    CHECK(errors(R"({"looks": {"night": {"archive": "s702", "texture": "x", "pictures": [{"texture": "a", "fill": "sky", "horizon": 0.8, "rows": [[0, 10], [1, 20]]}]}}})") == 1);
+    CHECK(errors(R"({"looks": {"night": {"archive": "s702", "texture": "x", "pictures": [{"texture": "a", "fill": "sky", "horizon": 0.8, "rows": [[0, 90]]}]}}})") == 1);
+    CHECK(errors(R"({"looks": {"night": {"archive": "s702", "texture": "x", "pictures": [{"texture": "a", "fill": "sky", "horizon": 0.8, "repeats": 0}]}}})") == 1);
+    CHECK(errors(R"({"looks": {"night": {"archive": "s702", "texture": "x", "pictures": [{"texture": "a", "fill": "grade", "repeats": 4}]}}})") == 1);
     const ns::Config c = ns::Parse(json::parse(R"({"looks": {"night": {"archive": "s702", "texture": "x", "pictures": [{"texture": "Stage\\A_BM", "fill": "sky", "horizon": 0.8}]}}})"));
     REQUIRE(c.Of("night") != nullptr);
     CHECK(c.Of("night")->Find("stage\\a_bm") != nullptr);  // found by its lower-case path, as the resources are

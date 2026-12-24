@@ -277,6 +277,12 @@ TEST_CASE("the content refuses a look that can not work", "[map_looks][content]"
     CHECK(Mentions(ErrorsWith([](json& m) { m["looks"][0]["fog"]["most"] = 1.2; }), "most"));
     CHECK(Mentions(ErrorsWith([](json& m) { m["looks"][0].erase("fog"); }), "needs its fog"));
     CHECK(Mentions(ErrorsWith([](json& m) { m["looks"][0]["name"] = "A very dark night"; }), "12 letters"));
+    CHECK(Mentions(ErrorsWith([](json& m) { m["looks"][0]["dim"] = {{"100", 0.05}}; }), "0.1..1"));
+    CHECK(Mentions(ErrorsWith([](json& m) { m["looks"][0]["dim"] = {{"100", 1.5}}; }), "0.1..1"));
+    CHECK(Mentions(ErrorsWith([](json& m) { m["looks"][0]["dim"] = {{"Checkpoint", 0.5}}; }), "no map key"));
+    CHECK(Mentions(ErrorsWith([](json& m) { m["looks"][0]["dim"] = {{"-1", 0.5}}; }), "no map key"));
+    CHECK(Mentions(ErrorsWith([](json& m) { m["looks"][0]["dim"] = {{"02", 0.5}}; }), "no map key"));  // beside "2", never found
+    CHECK(Mentions(ErrorsWith([](json& m) { m["looks"][0]["dim"] = json::array({0.5}); }), "dim"));
     CHECK(Mentions(ErrorsWith([](json& m) { m["looks"] = json::array(); }), "at least one look"));
     CHECK(Mentions(ErrorsWith([](json& m) {
                        const json one = m["looks"][0];
@@ -330,6 +336,23 @@ TEST_CASE("a look is laid over the game's light from nothing to whole", "[map_lo
     CHECK(sl::Apply(broken, night, 1.0f) == broken);
     broken.midGray = std::numeric_limits<float>::quiet_NaN();
     CHECK(std::isnan(sl::Apply(broken, night, 1.0f).midGray));
+    // The Checkpoint darker after the exposure, the Village a little (Discord "Night Mode Is Weird", MrPatriot 2026-12-24:
+    // "the floor is too bright for it to be night"; the Village "kinda too bright"): its last colour step, which the
+    // exposure that brightens a darker light back never reaches.
+    CHECK(night.DimOn(100) <= 0.6);
+    CHECK(night.DimOn(2) < 1.0);
+    CHECK(night.DimOn(2) > night.DimOn(100));
+    CHECK(night.DimOn(0) == 1.0);  // Public Assembly as it was
+    CHECK(fog.dim.empty());
+    for (const auto& [map, times] : night.dim) {
+        INFO("dim's map " << map);
+        CHECK(std::find(night.maps.begin(), night.maps.end(), map) != night.maps.end());  // a map night falls on
+    }
+    const auto checkpoint = sl::OnMap(night, 100);
+    for (std::size_t i = 0; i < 3; ++i) CHECK(checkpoint.tint[i] == Approx(night.tint[i] * night.DimOn(100)));
+    CHECK(sl::StepsOf(checkpoint, 1.0f)[1].factor[2] == Approx(night.tint[2] * night.DimOn(100)));
+    CHECK(sl::OnMap(night, 0).tint == night.tint);
+    CHECK(sl::Apply(village, checkpoint, 1.0f) == dark);  // the light, least light and fog as on any map
     // Its two colour steps: the grey first, then the tint.
     const sl::Steps steps = sl::StepsOf(night, 1.0f);
     CHECK(steps[0].type == sl::kStepSaturation);

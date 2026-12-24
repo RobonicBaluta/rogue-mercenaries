@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -4241,7 +4242,7 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
                     ld.Error("each look must be an object");
                     continue;
                 }
-                CheckKeys(ld, l, {"_comment", "id", "name", "line", "weight", "maps", "light", "least_light", "saturation", "tint", "fog"});
+                CheckKeys(ld, l, {"_comment", "id", "name", "line", "weight", "maps", "light", "least_light", "saturation", "tint", "fog", "dim"});
                 EconomyConfig::MapLooks::Look look;
                 if (!ReadId(ld, l, look.id)) continue;
                 GetString(ld, l, "name", look.name, true);
@@ -4254,6 +4255,23 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
                 if (GetNumber(nd, l, "least_light", look.least_light, false)) CheckRange(nd, "least_light", look.least_light, 0.0, 10.0);
                 if (GetNumber(nd, l, "saturation", look.saturation, false)) CheckRange(nd, "saturation", look.saturation, 0.0, 2.0);
                 colour(nd, l, "tint", look.tint);
+                if (const json* dim = Get(l, "dim")) {
+                    if (!dim->is_object()) {
+                        nd.Error("field \"dim\" must be an object of map: times (0.1..1)");
+                    } else {
+                        for (const auto& [key, v] : dim->items()) {
+                            int map = 0;
+                            const auto [end, ec] = std::from_chars(key.data(), key.data() + key.size(), map);
+                            if (ec != std::errc() || end != key.data() + key.size() || map < 0 || std::to_string(map) != key) {
+                                nd.Error("field \"dim\": " + Q(key) + " is no map key");
+                            } else if (!v.is_number() || !(v.get<double>() >= 0.1) || v.get<double>() > 1.0) {
+                                nd.Error("field \"dim\": map " + key + " must be 0.1..1");
+                            } else {
+                                look.dim.emplace_back(map, v.get<double>());
+                            }
+                        }
+                    }
+                }
                 if (const json* f = Get(l, "fog")) {
                     if (!f->is_object()) {
                         nd.Error("field \"fog\" must be an object");

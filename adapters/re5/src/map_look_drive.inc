@@ -12,12 +12,17 @@ struct MapLook {
     std::string test;         // the Tester's or the dev command's pick instead, for this match: a look's id, kMapLookOff; "" none
     std::optional<rm::EconomyConfig::MapLooks::Look> tuned;  // dev "look": that look with other numbers
     std::string shown;        // what scene_look was told
+    int shownMap = -1;        // ... on this map (its dim)
     std::uint32_t serial = 0, told = 0;  // a tuned look's changes
 };
 MapLook g_mapLook;
 constexpr const char* kMapLookOff = "off";
 
 const rm::EconomyConfig::MapLooks& MapLooks() { return g->content->economy().map_looks; }
+
+// The map a look is dimmed on (economy.json map_looks' "dim"): online the arena's (the online key is maps.json's: Duo 0..7,
+// campaign areas 100 and up; CurrentMapKey is the last solo run's there), else the run's.
+int LookMapKey() { return OnlineArenaOwnsMatch() ? host::OnlineStageKey() : CurrentMapKey(); }
 
 std::string MapLookLine(const std::string& id) {
     const auto* look = MapLooks().Find(id);
@@ -72,14 +77,22 @@ void DriveMapLook(double now) {
     }
     LookFromRun();
     const std::string want = g_mapLook.test == kMapLookOff ? std::string() : !g_mapLook.test.empty() ? g_mapLook.test : g_mapLook.id;
-    if (want != g_mapLook.shown || g_mapLook.serial != g_mapLook.told) {
+    const int map = LookMapKey();
+    if (want != g_mapLook.shown || g_mapLook.serial != g_mapLook.told || (!want.empty() && map != g_mapLook.shownMap)) {
         g_mapLook.shown = want;
+        g_mapLook.shownMap = map;
         g_mapLook.told = g_mapLook.serial;
-        const auto* look = g_mapLook.tuned && g_mapLook.tuned->id == want ? &*g_mapLook.tuned : MapLooks().Find(want);
+        const auto* found = g_mapLook.tuned && g_mapLook.tuned->id == want ? &*g_mapLook.tuned : MapLooks().Find(want);
+        // On this map: darker after the exposure where economy.json dims it (the Checkpoint's baked daylight).
+        std::optional<rm::EconomyConfig::MapLooks::Look> look;
+        if (found != nullptr) {
+            look = scenelook::OnMap(*found, map);
+            if (found->DimOn(map) != 1.0) RM_LOGI("map look: %s on map %d, dimmed x%.2f after the exposure", found->id.c_str(), map, found->DimOn(map));
+        }
         // With the stage itself at the match's start (behind its loading card; online, while its first arena is prepared),
         // else over a second.
-        scenelook::Set(look, now - g_mapLook.since < 1.5 || g_mapLook.preparing ? 0.0 : 1.0);
-        nightsky::Want(look != nullptr ? look->id : std::string());  // its own sky, when look_skies.json gives it one
+        scenelook::Set(look ? &*look : nullptr, now - g_mapLook.since < 1.5 || g_mapLook.preparing ? 0.0 : 1.0);
+        nightsky::Want(look ? look->id : std::string());  // its own sky, when look_skies.json gives it one
         g_mapLook.preparing = false;
     }
     scenelook::Settle();
@@ -113,7 +126,8 @@ void NextMapLook() {
 }
 
 // Dev "look run|off|<id> [name=value ...]": this match's look and, over economy.json's numbers, light, least, saturation,
-// start, end, most, share, floor, and tint or color as r,g,b. The numbers stay for the next call until another id.
+// start, end, most, share, floor, dim (this map's), and tint or color as r,g,b. The numbers stay for the next call until
+// another id.
 void DevMapLook(const std::string& text) {
     std::istringstream words(text);
     std::string id, word;
@@ -140,13 +154,18 @@ void DevMapLook(const std::string& text) {
             else if (key == "most") l.fog_most = std::clamp(v[0], 0.0, 1.0);
             else if (key == "share") l.fog_share = std::clamp(v[0], 0.0, 10.0);
             else if (key == "floor") l.fog_least = std::clamp(v[0], 0.0, 10.0);
+            else if (key == "dim" && std::isfinite(v[0])) {
+                const int map = LookMapKey();
+                std::erase_if(l.dim, [&](const auto& d) { return d.first == map; });
+                l.dim.emplace_back(map, std::clamp(v[0], 0.1, 1.0));
+            }
             else if (n == 3 && (key == "tint" || key == "color")) (key == "tint" ? l.tint : l.fog_color) = {v[0], v[1], v[2]};
             else RM_LOGW("dev look: no number '%s'", key.c_str());
         }
         RM_LOGW("dev look %s: light %.2f least %.2f saturation %.2f tint %.2f,%.2f,%.2f start %.0f end %.0f most %.2f color %.2f,%.2f,%.2f "
-                "share %.2f floor %.2f%s", id.c_str(), l.light, l.least_light, l.saturation, l.tint[0], l.tint[1], l.tint[2], l.fog_start,
-                l.fog_end, l.fog_most, l.fog_color[0], l.fog_color[1], l.fog_color[2], l.fog_share, l.fog_least,
-                scenelook::Ready() ? "" : " (its hook is not there)");
+                "share %.2f floor %.2f dim %.2f (map %d)%s", id.c_str(), l.light, l.least_light, l.saturation, l.tint[0], l.tint[1], l.tint[2],
+                l.fog_start, l.fog_end, l.fog_most, l.fog_color[0], l.fog_color[1], l.fog_color[2], l.fog_share, l.fog_least,
+                l.DimOn(LookMapKey()), LookMapKey(), scenelook::Ready() ? "" : " (its hook is not there)");
     } else {
         RM_LOGW("dev look: no look '%s' (run, off or an id of economy.json map_looks)", id.c_str());
         return;

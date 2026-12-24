@@ -472,6 +472,16 @@ struct EconomyConfig {
             std::array<double, 3> fog_color{1.0, 1.0, 1.0};
             double fog_share = 1.0;
             double fog_least = 0.0;
+            // The picture darker on some of its maps after the game's own exposure (map key, times this 0.1..1): a map whose
+            // day light is baked in bright, whose exposure brightens the night back (Discord "Night Mode Is Weird",
+            // MrPatriot 2026-12-24: the Checkpoint's "floor is too bright for it to be night").
+            std::vector<std::pair<int, double>> dim;
+            [[nodiscard]] double DimOn(int map) const {
+                for (const auto& [key, times] : dim) {
+                    if (key == map) return times;
+                }
+                return 1.0;
+            }
         };
         static constexpr std::size_t kMost = 8;  // the arena heartbeat names one in a byte (online_arena_codec.h)
         bool enabled = false;

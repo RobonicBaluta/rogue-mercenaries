@@ -119,10 +119,11 @@ void __cdecl ApplyDetour(unsigned view, std::uintptr_t light) {
             if (!v.told && t >= 1.0f) {
                 v.told = true;
                 RM_LOGI("scene look: %s on view %u%s: grey %.3f -> %.3f, light %.3f..%.3f -> %.3f..%.3f, fog %.0f..%.0f most %.2f "
-                        "(%.3f %.3f %.3f) -> %.0f..%.0f most %.2f (%.3f %.3f %.3f)",
+                        "(%.3f %.3f %.3f) -> %.0f..%.0f most %.2f (%.3f %.3f %.3f), colour x%.2f %.2f %.2f",
                         g_look->id.c_str(), view, coloured ? "" : " (no colour filter)", own.midGray, seen.midGray, own.leastLight,
                         own.mostLight, seen.leastLight, seen.mostLight, own.fogStart, own.fogEnd, own.fog[3], own.fog[0], own.fog[1],
-                        own.fog[2], seen.fogStart, seen.fogEnd, seen.fog[3], seen.fog[0], seen.fog[1], seen.fog[2]);
+                        own.fog[2], seen.fogStart, seen.fogEnd, seen.fog[3], seen.fog[0], seen.fog[1], seen.fog[2], g_look->tint[0],
+                        g_look->tint[1], g_look->tint[2]);
             }
         } else if (v.dressed) {
             WriteSteps(view, {});

@@ -62,6 +62,15 @@ inline Picture Apply(const Picture& own, const rm::EconomyConfig::MapLooks::Look
     return out;
 }
 
+/// The look as it is on a map: its tint times the map's dim (its last colour step, after the game's exposure, which would
+/// brighten a darker light back).
+inline rm::EconomyConfig::MapLooks::Look OnMap(const rm::EconomyConfig::MapLooks::Look& look, int map) {
+    rm::EconomyConfig::MapLooks::Look out = look;
+    const double dim = look.DimOn(map);
+    for (double& c : out.tint) c *= dim;
+    return out;
+}
+
 /// The look's colour steps, `t` of the way in.
 inline Steps StepsOf(const rm::EconomyConfig::MapLooks::Look& look, float t) {
     t = std::clamp(t, 0.0f, 1.0f);
