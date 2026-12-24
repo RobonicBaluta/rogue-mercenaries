@@ -685,6 +685,76 @@ TEST_CASE("an online guest keeps its part before the newest until one goes on", 
     }
 }
 
+// Discord #bug-reports "not to continue" (God-Wesker, 0.4.0, 2026-12-24): an online guest's run was kept for CONTINUE ONLINE RUN
+// (arena 11 won, arena 12's trip stopped), the game crashed 5 s later, and the next start banked the run: no CONTINUE. A game
+// start keeps a saved run that can go on and banks only one nothing can go on from.
+TEST_CASE("a game start keeps the saved online run CONTINUE ONLINE RUN can go on with", "[persistence][online_resume]") {
+    test::TempDir dir("online-start");
+    const auto content = test::LoadFixture();
+    test::Harness simulation(content);
+    REQUIRE(simulation.rc.StartRun("alpha", 42).ok());
+    const auto clear = test::ClearArena(simulation.rc, 0);
+    const auto award = OnlineArenaEarnings{clear.kills, clear.kills, clear.credits_accrued, clear.rating, clear.no_damage};
+    constexpr std::uint64_t epoch = 63309002478565ULL;
+    const std::string part = R"({"arena":3})";
+    SECTION("the guest's run, kept after a stop") {
+        ProfileStore store(dir.path() / "guest.json");
+        {
+            test::Harness h(content, {}, Capabilities::All(), &store);
+            CHECK_FALSE(h.rc.OnlineRunToBankAtStart());  // no online run
+            REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", 1, award).ok());
+            REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", 2, award).ok());
+            REQUIRE(h.rc.RecordOnlineResume(epoch, false, "Host", "", part).ok());
+        }
+        test::Harness h(content, store.Load().profile, Capabilities::All(), &store);  // the next start
+        REQUIRE(h.rc.OnlineContinue() != nullptr);
+        CHECK_FALSE(h.rc.OnlineRunToBankAtStart());
+        CHECK(h.rc.OnlineContinue()->own == part);
+    }
+    SECTION("the host's run with its save") {
+        ProfileStore store(dir.path() / "host.json");
+        {
+            test::Harness h(content, {}, Capabilities::All(), &store);
+            REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", 1, award).ok());
+            REQUIRE(h.rc.RecordOnlineResume(epoch, true, "Guest", R"({"next":2})", part).ok());
+        }
+        test::Harness h(content, store.Load().profile, Capabilities::All(), &store);
+        REQUIRE(h.rc.OnlineContinue() != nullptr);
+        CHECK_FALSE(h.rc.OnlineRunToBankAtStart());
+    }
+    SECTION("a run with no part to go on from is banked") {
+        ProfileStore store(dir.path() / "partless.json");
+        {
+            test::Harness h(content, {}, Capabilities::All(), &store);
+            REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", 1, award).ok());  // the game closed before its continuation was saved
+        }
+        test::Harness h(content, store.Load().profile, Capabilities::All(), &store);
+        CHECK(h.rc.OnlineContinue() == nullptr);
+        REQUIRE(h.rc.OnlineRunToBankAtStart() == epoch);
+        REQUIRE(h.rc.BankOnlineEarnings(epoch, false).ok());
+        CHECK_FALSE(h.rc.OnlineRunToBankAtStart());
+    }
+    SECTION("a kept run whose wipe's record came after it is banked as a death") {
+        // The guest's stop kept the run, then the host's wipe arrived at the teardown and was recorded (the second read of
+        // this fix): the run is over, not one to go on with.
+        ProfileStore store(dir.path() / "wiped.json");
+        {
+            test::Harness h(content, {}, Capabilities::All(), &store);
+            REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", 1, award).ok());
+            REQUIRE(h.rc.RecordOnlineResume(epoch, false, "Host", "", part).ok());
+            const auto wipe = OnlineArenaEarnings{
+                10, 2, std::llround(2 * content->economy().credits.per_kill * content->routes().front().credit_mult), {}, false};
+            REQUIRE(h.rc.RecordOnlineEarnings(epoch, "alpha", 2, wipe).ok());
+        }
+        test::Harness h(content, store.Load().profile, Capabilities::All(), &store);
+        REQUIRE(h.rc.OnlineContinue() != nullptr);  // its part is still there
+        REQUIRE(h.rc.OnlineRunToBankAtStart() == epoch);
+        const auto banked = h.rc.BankOnlineEarnings(epoch, false);
+        REQUIRE(banked.ok());
+        CHECK(banked->end_reason == "died");
+    }
+}
+
 // Card E (2026-12-22, "CONTINUE after a drop mid-fight with health and ammo"): each PC keeps its player's health and bag beside its
 // parts as the fight goes (RecordOnlineFight); the parts and the host's save stay (the arena is still played again from the host's
 // save before it). The fight stays until a newer one or forgotten: which part it goes with is the adapter's (online_fight_keep.h),

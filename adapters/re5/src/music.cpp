@@ -82,6 +82,7 @@ Pending g_pending;
 bool g_inMatch = false;
 Handover g_handover;
 bool g_restoreWaitLogged = false;
+bool g_standsLogged = false;  // the armed swap told once that it waits for the ended match's stage to close (music_handover.h)
 
 // A track that can play in a slot: one of the game's (by its path, lower case) or an album's (rm::music::TrackKey).
 struct Source {
@@ -587,10 +588,16 @@ void Tick(const Context& c) {
         ReadTheme();
         ResolveSlots();
     }
-    // The ended match's stage closed (no players on it any more): its track with it (music_handover.h).
+    // The ended match's stage closed (no players on it any more): its track with it (music_handover.h). Players on it again
+    // before a track counted: that close is forgotten (the first three said).
+    const int reopenedBefore = g_handover.Reopened();
     if (g_handover.StageSeen(c.stageUp, c.now)) {
-        RM_LOGI("music: the match's stage closed %.1f s after the match (%d tracks opened before that, not counted)", g_handover.SinceEnd(c.now),
-                g_handover.HeldBack());
+        if (g_handover.Reopened() < 3)
+            RM_LOGI("music: the match's stage closed %.1f s after the match (%d tracks opened before that, not counted)", g_handover.SinceEnd(c.now),
+                    g_handover.HeldBack());
+    } else if (g_handover.Reopened() > reopenedBefore && g_handover.Reopened() <= 3) {
+        RM_LOGI("music: players on the ended match's stage again %.1f s after the match: its close is forgotten, nothing gives way yet",
+                g_handover.SinceEnd(c.now));
     }
     const Slot& themeSlot = g_slots[kTheme];
     for (const std::wstring& w : opens) {
@@ -644,6 +651,7 @@ void Tick(const Context& c) {
     }
     if (!c.inMatch && g_inMatch) {
         g_handover.MatchEnded(c.now, c.stageUp);
+        g_standsLogged = false;
         if (g_pending.on) g_pending.sawEnd = true;
     }
     g_inMatch = c.inMatch;
@@ -652,9 +660,7 @@ void Tick(const Context& c) {
     if (g_pending.on && g_pending.sawEnd && givenWay) {
         const std::string pick = g_pending.pick;
         g_pending = {};
-        if (!g_handover.StageGone()) {
-            RM_LOGI("music: %.1f s after the match (its stage still up): the swap", g_handover.SinceEnd(c.now));
-        } else if (g_handover.Others() == 0) {
+        if (g_handover.Others() == 0) {
             RM_LOGI("music: %.1f s after the match (its stage closed at %.1f s, no track since): the swap", g_handover.SinceEnd(c.now),
                     g_handover.StageGoneAfter());
         } else {
@@ -662,6 +668,12 @@ void Tick(const Context& c) {
                     g_handover.StageGoneAfter(), g_handover.FirstOther().c_str());
         }
         ApplyPick(pick);
+    } else if (g_pending.on && g_pending.sawEnd && !g_standsLogged && !g_handover.StageGone() &&
+               g_handover.SinceEnd(c.now) >= Handover::kLongest) {
+        // Its track may still play: the swap waits for the stage to close (2026-12-24's crash, 30 s on with it still up).
+        g_standsLogged = true;
+        RM_LOGI("music: %.1f s after the match its stage still stands: %s waits for it to close (no swap under its track)",
+                g_handover.SinceEnd(c.now), g_pending.pick.c_str());
     }
     Slot& theme = g_slots[kTheme];
     if (theme.on && !c.inRun && c.now - g_armedAt > 120.0) {

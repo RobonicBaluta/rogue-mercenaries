@@ -106,18 +106,65 @@ TEST_CASE("a stage that closed before the match's end: the first other track giv
     CHECK(h.StageGoneAfter() == Catch::Approx(0.0));
 }
 
-TEST_CASE("thirty seconds after the match with no other track", "[music]") {
+TEST_CASE("thirty seconds after the match with no other track, once its stage has closed", "[music]") {
     Handover h;
     h.MatchBegan();
     h.MatchEnded(100.0, true);
+    CHECK(h.StageSeen(false, 104.5));
     CHECK_FALSE(h.GivenWay(129.9));
-    CHECK(h.GivenWay(130.0));  // an online carrier stage stands 30 s and more: given way all the same
-    Handover g;
+    CHECK(h.GivenWay(130.0));
+    Handover g;  // closed before the match's end (left from the pause menu)
     g.MatchBegan();
-    g.MatchEnded(100.0, true);
-    CHECK(OpenedThrice(g, "sound\\bgm\\oto\\bgm\\bgm\\bgm002") == Open::StageStands);
+    g.MatchEnded(100.0, false);
     CHECK_FALSE(g.GivenWay(129.9));
     CHECK(g.GivenWay(130.0));
+}
+
+TEST_CASE("a stage that still stands 30 s after the match never gives way (2026-12-24's crash)", "[music]") {
+    // God-Wesker's "not to continue" (0.4.0, an online guest): 16:37:55.933 "match ended" as the trip to Engine Room was armed,
+    // the trip stopped in RE5's lobby (16:38:21) with the arena's stage still up, "30.0 s after the match (its stage still up):
+    // the swap" at 16:38:25.947, the decoders' crash at 0x00457870 0.24 s later.
+    Handover h;
+    h.MatchBegan();
+    h.MatchEnded(55.933, true);
+    CHECK_FALSE(h.StageSeen(true, 81.231));
+    CHECK_FALSE(h.GivenWay(85.947));
+    CHECK_FALSE(h.GivenWay(86.188));
+    CHECK_FALSE(h.GivenWay(600.0));  // however long
+    CHECK(OpenedThrice(h, "sound\\bgm\\oto\\bgm\\bgm\\bgm002") == Open::StageStands);
+    CHECK_FALSE(h.GivenWay(700.0));
+    // Once it closes: the first other track, or, 30 s gone, once it has stayed closed 2 s (never at the close itself: the
+    // swaps after a close came 0.2 to 0.6 s on, as the next track opened).
+    CHECK(h.StageSeen(false, 700.5));
+    CHECK_FALSE(h.GivenWay(700.5));
+    CHECK_FALSE(h.GivenWay(702.4));
+    CHECK(h.GivenWay(702.5));
+    CHECK(h.StageGoneAfter() == Catch::Approx(700.5 - 55.933));
+}
+
+TEST_CASE("a stage seen empty for a moment while it still stands forgets that close", "[music]") {
+    Handover h;
+    h.MatchBegan();
+    h.MatchEnded(0.0, true);
+    CHECK(h.StageSeen(false, 40.0));  // one empty read
+    CHECK_FALSE(h.StageSeen(true, 40.05));
+    CHECK(h.Reopened() == 1);
+    CHECK_FALSE(h.StageGone());
+    CHECK_FALSE(h.GivenWay(45.0));
+    CHECK(h.OtherTrackOpened("sound\\bgm\\oto\\bgm\\bgm\\bgm002") == Open::StageStands);  // not counted: the stage stands
+    CHECK_FALSE(h.GivenWay(100.0));
+    // The real close: the 2 s from then.
+    CHECK(h.StageSeen(false, 100.0));
+    CHECK_FALSE(h.GivenWay(101.0));
+    CHECK(h.GivenWay(102.0));
+    // A track counted: players back on a stage then change nothing (the place gave way already).
+    CHECK(OpenedThrice(h, "sound\\bgm\\oto\\bgm\\bgm\\bgm007") == Open::Counted);
+    CHECK_FALSE(h.StageSeen(true, 103.0));
+    CHECK(h.StageGone());
+    CHECK(h.GivenWay(103.0));
+    CHECK(h.Reopened() == 1);
+    h.MatchBegan();
+    CHECK(h.Reopened() == 0);
 }
 
 TEST_CASE("the next match starts the wait again", "[music]") {

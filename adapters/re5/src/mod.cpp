@@ -44788,9 +44788,15 @@ void ModInit(const Paths& paths, const Settings& settings) {
     LoadBoardsIdentity(paths, settings);  // who the player is on the boards (leaderboard.json)
     LoadSeason(paths);                    // the season's catalogue and the last balance seen (season.json)
     LoadAchievements(paths, settings);    // configs\achievements.json; the first look at an older profile
-    if (const auto& pending = g->run->profile().online_run) {
-        g_onlineProfileWrites.push_back({pending->first_epoch, {}, 0, {}, false});
+    // An online run the last game left (closed or crashed before its end): kept for CONTINUE ONLINE RUN when it can go on,
+    // else banked (RunController::OnlineRunToBankAtStart; Discord "not to continue", 2026-12-24).
+    if (const auto stale = g->run->OnlineRunToBankAtStart()) {
+        g_onlineProfileWrites.push_back({*stale, {}, 0, {}, false});
         ServiceOnlineProfileWrites(Now());
+    } else if (const auto* kept = g->run->OnlineContinue()) {
+        RM_LOGI("online resume: the saved run %llu is kept for CONTINUE ONLINE RUN at this start (%s; %s)",
+                static_cast<unsigned long long>(kept->first_epoch), kept->host ? "host" : "guest",
+                savemark::GoesOn(OnlineSaveMark(kept->own)).c_str());
     }
     if (settings.testCharacter) RM_LOGI("the tester's characters are listed (adapter.json test_character)");
     if (g->run->CanResumeRun()) {

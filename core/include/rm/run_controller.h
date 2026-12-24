@@ -826,6 +826,20 @@ public:
         const auto& cp = profile_.online_run;
         return cp && !cp->own.empty() && !cp->arenas.empty() && (!cp->host || !cp->resume.empty()) ? &*cp : nullptr;
     }
+    /// A game start that finds an online run in the profile (the last game closed or crashed before the run's end): the first
+    /// epoch of the one to bank now, a checkpoint nothing can go on from (no part of this player's, a host's without its save)
+    /// or one whose last arena the team wiped in (the wipe's record came after the run was kept: a run over, banked "died" as
+    /// SettleOnlineProfile banks a wipe); nullopt when there is none, or when CONTINUE ONLINE RUN can go on with it
+    /// (OnlineContinue): that one stays until CONTINUE, ABANDON SAVED RUN or another online run banks it. Until 2026-12-24
+    /// every start banked it, so a guest whose game crashed after the run was kept found no CONTINUE ONLINE RUN (Discord
+    /// #bug-reports "not to continue", God-Wesker, 0.4.0).
+    [[nodiscard]] std::optional<std::uint64_t> OnlineRunToBankAtStart() const {
+        const auto& cp = profile_.online_run;
+        if (!cp) return std::nullopt;
+        const bool wiped = !cp->arenas.empty() && !cp->arenas.back().rating && !cp->arenas.back().stop;  // BankOnlineEarnings' rule
+        if (OnlineContinue() != nullptr && !wiped) return std::nullopt;
+        return cp->first_epoch;
+    }
     /// `replay`: a saved run that went on plays `arena` again; its earnings replace those recorded for it and after it.
     /// `ascension`: the run's level (the host's), kept with the checkpoint as it is made (BankOnlineEarnings pays it).
     /// `daily`: DAILY FOR TWO's day when the run is that day's co-op daily (kept with the checkpoint as it is made; a run
