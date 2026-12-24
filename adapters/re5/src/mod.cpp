@@ -4900,6 +4900,14 @@ void ResetBoards() {
     }
 }
 
+// LEADERBOARDS opened from a menu starts on ALL LENGTHS (the run's end's X starts on the run's own length; the Online
+// leaderboards workshop, 2026-12-24).
+void BoardsOnAllLengths() {
+    if (g_boards.lengthChip == 0) return;
+    g_boards.lengthChip = 0;
+    ResetBoards();
+}
+
 // The character filter's choices (X opens them as a grid of faces): every playable character, after ALL.
 std::vector<std::string> BoardCharacterIds() {
     std::vector<std::string> ids;
@@ -9979,6 +9987,7 @@ private:
                 ResetBoards();
             }
             g_boards.focusTab = tab;
+            BoardsOnAllLengths();
             RM_LOGI("daily: Y, today's board");
             d.outcome = Outcome::Push;
             d.next = BoardsNoticePending() ? ScreenId::LeaderboardWelcome : ScreenId::Leaderboards;
@@ -12700,6 +12709,7 @@ private:
                 if (row == MainRow::Leaderboards) {
                     // The first time's card until the player chooses on it, then the boards.
                     g_boards.focusTab = -1;
+                    BoardsOnAllLengths();
                     d.outcome = Outcome::Push;
                     d.next = BoardsNoticePending() ? ScreenId::LeaderboardWelcome : ScreenId::Leaderboards;
                     break;
@@ -12858,6 +12868,7 @@ private:
                         break;
                     }
                     g_boards.focusTab = tab;
+                    BoardsOnAllLengths();
                     RM_LOGI("online menu: LEADERBOARDS, on ONLINE");
                     d.outcome = Outcome::Push;
                     d.next = BoardsNoticePending() ? ScreenId::LeaderboardWelcome : ScreenId::Leaderboards;

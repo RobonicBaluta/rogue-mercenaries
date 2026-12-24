@@ -78,9 +78,6 @@ test("a record whose partner's has not come shows at once, its partner named; th
   assert.deepEqual(rowsOf(await online()), [["Host", "Guest", 50000, "lone"]]);
   const [lone] = await online();
   assert.deepEqual([lone.player, lone.partner, lone.partner_character, lone.online], [H, G, null, true]);
-  // It is the partner's best run too: the partner finds it as theirs.
-  const mine = await online(`, p_player => '${G}'::uuid, p_limit => 0`);
-  assert.deepEqual(mine.map((r) => [r.player, r.partner]), [[H, G]]);
   // The guest's record arrives: one row, both records.
   await addRun(G, "online_1", { total: 50000, character: "sheva", ...guest(H) });
   const pair = await online();
@@ -132,10 +129,12 @@ test("ONLINE and SPLIT SCREEN apart; every run when asked for none (the versions
   const all = await view("board_view5");
   assert.ok(all.some((r) => r.name === "Couch" && Number(r.total) === 70000 && r.online === false));
   // board_view4 (0.4.0, 0.4.0a) and board_view3 (0.3.9k to 0.3.9p) get every run, the lone ones included.
-  const strip = (rows) => rows.map((r) => [Number(r.place), Number(r.run), r.partner]);
+  const strip = (rows) => rows.map((r) => [Number(r.place), Number(r.run), r.pair_state === "lone" ? null : r.partner]);
   assert.deepEqual(strip(await view("board_view4")), strip(all));
   assert.deepEqual(strip(await view("board_view3")), strip(all));
-  assert.ok((await view("board_view4")).some((r) => r.name === "Doro" && r.partner_name === "Lonely"));
+  // ... a lone record there without its partner (those versions would draw "Chris & " for it).
+  const old = (await view("board_view4")).find((r) => r.name === "Doro" && Number(r.total) === 41000);
+  assert.deepEqual([old.partner, old.partner_name, old.partner_character], [null, null, null]);
 });
 
 test("DAILY FOR TWO's day board: its own day's runs, one a player a day", async () => {
@@ -154,4 +153,28 @@ test("DAILY FOR TWO's day board: its own day's runs, one a player a day", async 
   await addRun(Y, "online_d5", { total: 1, coop: "tomorrow", ...host("") });
   const days = await q("select run_id, coop_day from public.runs where run_id in ('online_d1', 'online_d5') order by id");
   assert.deepEqual(days.map((r) => [r.run_id, r.coop_day]), [["online_d1", "2026-12-25"], ["online_d1", "2026-12-25"], ["online_d5", null]]);
+});
+
+test("a record naming someone does not take their place; a day that is no date stops no board; one person's lone pair", async () => {
+  // A record naming Named, Named's own lower run still on the board (Named is named, not credited: a record could name anyone).
+  const N = "cccccccc-0000-4000-8000-00000000000b";
+  await q(`insert into public.players (id, secret_hash, name, steam_id, blocked) values ('${N}', 'x', 'Named', null, false)`);
+  await addRun(N, "online_n0", { total: 31000, ...host("") });
+  await addRun(S, "online_n1", { total: 95000, ...host(N) });
+  const rows = await online();
+  assert.ok(rows.some((r) => r.name === "Couch" && r.partner_name === "Named" && Number(r.total) === 95000 && r.pair_state === "lone"));
+  assert.ok(rows.some((r) => r.name === "Named" && Number(r.total) === 31000), "the named player's own best keeps its row");
+  // The row naming them stays its player's when they ask.
+  const named = await online(`, p_player => '${N}'::uuid, p_limit => 0`);
+  assert.deepEqual(named.filter((r) => r.player === N).map((r) => Number(r.total)), [31000]);
+  assert.ok(named.filter((r) => Number(r.total) === 95000).every((r) => r.player === S && r.partner === N));
+  // A co-op day shaped like a date that is none ("2026-02-30"): stored, and TODAY's boards still answer.
+  await addRun(X, "online_n2", { total: 3, coop: "2026-02-30", ...host("") });
+  await online(", p_period => 'today', p_day => '2026-12-25'::date");
+  await online(", p_coop_day => '2026-12-25'::date, p_period => 'today', p_day => '2026-12-25'::date");
+  await view("board_view4", ", p_period => 'today'");
+  // The two ids of one person, the second's record never came: one row, both seats.
+  await addRun(P, "online_n3", { total: 25000, ...host(Q) });
+  const one = (await online()).filter((r) => r.name === "Two Ids");
+  assert.deepEqual(one.map((r) => [Number(r.total), r.pair_state, r.partner, r.partner_name]), [[25000, "both", null, null]]);
 });

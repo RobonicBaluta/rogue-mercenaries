@@ -65,12 +65,13 @@ const host = (partner) => ({ pair: { host: true, partner } });
 const guest = (partner) => ({ pair: { host: false, partner } });
 
 // Since 20261224234500_online_boards.sql (the Online leaderboards workshop, 2026-12-24) a record whose partner's has not come
-// shows at once, its partner named (board_online_sql.mjs): it was off the boards until then.
+// shows at once (board_online_sql.mjs): it was off the boards until then. These versions get it without its partner (they would
+// draw "Chris & " for it); board_view5 names the partner.
 test("an online pair is one row: the host's record, its guest beside it; the host's alone shows at once", async () => {
   await addRun(H, "online_1", { total: 50000, ...host(G) });
   const alone = await board();
-  assert.deepEqual(alone.map((r) => [r.player, r.partner, r.partner_name, r.partner_character]), [[H, G, "Grindin", null]],
-    "the host's record alone: on the board, its partner named");
+  assert.deepEqual(alone.map((r) => [r.player, r.partner, r.partner_name, r.partner_character]), [[H, null, null, null]],
+    "the host's record alone: on the board, as one player's row");
   await addRun(G, "online_1", { total: 50000, character: "sheva", skin: "sheva_bsaa", ...guest(H) });
   await addRun(S, "split_1", { online: false, total: 40000 });  // split screen: one player's row, as before
   const rows = await board();
@@ -111,7 +112,7 @@ test("a pair needs both records on the boards, each naming the other where it na
   await addRun(S, "online_7", { total: 96000, ...guest(K) });
   const before = await board();
   assert.ok(!before.some((r) => ["online_6", "online_7"].includes(r.run_id)));
-  // The host names G; X's guest record is not G's: no pair, the host's record shows, G named.
+  // The host names G; X's guest record is not G's: no pair, the host's record shows (G named on board_view5 only).
   await addRun(H, "online_4", { total: 99000, ...host(G) });
   await addRun(X, "online_4", { total: 99000, ...guest(H) });
   // The guest names someone else: no pair, the host's record shows, nobody named.
@@ -124,7 +125,8 @@ test("a pair needs both records on the boards, each naming the other where it na
   await addRun(O, "online_9", { total: 30000 });
   const rows = await board();
   assert.deepEqual(rows.map((r) => [r.run_id, r.player, r.partner]),
-    [["online_4", H, G], ["online_5", S, null], ["online_8", X, null], ["online_9", O, null]]);
+    [["online_4", H, null], ["online_5", S, null], ["online_8", X, null], ["online_2", G, H], ["online_9", O, null]]);
+  // online_4 names G without G's record: H's best only, so G's own best (online_2, with H) keeps its row.
   // The runs' columns from the stored record.
   const cols = await q("select run_id, player_id, pair_host, pair_partner, paired from public.runs where run_id in ('online_1', 'online_9') order by id");
   assert.deepEqual(cols.map((c) => [c.run_id, c.pair_host, c.pair_partner, c.paired]),

@@ -12,13 +12,14 @@
 --      date, the game sends its today: DAILY FOR TWO's runs only; TODAY is then the runs of that day's co-op daily, as
 --      DAILY's, the day p_day);
 --    - an online record whose partner's record is not there shows alone (pair_state 'lone'), its partner named from the
---      record when it names one, as either player's best run; one row a run (the host's record when both sides' are lone);
---      none while its partner's record is held, hidden or its player blocked (a run's two records are held together);
---    - one player in both seats (the record names its own player as the partner, or a pair's two ids are one person's)
---      is one row with no partner (pair_state 'both');
+--      record when it names one; one row a run (the host's record when both sides' are lone); none while its partner's
+--      record is held, hidden or its player blocked (a run's two records are held together). It is its own player's best
+--      run only: the partner it names is not credited with it (a record could name anyone: the second read, 2026-12-25);
+--    - one player in both seats (the record names its own player as the partner, or a pair's two ids, or a lone record's
+--      and the one it names, are one person's) is one row with no partner (pair_state 'both');
 --    - each row's `online` and `pair_state` ('pair', 'lone', 'both'; null for a run that was not online).
 -- 3. board_view3 and board_view4 (0.3.9k to 0.4.0a) read board_view5 for every run, so the runs that hid there show on their
---    CO-OP tab too, with no update.
+--    CO-OP tab too, with no update; a lone record there without its partner (they would draw "Chris & " for it).
 alter table public.runs
   add column coop_day text generated always as (
     case when receipt ->> 'coop_day' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then receipt ->> 'coop_day' end
@@ -149,11 +150,12 @@ as $$
            coalesce(pr.partner_name, nm.partner_name) as partner_name,
            coalesce(pr.partner_verified, nm.partner_verified) as partner_verified,
            pr.partner_character, pr.partner_skin,
-           coalesce(pr.partner_person, nm.partner_person) as partner_person,
+           pr.partner_person,
            (v.em or coalesce(pr.partner_em, false)) as run_em,
            case when not v.paired then null
                 when v.pair_partner = v.player::text then 'both'
                 when pr.id is not null and pr.partner_person = v.person then 'both'
+                when nm.id is not null and nm.partner_person = v.person then 'both'
                 when pr.id is not null then 'pair'
                 else 'lone' end as pair_state
     from visible v
@@ -167,7 +169,10 @@ as $$
       and (p_character is null or v."character" = p_character or pr.partner_character = p_character)
       and (p_em is null or (v.em or coalesce(pr.partner_em, false)) = p_em)
       and case coalesce(p_period, 'all')
-            when 'today' then coalesce(v.day, v.coop_day::date, (v.created_at at time zone 'utc')::date) = t.d
+            -- coop_day compared as text: a record's day is only date-shaped ("2026-02-30" would stop a cast for everyone).
+            when 'today' then case when v.day is not null then v.day = t.d
+                                   when v.coop_day is not null then v.coop_day = to_char(t.d, 'YYYY-MM-DD')
+                                   else (v.created_at at time zone 'utc')::date = t.d end
             when 'week' then v.week = t.d - (extract(isodow from t.d)::integer - 1)
             else true
           end
@@ -278,7 +283,11 @@ set search_path = ''
 as $$
   select v.place, v.entries, v.run, v.run_id, v.player, v.name, v.verified, v."character", v.skin, v.length, v.players, v.endless,
          v.perks, v.total, v.arenas_cleared, v.arena_count, v.seconds, v.kills, v.hits, v.completed, v.version, v.created_at,
-         v.arenas, v.ascension, v.ranked, v.partner, v.partner_name, v.partner_verified, v.partner_character, v.partner_skin, v.em
+         v.arenas, v.ascension, v.ranked,
+         case when v.pair_state = 'lone' then null else v.partner end,
+         case when v.pair_state = 'lone' then null else v.partner_name end,
+         case when v.pair_state = 'lone' then null else v.partner_verified end,
+         v.partner_character, v.partner_skin, v.em
   from public.board_view5(p_board, p_period, p_day, p_length, p_players, p_endless, p_by_arenas, p_character, p_player, p_limit,
                           p_around, p_em, null, null) v;
 $$;
@@ -336,7 +345,11 @@ set search_path = ''
 as $$
   select v.place, v.entries, v.run, v.run_id, v.player, v.name, v.verified, v."character", v.skin, v.length, v.players, v.endless,
          v.perks, v.total, v.arenas_cleared, v.arena_count, v.seconds, v.kills, v.hits, v.completed, v.version, v.created_at,
-         v.arenas, v.ascension, v.ranked, v.partner, v.partner_name, v.partner_verified, v.partner_character, v.partner_skin
+         v.arenas, v.ascension, v.ranked,
+         case when v.pair_state = 'lone' then null else v.partner end,
+         case when v.pair_state = 'lone' then null else v.partner_name end,
+         case when v.pair_state = 'lone' then null else v.partner_verified end,
+         v.partner_character, v.partner_skin
   from public.board_view5(p_board, p_period, p_day, p_length, p_players, p_endless, p_by_arenas, p_character, p_player, p_limit,
                           p_around, null, null, null) v;
 $$;

@@ -22,15 +22,16 @@ EM and WITHOUT EM (2026-12-24, board_view4): a run whose record says Enhanced Mo
 either record says so) ranks on a side of its own; the filter shows one side, or every run.
 
 Two-player runs as the game shows them since the Online leaderboards workshop (2026-12-24, desk online-leaderboards; the user:
-"I don't see any online leadeboards, please fix"; board_view5 in 20261224230000_online_boards.sql). CO-OP is gone: ONLINE,
+"I don't see any online leadeboards, please fix"; board_view5 in 20261224234500_online_boards.sql). CO-OP is gone: ONLINE,
 second after DAILY, has the records whose receipt says "online", SPLIT SCREEN the other two-player ones ("coop" still opens
 it, for a page or link from before), each with the game's length filter (RT: ALL LENGTHS, each length, ENDLESS); DAILY FOR TWO
 is ONLINE's day board, the records with a "coop_day" (the game's next version sends it; one a player a day, the server's
 unique index). An online run is one row. Both records on the boards: the host's, its guest beside it. A record whose partner's
 has not come shows at once, alone, the partner named when the desk knows them (one row a run: the host's record, else the
 first to arrive), but not while any record of its run is held, hidden or its player blocked (private.withheld_runs); when the
-partner's comes the two are the one row. One player in both seats (the record names its own player, or the pair's two ids
-are one person's) is one row, the name once, BOTH SEATS. Each row says which (`pair_state`: pair, lone, both; none for a run
+partner's comes the two are the one row. Such a record is its own player's best only: the partner it names is not credited
+with it (a record could name anyone; the second read, 2026-12-25). One player in both seats (the record names its own player,
+or the pair's two ids, or a lone record's and the one it names, are one person's) is one row, the name once, BOTH SEATS. Each row says which (`pair_state`: pair, lone, both; none for a run
 that was not online).
 
     boards = Boards(call, review, rest, economy_json, keep)
@@ -534,8 +535,10 @@ class Boards:
         return self.players.get(player, {}).get("person") or player
 
     def theirs(self, row: dict, player: str) -> bool:
-        """Is a board's row this player's (under any of their ids, or as the other one of an online pair)?"""
-        return self.person(player) in (self.person(row["player"]), self.person(row.get("partner") or ""))
+        """Is a board's row this player's (under any of their ids, or as the other one of an online pair; not as the one a
+        lone record names)?"""
+        partner = "" if row.get("pair_state") == "lone" else row.get("partner") or ""
+        return self.person(player) in (self.person(row["player"]), self.person(partner))
 
     @staticmethod
     def em_of(r: dict | None) -> bool:
@@ -595,14 +598,15 @@ class Boards:
                 continue
             seen.add(r["run_id"])
             named = partner_of(r)
-            both = named == r["player"]  # both PCs posted under one id
+            both = named == r["player"] or bool(named) and named in self.players and self.person(named) == self.person(r["player"])  # one person in both seats
             out[r["id"]] = {"guest": None, "partner": named if named and not both and named in self.players else "",
                             "state": "both" if both else "lone", "em": self.em_of(r)}
         return out
 
     def people(self, r: dict, info: dict | None) -> set[str]:
-        """The people a board's row is a run of: its player, and its partner (a pair's guest, the one a lone record names)."""
-        ids = [r["player"]] + ([info["guest"]["player"]] if info and info["guest"] else []) + ([info["partner"]] if info and info["partner"] else [])
+        """The people a board's row is a run of: its player, and a pair's guest (not the one a lone record names: it is credited
+        to its own player only)."""
+        ids = [r["player"]] + ([info["guest"]["player"]] if info and info["guest"] else [])
         return {self.person(p) for p in ids}
 
     def refresh(self, force: bool = False) -> None:

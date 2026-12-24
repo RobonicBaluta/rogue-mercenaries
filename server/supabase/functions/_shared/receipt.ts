@@ -196,7 +196,9 @@ export function refusal(r: unknown, now: number, versions: ReadonlySet<string>):
   // A co-op daily's record that comes late (the game offline that day) still goes on its day's board: only a day to come is
   // refused.
   if (x.coop_day !== undefined) {
-    if (typeof x.coop_day !== "string" || !DAY.test(x.coop_day)) return "bad co-op daily";
+    // A real day ("2026-02-30" is shaped like one).
+    const at = typeof x.coop_day === "string" && DAY.test(x.coop_day) ? Date.parse(`${x.coop_day}T00:00:00Z`) : NaN;
+    if (Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== x.coop_day) return "bad co-op daily";
     if (x.board !== "runs" || x.online !== true || x.players !== 2) return "a co-op daily that is not online";
     if (x.coop_day > today) return "a co-op daily of a day to come";
   }

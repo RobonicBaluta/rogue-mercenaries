@@ -1093,6 +1093,7 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             }
             // The boards' Z too: LT, Enhanced Movement's side (2026-12-24); and C, RT, the two-player boards' length (2026-12-24).
             const bool board = showPanel && g_screen.board != nullptr;
+            if (board && padUser >= 0 && padUser <= 3 && RawXInputRightTriggerOf(padUser) > 128) raw |= 0x20000u;  // the pad's RT
             if (!typing) raw |= matchui::KeyboardShortcutBits() & (shelf || board ? 0x3C320u : 0xC320u);
             // Capturing: Q, E, R, F and M are keys to pick there, the pad's LB, RB, X and Y wait; what is held then stays held after
             // (no press as the capture ends: M picked would open MUSIC over the card that asks about it).

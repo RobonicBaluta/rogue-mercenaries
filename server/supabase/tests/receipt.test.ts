@@ -75,6 +75,8 @@ test("DAILY FOR TWO's day: an online record for two on the runs board, of today 
   assert.match(refusal(record({ ...online, coop_day: "2026-12-03" }), NOW, VERSIONS)!, /a day to come/);
   assert.match(refusal(record({ ...online, coop_day: "today" }), NOW, VERSIONS)!, /bad co-op daily/);
   assert.match(refusal(record({ ...online, coop_day: 20261202 }), NOW, VERSIONS)!, /bad co-op daily/);
+  assert.match(refusal(record({ ...online, coop_day: "2026-02-30" }), NOW, VERSIONS)!, /bad co-op daily/);  // no such day
+  assert.match(refusal(record({ ...online, coop_day: "0000-00-00" }), NOW, VERSIONS)!, /bad co-op daily/);
   assert.match(refusal(record({ coop_day: "2026-12-02" }), NOW, VERSIONS)!, /not online/);  // solo
   assert.match(refusal(record({ players: 2, coop_day: "2026-12-02" }), NOW, VERSIONS)!, /not online/);  // split screen
 });

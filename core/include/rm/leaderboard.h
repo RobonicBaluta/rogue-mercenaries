@@ -193,7 +193,9 @@ struct Row {
     [[nodiscard]] bool Lone() const { return pair_state == "lone"; }
     [[nodiscard]] bool BothSeats() const { return pair_state == "both"; }
     /// Whether `id` played the row's run (its player, or an online pair's partner).
-    [[nodiscard]] bool Played(std::string_view id) const { return !id.empty() && (player == id || partner == id); }
+    // A record whose partner's has not come is its own player's only: the partner it names is not credited with it (a record
+    // could name anyone; the second read, 2026-12-25).
+    [[nodiscard]] bool Played(std::string_view id) const { return !id.empty() && (player == id || (partner == id && !Lone())); }
 };
 struct Page {
     std::vector<Row> rows;      // by place

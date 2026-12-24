@@ -113,5 +113,17 @@ test('one read of a board for everyone who looks for a few minutes, and the last
     fail = true;
     assert.match(await b.page(P('tab=online')), /Oso/);  // read again, failed: the last answer
     assert.equal(calls, 3);
+    assert.match(await b.page(P('tab=online')), /Oso/);  // a failed read is not tried again for a minute
+    assert.equal(calls, 3);
     assert.match(await b.page(P('tab=long')), /could not be read just now/);
+    assert.match(await b.page(P('tab=long')), /could not be read just now/);
+    assert.equal(calls, 4);
+    t += 61000;
+    fail = false;
+    assert.match(await b.page(P('tab=online')), /Oso/);
+    assert.equal(calls, 5);
+    // Visitors asking for one board at once: one read.
+    const both = await Promise.all([b.page(P('tab=marathon')), b.page(P('tab=marathon')), b.page(P('tab=marathon'))]);
+    assert.ok(both.every((h) => /Oso/.test(h)));
+    assert.equal(calls, 6);
 });

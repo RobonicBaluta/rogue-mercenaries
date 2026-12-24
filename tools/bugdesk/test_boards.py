@@ -464,6 +464,16 @@ try:
     check((two.get("pair_state"), two.get("name"), two.get("partner"), two.get("partner_name"), two.get("place")) == ("both", "Two Ids", None, None, 3)
           and DECK_RUN not in orow and [r["name"] for r in ob["rows"]].count("Two Ids") == 1,
           "two ids of one person, one in each seat: one row, the name once, BOTH SEATS")
+    # The partner a lone record names is not credited with it (a record could name anyone; the second read, 2026-12-25); a lone
+    # record naming another id of its own person is both seats.
+    B = bugdesk.BOARDS
+    lone_info = {"guest": None, "partner": HONEST[5], "state": "lone", "em": False}
+    check(B.people(B.runs[LENA_RUN], lone_info) == {B.person(LENA)}
+          and not B.theirs({"player": LENA, "partner": HONEST[5], "pair_state": "lone"}, HONEST[5])
+          and B.theirs({"player": LENA, "partner": HONEST[5], "pair_state": "pair"}, HONEST[5]),
+          "a lone record is its own player's: the partner it names is not credited")
+    solo_pc = {**B.runs[PC_RUN], "id": -1, "run_id": "online_pc_alone"}
+    check(B.online_rows([solo_pc], set()).get(-1, {}).get("state") == "both", "a lone record naming another id of its person: both seats")
     code, dv = call(f"/api/boards/run?id={DECK_RUN}")
     check(dv["tab"] == "online" and dv["place"] is None and dv["best_id"] == PC_RUN, "the Deck id's record: its person's row")
     # The length filter (the game's RT), on ONLINE and SPLIT SCREEN only.

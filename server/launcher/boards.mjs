@@ -165,32 +165,40 @@ export function render(q, rows, { day, error = '' } = {}) {
         `</main></body></html>`;
 }
 
-/** The boards as the page reads them: board_view5 through `fetchFn`, each answer kept `ttl` ms (the last good one when a read
- *  fails). */
-export function makeBoards({ fetchFn = fetch, ttl = TTL, now = () => Date.now(), log = () => {} } = {}) {
-    const kept = new Map();
+/** The boards as the page reads them: board_view5 through `fetchFn`, each answer kept `ttl` ms. One read of a board at a time
+ *  (visitors asking meanwhile wait for it); a failed read keeps the last good answer, or none, for `retry` ms before the next
+ *  try, so a slow or down database is asked once a minute, not once a visit. */
+export function makeBoards({ fetchFn = fetch, ttl = TTL, retry = 60 * 1000, now = () => Date.now(), log = () => {} } = {}) {
+    const kept = new Map();      // key -> {at, rows} (rows null: never read)
+    const reading = new Map();   // key -> the read under way
+    async function fetchRows(body) {
+        const r = await fetchFn(`${HOST}${VIEW}?select=${COLUMNS}`, {
+            method: 'POST',
+            headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(15000),
+        });
+        if (!r.ok) throw new Error(`board_view5 ${r.status}`);
+        const rows = await r.json();
+        if (!Array.isArray(rows)) throw new Error('board_view5: not a list');
+        return rows;
+    }
     async function read(q, day) {
         const body = viewBody(q, day);
         const key = JSON.stringify(body);
         const k = kept.get(key);
-        if (k && now() - k.at < ttl) return { rows: k.rows };
-        try {
-            const r = await fetchFn(`${HOST}${VIEW}?select=${COLUMNS}`, {
-                method: 'POST',
-                headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
-                signal: AbortSignal.timeout(15000),
-            });
-            if (!r.ok) throw new Error(`board_view5 ${r.status}`);
-            const rows = await r.json();
-            if (!Array.isArray(rows)) throw new Error('board_view5: not a list');
-            kept.set(key, { at: now(), rows });
-            if (kept.size > 200) kept.delete(kept.keys().next().value);
-            return { rows };
-        } catch (e) {
-            log('boards', e.message);
-            return k ? { rows: k.rows } : { rows: null, error: '' };
+        if (k && now() - k.at < (k.failed ? retry : ttl)) return { rows: k.rows };
+        if (!reading.has(key)) {
+            reading.set(key, fetchRows(body).then(
+                (rows) => { kept.set(key, { at: now(), rows }); },
+                (e) => { log('boards', e.message); kept.set(key, { at: now(), rows: k ? k.rows : null, failed: true }); },
+            ).finally(() => {
+                reading.delete(key);
+                if (kept.size > 200) kept.delete(kept.keys().next().value);
+            }));
         }
+        await reading.get(key);
+        return { rows: kept.get(key)?.rows ?? null };
     }
     return {
         async page(params) {

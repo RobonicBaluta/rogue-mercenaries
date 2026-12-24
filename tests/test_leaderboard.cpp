@@ -572,6 +572,12 @@ TEST_CASE("Online leaderboards: ONLINE and SPLIT SCREEN asked apart, RT's length
     REQUIRE(page->rows.size() == 3);
     CHECK(page->rows[0].Lone());
     CHECK(page->rows[0].online);
+    // A lone record is its own player's: the partner it names is not credited with it (the second read, 2026-12-25).
+    CHECK(page->rows[0].Played("p-a"));
+    CHECK_FALSE(page->rows[0].Played("p-b"));
+    Row pair = page->rows[0];
+    pair.pair_state = "pair";
+    CHECK(pair.Played("p-b"));
     CHECK(page->rows[0].partner == "p-b");
     CHECK(page->rows[0].partner_character.empty());
     CHECK(page->rows[1].BothSeats());
