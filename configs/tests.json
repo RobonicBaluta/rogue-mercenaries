@@ -1,6 +1,6 @@
 {
-  "version": "0.3.9p",
-  "made": "2026-12-24T03:01:44+01:00",
+  "version": "0.4.0a",
+  "made": "2026-12-24T20:32:26+01:00",
   "checks": [
     {
       "id": "online-shop-and-refine-as-solo-shows-the#1",
@@ -167,10 +167,10 @@
       "id": "online-browse-hosts#1",
       "card": "online-browse-hosts",
       "label": "BROWSE HOSTS WITH MAP",
-      "text": "Enter online from the Rogue menu on the PC (HOST PUBLIC, then QUICK JOIN): no Runtime Error. PC log: online ping: Steam's relay network measuring (SteamNetworkingUtils004, relay status N), and no steamclient.dll first-chance line",
+      "text": "Enter online from the Rogue menu (HOST, then QUICK JOIN): no Runtime Error",
       "moment": "lobby",
       "proof": "relay_measuring",
-      "since": "0.3.9i"
+      "since": "0.4.0a"
     },
     {
       "id": "online-more-enemies#1",
@@ -207,7 +207,7 @@
       "text": "Host's ONLINE CO-OP shows TEST BUILD < ON > and TESTS; the guest's lobby card reads TEST BUILD · BOSSES · MORE ENEMIES",
       "moment": "lobby",
       "proof": "lobby_chip_guest",
-      "since": "0.3.9i"
+      "since": "0.4.0a"
     },
     {
       "id": "online-work#2",
@@ -314,15 +314,15 @@
       "id": "online#2",
       "card": "online",
       "label": "ONLINE #2",
-      "text": "On arena 2 or later, cut one PC's network for about 20 s: both games go back to ONLINE CO-OP by themselves, the PC's lobby opens, the Deck shows WAITING FOR <host>, then REJOIN <host>'S RUN; A puts both READY and the stopped arena starts again. B on that card says NOT NOW and CONTINUE ONLINE RUN stays.",
-      "since": "0.3.9j"
+      "text": "On arena 2 or later, cut one player's network for about 20 s: both games go back to ONLINE CO-OP by themselves, the host's lobby opens, the guest sees WAITING FOR <host>, then REJOIN <host>'S RUN; A puts both READY and the stopped arena starts again. B on that card says NOT NOW and CONTINUE ONLINE RUN stays.",
+      "since": "0.4.0a"
     },
     {
       "id": "online#3",
       "card": "online",
       "label": "ONLINE #3",
-      "text": "Close the Deck's RE5 mid-run (arena 2 or later), restart it, press CONTINUE ONLINE RUN: the REJOIN card shows and A carries on the same run. Close the PC's RE5 instead: the Deck waits with a 5:00 countdown until the PC's CONTINUE ONLINE RUN.",
-      "since": "0.3.9j"
+      "text": "Close the guest's RE5 mid-run (arena 2 or later), restart it, press CONTINUE ONLINE RUN: the REJOIN card shows and A carries on the same run. Close the host's RE5 instead: the guest waits with a 5:00 countdown until the host's CONTINUE ONLINE RUN.",
+      "since": "0.4.0a"
     },
     {
       "id": "online#4",
@@ -373,22 +373,22 @@
       "id": "browse-hosts-as-the-workshop-drew-it#3",
       "card": "browse-hosts-as-the-workshop-drew-it",
       "label": "BROWSE HOSTS #3",
-      "text": "QUICK JOIN with the PC hosting: the picked host shows with JOINING IN 2 for 2 seconds (B in that time leaves), then the JOINING card shows the host and the steps",
-      "since": "0.3.9i"
+      "text": "QUICK JOIN while your friend hosts: the picked host shows with JOINING IN 2 for 2 seconds (B in that time leaves), then the JOINING card shows the host and the steps",
+      "since": "0.4.0a"
     },
     {
       "id": "browse-hosts-as-the-workshop-drew-it#4",
       "card": "browse-hosts-as-the-workshop-drew-it",
       "label": "BROWSE HOSTS #4",
       "text": "The lobby: two portraits face to face with CO-OP between them, each Steam name as the big title under its portrait; the partner's card shows their perks and the ping in ms",
-      "since": "0.3.9i"
+      "since": "0.4.0a"
     },
     {
       "id": "browse-hosts-as-the-workshop-drew-it#5",
       "card": "browse-hosts-as-the-workshop-drew-it",
       "label": "BROWSE HOSTS #5",
-      "text": "Host before the Deck joins: the empty seat says WAITING m:ss counting up and how the lobby is listed (LISTED WORLDWIDE); a sound plays when the Deck comes in and again when it readies up",
-      "since": "0.3.9j"
+      "text": "Host before anyone joins: the empty seat says WAITING m:ss counting up and how the lobby is listed (LISTED WORLDWIDE); a sound plays when your partner comes in and again when they ready up",
+      "since": "0.4.0a"
     },
     {
       "id": "browse-hosts-as-the-workshop-drew-it#6",
@@ -884,8 +884,8 @@
       "id": "nightmare-online#2",
       "card": "nightmare-online",
       "label": "NIGHTMARE ONLINE #2",
-      "text": "Nightmare Jill online (TEST BUILD START AT: ARENA 8 NIGHTMARE JILL is quickest): her violet clone joins on both PCs with its own bar; the first to fall leaves in a burst, the other is enraged and faster; the arena ends only when both fell",
-      "since": "0.3.9n"
+      "text": "Nightmare Jill online (the host's lobby's START AT tile on NIGHTMARE JILL is quickest): her violet clone joins on both PCs with its own bar; the first to fall leaves in a burst, the other is enraged and faster; the arena ends only when both fell",
+      "since": "0.4.0a"
     },
     {
       "id": "nightmare-online#3",
@@ -912,8 +912,8 @@
       "id": "nightmare-online#6",
       "card": "nightmare-online",
       "label": "NIGHTMARE ONLINE #6",
-      "text": "TEST BUILD START AT on ONLINE CO-OP steps through each boss and then its NIGHTMARE; the lobby chip ends NIGHTMARE; the run opens at that Nightmare on both PCs, never stuck preparing",
-      "since": "0.3.9n"
+      "text": "The host's lobby's START AT tile (TEST BUILD ON) steps through each boss and then its NIGHTMARE; the lobby chip ends NIGHTMARE; the run opens at that Nightmare on both PCs, never stuck preparing",
+      "since": "0.4.0a"
     },
     {
       "id": "check-newest-logs-and-make-me-options-fo#1",
@@ -1065,51 +1065,51 @@
     {
       "id": "enhanced-movement#1",
       "card": "enhanced-movement",
-      "label": "ENHANCED MOVEMENT #1",
-      "text": "MOD SETTINGS > MODS with Enhanced Movement 4.0 running: the line reads ENHANCED MOVEMENT LIMITED IN RUNS (its help: in a Rogue run its dodge, gun and speed changes and drone are off)",
-      "since": "0.3.9p"
+      "label": "QOL FIXES IN RUNS #1",
+      "text": "With QOL.dll 26/10/31 and its QOL.ini set to SkipDyingState=1 and FourPlayerMercs=1: MOD SETTINGS > MODS shows QOL FIXES LIMITED IN RUNS, its help naming skipping the dying state and four-player Mercenaries; no '!' on the main menu's MOD SETTINGS",
+      "since": "0.4.0a"
     },
     {
       "id": "enhanced-movement#2",
       "card": "enhanced-movement",
-      "label": "ENHANCED MOVEMENT #2",
-      "text": "In a run (solo): EM's dodge (a direction + Left Alt, or its pad button) does nothing; the game's own dodge prompts still dodge, and Josh's PERFECT DODGE still works",
-      "since": "0.3.9p"
+      "label": "QOL FIXES IN RUNS #2",
+      "text": "A ranked solo run: the first arena starts with the usual two players; go down to dying: the dying state comes as without QOL (crawling, the partner can help), not skipped; one note in the first arena: 'Ranked runs turn off QOL Fixes' skipping the dying state and four-player Mercenaries. Its fixes stay; UNRANKED on RUN LENGTH keeps it all.' It doesn't come again in later runs",
+      "since": "0.4.0a"
     },
     {
       "id": "enhanced-movement#3",
       "card": "enhanced-movement",
-      "label": "ENHANCED MOVEMENT #3",
-      "text": "In a run: a gun you changed in EM's Weapons page fires, hits and reloads as without EM; walking and running are the normal speed; F8 turns no drone on; walking and running while aiming, shooting and reloading still work",
-      "since": "0.3.9p"
+      "label": "QOL FIXES IN RUNS #3",
+      "text": "After the run: the game's own MERCENARIES (EXTRA CONTENT) is four-player again and dying is skipped there, as QOL.ini says",
+      "since": "0.4.0a"
     },
     {
       "id": "enhanced-movement#4",
       "card": "enhanced-movement",
-      "label": "ENHANCED MOVEMENT #4",
-      "text": "The first arena with EM shows one note: \"Enhanced Movement in Rogue runs: its dodge, gun and speed changes and drone are off. Moving while shooting stays.\" It does not come again in later runs",
-      "since": "0.3.9p"
+      "label": "QOL FIXES IN RUNS #4",
+      "text": "The other way round: play a round of the game's own four-player MERCENARIES first, then a ranked Rogue run in the same session: the run's arena has the usual two players",
+      "since": "0.4.0a"
     },
     {
       "id": "enhanced-movement#5",
       "card": "enhanced-movement",
-      "label": "ENHANCED MOVEMENT #5",
-      "text": "After the run (back in the Rogue menu, the story, or the game's own Mercenaries): EM's dodge, gun changes and speeds are back as you set them, and its page shows your own values (also if you changed something in EM's page during a run)",
-      "since": "0.3.9p"
+      "label": "QOL FIXES IN RUNS #5",
+      "text": "An UNRANKED run (RUN LENGTH's RANKING row): QOL's switches all work as set (dying skipped), no note",
+      "since": "0.4.0a"
     },
     {
       "id": "enhanced-movement#6",
       "card": "enhanced-movement",
-      "label": "ENHANCED MOVEMENT #6",
-      "text": "Online (both PCs with EM, or one): each PC's own player is limited in the arenas the same way, also right after the trip to the next arena; nothing changes for a PC without EM",
-      "since": "0.3.9p"
+      "label": "QOL FIXES IN RUNS #6",
+      "text": "Online with QOL on both PCs: the arena starts on both with two players; each PC's dying works as without QOL",
+      "since": "0.4.0a"
     },
     {
       "id": "enhanced-movement#7",
       "card": "enhanced-movement",
-      "label": "ENHANCED MOVEMENT #7",
-      "text": "MOD SETTINGS > MODS with Enhanced Movement 3.5 instead: the line reads LIMITED IN RUNS and its help names no drone",
-      "since": "0.3.9p"
+      "label": "QOL FIXES IN RUNS #7",
+      "text": "UnitedTitleScreen=1 in QOL.ini beside the others: the line still says LIMITED IN RUNS (never NOT ALL LIMITED)",
+      "since": "0.4.0a"
     },
     {
       "id": "nightmare-version-of-el-gigante#1",
@@ -1186,7 +1186,7 @@
       "card": "drone-view",
       "label": "DRONE VIEW #4",
       "text": "Y (F): the drone, from where the camera was. Left stick / W A S D flies the way it looks, right stick / mouse looks, RT and LT (Space, Ctrl) up and down, LB (Shift) faster. It stops at walls and under roofs and arches, stays over the arena's floor, half a metre to 20 m up (off a roof's edge it sinks gently). Corner brackets, DRONE N M UP at the bottom, the partner marked in blue with name and dist",
-      "since": "0.3.9p"
+      "since": "0.4.0a"
     },
     {
       "id": "drone-view#5",
@@ -1222,6 +1222,118 @@
       "label": "DRONE VIEW #9",
       "text": "Solo and split screen: going down changes nothing (the game's own camera)",
       "since": "0.3.9p"
+    },
+    {
+      "id": "online-view#1",
+      "card": "online-view",
+      "label": "ONLINE VIEW #1",
+      "text": "ONLINE CO-OP: big doors QUICK JOIN (a bolt), BROWSE HOSTS and HOST; small ones DAILY FOR TWO and A FRIEND'S INVITE; with a saved online run its banner on top (A continues, Y abandons after asking). The D-pad and the mouse move door to door; with MENU TEXT small to large nothing is cut or overlapping; no run-length or Ascension rows here any more",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "online-view#2",
+      "card": "online-view",
+      "label": "ONLINE VIEW #2",
+      "text": "HOST: under the lobby's title four tiles ARENA, LENGTH, ASCENSION, RANKING; D-pad up into them, left/right change the tile under the cursor, A on ARENA opens the arena list, LB/RB step tiles, and the line under them says what the tile does (Ascension: its debuffs)",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "online-view#3",
+      "card": "online-view",
+      "label": "ONLINE VIEW #3",
+      "text": "View (M) while alone in your lobby: the chip says FRIENDS ONLY INVITE WITH RB and your friend's BROWSE HOSTS and QUICK JOIN don't find it; View again: PUBLIC LOBBY. RB opens Steam's invite in both, never by itself",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "online-view#4",
+      "card": "online-view",
+      "label": "ONLINE VIEW #4",
+      "text": "The guest joins: its tiles say THE HOST'S (ABOVE YOUR HIGHEST (n) on ASCENSION when the host's level is above the guest's). The guest READY, then the host changes a tile: the guest is back to CHOOSING and the tile flashes red CHANGED a » b for 5 s",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "online-view#5",
+      "card": "online-view",
+      "label": "ONLINE VIEW #5",
+      "text": "Change ARENA after the guest joined, then both READY: STARTING IN 5 counts down on both (an UNREADY stops it), then both games load the arena the tiles show",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "online-view#6",
+      "card": "online-view",
+      "label": "ONLINE VIEW #6",
+      "text": "REMOVE: the host's RB on the partner shows REMOVE? RB AGAIN; RB again: the guest's game leaves the lobby, says it was removed and is back at ONLINE CO-OP (one RB and a 4 s wait: nothing). RB RB during STARTING IN 5 stops the count and no arena starts",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "online-view#7",
+      "card": "online-view",
+      "label": "ONLINE VIEW #7",
+      "text": "Each lobby card shows the player's record: HIGHEST ASC n RUNS n BEST ARENA n",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "online-view#8",
+      "card": "online-view",
+      "label": "ONLINE VIEW #8",
+      "text": "AGAIN TOGETHER: at an online run's end (not DAILY FOR TWO) the card has Y AGAIN TOGETHER beside RETURN; one presses Y, the other RETURN or Y: both go back to ONLINE CO-OP, then the host's game opens a lobby (AGAIN TOGETHER FOR YOUR PARTNER) and the guest's finds and joins it; both pick and READY again",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "online-view#9",
+      "card": "online-view",
+      "label": "ONLINE VIEW #9",
+      "text": "QUICK JOIN when your highest Ascension is under a host's lobby level: that host is skipped (with nobody else hosting, your own lobby opens)",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "better-join#1",
+      "card": "better-join",
+      "label": "BETTER JOIN #1",
+      "text": "Host on one PC, sit on the Rogue menu's main screen on the other; the host invites (RB in the lobby): a box opens with their name, bust, arena and run; A JOIN puts you in their lobby with no Steam overlay",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "better-join#2",
+      "card": "better-join",
+      "label": "BETTER JOIN #2",
+      "text": "B NOT NOW on the box: ONLINE CO-OP's small A FRIEND'S INVITE door now reads JOIN <NAME>'S GAME (STEAM INVITE) with the seconds left; A on it joins",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "better-join#3",
+      "card": "better-join",
+      "label": "BETTER JOIN #3",
+      "text": "JOIN GAME on the host's name in Steam's friends list (or Accept on their invite) while RE5 runs: JOIN <NAME>'S GAME? counts 5 s and joins by itself; B stays in the menus",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "better-join#4",
+      "card": "better-join",
+      "label": "BETTER JOIN #4",
+      "text": "In a solo arena: a toast says pause to answer; the RUN card has JOIN <NAME>'S GAME (hold 1 s: saves and leaves, then joins) and NOT NOW on top, and MOVE ME / END THIS ARENA still do what they say",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "better-join#5",
+      "card": "better-join",
+      "label": "BETTER JOIN #5",
+      "text": "In an online run or lobby: only a toast, you stay; back at ONLINE CO-OP within 5 minutes the box opens",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "better-join#6",
+      "card": "better-join",
+      "label": "BETTER JOIN #6",
+      "text": "RE5 closed: JOIN GAME on the host's name starts RE5; at the Play menu the Rogue menu opens by itself with JOINING <NAME>'S GAME and joins after 5 s",
+      "since": "0.4.0a"
+    },
+    {
+      "id": "better-join#7",
+      "card": "better-join",
+      "label": "BETTER JOIN #7",
+      "text": "On another Rogue screen (SHOP, STATISTICS): a toast, then the box on the main screen; a full lobby: the box says it is full and JOIN does nothing",
+      "since": "0.4.0a"
     },
     {
       "id": "stops-online#1",

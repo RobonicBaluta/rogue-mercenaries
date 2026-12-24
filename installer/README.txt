@@ -16,11 +16,12 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   now and then, and runs that stop; please send the logs from both PCs when it happens.
 
   Both players need separate Steam accounts with RE5 and the same version of this mod.
-  Open PLAY GAME > ROGUE MERCENARIES > ONLINE CO-OP on each PC. The host picks the first
-  arena with HOST ARENA and the run's length with RUN LENGTH, then opens HOST PUBLIC (or
-  PRIVATE PARTY > HOST PRIVATE PARTY and invites a friend through Steam). The guest
-  picks the host in BROWSE HOSTS, chooses QUICK JOIN, or for a private party opens
-  PRIVATE PARTY > JOIN FRIEND'S INVITE before accepting the invite in Steam.
+  Open PLAY GAME > ROGUE MERCENARIES > ONLINE CO-OP on each PC. The host presses HOST: a
+  public lobby opens, and the tiles under its title set the run (ARENA, LENGTH,
+  ASCENSION, RANKING). View (M) makes the lobby FRIENDS ONLY, and RB invites a friend
+  through Steam. The guest picks the host in BROWSE HOSTS or chooses QUICK JOIN; a
+  friend's Steam invite opens a box in the game (A JOIN), and Steam's JOIN GAME on the
+  host's name joins too, starting RE5 if it is closed.
 
   In the ROGUE LOBBY each player picks a character, skin and perks and presses READY.
   Online has rewards, the shop (items, upgrades, refines and guns), perks, specials,
@@ -52,9 +53,9 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   bar; a boss beaten counts for both of you. Once you have won a boss arena, one of its
   two is its NIGHTMARE, online too since 0.3.9n.
   A test build's host can turn the bosses off with TEST BUILD in ONLINE CO-OP, and open
-  a run at any of them with START AT (it banks and posts nothing).
-  DAILY FOR TWO, in ONLINE CO-OP, hosts today's daily for two: the day picks both
-  characters, their perks, the first map and the length; one try a day each.
+  a run at any of them with the lobby's START AT tile (it banks and posts nothing).
+  DAILY FOR TWO, a door in ONLINE CO-OP, opens today's daily for two at once: the day
+  picks both characters, their perks, the first map and the length; one try a day each.
   "?" stops come up on the run's map: each of you has one vote for its choices, a split
   vote is drawn at random, and what a stop gives goes to each of you (Naira once,
   shared).
@@ -1661,6 +1662,34 @@ ONLINE LEADERBOARDS
       DisableInventoryReloads, ExtraAICommands, RE4MercsScoring and FourPlayerMercs. Its
       fixes, look and controls stay. MOD SETTINGS > MODS has a QOL FIXES line while it
       is in the game; UNRANKED runs keep all of it.
+    - New in 0.4.0a: ONLINE CO-OP is a page of doors: QUICK JOIN, BROWSE HOSTS and HOST
+      big, DAILY FOR TWO and A FRIEND'S INVITE small, and your saved online run's banner
+      on top. The run's settings moved into the lobby: under its title the host sets
+      ARENA, LENGTH, ASCENSION and RANKING as tiles; the guest's say THE HOST'S, and a
+      change after the guest's READY takes that READY back and flashes CHANGED on the
+      tile. HOST opens a public lobby; View (M) makes it FRIENDS ONLY while nobody has
+      joined, and RB invites a friend either way. Once both are READY, STARTING IN 5
+      counts down. The host can REMOVE a partner (RB twice), each card shows the
+      player's record, QUICK JOIN skips lobbies above your highest Ascension, and AGAIN
+      TOGETHER (Y at an online run's end) takes you both back into a new lobby together.
+    - New in 0.4.0a: a friend's Steam invite is heard on any screen. A box shows who it
+      is, their arena and run: A JOIN, or B NOT NOW, and the invite then waits 5 minutes
+      on ONLINE CO-OP's A FRIEND'S INVITE door. In a solo arena the RUN card has JOIN
+      (it saves and leaves first); in an online run or lobby only a note shows. Steam's
+      JOIN GAME on a friend's name joins after 5 s, and starts RE5 first if it is
+      closed.
+    - New in 0.4.0a: night skies the right way round. On the Civilian Checkpoint the
+      night clouds were squeezed and stood on end (that map repeats its sky ten times
+      round); they now lie flat at the right size. The Checkpoint's night is also
+      clearly darker, and the Village's a little.
+    - New in 0.4.0a: a saved online run survives a crash or a closed game: the next
+      start keeps it for CONTINUE ONLINE RUN instead of settling it. The crash itself, a
+      music change while the old arena still stood, is fixed too.
+    - New in 0.4.0a: online, the drone of a player who is down flies over the whole
+      arena (it took the last solo run's map and stopped in the middle of open ground),
+      stops only at walls you can see, and turns at a sane speed with the mouse.
+    - New in 0.4.0a: The Gorge: its breakable boulders and two of its doors are gone, so
+      enemies no longer get shut in behind them.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
