@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-24T10:05:28+01:00",
+ "updated": "2026-12-24T11:10:30+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -26267,7 +26267,7 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 126,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-24T09:37:36+01:00",
    "links": [
     "https://discord.com/channels/1573994989816381571/1585548868374761542"
@@ -26275,7 +26275,7 @@
    "suggestions": [
     "1585548868374761542"
    ],
-   "updated": "2026-12-24T10:05:05+01:00",
+   "updated": "2026-12-24T11:02:19+01:00",
    "history": [
     {
      "at": "2026-12-24T09:37:36+01:00",
@@ -26294,22 +26294,105 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Five questions on an UNRANKED kind of run where Enhanced Movement (and other mods) work as the player set it, off the boards: whether to add it at all (it reopens the 23 Dec 'every Rogue run' pick), where the player picks it (a RANKING row on RUN LENGTH, a MOD SETTINGS switch or its own Rogue menu row; real menu frames), which runs (every solo run, START RUN only, or online too), what it still earns (PC progress, Credits only, or nothing) and how it shows (HUD tag, a start note, or the end screen only); my pick on each, nine things decided without asking, an ideas box. Answers in the page's st"
+    },
+    {
+     "at": "2026-12-24T10:10:51+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-24T10:11:07+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "UNRANKED runs: solo and online, picked on RUN LENGTH, mods free, PC progress counts, a tag all run"
+    },
+    {
+     "at": "2026-12-24T10:12:48+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the run's start, its record and the Enhanced Movement limits to put an UNRANKED kind of run through the core (the pick, the run's flag, its record never queued), RUN LENGTH, DAILY RUN, STYLE RUN, the online lobby, the HUD tag and the end screen"
+    },
+    {
+     "at": "2026-12-24T10:26:59+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built in code, compiling now: the RANKING row (RANKED/UNRANKED, kept) on RUN LENGTH, ONLINE RUN LENGTH, DAILY RUN and STYLE RUN; an UNRANKED run's record never queued (core, solo and online); the host's pick in its lobby (Browse Hosts chip, lobby chip); Enhanced Movement not limited in UNRANKED runs; the UNRANKED tag under the enemy counter and the end screen's UNRANKED chip; tests in tests/test_unranked.cpp"
+    },
+    {
+     "at": "2026-12-24T11:02:19+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested in the worktree (commit 5ff1c567): all tests pass (Win32, 12 shards), 9 new UNRANKED cases plus an UNRANKED daily, negative controls caught all 7 breaks, a second read's three fixes in (START RUN now always opens RUN LENGTH so RANKING is reachable on a fresh profile; no stale online UNRANKED before a run starts; ONLINE RUN LENGTH's cursor on the chosen length). Landing through the gate now; then the install."
     }
    ],
-   "progress": "Five questions on an UNRANKED kind of run where Enhanced Movement (and other mods) work as the player set it, off the boards: whether to add it at all (it reopens the 23 Dec 'every Rogue run' pick), where the player picks it (a RANKING row on RUN LENGTH, a MOD SETTINGS switch or its own Rogue menu row; real menu frames), which runs (every solo run, START RUN only, or online too), what it still earns (PC progress, Credits only, or nothing) and how it shows (HUD tag, a start note, or the end screen only); my pick on each, nine things decided without asking, an ideas box. Answers in the page's st",
+   "progress": "Built and tested in the worktree (commit 5ff1c567): all tests pass (Win32, 12 shards), 9 new UNRANKED cases plus an UNRANKED daily, negative controls caught all 7 breaks, a second read's three fixes in (START RUN now always opens RUN LENGTH so RANKING is reachable on a fresh profile; no stale online UNRANKED before a run starts; ONLINE RUN LENGTH's cursor on the chosen length). Landing through the gate now; then the install.",
    "workshop": {
     "url": "https://claude.ai/artifact/48dn1U4LxdUsZrQZyiPFFz",
     "title": "Unranked runs for mods"
+   },
+   "waiting": "",
+   "decisions": [
+    "Add unranked runs (the page's 'Yes, add them'): a run the player keeps off the boards, where their mods work as they set them; ranked runs and the boards stay as decided on 23 December",
+    "Where: a RANKING row on RUN LENGTH under ASCENSION, left and right switch RANKED / UNRANKED, starting on the player's last choice (the page's 'A row on RUN LENGTH')",
+    "Which runs: solo and online (the page's 'Solo and online', not my pick): START RUN, DAILY RUN and STYLE RUN alone or split screen, plus online when the host picks UNRANKED; the lobby shows it before anyone joins, and each PC frees its own player's mods",
+    "What it earns: everything on this PC (Credits, unlocks, STATISTICS, the PC's achievements CAREER/FEATS/SECRETS/CHARACTERS); not the boards, BOUNTY, or the server's achievements and events",
+    "How it shows: a small UNRANKED tag under the enemy counter for the whole run, and an UNRANKED chip on the end screen",
+    "Decided without asking, no note against: called UNRANKED; frees all of Enhanced Movement and checks nothing; a run's kind is set at its start (CONTINUE RUN keeps it); never queued to send; every player gets it; ranked runs as in 0.3.9p; MOD SETTINGS' EM line says limited in ranked runs and the version note points to UNRANKED; the unlocked package and developer mode get the same row; no server chan"
+   ]
+  },
+  {
+   "id": "next-work",
+   "title": "next work",
+   "ask": "what is the next plan, make options and build plans",
+   "source": "You, 2026-12-24",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 127,
+   "stage": "workshop",
+   "created": "2026-12-24T10:59:50+01:00",
+   "updated": "2026-12-24T11:10:30+01:00",
+   "history": [
+    {
+     "at": "2026-12-24T10:59:50+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-24T10:59:50+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-24T11:10:30+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Plan after 0.3.9p: which of four plans for the two weeks to 6 Jan (test-ship-build, content first, quick wins, the wish first; each drawn day by day), what the next public version leads with (online co-op the whole run, online out of test, NIGHTMARES and ten new arenas, or no public version yet), what to do with the 102 To test cards (sessions for the risky ones, every card, or leave them), and First/Next/Later/Skip with a build plan for 13 cards (public version, To test pile, gun packs, polish batch, Cursed Daily, Boss Rush, the birthday wish, set pieces, online label, map pack 4, more bosses"
+    }
+   ],
+   "progress": "Plan after 0.3.9p: which of four plans for the two weeks to 6 Jan (test-ship-build, content first, quick wins, the wish first; each drawn day by day), what the next public version leads with (online co-op the whole run, online out of test, NIGHTMARES and ten new arenas, or no public version yet), what to do with the 102 To test cards (sessions for the risky ones, every card, or leave them), and First/Next/Later/Skip with a build plan for 13 cards (public version, To test pile, gun packs, polish batch, Cursed Daily, Boss Rush, the birthday wish, set pieces, online label, map pack 4, more bosses",
+   "workshop": {
+    "url": "https://claude.ai/artifact/EcCmaY1Augu1em1zCrq9g9",
+    "title": "Plan after 0.3.9p"
    },
    "waiting": ""
   }
  ],
  "workshops": [
   {
+   "url": "https://claude.ai/artifact/EcCmaY1Augu1em1zCrq9g9",
+   "title": "Plan after 0.3.9p",
+   "date": "2026-12-24",
+   "state": "open",
+   "about": "Plan after 0.3.9p: which of four plans for the two weeks to 6 Jan (test-ship-build, content first, quick wins, the wish first; each drawn day by day), what the next public version leads with (online co-op the whole run, online out of test, NIGHTMARES and ten new arenas, or no public version yet), what to do with the 102 To test cards (sessions for the risky ones, every card, or leave them), and First/Next/Later/Skip with a build plan for 13 cards (public version, To test pile, gun packs, polish batch, Cursed Daily, Boss Rush, the birthday wish, set pieces, online label, map pack 4, more bosses, online extras, the rest of Later)"
+  },
+  {
    "url": "https://claude.ai/artifact/48dn1U4LxdUsZrQZyiPFFz",
    "title": "Unranked runs for mods",
    "date": "2026-12-24",
-   "state": "open",
+   "state": "answered",
    "about": "Five questions on an UNRANKED kind of run where Enhanced Movement (and other mods) work as the player set it, off the boards: whether to add it at all (it reopens the 23 Dec 'every Rogue run' pick), where the player picks it (a RANKING row on RUN LENGTH, a MOD SETTINGS switch or its own Rogue menu row; real menu frames), which runs (every solo run, START RUN only, or online too), what it still earns (PC progress, Credits only, or nothing) and how it shows (HUD tag, a start note, or the end screen only); my pick on each, nine things decided without asking, an ideas box. Answers in the page's store answers/<id>, ideas/<id>."
   },
   {
