@@ -33,7 +33,9 @@ inline constexpr const char* kBoardPath = "/rest/v1/rpc/board_page";
 // board_view3 (2026-12-21, the "Online: the same run as solo" workshop's L): board_view2 with an online pair's two records as one
 // row, its partner's columns beside the host's. Every board ranks by the points it shows, a person's best run once
 // (20261221150000_boards_by_points.sql, 2026-12-21).
-inline constexpr const char* kViewPath = "/rest/v1/rpc/board_view3";
+// board_view4 (2026-12-24, the Enhanced Movement in runs workshop's "a board of their own"): board_view3 with p_em, WITH EM and
+// WITHOUT EM each ranked on its own, and each row's em (20261224100000_em_boards.sql).
+inline constexpr const char* kViewPath = "/rest/v1/rpc/board_view4";
 inline constexpr const char* kReportPath = "/functions/v1/report";
 
 /// Who the player is on the boards, and their choices.
@@ -161,6 +163,8 @@ struct Row {
     bool partner_verified = false;
     std::string partner_character;
     std::string partner_skin;
+    // board_view4's (2026-12-24): Enhanced Movement was in the run's game (either PC's, for an online pair).
+    bool em = false;
     /// Whether `id` played the row's run (its player, or an online pair's partner).
     [[nodiscard]] bool Played(std::string_view id) const { return !id.empty() && (player == id || partner == id); }
 };
@@ -177,10 +181,17 @@ const char* PeriodId(Period period);   // "today", "week", "all": board_view's p
 std::string PeriodTitle(Period period);  // "TODAY", "THIS WEEK", "ALL TIME"
 std::string PeriodWords(Period period);  // "today", "this week", "all time"
 Period NextPeriod(Period period);
-/// board_view's arguments: board_page's, with the period, one character's runs ("" all), `day` today's date (UTC), and
-/// `around` places each side of the player's own.
+/// LEADERBOARDS' Enhanced Movement side (LT; the user, 2026-12-23, the Enhanced Movement in runs workshop: "A board of their own:
+/// BOARDS gets a WITH EM / WITHOUT EM filter, and each side ranks on its own"): every run, or one side's.
+enum class EmSide { All, Without, With };
+std::string EmSideTitle(EmSide side);  // "ALL", "WITHOUT EM", "WITH EM"
+EmSide NextEmSide(EmSide side);        // ALL, WITHOUT EM, WITH EM, round (the chips' order, the workshop's mock)
+/// The side a game with (or without) Enhanced Movement plays on.
+[[nodiscard]] inline EmSide OwnEmSide(bool em) { return em ? EmSide::With : EmSide::Without; }
+/// board_view's arguments: board_page's, with the period, one character's runs ("" all), `day` today's date (UTC),
+/// `around` places each side of the player's own, and the Enhanced Movement side (p_em; left out for ALL).
 std::string ViewBody(const Tab& tab, Period period, std::string_view character, std::string_view day, std::string_view player_id,
-                     int limit, int around);
+                     int limit, int around, EmSide em = EmSide::All);
 
 /// A run reported from the run card (Y): {id, secret, run, reason}, and what the answer means.
 std::string ReportBody(const Identity& who, std::int64_t run, std::string_view reason);

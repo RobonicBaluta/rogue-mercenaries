@@ -3444,7 +3444,7 @@ ClearClock g_clear[2];
 
 // A button's prompt as the player's device shows it: the pad's glyph (R3, START and LT their own since 2026-12-09), the
 // keyboard's key.
-// `name`: "A", "B", "X", "Y", "LBRB", "R3", "START", "LT", "DPAD"; nothing for a button the device has no key for.
+// `name`: "A", "B", "X", "Y", "LBRB", "R3", "START", "LT" (Z), "DPAD"; nothing for a button the device has no key for.
 void AddPrompt(std::vector<Prompt>& out, const View& v, const std::string& name, const std::string& label) {
     const bool pad = v.input == prompts::Input::Pad;
     const bool mouse = v.input == prompts::Input::Mouse;
@@ -3454,7 +3454,7 @@ void AddPrompt(std::vector<Prompt>& out, const View& v, const std::string& name,
     } else if (name == "DPAD") {
         if (pad) out.push_back({Glyph::DPad, Glyph::None, label});
         else if (!mouse) out.push_back({Glyph::Arrows, Glyph::None, label});
-    } else if (name == "R3" || name == "START" || name == "LT") {
+    } else if (name == "R3" || name == "START") {
         if (pad) out.push_back({prompts::ButtonGlyph(name), Glyph::None, label});
     } else if (pad) {
         const Glyph g = prompts::ButtonGlyph(name, v.confirmIsB);
@@ -3522,7 +3522,7 @@ void DrawBoard(const Canvas& c, const Layout& layout, const View& v, const Motio
             x += w + 6.0f;
         }
     }
-    // The period (Y) and the character (X).
+    // The period (Y), Enhanced Movement's side (LT) and the character (X).
     {
         const float h = b.filters.Height(), glyph = 20.0f, top = b.filters.top + (h - glyph) * 0.5f;
         float x = b.filters.left;
@@ -3536,6 +3536,20 @@ void DrawBoard(const Canvas& c, const Layout& layout, const View& v, const Motio
             if (!on) c.SlabFrame(r, kRowLine, kChipSlant);
             c.Centred(t.periods[i], r, 14.0f, on ? kInk : kMuted);
             x += w + 6.0f;
+        }
+        if (!t.emSides.empty()) {
+            x += 14.0f;
+            const float ltW = c.Button(v, "LT", x, top, glyph);
+            x += ltW > 0.0f ? ltW + 8.0f : 0.0f;
+            for (std::size_t i = 0; i < t.emSides.size(); ++i) {
+                const bool on = static_cast<int>(i) == t.emSide;
+                const float w = c.Width(t.emSides[i], 14.0f) + 26.0f;
+                const Rect r{x, b.filters.top + 2.0f, x + w, b.filters.bottom - 2.0f};
+                c.Slab(r, on ? kDust : kCell, kChipSlant);
+                if (!on) c.SlabFrame(r, kRowLine, kChipSlant);
+                c.Centred(t.emSides[i], r, 14.0f, on ? kInk : kMuted);
+                x += w + 6.0f;
+            }
         }
         const float charW = c.Width(t.character, 14.0f) + 26.0f;
         float right = b.filters.right;
@@ -3624,6 +3638,7 @@ void DrawBoard(const Canvas& c, const Layout& layout, const View& v, const Motio
             const float h = 15.0f, top = (box.top + box.bottom - h) * 0.5f;
             if (r.mine) tags += c.Width("YOU", h * 0.62f) + h * 0.9f + 6.0f;
             if (r.verified) tags += c.Width("STEAM", h * 0.62f) + h * 0.9f + 6.0f;
+            if (r.em) tags += c.Width("EM", h * 0.62f) + h * 0.9f + 6.0f;
             const float nameW = std::min(c.Width(r.name, size) + 1.0f, std::max(0.0f, col.Width() - tags));
             float x = col.left + nameW + 6.0f;
             if (r.look && !r.look->Plain()) {
@@ -3637,6 +3652,7 @@ void DrawBoard(const Canvas& c, const Layout& layout, const View& v, const Motio
                 c.Line(r.name, {col.left, box.top, col.left + nameW, box.bottom}, size, text);
             }
             if (r.verified) x += Tag(c, "STEAM", x, top, h, row.selected ? kInk : kGreen, row.selected ? kGold : kInk) + 6.0f;
+            if (r.em) x += Tag(c, "EM", x, top, h, row.selected ? kInk : kShort, row.selected ? kGold : kInk) + 6.0f;
             if (r.mine) Tag(c, "YOU", x, top, h, row.selected ? kInk : kGold, row.selected ? kGold : kInk);
         }
         cell(boardlayout::kScore, r.score, box, size, row.selected ? kInk : kDust);
@@ -3721,6 +3737,7 @@ std::vector<Prompt> BoardPrompts(const View& v) {
     std::vector<Prompt> out;
     AddPrompt(out, v, "LBRB", "Board");
     AddPrompt(out, v, "Y", "Period");
+    if (v.board && !v.board->emSides.empty()) AddPrompt(out, v, "LT", "EM");
     AddPrompt(out, v, "X", "Character");
     const nativemenu::BoardTable::Row* here =
         v.board && v.cursor >= 0 && v.cursor < static_cast<int>(v.board->rows.size()) ? &v.board->rows[static_cast<std::size_t>(v.cursor)] : nullptr;

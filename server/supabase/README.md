@@ -242,6 +242,24 @@ player ids: a reinstall makes a new one (each new id had joined after the old on
   the order of its points with no name twice; `board_people` refused; the desk's places equal board_view3's run for run.
 - Tests on PGlite: `board_rank_sql.mjs` (11), `board_pairs_sql.mjs` (3).
 
+## Enhanced Movement's own boards (2026-12-24)
+
+The Enhanced Movement in runs workshop (https://claude.ai/artifact/5Az4uLtpqPjQiEgTJM8z5P), the user's answers: "A board of their
+own: BOARDS gets a WITH EM / WITHOUT EM filter, and each side ranks on its own", and for its follow-ups "whatever I said in the
+questionnaire goes" (each board its own: the first of each is a Daily Champion, the Monday card shows both).
+
+- `migrations/20261224100000_em_boards.sql`: `runs.em`, generated from the stored record's `enhanced_movement` (true only
+  when the record says so as a boolean; every record before is WITHOUT EM), and `board_view4`: board_view3 with `p_em` (null:
+  ALL, every run as before; true: WITH EM; false: WITHOUT EM), each side ranked on its own (a person's best on that side, its
+  places and `entries` counted there) and each row's `em`. An online pair is WITH EM when either record says so. board_view3 and
+  the ones before stay for the versions that ask them.
+- `functions/_shared/achievements.ts` (run by `season`): the day's places (`lad-champ`, `lad-podium`, `lad-ten`, `ach_day_top`,
+  the top 100 for `lad-regular`) from each side on its own (`ref` the day, `<day> em` for WITH EM's), and the record boards
+  (`lad-class`, `lad-team`, `lad-show`, `lad-first`) too (`once`, `once em`). `sec-dev` stays on every run.
+- The bot's Monday card (`lib/weekly.js`) reads board_view4 for each side: WITHOUT EM's picture, and WITH EM's beside it when
+  anyone played that side.
+- Tests on PGlite: `board_em_sql.mjs` (3); `achievements.test.ts` (each side's places and record boards).
+
 ## Not built yet
 
 - The Steam sign-in that links a player (Steam's OpenID: no key needed; a one-time code in `link_codes`).

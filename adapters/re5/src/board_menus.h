@@ -137,6 +137,7 @@ struct BoardInputs {
     std::string me;                     // the player's ID
     std::string today;                  // the UTC date
     rm::leaderboard::Period period = rm::leaderboard::Period::Today;
+    rm::leaderboard::EmSide em = rm::leaderboard::EmSide::All;  // Enhanced Movement's side (LT)
     std::string characterName;          // the filter's character ("" all)
     std::vector<std::string> dailyInfo; // the daily's draw: "Sheva Alomar (BSAA)", "Short, 4 arenas", "Perks: ..."
     std::string dailyNote;              // "Resets in 8h 54m"
@@ -149,6 +150,8 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
     auto table = std::make_shared<nativemenu::BoardTable>();
     for (int p = 0; p < 3; ++p) table->periods.push_back(PeriodTitle(static_cast<Period>(p)));
     table->period = static_cast<int>(in.period);
+    for (int s = 0; s < 3; ++s) table->emSides.push_back(EmSideTitle(static_cast<EmSide>(s)));
+    table->emSide = static_cast<int>(in.em);
     table->character = in.characterName.empty() ? std::string("ALL CHARACTERS") : metamenus::Caps(in.characterName);
     if (in.tabs == nullptr || in.boards == nullptr) {
         out.table = table;
@@ -213,7 +216,8 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             continue;
         }
         if (b.page->rows.empty()) {
-            placeholder("NO RUNS YET", tab.today && in.period == Period::Today ? "No one has posted today's daily yet: play it to be the first."
+            placeholder("NO RUNS YET", in.em == EmSide::With ? "No one has posted a run with Enhanced Movement here yet."
+                                       : tab.today && in.period == Period::Today ? "No one has posted today's daily yet: play it to be the first."
                                                                                 : "No one has posted here yet: finish a run to be the first.");
             continue;
         }
@@ -242,6 +246,7 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             row.kills = rm::score::FormatPoints(r.kills);
             row.hits = r.hits >= 0 ? rm::score::FormatPoints(r.hits) : std::string("-");
             row.verified = r.verified;
+            row.em = r.em && in.em == EmSide::All;  // a side's rows are all one side
             row.mine = isMine;
             row.gapBefore = GapBefore(b.page->rows, k);
             row.title = RowName(r, plain);
@@ -249,6 +254,7 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             row.stats.push_back({"SCORE", rm::score::FormatPoints(r.ranked)});
             row.stats.push_back({"WHO", RowWho(content, r)});
             if (!r.partner.empty()) row.stats.push_back({"ONLINE", "Host " + plain(r.name) + ", with " + plain(r.partner_name)});
+            if (r.em) row.stats.push_back({"WITH EM", "Enhanced Movement on"});
             if (r.ascension > 0) row.stats.push_back({"ASCENSION " + std::to_string(r.ascension), AscensionLine(r)});
             if (!r.arenas.empty()) row.stats.push_back({"BOSS", BossesLine(r.arenas)});
             // The Cheaters workshop (2026-12-17, "redone arenas shown on the boards").

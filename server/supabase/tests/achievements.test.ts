@@ -145,7 +145,7 @@ function run(player: string, over: Record<string, any> = {}) {
   return {
     id: ++runId, player_id: player, board: "daily", day: "2026-12-09", week: "2026-12-07", length: "short", players: 1,
     online: false, total, ranked: total, kills: 10, completed: true, ascension: 0, hidden: false, endless: false,
-    arenas_cleared: 3, seconds: 600,
+    arenas_cleared: 3, seconds: 600, em: false,
     created_at: "2026-12-09T10:00:00Z", receipt: { arenas: [] }, ...over,
   };
 }
@@ -310,6 +310,63 @@ test("record boards: first on a length, co-op or style board (the game's order),
   await recordBoards(db, now);
   assert.deepEqual(earned(db, WS), { "lad-class": 1 });
   assert.deepEqual(earned(db, WC), { "lad-class": 1, "lad-first": 1 });
+});
+
+test("each board its own (WITHOUT EM / WITH EM): a day's first, top 3 and top 10 from each side, a wallet first on both has both", async () => {
+  const db = world({
+    runs: [
+      run(A, { total: 900 }), run(C, { total: 800 }), run(D, { total: 700 }),                 // without
+      run(C, { total: 5000, em: true }), run(D, { total: 4000, em: true }),                   // with: C first there
+      run(A, { total: 950, em: true, day: "2026-12-08" }), run(A, { total: 100, day: "2026-12-08" }),  // A first on both sides
+    ],
+  });
+  await closeDays(db, T("2026-12-10T08:00:00Z"));
+  // 2026-12-09: without A, C, D; with C, D. 2026-12-08: A first on each.
+  assert.deepEqual(earned(db, WS), { "lad-champ": 3, "lad-podium": 3, "lad-ten": 3 });
+  assert.deepEqual(earned(db, WC), { "lad-champ": 1, "lad-podium": 2, "lad-ten": 2 });
+  assert.deepEqual(earned(db, WD), { "lad-podium": 2, "lad-ten": 2 });
+  const refs = db.rows("ach_awards").filter((r) => r.wallet === WS && r.id === "lad-champ").map((r) => r.ref).sort();
+  assert.deepEqual(refs, ["2026-12-08", "2026-12-08 em", "2026-12-09"]);
+  // The streak's day once a wallet, whichever side.
+  assert.equal(db.rows("ach_day_top").filter((r) => r.day === "2026-12-09" && r.wallet === WC).length, 1);
+});
+
+test("record boards each side their own: the WITH EM firsts under 'once em', World First one player ever on each side", async () => {
+  const db = world({
+    runs: [
+      run(A, { board: "runs", day: null, length: "short", total: 500 }),
+      run(C, { board: "runs", day: null, length: "short", total: 9000, em: true }),
+      run(C, { board: "runs", day: null, length: "long", completed: true, ascension: 15, total: 1, em: true }),
+      run(D, { board: "runs", day: null, length: "long", completed: true, ascension: 15, total: 1 }),
+    ],
+  });
+  const now = T("2026-12-10T12:00:00Z");
+  await recordBoards(db, now);
+  assert.deepEqual(earned(db, WS), { "lad-class": 1 });                     // short without EM: A (C's 9000 is on the other side)
+  assert.deepEqual(earned(db, WC), { "lad-class": 1, "lad-first": 1 });     // first with EM (short and long: once a wallet a side)
+  assert.deepEqual(earned(db, WD), { "lad-class": 1, "lad-first": 1 });     // long without EM, World First without EM
+  assert.deepEqual(db.rows("ach_awards").filter((r) => r.id === "lad-first").map((r) => [r.wallet, r.ref]).sort(),
+    [[WC, "once em"], [WD, "once"]].sort());
+  // A later World First on either side: none (one player ever on each).
+  db.rows("runs").push(run(A, { board: "runs", day: null, length: "long", completed: true, ascension: 15, total: 1, em: true }));
+  await recordBoards(db, now);
+  assert.equal(earned(db, WS)["lad-first"], undefined);
+});
+
+test("record boards: an online pair is WITH EM when either record says so, its host's record too (CO-OP's Dream Team)", async () => {
+  const pair = { board: "runs", day: null, players: 2, online: true, paired: true, run_id: "1766000000" };
+  const db = world({
+    runs: [
+      run(A, { ...pair, total: 9000, em: false }),                          // the host's game without Enhanced Movement
+      run(C, { ...pair, total: 9000, em: true }),                           // the guest's with it: the pair is WITH EM
+      run(D, { board: "runs", day: null, players: 2, total: 500, run_id: "run_0007" }),  // split screen, without
+      run(D, { board: "runs", day: null, players: 2, total: 400, run_id: "1766000000" }), // not an online record: its own side
+    ],
+  });
+  await recordBoards(db, T("2026-12-24T12:00:00Z"));
+  const team = (ref: string) => db.rows("ach_awards").filter((r) => r.id === "lad-team" && r.ref === ref).map((r) => r.wallet).sort();
+  assert.deepEqual(team("once em"), [WS]);  // the pair's host (the first of the two records), on WITH EM
+  assert.deepEqual(team("once"), [WD]);     // WITHOUT EM's first: the split screen run, not the pair's host's record
 });
 
 test("the winter event: missions from the event's runs, each BOUNTY once, the title and badge when all are done", async () => {

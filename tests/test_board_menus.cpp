@@ -162,6 +162,77 @@ TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its 
     CHECK(intermissionnav::RestoreCursor(screen, 3, "lb/2/gone") == static_cast<int>(find("lb/2")));
 }
 
+TEST_CASE("LEADERBOARDS' Enhanced Movement chips: ALL, WITHOUT EM, WITH EM; ALL's rows tagged EM, a side's not", "[menu][emlimits]") {
+    // The Enhanced Movement in runs workshop (2026-12-23): "A board of their own: BOARDS gets a WITH EM / WITHOUT EM filter, and
+    // each side ranks on its own" (its mock's chips ALL / WITHOUT EM / WITH EM).
+    const auto content = Shipped();
+    const auto tabs = rm::leaderboard::Tabs(content->economy());
+    std::vector<boardmenus::Board> boards(tabs.size());
+    rm::leaderboard::Page page;
+    page.entries = 2;
+    auto withEm = RowOf(1, "p1", "Dodger", 90000, 4);
+    withEm.em = true;
+    page.rows = {withEm, RowOf(2, "me", "Plain", 80000, 4)};
+    boards[1].page = page;
+    boards[2].page = rm::leaderboard::Page{};  // nobody yet
+    boardmenus::BoardInputs in;
+    in.tabs = &tabs;
+    in.boards = &boards;
+    in.me = "me";
+    in.today = "2026-12-24";
+    in.period = rm::leaderboard::Period::All;
+    const auto rowOf = [](const boardmenus::BoardScreenParts& parts, const std::string& key) -> const nativemenu::BoardTable::Row* {
+        for (std::size_t i = 0; i < parts.items.size(); ++i) {
+            if (parts.items[i].key == key) return &parts.table->rows[i];
+        }
+        return nullptr;
+    };
+    // ALL (the default): the chips, the first on; the run with Enhanced Movement tagged, its preview says so.
+    {
+        const auto parts = boardmenus::BoardScreen(*content, in);
+        REQUIRE(parts.table);
+        CHECK(parts.table->emSides == std::vector<std::string>{"ALL", "WITHOUT EM", "WITH EM"});
+        CHECK(parts.table->emSide == 0);
+        const auto* dodger = rowOf(parts, "lb/1/p1");
+        const auto* plain = rowOf(parts, "lb/1/me");
+        REQUIRE(dodger != nullptr);
+        REQUIRE(plain != nullptr);
+        CHECK(dodger->em);
+        CHECK_FALSE(plain->em);
+        bool said = false;
+        for (const auto& stat : dodger->stats) said = said || stat.label == "WITH EM";
+        CHECK(said);
+        for (const auto& stat : plain->stats) CHECK(stat.label != "WITH EM");
+    }
+    // WITH EM: its chip on; every row is that side's, no tag; an empty board says no one posted one with it.
+    {
+        in.em = rm::leaderboard::EmSide::With;
+        const auto parts = boardmenus::BoardScreen(*content, in);
+        REQUIRE(parts.table);
+        CHECK(parts.table->emSide == 2);
+        const auto* dodger = rowOf(parts, "lb/1/p1");
+        REQUIRE(dodger != nullptr);
+        CHECK_FALSE(dodger->em);
+        bool said = false;
+        for (const auto& stat : dodger->stats) said = said || stat.label == "WITH EM";
+        CHECK(said);  // the preview still says it
+        bool empty = false;
+        for (const auto& item : parts.items) {
+            if (item.key == "lb/2") empty = item.label == "NO RUNS YET" && item.help.find("Enhanced Movement") != std::string::npos;
+        }
+        CHECK(empty);
+    }
+    {
+        in.em = rm::leaderboard::EmSide::Without;
+        const auto parts = boardmenus::BoardScreen(*content, in);
+        REQUIRE(parts.table);
+        CHECK(parts.table->emSide == 1);
+        for (const auto& item : parts.items) {
+            if (item.key == "lb/2") CHECK(item.help.find("Enhanced Movement") == std::string::npos);
+        }
+    }
+}
+
 TEST_CASE("Ascension on the boards: the ASC column, the raised score, the level in the preview and the run card", "[menu]") {
     const auto content = Shipped();
     const auto tabs = rm::leaderboard::Tabs(content->economy());

@@ -66,7 +66,7 @@ def arena(n, map_="Village", kills=30, score=30000, seconds=90.0, hits=3, boss=F
 
 
 def add_run(player, arenas, board="runs", length="short", players=1, asc=0, day=None, created="2026-12-15T10:00:00+00:00", version="0.3.9g",
-            character="chris", review=None, hidden=False, why=None, endless=False, run=None, pair=None):
+            character="chris", review=None, hidden=False, why=None, endless=False, run=None, pair=None, em=None):
     NEXT[0] += 1
     rid = NEXT[0]
     total = sum(a["score"] for a in arenas)
@@ -77,6 +77,8 @@ def add_run(player, arenas, board="runs", length="short", players=1, asc=0, day=
                "version": version, "ascension": asc, "seed": "7"}
     if pair is not None:  # an online run: the same run id on both players' records
         receipt.update(run=run, online=True, pair=pair)
+    if em is not None:  # Enhanced Movement in the game (the boards' WITH EM side, 2026-12-24)
+        receipt["enhanced_movement"] = em
     RUNS.append({"id": rid, "run_id": receipt["run"], "player_id": player, "board": board, "day": day, "total": total,
                  "ranked": round(total * (1 + 0.1 * asc)), "ascension": asc, "version": version, "created_at": created,
                  "hidden": hidden or review in ("held", "hidden"), "review": review, "review_why": why, "reviewed_at": None, "receipt": receipt})
@@ -90,7 +92,7 @@ for i, p in enumerate(HONEST):
                 created=f"2026-12-1{k + 1}T1{i}:00:00+00:00", character="sheva" if i % 2 else "chris")
 # Vex: one arena at 2,000 a kill and 60 a minute; another run over the boss ceiling, called fine already.
 VEX_RUN = add_run(VEX, [arena(1, score=60000, seconds=30.0)] + [arena(j + 2, score=30000) for j in range(3)] + [arena(5, "Mining Area", kills=1, score=9000, seconds=80, hits=1, boss=True)],
-                  created="2026-12-16T09:00:00+00:00")
+                  created="2026-12-16T09:00:00+00:00", em=True)
 VEX_FINE = add_run(VEX, [arena(1, "Mining Area", kills=1, score=16000, seconds=90, hits=0, boss=True)], length="long", review="fine", created="2026-12-16T10:00:00+00:00")
 # Honest1: a boss at 20,000 (over 14,125). Honest2: a Nightmare's boss at 20,000, marked (its ceiling is 34,250).
 CEIL_RUN = add_run(HONEST[0], [arena(1, "Mining Area", kills=1, score=20000, seconds=90, hits=0, boss=True)], length="long", created="2026-12-16T11:00:00+00:00")
@@ -133,7 +135,8 @@ add_run(HONEST[1], [arena(1, "Rooftops", kills=2, score=1000)], endless=True, re
 # Online runs: each player's own record under the run's id. Honest2 and Honest3's pair is one row, the host's; Honest5's partner
 # never sent theirs, so that run is not on the board.
 PAIR_RUN = add_run(HONEST[1], [arena(1, "Rooftops", kills=20, score=18000)], players=2, run="online_5", pair={"host": True, "partner": HONEST[2]}, created="2026-12-12T16:00:00+00:00")
-PAIR_GUEST = add_run(HONEST[2], [arena(1, "Rooftops", kills=20, score=18000)], players=2, run="online_5", pair={"host": False, "partner": ""}, created="2026-12-12T16:00:05+00:00")
+PAIR_GUEST = add_run(HONEST[2], [arena(1, "Rooftops", kills=20, score=18000)], players=2, run="online_5", pair={"host": False, "partner": ""}, created="2026-12-12T16:00:05+00:00",
+                     em=True)  # the guest's game had Enhanced Movement: the pair is WITH EM
 PAIR_ALONE = add_run(HONEST[4], [arena(1, "Rooftops", kills=20, score=19000)], players=2, run="online_6", pair={"host": True, "partner": ""}, created="2026-12-12T17:00:00+00:00")
 
 # ---- the pretend service and public REST
@@ -355,6 +358,22 @@ try:
     check(gv["place"] is None and gv["best_place"] == 1 and gv["best_id"] == PAIR_RUN, "the guest's own record: the pair's place")
     code, b9e = call("/api/boards?tab=coop&every=1")
     check({r["id"] for r in b9e["rows"]} == {COOP_RUN, PAIR_RUN, PAIR_GUEST, PAIR_ALONE}, "every record with the switch")
+    # WITH EM / WITHOUT EM (2026-12-24): each side its own places; a pair on WITH EM when either record says so.
+    code, e1 = call("/api/boards?tab=short&em=with&greyed=0")
+    check([(r["place"], r["id"], r["em"]) for r in e1["rows"]] == [(1, VEX_RUN, True)] and e1["entries"] == 1 and e1["em"] == "with",
+          "WITH EM: Vex's run alone, first")
+    code, e2 = call("/api/boards?tab=short&em=without&greyed=0")
+    check(e2["entries"] == 6 and all(r["id"] != VEX_RUN and not r["em"] for r in e2["rows"]) and [r["place"] for r in e2["rows"]] == list(range(1, 7)),
+          "WITHOUT EM: the six others, their own places")
+    code, e3 = call("/api/boards?tab=short&em=nope&greyed=0")
+    check(e3["entries"] == 7 and e3["em"] == "", "anything else: every run")
+    code, e4 = call("/api/boards?tab=coop&em=with")
+    check([(r["place"], r["id"], r["em"]) for r in e4["rows"]] == [(1, PAIR_RUN, True)] and e4["entries"] == 1,
+          "the pair whose guest had Enhanced Movement: WITH EM, tagged so")
+    code, e5 = call("/api/boards?tab=coop&em=without")
+    check([(r["place"], r["id"]) for r in e5["rows"]] == [(1, COOP_RUN)] and e5["entries"] == 1, "WITHOUT EM's co-op board: the split screen run first")
+    code, pv = call(f"/api/boards/run?id={PAIR_RUN}")
+    check(pv["place"] == 1 and pv["em"] is False, "the host's own record says no: its place is still the pair's, on WITH EM")
     code, b10 = call("/api/boards?tab=short&period=season")
     check("season" in b10["periods"] and b10["period"] == "season" and b10["season"]["name"] == "Winter" and b10["entries"] == 7, "this season, from runs_page")
     code, b11 = call("/api/boards?tab=short&period=week")

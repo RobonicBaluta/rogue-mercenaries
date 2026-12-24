@@ -283,8 +283,10 @@ TEST_CASE("LT, RT, the sticks' clicks and START have their own glyphs, by every 
     CHECK(prompts::ButtonGlyph("LB") == Glyph::LB);
     CHECK(prompts::ButtonGlyph("VIEW") == Glyph::View);
     CHECK(prompts::ButtonGlyph("DPAD") == Glyph::None);
-    // No key on the keyboard for the triggers and the sticks: no keycap prompt for them.
-    for (const char* name : {"LT", "RT", "L3", "R3"}) CHECK(prompts::KeyCap(name, prompts::Input::Keyboard).empty());
+    // No key on the keyboard for RT and the sticks: no keycap prompt for them. LT's is Z (the SHOP shelf's filter since
+    // 2026-12-12, the boards' Enhanced Movement side since 2026-12-24).
+    for (const char* name : {"RT", "L3", "R3"}) CHECK(prompts::KeyCap(name, prompts::Input::Keyboard).empty());
+    CHECK(prompts::KeyCap("LT", prompts::Input::Keyboard) == "Z");
 }
 
 TEST_CASE("STATISTICS shows every record as a tile in its section, two sections to a row, and a click picks the tile", "[smaller-improvements][menu]") {

@@ -281,6 +281,8 @@ std::optional<Page> ParsePage(std::string_view body) {
                 row.partner_skin = text("partner_skin");
                 if (const auto v = r.find("partner_verified"); v != r.end() && v->is_boolean()) row.partner_verified = v->get<bool>();
             }
+            // board_view4's (2026-12-24): Enhanced Movement in the run's game.
+            if (const auto em = r.find("em"); em != r.end() && em->is_boolean()) row.em = em->get<bool>();
             // board_view's: the run, its hits, perks, version, when it was posted and its arenas.
             if (const auto run = r.find("run"); run != r.end() && run->is_number_integer()) row.run = run->get<std::int64_t>();
             if (const auto id = r.find("run_id"); id != r.end() && id->is_string()) row.run_id = id->get<std::string>();
@@ -354,8 +356,26 @@ Period NextPeriod(Period period) {
     return Period::Today;
 }
 
+std::string EmSideTitle(EmSide side) {
+    switch (side) {
+        case EmSide::Without: return "WITHOUT EM";
+        case EmSide::With: return "WITH EM";
+        case EmSide::All: break;
+    }
+    return "ALL";
+}
+
+EmSide NextEmSide(EmSide side) {
+    switch (side) {
+        case EmSide::All: return EmSide::Without;
+        case EmSide::Without: return EmSide::With;
+        case EmSide::With: break;
+    }
+    return EmSide::All;
+}
+
 std::string ViewBody(const Tab& tab, Period period, std::string_view character, std::string_view day, std::string_view player_id,
-                     int limit, int around) {
+                     int limit, int around, EmSide em) {
     json j = {{"p_board", tab.board}, {"p_period", PeriodId(period)}, {"p_limit", limit}};
     if (!day.empty()) j["p_day"] = std::string(day);
     if (!tab.length.empty()) j["p_length"] = tab.length;
@@ -364,6 +384,7 @@ std::string ViewBody(const Tab& tab, Period period, std::string_view character, 
     if (!character.empty()) j["p_character"] = std::string(character);
     if (!player_id.empty()) j["p_player"] = std::string(player_id);
     if (around > 0) j["p_around"] = around;
+    if (em != EmSide::All) j["p_em"] = em == EmSide::With;
     return j.dump();
 }
 

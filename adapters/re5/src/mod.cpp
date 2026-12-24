@@ -2689,6 +2689,14 @@ void DriveEnhancedMovementLimits(bool inRun) {
     const emlimits::TickReport r = emlimits::Drive(inRun);
     static bool marked = false;
     static bool notePending = false;
+    // QOL Fixes (QOL.dll; Enhanced Movement 4.0 loads it from plugins\): the workshop's answer was its game switches off in runs
+    // too ("Off in runs: All three"), but its switches live in its own closed code, not read yet: said once in the log.
+    static bool qolTold = false;
+    if (r.began && !qolTold) {
+        qolTold = true;
+        if (GetModuleHandleW(L"QOL.dll") != nullptr)
+            RM_LOGW("enhanced movement: QOL.dll (QOL Fixes) is in the game: its switches are not limited in runs yet (they stay as its QOL.ini says)");
+    }
     const emlimits::State st = emlimits::Current();
     if (!st.loaded) return;
     if (!marked) {
@@ -4562,6 +4570,9 @@ struct BoardsState {
     std::string boardsDay;           // the day the daily's board is of
     rm::leaderboard::Period period = rm::leaderboard::Period::Today;
     std::string character;           // one character's runs ("" all)
+    // Enhanced Movement's side chosen with LT (2026-12-24, the Enhanced Movement in runs workshop: "BOARDS gets a WITH EM /
+    // WITHOUT EM filter, and each side ranks on its own"); none: this game's own (BoardEmSide).
+    std::optional<rm::leaderboard::EmSide> em;
     // A run opened (LEADERBOARDS' A): its board and player; X hides the player's best beside it.
     int openTab = -1;
     std::string openPlayer;
@@ -4596,6 +4607,11 @@ struct BoardsState {
         std::string partner;
         std::int64_t ranked = 0;
         bool held = false;
+        // Enhanced Movement's side it is asked on (2026-12-24): its record's (`ownEm`). An online pair is WITH EM when either
+        // record says so, so a pair whose own record says no also tries WITH EM, every other ask again (AskOnlineLandingAgain):
+        // the side it was found on stays.
+        bool em = false;
+        bool ownEm = false;
     } landing;
     // NAME
     std::string draft;
@@ -4680,11 +4696,15 @@ std::string RecordRunId(const std::string& record) {
     return r ? r->run_id + " (" + r->board + ")" : std::string("?");
 }
 
-// A board's call (board_view): the tab, the period and character chosen, the top ten, the player's own row and the one
-// either side of it (the place to chase).
+// The Enhanced Movement side LEADERBOARDS shows: the one chosen with LT, else this game's own (Enhanced Movement in it:
+// WITH EM, where its runs rank).
+rm::leaderboard::EmSide BoardEmSide() { return g_boards.em.value_or(rm::leaderboard::OwnEmSide(g->run->EnhancedMovement())); }
+
+// A board's call (board_view): the tab, the period, Enhanced Movement's side and the character chosen, the top ten, the
+// player's own row and the one either side of it (the place to chase).
 int PostBoard(std::size_t i, const std::string& today) {
     return boardnet::Post(rm::leaderboard::kViewPath, rm::leaderboard::ViewBody(g_boards.tabs[i], g_boards.period, g_boards.character, today,
-                                                                                g_boards.who.id, 10, 1));
+                                                                                g_boards.who.id, 10, 1, BoardEmSide()));
 }
 
 // Asks for the boards LEADERBOARDS shows: those never asked, older than two minutes or of another day, and `tab` (-1: none).
@@ -4718,6 +4738,7 @@ void AskBoard(int tab) {
 // DAILY RUN opens with today's run finished, again after two minutes or on another day.
 struct DailyPlace {
     std::string day;  // the day it is of
+    bool em = false;  // Enhanced Movement's side it is of: this game's own (each side its own board, 2026-12-24)
     int call = 0;     // under way (0: none)
     double at = -1.0;
     std::optional<rm::leaderboard::Page> page;
@@ -4736,17 +4757,19 @@ bool DailyPlaceShown() { return g_boards.loaded && !g_boards.unlocked && g_board
 void AskDailyPlace(double now) {
     if (!DailyPlaceShown() || g_dailyPlace.call != 0) return;
     const std::string today = DailyToday();
-    if (g_dailyPlace.day == today && g_dailyPlace.at >= 0.0 && now - g_dailyPlace.at < 120.0) return;
-    if (g_dailyPlace.day != today) g_dailyPlace = {};
+    const bool em = g->run->EnhancedMovement();
+    if (g_dailyPlace.day == today && g_dailyPlace.em == em && g_dailyPlace.at >= 0.0 && now - g_dailyPlace.at < 120.0) return;
+    if (g_dailyPlace.day != today || g_dailyPlace.em != em) g_dailyPlace = {};
     g_dailyPlace.day = today;
+    g_dailyPlace.em = em;
     const auto& tab = g_boards.tabs[static_cast<std::size_t>(DailyBoardTab())];
     g_dailyPlace.call = boardnet::Post(rm::leaderboard::kViewPath, rm::leaderboard::ViewBody(tab, rm::leaderboard::Period::Today, "", today,
-                                                                                            g_boards.who.id, 1, 0));
+                                                                                            g_boards.who.id, 1, 0, rm::leaderboard::OwnEmSide(em)));
 }
 
 // "14TH OF 230"; "ASKING..." before the first answer; "NOT ON IT YET" (its record still on its way, or held); "" no line.
 std::string DailyPlaceLine() {
-    if (!DailyPlaceShown() || g_dailyPlace.day != DailyToday()) return "";
+    if (!DailyPlaceShown() || g_dailyPlace.day != DailyToday() || g_dailyPlace.em != g->run->EnhancedMovement()) return "";
     if (g_dailyPlace.page) {
         const rm::leaderboard::Row* mine = rm::leaderboard::Mine(*g_dailyPlace.page, g_boards.who.id);
         return mine != nullptr ? Upper(rm::leaderboard::Ordinal(mine->place)) + " OF " + std::to_string(g_dailyPlace.page->entries)
@@ -4814,8 +4837,8 @@ rm::leaderboard::Period LandingPeriod(const rm::leaderboard::Tab& tab) {
 }
 int PostLanding() {
     const auto& tab = g_boards.tabs[static_cast<std::size_t>(g_boards.landing.tab)];
-    return boardnet::Post(rm::leaderboard::kViewPath,
-                          rm::leaderboard::ViewBody(tab, LandingPeriod(tab), "", DailyToday(), g_boards.who.id, 3, 2));
+    return boardnet::Post(rm::leaderboard::kViewPath, rm::leaderboard::ViewBody(tab, LandingPeriod(tab), "", DailyToday(), g_boards.who.id, 3, 2,
+                                                                                rm::leaderboard::OwnEmSide(g_boards.landing.em)));
 }
 
 // A finished run's results: where it stands on its board is asked before its record goes (the place it starts from), then
@@ -4825,6 +4848,11 @@ void StartLanding(const rm::RunSummary& s) {
     if (!s.receipt_queued || !s.receipt_refusal.empty()) return;
     const int tab = rm::leaderboard::TabFor(g_boards.tabs, s.receipt);
     if (tab < 0) return;
+    // The boards on the run's own Enhanced Movement side (the run's end's chip and X read them), whatever LT picked before.
+    if (const auto side = rm::leaderboard::OwnEmSide(s.receipt.enhanced_movement); BoardEmSide() != side) {
+        g_boards.em = side;
+        ResetBoards();
+    }
     bool waiting = false;
     for (const std::string& record : g->run->profile().leaderboard_outbox) {
         const auto r = rm::ParseReceipt(record);
@@ -4838,9 +4866,10 @@ void StartLanding(const rm::RunSummary& s) {
     g_boards.landing.pair = s.receipt.online;
     g_boards.landing.partner = s.receipt.partner;
     g_boards.landing.ranked = std::llround(static_cast<double>(s.receipt.total) * (1.0 + 0.1 * s.receipt.ascension));  // the boards' ranked
+    g_boards.landing.em = g_boards.landing.ownEm = s.receipt.enhanced_movement;  // its side: WITH EM, WITHOUT EM
     g_boards.landing.call = PostLanding();
-    RM_LOGI("leaderboards: run %s's place on the %s board asked (%s)", s.run_id.c_str(), g_boards.tabs[static_cast<std::size_t>(tab)].title.c_str(),
-            waiting ? "before it is sent" : "it was sent before");
+    RM_LOGI("leaderboards: run %s's place on the %s board asked (%s, %s)", s.run_id.c_str(), g_boards.tabs[static_cast<std::size_t>(tab)].title.c_str(),
+            waiting ? "before it is sent" : "it was sent before", s.receipt.enhanced_movement ? "WITH EM" : "WITHOUT EM");
 }
 
 // The run's end's board: on its way, or where it landed; nullopt: the plain chip (BoardsChip).
@@ -4871,9 +4900,12 @@ std::optional<nativemenu::BoardLanding> LandingFor(const rm::RunSummary& s) {
                 return out;
             }
             if (l.page) {
-                if (auto landing = boardmenus::LandingOf(tab, *l.page, g_boards.who.id, LandingPeriod(tab), l.before, s.run_id, Plain,
-                                                         l.pair, l.partner, l.ranked))
+                // The place before is its own side's: a pair found on the other (its partner's Enhanced Movement) is new there.
+                if (auto landing = boardmenus::LandingOf(tab, *l.page, g_boards.who.id, LandingPeriod(tab), l.em == l.ownEm ? l.before : 0,
+                                                         s.run_id, Plain, l.pair, l.partner, l.ranked)) {
+                    if (l.em) landing->title += " WITH EM";
                     return landing;
+                }
             }
             if (l.pair) {  // an online run: its row waits for the partner's record (L1 "pair")
                 out.pending = "Posted. It shows on " + board + " once your partner's run is there too.";
@@ -4896,15 +4928,18 @@ void AskOnlineLandingAgain(const std::string& runId, double now) {
         return;
     if (l.tab < 0 || l.tab >= static_cast<int>(g_boards.tabs.size())) return;
     // There: the run's own row, or its duo's or another of the player's that ranks at least as high (that best stands
-    // whatever the partner sends).
+    // whatever the partner sends). A pair whose own record says no Enhanced Movement may be WITH EM (its partner's record):
+    // an older best on WITHOUT EM stands only once WITH EM was asked too.
     if (const auto* row = l.page ? boardmenus::LandingRow(*l.page, g_boards.who.id, l.runId, true, l.partner, l.ranked) : nullptr;
-        row && (row->run_id == l.runId || row->ranked >= l.ranked))
+        row && (row->run_id == l.runId || (row->ranked >= l.ranked && (l.ownEm || l.em || l.asks >= 2))))
         return;
     next = now + 8.0;
     ++l.asks;
+    if (!l.ownEm) l.em = l.asks % 2 == 1;  // its partner's record may say Enhanced Movement: WITH EM first, then every other ask
     l.stage = Stage::After;
     l.call = PostLanding();
-    RM_LOGI("leaderboards: online run %s is not on the CO-OP board yet (its partner's record?); asked again (%d)", runId.c_str(), l.asks);
+    RM_LOGI("leaderboards: online run %s is not on the CO-OP board yet (its partner's record?); asked again (%d, %s)", runId.c_str(), l.asks,
+            l.em ? "WITH EM" : "WITHOUT EM");
 }
 
 // The report's line for a run on the run card ("" none); a first press's arming lasts five seconds.
@@ -8796,6 +8831,7 @@ private:
         in.me = g_boards.who.id;
         in.today = DailyToday();
         in.period = g_boards.period;
+        in.em = BoardEmSide();
         if (!g_boards.character.empty()) {
             const rm::CharacterDef* c = run.content().FindCharacter(g_boards.character);
             in.characterName = c != nullptr ? Plain(c->name) : g_boards.character;
@@ -9472,9 +9508,10 @@ private:
                 d.outcome = Outcome::Denied;
                 return d;
             }
-            if (g_boards.period != rm::leaderboard::Period::Today || !g_boards.character.empty()) {
+            if (g_boards.period != rm::leaderboard::Period::Today || !g_boards.character.empty() || g_boards.em) {
                 g_boards.period = rm::leaderboard::Period::Today;
                 g_boards.character.clear();
+                g_boards.em.reset();  // this game's own side, where DAILY RUN's place is
                 ResetBoards();
             }
             g_boards.focusTab = tab;
@@ -9661,6 +9698,15 @@ private:
                     g_boards.period = rm::leaderboard::NextPeriod(g_boards.period);
                     RM_LOGI("leaderboards: the boards %s, %s", rm::leaderboard::PeriodWords(g_boards.period).c_str(),
                             g_boards.character.empty() ? "every character" : g_boards.character.c_str());
+                    ResetBoards();
+                    AskBoards(Now());
+                    d.outcome = Outcome::Refresh;
+                    d.focus = "lb/" + std::to_string(tab);
+                } else if (button == "LT") {
+                    // Enhanced Movement's side (2026-12-24): ALL, WITHOUT EM, WITH EM, each side ranked on its own.
+                    g_boards.em = rm::leaderboard::NextEmSide(BoardEmSide());
+                    RM_LOGI("leaderboards: the boards %s (this game %s Enhanced Movement)", rm::leaderboard::EmSideTitle(*g_boards.em).c_str(),
+                            g->run->EnhancedMovement() ? "with" : "without");
                     ResetBoards();
                     AskBoards(Now());
                     d.outcome = Outcome::Refresh;
@@ -12911,6 +12957,13 @@ private:
                     d.next = ScreenId::RunDetails;
                 } else if (index == 2 && run.last_summary()) {
                     g_boards.focusTab = rm::leaderboard::TabFor(g_boards.tabs, run.last_summary()->receipt);
+                    // On the run's own Enhanced Movement side (the landing's: an online pair's may be its partner's).
+                    const auto& l = g_boards.landing;
+                    const bool em = l.runId == run.last_summary()->run_id ? l.em : run.last_summary()->receipt.enhanced_movement;
+                    if (BoardEmSide() != rm::leaderboard::OwnEmSide(em)) {
+                        g_boards.em = rm::leaderboard::OwnEmSide(em);
+                        ResetBoards();
+                    }
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::Leaderboards;
                 } else {

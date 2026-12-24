@@ -256,7 +256,7 @@ TEST_CASE("board_view2's rows carry their Ascension level and the raised score t
     const auto up = NextUp(*page, page->rows[1]);
     REQUIRE(up.has_value());
     CHECK(up->points == 26279);
-    CHECK(std::string(kViewPath) == "/rest/v1/rpc/board_view3");  // board_view2 with online pairs as one row (2026-12-21)
+    CHECK(std::string(kViewPath) == "/rest/v1/rpc/board_view4");  // board_view3 with WITH EM / WITHOUT EM (2026-12-24)
 }
 
 TEST_CASE("board_view's rows carry their run: its arenas, hits, perks, version and when it was posted", "[leaderboard]") {
@@ -321,6 +321,46 @@ TEST_CASE("What board_view is asked: the tab's filters, the period, a character,
     CHECK(NextPeriod(Period::All) == Period::Today);
     CHECK(PeriodTitle(Period::Week) == "THIS WEEK");
     CHECK(PeriodWords(Period::All) == "all time");
+}
+
+TEST_CASE("Enhanced Movement's side: p_em asked for WITH EM and WITHOUT EM, left out for ALL; each row's em; LT goes round", "[leaderboard][emlimits]") {
+    // The Enhanced Movement in runs workshop (2026-12-23): "A board of their own: BOARDS gets a WITH EM / WITHOUT EM filter, and
+    // each side ranks on its own".
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(shipped.ok());
+    const auto tabs = Tabs(shipped.content->economy());
+    REQUIRE_FALSE(tabs.empty());
+    const auto all = nlohmann::json::parse(ViewBody(tabs[0], Period::Today, "", "2026-12-24", "me", 10, 1));
+    CHECK_FALSE(all.contains("p_em"));  // every run, as board_view3 answered
+    CHECK_FALSE(nlohmann::json::parse(ViewBody(tabs[0], Period::Today, "", "2026-12-24", "me", 10, 1, EmSide::All)).contains("p_em"));
+    const auto with = nlohmann::json::parse(ViewBody(tabs[0], Period::Today, "", "2026-12-24", "me", 10, 1, EmSide::With));
+    REQUIRE(with.contains("p_em"));
+    CHECK(with["p_em"] == true);
+    const auto without = nlohmann::json::parse(ViewBody(tabs[0], Period::Today, "", "2026-12-24", "me", 10, 1, EmSide::Without));
+    REQUIRE(without.contains("p_em"));
+    CHECK(without["p_em"] == false);
+    CHECK(without["p_board"] == "daily");  // the rest as before
+    CHECK(without["p_around"] == 1);
+    // The chips' order (the workshop's mock: ALL, WITHOUT EM, WITH EM), LT round them; a game's own side.
+    CHECK(EmSideTitle(EmSide::All) == "ALL");
+    CHECK(EmSideTitle(EmSide::Without) == "WITHOUT EM");
+    CHECK(EmSideTitle(EmSide::With) == "WITH EM");
+    CHECK(NextEmSide(EmSide::All) == EmSide::Without);
+    CHECK(NextEmSide(EmSide::Without) == EmSide::With);
+    CHECK(NextEmSide(EmSide::With) == EmSide::All);
+    CHECK(OwnEmSide(true) == EmSide::With);
+    CHECK(OwnEmSide(false) == EmSide::Without);
+    // board_view4's em on each row; an answer without it (or not a boolean) is WITHOUT.
+    const auto page = ParsePage(R"([{"place":1,"entries":3,"player":"a","name":"A","total":900,"em":true},
+                                   {"place":2,"entries":3,"player":"b","name":"B","total":800,"em":false},
+                                   {"place":3,"entries":3,"player":"c","name":"C","total":700},
+                                   {"place":4,"entries":3,"player":"d","name":"D","total":600,"em":"yes"}])");
+    REQUIRE(page.has_value());
+    REQUIRE(page->rows.size() == 4);
+    CHECK(page->rows[0].em);
+    CHECK_FALSE(page->rows[1].em);
+    CHECK_FALSE(page->rows[2].em);
+    CHECK_FALSE(page->rows[3].em);
 }
 
 TEST_CASE("The player's place: top percent, ordinals, the next place up and the rows around", "[leaderboard]") {

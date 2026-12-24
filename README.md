@@ -130,6 +130,15 @@ is put back to the player's. The MODS line says LIMITED IN RUNS (NEW VERSION for
 LIMITED when something was not found), the first arena with it shows one note, and the run's record carries
 `enhanced_movement` for the boards' WITH EM side (an online run's saved part keeps it until it is banked).
 
+**Enhanced Movement's own boards** (2026-12-24, the same workshop: "A board of their own: BOARDS gets a WITH EM / WITHOUT EM
+filter, and each side ranks on its own", and "whatever I said in the questionnaire goes" for its follow-ups): LEADERBOARDS' LT
+(Z on the keyboard) shows ALL, WITHOUT EM or WITH EM, and opens on the game's own side; a side counts its own places, a
+person's best on that side, and ALL tags each run with Enhanced Movement EM. An online pair is WITH EM when either PC's record
+says so. The run's end, DAILY RUN's place and the boards from the run's end use the run's own side. The places that win
+something (the day's first, top 3 and top 10, World First and the other record boards) come from each side on its own, and the
+Discord bot's Monday card shows each side somebody played, a picture each. QOL Fixes' switches (`QOL.dll`, which Enhanced
+Movement 4.0 loads) stay as its own ini says: its code is not read yet (the log says so once).
+
 **Project Bingo (RE4 Enemies)** (since 0.3.9c; Nexus 1326, by Cixon64, Toukii and iZacky; desk `project-bingo-re4-enemies`, the user's
 answers of 2026-12-15): its own Zealots, Bella Sisters and Giant in our runs, from the player's own download in
 `RogueMercenaries\mods\Enemies\Project Bingo`, never in our package. `bingo_plugin.cpp` starts its `re4_enemies.dll` from there

@@ -251,24 +251,32 @@ export async function closeDays(db: Admin, now: number) {
   const dev = await q(db.from("ach_settings").select("value").eq("key", "developer").maybeSingle());
   for (const what of todo) {
     const day = what.slice(4);
-    const runs = await allRows(() => db.from("runs").select("id, player_id, total").eq("board", "daily").eq("day", day)
-      .eq("hidden", false).order("id")) as unknown as { id: number; player_id: string; total: number }[];
-    const ranked = rankPlayers(runs);
-    const wallets = await walletsOfPlayers(db, ranked);
-    const top: string[] = [];
-    for (const p of ranked) {
-      const w = wallets.get(p);
-      if (w && !top.includes(w)) top.push(w);  // a PC and a Deck of one Steam account: one place
-      if (top.length >= 100) break;
-    }
-    for (let i = 0; i < top.length; i++) {
-      if (i < 1) await award(db, top[i], "lad-champ", day, now);
-      if (i < 3) await award(db, top[i], "lad-podium", day, now);
-      if (i < 10) await award(db, top[i], "lad-ten", day, now);
-      await insertOnce(db, "ach_day_top", { day, wallet: top[i] });
+    const runs = await allRows(() => db.from("runs").select("id, player_id, total, em").eq("board", "daily").eq("day", day)
+      .eq("hidden", false).order("id")) as unknown as { id: number; player_id: string; total: number; em?: boolean }[];
+    const wallets = await walletsOfPlayers(db, rankPlayers(runs));
+    // Each board its own (the Enhanced Movement in runs workshop, 2026-12-24: WITHOUT EM and WITH EM each rank on their own, and
+    // the places that win something come from each): each side's first, top 3 and top 10. The WITH EM side's awards are kept
+    // under "<day> em", so one wallet first on both sides the same day has both. The top 100 of either side is a Regular's day.
+    const top100: string[] = [];
+    for (const em of [false, true]) {
+      const ranked = rankPlayers(runs.filter((r) => Boolean(r.em) === em));
+      const top: string[] = [];
+      for (const p of ranked) {
+        const w = wallets.get(p);
+        if (w && !top.includes(w)) top.push(w);  // a PC and a Deck of one Steam account: one place
+        if (top.length >= 100) break;
+      }
+      const ref = em ? day + " em" : day;
+      for (let i = 0; i < top.length; i++) {
+        if (i < 1) await award(db, top[i], "lad-champ", ref, now);
+        if (i < 3) await award(db, top[i], "lad-podium", ref, now);
+        if (i < 10) await award(db, top[i], "lad-ten", ref, now);
+        await insertOnce(db, "ach_day_top", { day, wallet: top[i] });
+        if (!top100.includes(top[i])) top100.push(top[i]);
+      }
     }
     // Seven days in a row in the top 100: earned on the seventh, the fourteenth...
-    for (const w of top) {
+    for (const w of top100) {
       const rows = await q(db.from("ach_day_top").select("day").eq("wallet", w).gte("day", utcDay(Date.parse(day) - 70 * DAY_MS)));
       const n = streakEnding(new Set(rows.map((r: Row) => String(r.day).slice(0, 10))), day);
       if (n >= 7 && n % 7 === 0) await award(db, w, "lad-regular", day, now);
@@ -310,29 +318,63 @@ export async function closeSeasons(db: Admin, now: number) {
 /** The record boards' first places now (Best in Class, Dream Team, Star of the Show) and World First (the first won run
  * at Ascension 15, one player ever). Each once a wallet. Each board in the game's own order (board_view3): by score, then
  * arenas, then time, CO-OP too since 2026-12-21; the first run of a tie. An online record counts by itself here, its partner's
- * there or not. */
+ * there or not. Each side its own (2026-12-24, the Enhanced Movement in runs workshop): the WITHOUT EM boards' firsts as before
+ * ("once"), the WITH EM boards' kept under "once em", World First one player ever on each side. An online record is on its
+ * pair's side, WITH EM when either of the pair's records says so (board_view4). */
 export async function recordBoards(db: Admin, now: number) {
+  // The online runs whose pair has a record with Enhanced Movement: every record of theirs is WITH EM (few: read whole).
+  const emPairs = [...new Set((await allRows(() => db.from("runs").select("run_id").eq("paired", true).eq("em", true).eq("hidden", false)
+    .order("id"))).map((r: Row) => String(r.run_id)))];
+  const inEmPair = (r: Row) => Boolean(r.paired) && emPairs.includes(String(r.run_id));
+  // The first of a read (in its order) on a side, for the boards an online record is on, a row or a few each: WITH EM, the
+  // first of the records with it and of the EM pairs' others; WITHOUT EM, the first record without it that is no EM pair's
+  // (a few skipped: the EM pairs' records without it).
   // deno-lint-ignore no-explicit-any
-  const best = (b: any) =>
-    b.eq("hidden", false).order("ranked", { ascending: false }).order("arenas_cleared", { ascending: false }).order("seconds")
-      .order("id").limit(1).maybeSingle();
-  const firsts: [string, Row | null][] = [];
-  for (const length of ["short", "long", "marathon"]) {
-    firsts.push(["lad-class", await q(best(db.from("runs").select("player_id").eq("board", "runs").eq("length", length)
-      .eq("players", 1).eq("endless", false)))]);
-  }
-  firsts.push(["lad-team", await q(best(db.from("runs").select("player_id").eq("board", "runs").eq("players", 2)))]);
-  firsts.push(["lad-show", await q(best(db.from("runs").select("player_id").eq("board", "style")))]);
-  const someone = await q(db.from("ach_earned").select("wallet").eq("id", "lad-first").limit(1));
-  if (!someone.length) {
-    const first = await q(db.from("runs").select("player_id").eq("board", "runs").eq("completed", true).eq("ascension", 15)
-      .eq("hidden", false).order("id").limit(1).maybeSingle());
-    if (first) firsts.push(["lad-first", first]);
-  }
-  const wallets = await walletsOfPlayers(db, firsts.filter(([, r]) => r).map(([, r]) => String(r!.player_id)));
-  for (const [id, r] of firsts) {
-    const w = r ? wallets.get(String(r.player_id)) : undefined;
-    if (w) await award(db, w, id, "once", now);
+  const firstOn = async (build: () => any, em: boolean, before: (a: Row, b: Row) => boolean): Promise<Row | null> => {
+    if (em) {
+      const own = await q(build().eq("em", true).limit(1).maybeSingle());
+      const pair = emPairs.length ? await q(build().eq("paired", true).in("run_id", emPairs).limit(1).maybeSingle()) : null;
+      return own && pair ? (before(pair, own) ? pair : own) : own ?? pair;
+    }
+    for (let n = emPairs.length * 2 + 1; ; n *= 2) {
+      const rows = await q(build().eq("em", false).limit(n));
+      const hit = rows.find((r: Row) => !inEmPair(r));
+      if (hit || rows.length < n || n >= PAGE) return hit ?? null;
+    }
+  };
+  // The boards' order (ranked, arenas, time, id) and World First's (id).
+  const byBoard = (a: Row, b: Row) =>
+    Number(a.ranked) !== Number(b.ranked) ? Number(a.ranked) > Number(b.ranked)
+    : Number(a.arenas_cleared) !== Number(b.arenas_cleared) ? Number(a.arenas_cleared) > Number(b.arenas_cleared)
+    : Number(a.seconds) !== Number(b.seconds) ? Number(a.seconds) < Number(b.seconds) : Number(a.id) < Number(b.id);
+  const byId = (a: Row, b: Row) => Number(a.id) < Number(b.id);
+  // deno-lint-ignore no-explicit-any
+  const ordered = (b: any) =>
+    b.eq("hidden", false).order("ranked", { ascending: false }).order("arenas_cleared", { ascending: false }).order("seconds").order("id");
+  for (const em of [false, true]) {
+    const ref = em ? "once em" : "once";
+    // One player's boards: the record's own side.
+    // deno-lint-ignore no-explicit-any
+    const best = (b: any) => ordered(b.eq("em", em)).limit(1).maybeSingle();
+    const firsts: [string, Row | null][] = [];
+    for (const length of ["short", "long", "marathon"]) {
+      firsts.push(["lad-class", await q(best(db.from("runs").select("player_id").eq("board", "runs").eq("length", length)
+        .eq("players", 1).eq("endless", false)))]);
+    }
+    firsts.push(["lad-team", await firstOn(() => ordered(db.from("runs").select("id, player_id, ranked, arenas_cleared, seconds, paired, run_id")
+      .eq("board", "runs").eq("players", 2)), em, byBoard)]);
+    firsts.push(["lad-show", await q(best(db.from("runs").select("player_id").eq("board", "style")))]);
+    const someone = await q(db.from("ach_awards").select("wallet").eq("id", "lad-first").eq("ref", ref).limit(1));
+    if (!someone.length) {
+      const first = await firstOn(() => db.from("runs").select("id, player_id, paired, run_id").eq("board", "runs").eq("completed", true)
+        .eq("ascension", 15).eq("hidden", false).order("id"), em, byId);
+      if (first) firsts.push(["lad-first", first]);
+    }
+    const wallets = await walletsOfPlayers(db, firsts.filter(([, r]) => r).map(([, r]) => String(r!.player_id)));
+    for (const [id, r] of firsts) {
+      const w = r ? wallets.get(String(r.player_id)) : undefined;
+      if (w) await award(db, w, id, ref, now);
+    }
   }
 }
 

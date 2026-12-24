@@ -5509,7 +5509,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             elif url.path == "/api/boards":  # a board as the game ranks it, with the desk's filters; ?refresh=1 reads now (everything when an hour old)
                 one = lambda k, d="": (q.get(k) or [d])[0]  # noqa: E731
                 self.run(lambda: BOARDS.board_view(one("tab"), one("period", "all"), one("day"), one("character"), one("version"),
-                                                   one("every") == "1", one("greyed", "1") == "1", refresh="refresh" in q))
+                                                   one("every") == "1", one("greyed", "1") == "1", refresh="refresh" in q, em=one("em")))
             elif url.path == "/api/boards/head":  # the counts for the tab's badge
                 self.run(lambda: BOARDS.head_view(refresh="refresh" in q))
             elif url.path == "/api/boards/suspicious":

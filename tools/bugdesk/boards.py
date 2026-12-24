@@ -18,7 +18,9 @@ reads the review list brings every hold and decision, and a player's new run the
 The boards rank by points and give a person one place, their best run's, under all their player ids (2026-12-21, the user:
 "by points ... best run so someone can't flood the leaderboards"). Who is one person is the database's own answer, on each of
 runs_page's players (`person`, board_people in 20261221150000_boards_by_points.sql); without it each id stands for itself. An
-online run is one row, its host's record, when both players' records are on the boards, as in the game (board_view3).
+online run is one row, its host's record, when both players' records are on the boards, as in the game (board_view3). WITH EM and
+WITHOUT EM (2026-12-24, board_view4): a run whose record says Enhanced Movement was in the game (an online pair's when either
+record says so) ranks on a side of its own; the filter shows one side, or every run.
 
     boards = Boards(call, review, rest, economy_json, keep)
     boards.board_view(...), boards.suspicious_view(), boards.players_view(q), boards.player_view(id), boards.run_view(id)
@@ -487,6 +489,20 @@ class Boards:
         return self.person(player) in (self.person(row["player"]), self.person(row.get("partner") or ""))
 
     @staticmethod
+    def em_of(r: dict | None) -> bool:
+        """The record says Enhanced Movement was in the game (the boards' WITH EM side; none or not true: WITHOUT EM)."""
+        return r is not None and (r.get("rc") or {}).get("enhanced_movement") is True
+
+    def side_of(self, r: dict) -> str:
+        """A run's side, "with" (WITH EM) or "without": its record's, an online pair's WITH EM when either record says so."""
+        em = self.em_of(r)
+        if not em and isinstance((r["rc"] or {}).get("pair"), dict):
+            for host, guest in self.pairs([x for x in list(self.runs.values()) if x["run_id"] == r["run_id"]]).items():
+                if guest is not None and r["id"] in (host, guest["id"]):
+                    em = self.em_of(self.runs.get(host)) or self.em_of(guest)
+        return "with" if em else "without"
+
+    @staticmethod
     def pairs(runs: list[dict]) -> dict[int, dict | None]:
         """The online records with a "pair" among `runs` (the ones on the boards), as board_view3 pairs them: a host's record ->
         its guest's; one that has no partner here, or is a guest's -> None."""
@@ -687,6 +703,7 @@ class Boards:
                 "character": _text(rc.get("character"), 20), "skin": _text(rc.get("skin"), 40), "asc": r["asc"], "total": r["total"],
                 "ranked": r["ranked"], "arenas": _int(rc.get("arenas_cleared")), "arena_count": _int(rc.get("arena_count")),
                 "seconds": round(_num(rc.get("seconds")), 1), "kills": _int(rc.get("kills")), "version": r["version"], "at": r["at"],
+                "em": rc.get("enhanced_movement") is True,
                 "state": self.state(r), "why": r["why"], "reviewed_at": r["reviewed_at"], "record": bool(rc),
                 "sus": s.total.get(r["id"], 0), "kinds": sorted({p["kind"] for p in parts}),
                 "unt": [sum(1 for a in fights if a["hits"] == 0), len(fights)]}
@@ -721,7 +738,8 @@ class Boards:
         return self.head(self.calc())
 
     def board_view(self, tab: str = "", period: str = "all", day: str = "", character: str = "", version: str = "",
-                   every: bool = False, greyed: bool = True, refresh: bool = False) -> dict:
+                   every: bool = False, greyed: bool = True, refresh: bool = False, em: str = "") -> dict:
+        """`em`: "with" (WITH EM), "without" (WITHOUT EM), anything else every run (ALL), as the game's LT."""
         self.refresh(refresh)
         s = self.calc()
         tabs = self.tabs()
@@ -756,6 +774,16 @@ class Boards:
         shown = [r for r in pool if self.on_boards(r)]
         off = [r for r in pool if not self.on_boards(r)]
         pairs = self.pairs(shown)
+        em = em if em in ("with", "without") else ""
+        if em:
+            # A pair's side: WITH EM when either record says so (board_view4), for its guest's record too.
+            side = {r["id"]: self.em_of(r) for r in shown + off}
+            for host, guest in pairs.items():
+                if guest is not None:
+                    side[host] = side[guest["id"]] = side[host] or side[guest["id"]]
+            want = em == "with"
+            shown = [r for r in shown if side[r["id"]] == want]
+            off = [r for r in off if side[r["id"]] == want]
         if not every:
             best: dict[str, dict] = {}
             for r in sorted((r for r in shown if pairs.get(r["id"], r) is not None), key=key):
@@ -778,7 +806,8 @@ class Boards:
                 place, prev = i + 1, k
             row = {**self.row(r, s), "place": place}
             if guest := pairs.get(r["id"]):
-                row.update(partner=guest["player"], partner_name=self.players.get(guest["player"], {}).get("name") or "?")
+                row.update(partner=guest["player"], partner_name=self.players.get(guest["player"], {}).get("name") or "?",
+                           em=row["em"] or self.em_of(guest))  # a pair is WITH EM when either record says so
             rows.append(row)
         if greyed:
             for r in off:
@@ -788,6 +817,7 @@ class Boards:
         return {**self.head(s), "tabs": [{"id": x["id"], "title": x["title"]} for x in tabs], "tab": t["id"], "about": self.tab_about(t),
                 "period": period, "periods": periods, "season": season, "day": day, "days": days, "today": today,
                 "character": character, "characters": characters, "version": version, "versions": versions, "every": every, "greyed": greyed,
+                "em": em,
                 "entries": entries, "off": len(off), "rows": rows[:ROWS], "more": max(0, len(rows) - ROWS)}
 
     @staticmethod
@@ -911,12 +941,13 @@ class Boards:
         tabs = self.tabs()
         t = self.tab_of(r, tabs)
         place = best = None
+        em = self.side_of(r)  # its place on its own side, WITH EM or WITHOUT EM
         if t and not t["today"]:
-            v = self.board_view(t["id"], "all", greyed=False)
+            v = self.board_view(t["id"], "all", greyed=False, em=em)
             place = next((x["place"] for x in v["rows"] if x["id"] == rid), None)
             best = next((x for x in v["rows"] if self.theirs(x, r["player"])), None)
         elif t:
-            v = self.board_view(t["id"], day=r["day"], greyed=False)
+            v = self.board_view(t["id"], day=r["day"], greyed=False, em=em)
             place = next((x["place"] for x in v["rows"] if x["id"] == rid), None)
         theirs = [x for x in self.runs.values() if x["player"] == r["player"]]
         return {**self.head(s), **self.row(r, s), "parts": self.parts_of(r, s), "arena_list": s.arena_rows(r) if rc else [], "band": BANDS[band(r["asc"])],

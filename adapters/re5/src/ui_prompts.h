@@ -24,6 +24,7 @@ inline constexpr const char* kKeyForY = "F";
 inline constexpr const char* kKeyForLB = "Q";
 inline constexpr const char* kKeyForRB = "E";
 inline constexpr const char* kKeyForView = "M";  // the View button: MUSIC (2026-12-08)
+inline constexpr const char* kKeyForLT = "Z";    // the SHOP shelf's filter (2026-12-12), the boards' Enhanced Movement side
 
 struct Prompt {
     Glyph glyph = Glyph::None;
@@ -105,6 +106,7 @@ inline std::string KeyCap(const std::string& name, Input input, const std::strin
     if (name == "LB") return kKeyForLB;
     if (name == "RB") return kKeyForRB;
     if (name == "VIEW") return kKeyForView;
+    if (name == "LT") return kKeyForLT;
     return "";
 }
 

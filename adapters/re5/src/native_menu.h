@@ -534,7 +534,8 @@ struct Browse {
 
 // The refined LEADERBOARDS (the user's Leaderboards Refined canvas, 2026-12-02, https://claude.ai/artifact/CxsW5tjQMhMTo6h5wRGF8J,
 // and "start now"): drawn by the overlay from these (board_menus.h builds them), in place of the panel's list.
-// The board: the tabs (LB RB), the period (Y) and character (X) chips, the cursor's tab's table, the cursor's run previewed
+// The board: the tabs (LB RB), the period (Y), Enhanced Movement (LT) and character (X) chips, the cursor's tab's table, the
+// cursor's run previewed
 // and the player's own place. Its rows go with the screen's items, one each (a tab's rows share its item category).
 struct BoardTable {
     struct Tab {
@@ -549,6 +550,10 @@ struct BoardTable {
     std::vector<Tab> tabs;
     std::vector<std::string> periods;  // "TODAY", "THIS WEEK", "ALL TIME"
     int period = 0;
+    // Enhanced Movement's sides (LT; 2026-12-24, the Enhanced Movement in runs workshop: "BOARDS gets a WITH EM / WITHOUT EM
+    // filter, and each side ranks on its own"): "ALL", "WITHOUT EM", "WITH EM" (none: no chips).
+    std::vector<std::string> emSides;
+    int emSide = 0;
     std::string character;  // "ALL CHARACTERS", "SHEVA"
     struct Stat {
         std::string label, value;
@@ -564,6 +569,7 @@ struct BoardTable {
         std::string place, name, score, arenas, time, kills, hits;
         std::string asc;  // its Ascension level ("7"; "-" none)
         bool verified = false, mine = false, gapBefore = false;  // gapBefore: places skipped above it
+        bool em = false;  // played with Enhanced Movement: tagged EM on ALL's rows
         int rank = 0;  // its place (1..3 drawn gold)
         int partnerPortrait = -1;  // an online pair's guest's bust beside the host's (2026-12-21, L1 "pair"; -1 none)
         std::shared_ptr<const namelook::Look> look;  // the player's Season Shop look (none: plain)

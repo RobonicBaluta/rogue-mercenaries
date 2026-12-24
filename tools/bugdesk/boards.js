@@ -7,17 +7,17 @@
 // Loaded after the page's own script: el, button, api, busy, toast, fill, clock, ago, $, plural, fmtN, hms, snCur, runNo,
 // sEmpty, sFairRun, sReport, snConfirm, snAsk, seasonAct, SN and S are the page's.
 const BD = {
-  view: 'boards', tab: '', period: 'all', day: '', character: '', version: '', every: false, greyed: true, severy: false, q: '',
+  view: 'boards', tab: '', period: 'all', day: '', character: '', version: '', em: '', every: false, greyed: true, severy: false, q: '',
   data: { boards: null, suspicious: null, players: null }, open: null, item: null, loading: false, at: 0, head: null,
 };
 const BD_VIEWS = ['boards', 'suspicious', 'players'];
 try {
   const v = JSON.parse(localStorage.getItem('rm.boards') || '{}');
   if (BD_VIEWS.includes(v.view)) BD.view = v.view;
-  for (const k of ['tab', 'period', 'character', 'version']) if (typeof v[k] === 'string') BD[k] = v[k];
+  for (const k of ['tab', 'period', 'character', 'version', 'em']) if (typeof v[k] === 'string') BD[k] = v[k];
   for (const k of ['every', 'greyed', 'severy']) if (typeof v[k] === 'boolean') BD[k] = v[k];
 } catch { /* per browser only */ }
-const bdSave = () => { try { localStorage.setItem('rm.boards', JSON.stringify({ view: BD.view, tab: BD.tab, period: BD.period, character: BD.character, version: BD.version, every: BD.every, greyed: BD.greyed, severy: BD.severy })); } catch { /* per browser only */ } };
+const bdSave = () => { try { localStorage.setItem('rm.boards', JSON.stringify({ view: BD.view, tab: BD.tab, period: BD.period, character: BD.character, version: BD.version, em: BD.em, every: BD.every, greyed: BD.greyed, severy: BD.severy })); } catch { /* per browser only */ } };
 
 document.head.append(el('style', {}, `
 .sec.boards { grid-template-rows: auto minmax(0, 1fr); }
@@ -128,7 +128,7 @@ async function loadBoards(force) {
   const q = force ? 'refresh=1' : '';
   const v = BD.view;
   const path = v === 'boards'
-    ? `/api/boards?${new URLSearchParams({ tab: BD.tab, period: BD.period, day: BD.day, character: BD.character, version: BD.version, every: BD.every ? '1' : '0', greyed: BD.greyed ? '1' : '0' })}${q ? '&' + q : ''}`
+    ? `/api/boards?${new URLSearchParams({ tab: BD.tab, period: BD.period, day: BD.day, character: BD.character, version: BD.version, em: BD.em, every: BD.every ? '1' : '0', greyed: BD.greyed ? '1' : '0' })}${q ? '&' + q : ''}`
     : v === 'suspicious' ? `/api/boards/suspicious?every=${BD.severy ? 1 : 0}${q ? '&' + q : ''}` : `/api/boards/players?q=${encodeURIComponent(BD.q)}${q ? '&' + q : ''}`;
   BD.loading = true;
   try {
@@ -207,7 +207,7 @@ function bdRowLine(r, opts) {
   const off = r.state && r.state !== 'fine' && r.state !== 'approved';
   const cur = BD.open && BD.open.kind === 'run' && BD.open.id === r.id;
   const unt = r.unt && r.unt[1] ? `${r.unt[0]}/${r.unt[1]}` : '–';
-  const detail = [o.mixed ? `${r.board}${lenWord(r) ? ' ' + lenWord(r) : ''}` : null, `A${r.asc}`, `${fmtN(r.arenas)} arenas`, hms(r.seconds), r.version, ago(r.at)].filter(Boolean).join(' · ');
+  const detail = [o.mixed ? `${r.board}${lenWord(r) ? ' ' + lenWord(r) : ''}` : null, `A${r.asc}`, `${fmtN(r.arenas)} arenas`, hms(r.seconds), r.em ? 'with EM' : null, r.version, ago(r.at)].filter(Boolean).join(' · ');
   return el('button', { type: 'button', class: `bdrow${off ? ' off' : ''}`, 'aria-current': cur ? 'true' : 'false', onclick: () => bdGo('run', r.id),
     title: off ? `${bdState[r.state] || r.state}${r.why ? ': ' + r.why : ''}` : '' },
   el('span', { class: 'pl', text: r.place != null ? String(r.place) : o.board ? '' : '—' }),
@@ -245,6 +245,7 @@ function bdBoards(j) {
       : sel('period', 'When', j.periods.map((p) => [p, periodWord[p] || p]), j.period),
     sel('character', 'Character', [['', 'Every character']].concat(j.characters.map((c) => [c, c])), j.character),
     sel('version', 'Version', [['', 'Every version']].concat(j.versions.map((v) => [v, v])), j.version),
+    sel('em', 'Enhanced Movement', [['', 'With and without EM'], ['without', 'Without EM'], ['with', 'With EM']], j.em || ''),
     el('label', { title: 'Every run, not only each player\'s best' }, el('input', { type: 'checkbox', checked: j.every ? true : null, onchange: (e) => bdSet('every', e.target.checked) }), 'Every run'),
     el('label', { title: 'Held and hidden runs, and blocked players\', greyed where they would be' }, el('input', { type: 'checkbox', checked: j.greyed ? true : null, onchange: (e) => bdSet('greyed', e.target.checked) }), 'Held and hidden'));
   return [bdSource(j), filters,
