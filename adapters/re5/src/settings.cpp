@@ -69,6 +69,16 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                 settings.testGuide = json.value("test_guide", settings.testGuide);  // MOD SETTINGS' TEST GUIDE (T5 "ingame")
                 if (const std::string d = json.value("discord_lobbies", std::string("ask")); d == "name" || d == "anon" || d == "off")
                     settings.discordLobbies = d;  // MOD SETTINGS' DISCORD LOBBIES (F1 "post"); anything else: ask
+                // The last online partner (better join): a Steam id of digits alone, and a name the menus can show.
+                if (const auto last = json.find("last_partner"); last != json.end() && last->is_object()) {
+                    const auto id = last->find("id"), name = last->find("name");
+                    const std::string digits = id != last->end() && id->is_string() ? id->get<std::string>() : std::string();
+                    if (!digits.empty() && digits.size() <= 20 && digits.find_first_not_of("0123456789") == std::string::npos) {
+                        settings.lastPartner = digits;
+                        if (name != last->end() && name->is_string() && name->get<std::string>().size() <= 64)
+                            settings.lastPartnerName = name->get<std::string>();  // whole or not at all: never cut inside a character
+                    }
+                }
                 if (const std::string o = json.value("online_logs", std::string("ask")); o == "always" || o == "off")
                     settings.onlineLogs = o;  // MOD SETTINGS' ONLINE LOGS (P1 "ask", public builds); anything else: ask
                 settings.hitShake = json.value("hit_shake", settings.hitShake);     // MOD SETTINGS' HIT SHAKE
@@ -181,6 +191,7 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
         {"voice_merchant_volume", std::clamp(settings.voiceMerchantVolume, 0, 10)},  // MOD SETTINGS' VOICES
         {"voice_announcer_volume", std::clamp(settings.voiceAnnouncerVolume, 0, 10)},
     };
+    if (!settings.lastPartner.empty()) json["last_partner"] = {{"id", settings.lastPartner}, {"name", settings.lastPartnerName}};  // better join
     if (settings.musicOnSaved) json["music_on"] = settings.musicOn;  // the MUSIC screen's tiles on
     if (!settings.musicOffered.empty()) json["music_offered"] = settings.musicOffered;  // the new tiles switched on once
     if (!settings.emLimitsTold.empty()) json["em_limits_told"] = settings.emLimitsTold;  // the EM version a run's note told about

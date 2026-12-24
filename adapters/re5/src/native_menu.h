@@ -475,6 +475,14 @@ struct LobbyPerk {
     std::string name, icon, rarity;
     std::uint32_t color = 0;  // 0xAARRGGBB, the rarity's
 };
+// Better join (the Better join workshop, 2026-12-24, the pick "seat"): the host's empty seat's shoulder buttons, drawn on the
+// card and pressed with LB and RB from anywhere in the lobby (not cursor stops, as the bar's X, Y and RB).
+struct SeatAction {
+    std::string button;  // "LB", "RB"
+    std::string label;   // "POST ON DISCORD", "INVITE A STEAM FRIEND", "INVITE GRINDIN"
+    std::string detail;  // "A card with JOIN in #co-op-lobbies", "POSTED 0:42 AGO   AGAIN IN 1:18"
+    bool dim = false;    // not now (LB's wait)
+};
 struct LobbyCard {
     std::string who;        // "YOU   HOST", "PARTNER"
     std::string state;      // "READY", "CHOOSING", "NOT HERE YET"
@@ -498,6 +506,7 @@ struct LobbyCard {
     std::string listing;    // "LISTED WORLDWIDE", "INVITE ONLY"
     std::shared_ptr<const namelook::Look> look;  // the Season Shop's look on the name (none: plain)
     std::string record;     // the Online view's q-record: "HIGHEST ASC 7   RUNS 31   BEST ARENA 12" (the partner's; empty none)
+    std::vector<SeatAction> actions;  // the host's empty seat: LB POST ON DISCORD, RB INVITE (better join)
 };
 // The Online view (the user's picks "strip" and "heat", 2026-12-24, https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds): the run's
 // settings as tiles under the lobby's title, the host's to change with left and right, the guest's to read.

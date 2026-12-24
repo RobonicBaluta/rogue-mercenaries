@@ -1818,8 +1818,9 @@ float DrawPing(const Canvas& c, int ms, Rect r, float size) {
 // A player's card in the face-off (L2, the user's answers 2026-12-10): the portrait big on the card's inner side, facing the
 // other card's, the Steam name as the big title in the strip under it (L1); beside it who and their state, the character and
 // skin, MODEL MISSING when this PC lacks the mod (L3, L4), the ping between the two, the perks and a line at the foot. An
-// empty seat (q-seat) shows a silhouette, WAITING FOR A PARTNER, the time waited and how the lobby is listed.
-void DrawLobbyCard(const Canvas& c, const Layout& panel, const nativemenu::LobbyCard& card, Rect box, bool compact, bool right) {
+// empty seat (q-seat) shows a silhouette, WAITING FOR A PARTNER, the time waited and how the lobby is listed; the host's, its
+// shoulder buttons too (better join: LB POST ON DISCORD, RB's invite), each its button, word and the line under it.
+void DrawLobbyCard(const Canvas& c, const View& v, const Layout& panel, const nativemenu::LobbyCard& card, Rect box, bool compact, bool right) {
     c.Slab(box, kRow, kRowSlant);
     c.SlabFrame(box, card.mine ? kGold : kRowLine, kRowSlant, 2.0f);
     const float pad = compact ? 8.0f : 14.0f;
@@ -1871,6 +1872,18 @@ void DrawLobbyCard(const Canvas& c, const Layout& panel, const nativemenu::Lobby
         if (!card.waited.empty()) {
             c.Line(card.waited, {text.left, y, text.right, y + panel.detailSize + 2.0f}, panel.detailSize * 0.9f, kPaper);
             y += panel.detailSize + 8.0f;
+        }
+        // The shoulder buttons (better join): above the line at the foot, each only while it fits.
+        const float foot = card.footnote.empty() ? 0.0f : c.WrappedHeight(card.footnote, small, text.Width()) + 6.0f;
+        const float label = panel.detailSize * 0.85f, glyph = label + 4.0f, each = glyph + small + (compact ? 6.0f : 12.0f);
+        y += compact ? 2.0f : 6.0f;
+        for (const nativemenu::SeatAction& a : card.actions) {
+            if (y + each > in.bottom - foot) break;
+            const float w = c.Button(v, a.button, text.left, y, glyph);
+            const float x = text.left + (w > 0.0f ? w + 8.0f : 0.0f);
+            c.Line(a.label, {x, y, text.right, y + glyph}, label, a.dim ? kMuted : kGold);
+            c.Line(a.detail, {x, y + glyph + 2.0f, text.right, y + glyph + small + 4.0f}, small, a.dim ? kMuted : kDust);
+            y += each;
         }
     }
     if (!card.character.empty()) {
@@ -2017,7 +2030,7 @@ void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
             x += Chip(c, chip, x, chipTop, small, kGold) + 8.0f;
         }
     }
-    for (std::size_t i = 0; i < 2 && i < v.lobby.cards.size(); ++i) DrawLobbyCard(c, panel, v.lobby.cards[i], l.cards[i], v.compact, i == 1);
+    for (std::size_t i = 0; i < 2 && i < v.lobby.cards.size(); ++i) DrawLobbyCard(c, v, panel, v.lobby.cards[i], l.cards[i], v.compact, i == 1);
     if (v.lobby.cards.size() == 2) {
         // The face-off's mark between the two portraits.
         const float size = panel.detailSize * 0.8f, mid = (l.cards[0].right + l.cards[1].left) * 0.5f;

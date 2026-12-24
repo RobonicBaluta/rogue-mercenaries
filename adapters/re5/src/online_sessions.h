@@ -209,6 +209,14 @@ struct FriendLobby {
     std::uint64_t lobby = 0;
 };
 std::vector<FriendLobby> FriendsInLobbies();
+/// Better join's Discord half (2026-12-24): the current lobby's owner (the host's Steam id, the JOIN link's; 0 none); the other
+/// player's Steam id (the host's guest, the guest's host; kept after they leave, until another lobby: the last partner); whether
+/// a friend is playing RE5 now (Steam's friends list); and a Steam invite to the lobby RB invites into (InviteLobbyId) sent
+/// straight to one person (ISteamMatchmaking::InviteUserToLobby: no overlay; false when Steam did not take it).
+std::uint64_t CurrentLobbyOwner();
+std::uint64_t PartnerPerson();
+bool FriendInRe5(std::uint64_t person);
+bool InviteToLobby(std::uint64_t person);
 /// The JOIN of a kept invite: queued now, it goes to RE5's own listener as if Steam had just sent it once WaitForInvite(true)
 /// waits (ReplayQueuedInvite, autopilot's invite wait); its data is asked for, PollInvite turns Ready and the invite's native
 /// join follows. 0 clears it. WaitForInvite clears it too.

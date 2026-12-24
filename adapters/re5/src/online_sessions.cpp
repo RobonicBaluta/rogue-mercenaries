@@ -371,6 +371,9 @@ int g_countdownPublished = -1;
 // Remove the partner (q-remove): the removed player's Steam id; the guest whose id it is leaves the lobby.
 constexpr char kLobbyRemovedKey[] = "RogueMercenariesRemoved";
 std::atomic<std::uint64_t> g_partnerMember{0};  // the host's: its lobby's other member; the guest's: itself
+// Better join's Discord half (2026-12-24): the other player's Steam id (the host's guest, the guest's host) and the lobby's owner.
+std::atomic<std::uint64_t> g_partnerPerson{0};
+std::atomic<std::uint64_t> g_lobbyOwner{0};
 std::atomic<std::uint64_t> g_removeWanted{0};
 std::uint64_t g_removedPublished = 0;
 std::atomic<bool> g_removedMe{false};
@@ -1463,6 +1466,8 @@ void DriveOnlineView(std::uintptr_t matchmaking, std::uint64_t lobby, int role, 
     if (!setLobby || !setMember || !getMember || role < 0) return;
     const std::uint64_t other = OtherMember(matchmaking, lobby, owner);
     g_partnerMember = other;
+    g_lobbyOwner = owner;
+    if (const std::uint64_t person = role == 0 ? other : owner) g_partnerPerson = person;  // kept once they leave (the last partner)
     if (role == 0 && lobby == g_joinedLobby.load()) {
         std::lock_guard view(g_viewMutex);
         // The run's settings, once each change (the lobby's strip; the guest's lobby reads them live).
@@ -1572,6 +1577,8 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_recordPublished = "-";
         g_removedMe = false;
         g_partnerMember = 0;
+        g_partnerPerson = 0;
+        g_lobbyOwner = 0;
     }
     // A guest's member data set before Steam answers its lobby entry is dropped (2026-12-11 10:07:15.534, the Deck: its perks,
     // look, place and pick went 34 ms before "this guest is in the host's Steam lobby"; the PC never read its ping, and its
@@ -2152,6 +2159,7 @@ std::string FriendName(std::uint64_t person) {
     }
     while (!out.empty() && out.back() == ' ') out.pop_back();
     while (!out.empty() && out.front() == ' ') out.erase(out.begin());
+    if (out == "[unknown]") out.clear();  // Steam's word for a player it has no name for yet (a JOIN link's host, not a friend)
     return out;
 }
 
@@ -2173,6 +2181,37 @@ std::vector<FriendLobby> FriendsInLobbies() {
         if ((info.game & 0xFFFFFF) == kRe5AppId && onlineinvite::LobbyId(info.lobby)) out.push_back(FriendLobby{person, info.lobby});
     }
     return out;
+}
+
+std::uint64_t CurrentLobbyOwner() { return CurrentLobby() != 0 ? g_lobbyOwner.load() : 0; }
+
+std::uint64_t PartnerPerson() { return g_partnerPerson.load(); }
+
+bool FriendInRe5(std::uint64_t person) {
+    const auto friends = person ? SteamFriendsNow() : 0;
+    const auto methods = friends ? ReadOr<std::uintptr_t>(friends, 0) : 0;
+    const auto playing = methods ? ReadOr<FriendGameFn>(methods + 0x20, nullptr) : nullptr;
+    FriendGameInfo info{};
+    return playing && playing(friends, person, &info) && (info.game & 0xFFFFFF) == kRe5AppId;
+}
+
+// ISteamMatchmaking009's InviteUserToLobby (slot 16, +0x40, between LeaveLobby +0x3C and GetNumLobbyMembers +0x44, which RE5
+// calls): Steam sends the invite itself (the friend's LobbyInvite_t), no overlay.
+using InviteUserFn = bool(__thiscall*)(std::uintptr_t, std::uint64_t lobby, std::uint64_t invitee);
+bool InviteToLobby(std::uint64_t person) {
+    const std::uint64_t lobby = InviteLobbyId();
+    const auto matchmaking = lobby && person ? Matchmaking() : 0;
+    const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
+    const auto invite = methods ? ReadOr<InviteUserFn>(methods + 0x40, nullptr) : nullptr;
+    if (!invite) {
+        RM_LOGW("online invite: no lobby to invite into (or Steam's matchmaking not up): the invite to %llu not sent",
+                static_cast<unsigned long long>(person));
+        return false;
+    }
+    const bool sent = invite(matchmaking, lobby, person);
+    RM_LOGI("online invite: a Steam invite to lobby %llu sent straight to %llu (%s)", static_cast<unsigned long long>(lobby),
+            static_cast<unsigned long long>(person), sent ? "Steam took it" : "Steam refused it");
+    return sent;
 }
 
 void QueueInviteReplay(std::uint64_t lobby, std::uint64_t from) {

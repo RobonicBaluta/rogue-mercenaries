@@ -157,6 +157,11 @@ struct Settings {
     // host asks before their name is posted"): "ask" (not answered yet: the next public online play asks), "name", "anon" or
     // "off" (lobby_post.h Consent). Every build: a public lobby counts on ONLINE CO-OP whatever this says.
     std::string discordLobbies = "ask";
+    // The last online partner (better join, the Better join workshop 2026-12-24, quick pick "invite the last partner"): their
+    // Steam id in decimal and their Steam name, kept at each online run's arena; the host's empty seat says INVITE <NAME> while
+    // they are in RE5, and RB sends them a Steam invite with no overlay. "" none.
+    std::string lastPartner;
+    std::string lastPartnerName;
     // MOD SETTINGS > ONLINE LOGS (the same workshop's P1 "ask", public builds): "ask" (a public build's first online try of the
     // day asks HELP THE ONLINE WORK?), "always" (every online try's and session's logs go by themselves) or "off" (never
     // asked again) (online_ask.h Consent). Test builds have SEND LOGS instead.

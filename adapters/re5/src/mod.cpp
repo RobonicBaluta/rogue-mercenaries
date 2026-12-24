@@ -5083,14 +5083,42 @@ struct LobbyPostState {
     std::uint64_t rejoinLobby = 0;
     bool played = false;
     int arena = 0;
+    // Better join's Discord half (2026-12-24): the lobby whose host pressed LB POST ON DISCORD (posted whatever DISCORD LOBBIES
+    // says, FRIENDS ONLY too, for its whole life), and the "clicked" ask of a game Steam started without its lobby's id.
+    std::uint64_t pressedLobby = 0;
+    bool askClicked = false;
+    int clickCall = 0;
+    double clickAt = 0.0;
 } g_lobbyPost;
+
+void TakeClickedLobby(std::uint64_t lobby);  // steam_invite.inc
+bool LobbyPostOffered();                     // below, by HostedPublicLobby
+nativemenu::Outcome PressPostOnDiscord();
+std::string LastPartnerToInvite();
+bool InviteLastPartner();
+void SeatActions(nativemenu::LobbyCard& seat, bool invite);
 
 // A lobby call's answer (true: it was one; `refresh` when ONLINE CO-OP's rows change).
 bool LobbyPostTakes(const boardnet::Answer& a, double now, bool& refresh) {
+    if (a.id == g_lobbyPost.clickCall && a.id != 0) {
+        g_lobbyPost.clickCall = 0;
+        const std::uint64_t lobby = a.status == 200 ? lobbypost::ParseClicked(a.body) : 0;
+        RM_LOGI("lobbies: \"clicked\" answered %s%s", a.status == 200 ? "" : (a.status == 0 ? a.error : std::to_string(a.status)).c_str(),
+                a.status != 200 ? "" : lobby ? (" lobby " + std::to_string(lobby) + " (a JOIN link clicked here)").c_str()
+                                             : "no JOIN link clicked from this place in the last 3 minutes");
+        if (lobby) TakeClickedLobby(lobby);
+        return true;
+    }
     if (a.id == g_lobbyPost.upCall && a.id != 0) {
         g_lobbyPost.upCall = 0;
-        g_lobbyPost.poster.Answered(g_lobbyPost.call, a.status);
+        g_lobbyPost.poster.Answered(g_lobbyPost.call, a.status, a.body, now);
         const bool up = g_lobbyPost.call.kind == lobbypost::Poster::Kind::Up;
+        if (g_lobbyPost.call.push) {
+            const auto push = a.status == 200 ? lobbypost::ParsePush(a.body) : std::nullopt;
+            RM_LOGI("lobbies: LB POST ON DISCORD for lobby %llu: %s", static_cast<unsigned long long>(g_lobbyPost.call.lobby),
+                    !push ? "not taken (LB again)" : !push->pushed ? ("not now: again in " + std::to_string(push->again) + " s").c_str()
+                          : push->ping ? "the card moves to the newest and pings Co-op ping" : "the card moves to the newest (no ping: one went in the last 15 minutes)");
+        }
         if (a.status != 200) {
             RM_LOGW("lobbies: the lobby's %s was not taken: %s %.160s", up ? "up" : "down",
                     a.status == 0 ? a.error.c_str() : std::to_string(a.status).c_str(), a.body.c_str());
@@ -7656,7 +7684,7 @@ std::string DiscordLobbiesHelp() {
     switch (lobbypost::ConsentOf(g->settings.discordLobbies)) {
         case lobbypost::Consent::Name: return "Your public lobbies show on the mod's Discord while\nopen, with your Steam name.";
         case lobbypost::Consent::Anon: return "Your public lobbies show on the mod's Discord while\nopen, as \"A player\".";
-        case lobbypost::Consent::Off: return "Your lobbies are never posted on the mod's Discord.";
+        case lobbypost::Consent::Off: return "Your lobbies are posted on the mod's Discord only\nwhen you press LB POST ON DISCORD, as \"A player\".";
         case lobbypost::Consent::Ask: break;
     }
     return "Your first public online play asks whether your\nlobbies show on the mod's Discord.";
@@ -9410,7 +9438,7 @@ private:
                                                                                                    : "DON'T POST";
                     const std::string help = c == lobbypost::Consent::Name ? text + "\nYour Steam name shows on the post."
                                            : c == lobbypost::Consent::Anon ? text + "\nThe post says \"A player\" instead of your name."
-                                                                           : std::string("Your lobbies are never posted.\n"
+                                                                           : std::string("Only LB POST ON DISCORD in your lobby posts it.\n"
                                                                                          "MOD SETTINGS > DISCORD LOBBIES changes it.");
                     screen.items.push_back(Item{name, help, false, 0, ""});
                 }
@@ -9929,6 +9957,9 @@ private:
                     online_sessions::SetLobbyListed(!online_sessions::LobbyListed());
                     onlinetry::Note(online_sessions::LobbyListed() ? "the lobby PUBLIC again" : "the lobby FRIENDS ONLY");
                     d.outcome = Outcome::Refresh;
+                } else if (button == "POST") {  // the host's LB on its empty seat: POST ON DISCORD (better join)
+                    d.outcome = PressPostOnDiscord();
+                    if (d.outcome == Outcome::Refresh) onlinetry::Note("LB POST ON DISCORD");
                 }
                 break;
             }
@@ -11172,12 +11203,16 @@ private:
                                         : !online_sessions::LobbyListed() ? "FRIENDS ONLY" : "LISTED WORLDWIDE";
                         // RB invites either way (the Online view): a public lobby says both ways in.
                         const bool unlisted = online_sessions::RoguePrivateLobbyId() != 0 || !online_sessions::LobbyListed();
-                        other.footnote = rejoinHost ? (g_rejoin.again ? (invite ? "Their game finds this lobby and joins with one press; RB invites through Steam."
-                                                                                : "Their game finds this lobby and joins with one press.")
+                        // Better join (2026-12-24, the pick "seat"): LB POST ON DISCORD and RB's invite drawn on the empty seat
+                        // (shoulder buttons from anywhere in the lobby, not cursor stops); the line under them without RB then.
+                        SeatActions(other, invite);
+                        const bool rbShown = invite && !other.actions.empty();
+                        other.footnote = rejoinHost ? (g_rejoin.again ? (invite && !rbShown ? "Their game finds this lobby and joins with one press; RB invites through Steam."
+                                                                                            : "Their game finds this lobby and joins with one press.")
                                                                       : "Their game finds this lobby and rejoins with one press.") :
-                                         invite && unlisted ? "RB opens Steam to invite a friend." :
+                                         invite && unlisted ? (rbShown ? "Out of Browse Hosts and Quick Join: friends join from Steam." : "RB opens Steam to invite a friend.") :
                                          g_lobbyFromQuickJoin ? "Nobody was hosting, so Quick Join opened your lobby: the next player to press Quick Join or Browse Hosts finds you." :
-                                         invite ? "Players find you with Browse Hosts or Quick Join; RB invites a friend." :
+                                         invite ? (rbShown ? "Players find you with Browse Hosts or Quick Join." : "Players find you with Browse Hosts or Quick Join; RB invites a friend.") :
                                                       "Your partner can join with Browse Hosts or Quick Join.";
                     }
                     // The partner's record (the Online view's q-record): their highest Ascension, runs and best, as they published it.
@@ -11236,7 +11271,10 @@ private:
                 const bool removable = host && partner >= 0 && !starting;
                 const bool removeAsked = removable && Now() - g_lobbyRemoveAskAt <= kRemoveAskSeconds &&
                                          g_lobbyRemoveAskOf != 0 && g_lobbyRemoveAskOf == online_sessions::PartnerMemberId();
-                if (invite) {
+                if (const std::string last = invite ? LastPartnerToInvite() : std::string(); !last.empty()) {
+                    partnerLabel = "INVITE " + last;  // better join: the last online partner, in RE5 now
+                    partnerHelp = last + " is in RE5 now: RB sends them a Steam\ninvite. RB again opens Steam's list.";
+                } else if (invite) {
                     partnerLabel = "INVITE A FRIEND";
                     partnerHelp = "Choose your partner in Steam.";
                 } else if (removable) {
@@ -12727,8 +12765,14 @@ private:
                     if (index == 2) OpenPerks(run);  // PERKS: the character played's slots
                 } else if (index == 3 && autopilot::OnlineEntryIsHost() && online_sessions::InviteLobbyId() != 0 &&
                            autopilot::RogueLobbyPartnerState() < 0) {
-                    autopilot::RequestPartyOverlay();
-                    d.outcome = Outcome::Stay;
+                    // Better join: the last online partner in RE5 now gets Steam's invite straight away (no overlay), once a
+                    // lobby; otherwise (and RB again) Steam's own invite list.
+                    if (InviteLastPartner()) {
+                        d.outcome = Outcome::Refresh;
+                    } else {
+                        autopilot::RequestPartyOverlay();
+                        d.outcome = Outcome::Stay;
+                    }
                 } else if (index == 3 && autopilot::OnlineEntryIsHost() && autopilot::RogueLobbyPartnerState() >= 0 &&
                            autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::Starting) {
                     // REMOVE (q-remove): the first RB asks, a second within a few seconds removes the partner.
@@ -22589,11 +22633,13 @@ void DriveOnlineWear(double now) {
 // Browse Hosts' empty list or Quick Join finding nobody), never a private party's, an invite's or a rejoin's. It becomes this
 // machine's while the entry says it hosts (before the first arena) and stays so while it is the lobby this game is in: an
 // arena's start ends the entry (its role -1) and the rematch between arenas starts another, neither ends the lobby.
+// Better join (2026-12-24): a FRIENDS ONLY lobby goes too once its host pressed LB POST ON DISCORD (posted, never counted).
 std::optional<lobbypost::Lobby> HostedPublicLobby() {
     LobbyPostState& s = g_lobbyPost;
     const std::uint64_t id = g && g->run && g->onlineMenuMode == 3 ? online_sessions::CurrentLobbyId() : 0;
+    if (id != s.pressedLobby) s.pressedLobby = 0;  // LB's post is for its own lobby alone
     if (!id || id == s.rejoinLobby || online_sessions::RoguePrivateLobbyId() != 0 || online_sessions::HostRejoin() != 0 ||
-        !online_sessions::LobbyListed()) {  // FRIENDS ONLY (the Online view): not posted either
+        (!online_sessions::LobbyListed() && id != s.pressedLobby)) {  // FRIENDS ONLY (the Online view): only once LB posted it
         if (id != s.hostedLobby) s.hostedLobby = 0;
         return std::nullopt;
     }
@@ -22630,7 +22676,139 @@ std::optional<lobbypost::Lobby> HostedPublicLobby() {
     }
     l.consent = lobbypost::ConsentOf(g->settings.discordLobbies);
     if (l.consent == lobbypost::Consent::Name) l.name = SteamName();
+    l.listed = online_sessions::LobbyListed();
+    l.pressed = id == s.pressedLobby;
+    if (const std::uint64_t owner = online_sessions::CurrentLobbyOwner()) l.host = std::to_string(owner);
     return l;
+}
+
+// The host's LB POST ON DISCORD can be pressed now (its lobby's empty seat): this machine hosts a public or FRIENDS ONLY lobby
+// (HOST PUBLIC, Quick Join or Browse Hosts finding nobody), not a private party's, a rejoin's or an AGAIN TOGETHER's, nobody has
+// joined, and the leaderboards' server is there.
+bool LobbyPostOffered() {
+    if (!g || !g->run || g->onlineMenuMode != 3 || !g_boards.loaded || !autopilot::OnlineEntryIsHost()) return false;
+    const std::uint64_t id = online_sessions::CurrentLobbyId();
+    return id != 0 && id != g_lobbyPost.rejoinLobby && online_sessions::RoguePrivateLobbyId() == 0 && online_sessions::HostRejoin() == 0 &&
+           autopilot::RogueLobbyPartnerState() < 0 && autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::WaitingForPartner;
+}
+
+// LB POST ON DISCORD (the user's picks "seat", "role" and "clipboard"): the lobby posted from now on, the bot asked to move its
+// card to the newest (and ping Co-op ping, the server's 15 minutes allowing), the JOIN link on this PC's clipboard.
+__declspec(noinline) nativemenu::Outcome PressPostOnDiscord() {
+    LobbyPostState& s = g_lobbyPost;
+    const double now = Now();
+    const std::uint64_t id = online_sessions::CurrentLobbyId();
+    if (!LobbyPostOffered()) {
+        RM_LOGI("lobbies: LB POST ON DISCORD refused: %s", !g_boards.loaded ? "the leaderboards' server is not loaded"
+                                                         : autopilot::RogueLobbyPartnerState() >= 0 ? "the partner is in"
+                                                                                                     : "not this machine's own public or FRIENDS ONLY lobby");
+        return nativemenu::Outcome::Denied;
+    }
+    if (!lobbypost::PushReady(s.poster.PushOf(id), now)) {
+        RM_LOGI("lobbies: LB POST ON DISCORD pressed again before its wait is over (%s)", lobbypost::PushLine(s.poster.PushOf(id), now).c_str());
+        return nativemenu::Outcome::Denied;
+    }
+    s.pressedLobby = id;
+    if (!s.poster.Push(now, id)) return nativemenu::Outcome::Denied;
+    const std::string link = lobbypost::JoinLink(rm::leaderboard::kHost, id);
+    const bool copied = CopyToClipboard(link);
+    RM_LOGI("lobbies: LB POST ON DISCORD for lobby %llu (%s, DISCORD LOBBIES %s); the JOIN link %s", static_cast<unsigned long long>(id),
+            online_sessions::LobbyListed() ? "public" : "FRIENDS ONLY", g->settings.discordLobbies.c_str(),
+            copied ? "is on the clipboard" : "could not go on the clipboard");
+    g->toasts.Push(copied ? "Posting your lobby on the mod's Discord. Its JOIN link is on your clipboard too." : "Posting your lobby on the mod's Discord.", 6.0);
+    return nativemenu::Outcome::Refresh;
+}
+
+// The last online partner (better join, quick pick "invite the last partner"): INVITE <NAME> on the host's empty seat while they
+// are in RE5 (Steam's friends list, read every 2 s), until this lobby's invite went to them. "" none.
+std::uint64_t g_lastPartnerInvited = 0;  // the lobby whose invite went to them
+std::string LastPartnerToInvite() {
+    static double at = -10.0;
+    static bool playing = false;
+    static std::string asked;
+    static std::uint64_t told = 0;  // the lobby the offer was logged for
+    const std::string& last = g->settings.lastPartner;
+    const std::uint64_t lobby = online_sessions::InviteLobbyId();
+    if (last.empty() || !lobby || g_lastPartnerInvited == lobby) return std::string();
+    if (const double now = Now(); now - at >= 2.0 || asked != last) {
+        at = now;
+        asked = last;
+        const std::uint64_t person = std::strtoull(last.c_str(), nullptr, 10);
+        playing = person != 0 && person != online_sessions::CurrentLobbyOwner() && online_sessions::FriendInRe5(person);
+    }
+    if (!playing) return std::string();
+    const std::string name = onlineinvite::AsciiUpper(online_lobby::ShowableName(g->settings.lastPartnerName, "YOUR LAST PARTNER"));
+    if (told != lobby) {
+        told = lobby;
+        RM_LOGI("online invite: the last partner (%s) is in RE5: the empty seat offers INVITE %s (RB)", last.c_str(), name.c_str());
+    }
+    return name;
+}
+
+// RB on the host's empty seat with INVITE <NAME>: Steam's invite to this lobby sent straight to them. False: not now (the
+// overlay opens instead).
+__declspec(noinline) bool InviteLastPartner() {
+    const std::string name = LastPartnerToInvite();
+    const std::uint64_t lobby = online_sessions::InviteLobbyId();
+    if (name.empty() || !lobby) return false;
+    g_lastPartnerInvited = lobby;  // once a lobby: RB again opens Steam's list
+    if (!online_sessions::InviteToLobby(std::strtoull(g->settings.lastPartner.c_str(), nullptr, 10))) {
+        g->toasts.Push("Steam did not send the invite: its invite list opens instead.", 6.0);
+        return false;
+    }
+    g->toasts.Push("Steam invite sent to " + name + ".", 6.0);
+    onlinetry::Note("RB invited the last partner");
+    return true;
+}
+
+// The host's empty seat's shoulder buttons (better join): LB POST ON DISCORD with its times, RB's invite.
+void SeatActions(nativemenu::LobbyCard& seat, bool invite) {
+    const double now = Now();
+    if (LobbyPostOffered()) {
+        const auto view = g_lobbyPost.poster.PushOf(online_sessions::CurrentLobbyId());
+        nativemenu::SeatAction post;
+        post.button = "LB";
+        post.label = view.postedAt >= 0.0 ? "POST AGAIN ON DISCORD" : "POST ON DISCORD";
+        post.detail = lobbypost::PushLine(view, now);
+        if (post.detail.empty()) post.detail = "A card with JOIN in #co-op-lobbies";
+        post.dim = !lobbypost::PushReady(view, now);
+        seat.actions.push_back(std::move(post));
+    }
+    if (invite) {
+        nativemenu::SeatAction rb;
+        rb.button = "RB";
+        if (const std::string last = LastPartnerToInvite(); !last.empty()) {
+            rb.label = "INVITE " + last;
+            rb.detail = "In RE5 now: one press sends the invite";
+        } else {
+            rb.label = "INVITE A STEAM FRIEND";
+            const std::uint64_t lobby = online_sessions::InviteLobbyId();
+            rb.detail = lobby && g_lastPartnerInvited == lobby && !g->settings.lastPartnerName.empty()
+                            ? "INVITE SENT TO " + onlineinvite::AsciiUpper(online_lobby::ShowableName(g->settings.lastPartnerName, "YOUR LAST PARTNER"))
+                            : "Steam's invite list opens";
+        }
+        seat.actions.push_back(std::move(rb));
+    }
+}
+
+// The last online partner kept (better join): the other player's Steam id and name as an online arena plays, saved once each
+// changes.
+void DriveLastPartner(double now) {
+    static double next = 0.0;
+    if (now < next || !g || !g->match.inMatch || !IsOnlineMercenaries()) return;
+    next = now + 5.0;
+    const std::uint64_t person = online_sessions::PartnerPerson();
+    if (!person) return;
+    std::string name = online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), "");
+    if (name.empty()) name = online_lobby::ShowableName(online_sessions::FriendName(person), "");
+    const std::string id = std::to_string(person);
+    if (id == g->settings.lastPartner && (name.empty() || name == g->settings.lastPartnerName)) return;
+    if (!name.empty()) g->settings.lastPartnerName = name;
+    else if (id != g->settings.lastPartner) g->settings.lastPartnerName.clear();  // another player, their name not read yet
+    g->settings.lastPartner = id;
+    const bool saved = SaveMenuSettings(g->paths, g->settings);
+    RM_LOGI("online: the last partner is %s (%s)%s", id.c_str(), name.empty() ? "name not known yet" : name.c_str(),
+            saved ? "" : "; menu_settings.json could not be saved");
 }
 
 // Each tick: the hosted public lobby kept up on the server (or ended there), and ONLINE CO-OP's count while it shows. The
@@ -22645,14 +22823,24 @@ void DriveLobbyPost(double now) {
     constexpr double kForget = lobbypost::kAnswerWait + 15.0;
     if (s.upCall && now - s.upAt > kForget) s.upCall = 0;
     if (s.countCall && now - s.countAt > kForget) s.countCall = 0;
-    static double nextLook = 0.0;  // the hosted lobby read once a second
-    if (!s.upCall && now >= nextLook) {
+    if (s.clickCall && now - s.clickAt > kForget) s.clickCall = 0;
+    static double nextLook = 0.0;  // the hosted lobby read once a second (at once after LB)
+    const bool pushing = s.poster.PushOf(online_sessions::CurrentLobbyId()).sending;
+    if (!s.upCall && (now >= nextLook || pushing)) {
         nextLook = now + 1.0;
         if (auto call = s.poster.Tick(now, HostedPublicLobby())) {
             s.call = std::move(*call);
             s.upCall = boardnet::Post(lobbypost::kPath, s.call.body);
             s.upAt = now;
         }
+    }
+    // A game Steam started for a lobby without its id (steam_invite.inc ReadSteamStart): which lobby a JOIN link sent this place
+    // to, asked once.
+    if (s.askClicked && !s.clickCall) {
+        s.askClicked = false;
+        s.clickCall = boardnet::Post(lobbypost::kPath, lobbypost::ClickedBody());
+        s.clickAt = now;
+        RM_LOGI("lobbies: asked the server which lobby a JOIN link sent this place to (\"clicked\")");
     }
     if (!s.countCall) {
         const bool showing = nativemenu::IsShowing(nativemenu::ScreenId::OnlineCoop);
@@ -43243,6 +43431,7 @@ private:
         { ProfileScope p("tick:DriveSteamInvite"); DriveSteamInvite(now); }  // better join: a friend's Steam invite on any screen
         DriveHostPublicNext(now);  // Browse Hosts' empty list: its HOST PUBLIC (2026-12-10)
         DriveLobbyPost(now);  // a public host's lobby on the lobbies' server, ONLINE CO-OP's count (F1 "post")
+        DriveLastPartner(now);  // better join: the last online partner kept for INVITE <NAME>
         online_sessions::KeepRogueLobbiesHidden();  // Rogue lobbies out of RE5's own search once Steam is up (V1 "hide")
         // A failed join says why (o-why): RE5's own error dialog says nothing of it.
         if (const std::string why = autopilot::TakeJoinFailure(); !why.empty()) {
@@ -46083,6 +46272,7 @@ void DriveRogueLobby(std::uintptr_t menu) {
     // and RB go along its tiles instead, and the View button (M) is the host's FRIENDS ONLY.
     bool shortcut = false;
     bool viewPress = false;
+    bool postPress = false;
     {
         const int padUser = PrimaryPadUser();
         constexpr unsigned kMask = 0xC320u;  // X, Y, LB, RB and View
@@ -46101,6 +46291,8 @@ void DriveRogueLobby(std::uintptr_t menu) {
             nativemenu::Sound(nativemenu::SoundKind::Move, menu);
             pressed &= ~0x0300u;
         }
+        // LB off the strip: the host's POST ON DISCORD, drawn on its empty seat (better join; a shoulder button, no cursor stop).
+        postPress = level.id == ScreenId::OnlineLobby && (pressed & 0x0100u) != 0;
         const char* want = (pressed & 0x4000u) ? "X" : (pressed & 0x8000u) ? "Y" : (pressed & 0x0200u) ? "RB" : nullptr;
         for (int i : bar) {
             if (!want || screen.items[static_cast<std::size_t>(i)].button != want) continue;
@@ -46214,6 +46406,10 @@ void DriveRogueLobby(std::uintptr_t menu) {
     }
     if (viewPress && pushed.empty() && pops == 0) {
         const nativemenu::Decision d = g_menuModel.Press(level.id, "LISTING", level.cursor);
+        nativemenu::Sound(d.outcome == Outcome::Refresh ? nativemenu::SoundKind::Decide : nativemenu::SoundKind::Deny, menu);
+    }
+    if (postPress && pushed.empty() && pops == 0) {
+        const nativemenu::Decision d = g_menuModel.Press(level.id, "POST", level.cursor);
         nativemenu::Sound(d.outcome == Outcome::Refresh ? nativemenu::SoundKind::Decide : nativemenu::SoundKind::Deny, menu);
     }
     screen.lobby.stripCursor = g_lobbyStripCursor;

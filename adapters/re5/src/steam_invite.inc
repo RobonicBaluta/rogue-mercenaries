@@ -37,6 +37,7 @@ struct SteamInviteState {
     bool startRead = false;
     double startLookUntil = -1.0;         // the friends' lobbies looked for until then (the lobby's id dropped)
     double startLookAt = -1.0;
+    double clickWaitUntil = -1.0;         // ... after the server's "clicked" answers (a JOIN link's lobby first), or this time
     std::vector<online_sessions::FriendLobby> choices;  // several friends in a lobby: the box lists them
     std::vector<std::string> choiceNames;
     double choicesAt = -1.0;              // when they were listed (5 minutes, as an invite)
@@ -198,13 +199,35 @@ void ReadSteamStart(double now) {
         return;
     }
     s.startLookUntil = now + 45.0;  // Steam's friends list fills in a few seconds after the start
+    g_lobbyPost.askClicked = true;  // and a JOIN link clicked on Discord: the server says which lobby (DriveLobbyPost)
+    s.clickWaitUntil = now + 15.0;  // its answer first: the friends' list only then (or the server not answering)
     RM_LOGI("invite box: Steam started RE5 to join a friend (+connect_lobby without its lobby: RE5's Launcher.exe drops it): looking "
-            "for the friend's lobby in Steam's friends list");
+            "for the friend's lobby in Steam's friends list, and asking the server whether a JOIN link was clicked here");
+}
+
+// The server's "clicked" answer (mod.cpp LobbyPostTakes): a JOIN link on Discord sent this place to `lobby` in the last 3
+// minutes, so this start was for it (the player who clicked need not be the host's friend). It wins over the friends' list.
+void TakeClickedLobby(std::uint64_t lobby) {
+    auto& s = g_invite;
+    s.clickWaitUntil = -1.0;
+    if (!lobby || (s.kept.Any() && s.kept.lobby == lobby)) return;
+    if (s.kept.Any() || !s.choices.empty()) {  // the friends' list answered first (the server was slow): that one stays
+        RM_LOGI("invite box: the JOIN link's lobby %llu came after a friend's lobby was taken: not a second join",
+                static_cast<unsigned long long>(lobby));
+        return;
+    }
+    s.startLookUntil = -1.0;
+    s.choices.clear();
+    s.choiceNames.clear();
+    RM_LOGI("invite box: Steam's start was for lobby %llu (its JOIN link clicked on Discord)", static_cast<unsigned long long>(lobby));
+    TakeInvite(lobby, 0, onlineinvite::How::Started, Now());
 }
 
 void LookForStartLobby(double now) {
     auto& s = g_invite;
     if (s.startLookUntil < 0.0 || s.kept.Any() || now - s.startLookAt < 2.0) return;
+    // The server's "clicked" first (asked once the leaderboards load): a JOIN link's lobby is the one this start was for.
+    if (now < s.clickWaitUntil && (g_lobbyPost.askClicked || g_lobbyPost.clickCall != 0)) return;
     s.startLookAt = now;
     const auto found = online_sessions::FriendsInLobbies();
     if (found.size() == 1) {

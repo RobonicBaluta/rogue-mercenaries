@@ -299,6 +299,29 @@ nobody is, and the Discord post per public lobby through this server and the bot
 - `node --test server/supabase/tests/lobbies.test.ts`: 10 cases against the fake database.
 - Live since 2026-12-20 ("Rolled out" above): the migration, `lobbies` v1 and `season-desk` v9; the bot's VM deploy waits.
 
+### Better join: LB POST ON DISCORD and the JOIN link (2026-12-24)
+
+Desk better-join, the Better join workshop (https://claude.ai/artifact/7UfCpYkhniM568zURDoDYD): the host's LB POST ON
+DISCORD on its lobby's empty seat, the bot's picture card with JOIN IN STEAM, the opt-in Co-op ping role.
+
+- `migrations/20261224230000_lobbies_join.sql`: `lobbies` gains `listed` (false: the host's FRIENDS ONLY lobby, posted only
+  by LB, never counted), `host` (the host's Steam id, only with a post: the JOIN link's), `pushed_at` (LB's last press) and
+  `ping_at` (that press pinged the role); `lobby_pings` (one row a host: when its last ping went) and `lobby_clicks` (one row a
+  caller's address as the same HMAC as `client`: the lobby its JOIN link click went to). Both with row-level security on and
+  `anon`, `authenticated` revoked. `migrations/20261224233000_lobby_pings_client.sql`: each ping keeps the caller's place too.
+- `up` takes `listed`, `host` and `push`: a push without a host is refused ("bad host"); one within 120 s of the last answers
+  `push: {pushed: false, again}`; otherwise `pushed_at` is set and the answer is `push: {pushed: true, ping, again: 120}`, `ping`
+  true (and `ping_at` = `pushed_at`) once the row is kept, at most once per host and once per caller's place every 15 minutes,
+  and never within 2 minutes of any other ping (the second read: made-up host ids pinged at will without the last two).
+- A GET of `lobbies` with `?join=<lobby>` is the JOIN link: 302 to `steam://joinlobby/21690/<lobby>/<host>` while the lobby is
+  posted, live and open (409 full, playing or an older game's without the host's id, 410 gone, 400 not a lobby, all as plain
+  text), the click kept 10 minutes under the caller's address. `{"action": "clicked"}` answers (and uses up) the lobby clicked
+  from the caller's address in the last 180 s: a game Steam started for a lobby whose id RE5's Launcher.exe dropped joins it.
+- `{"action": "posted"}` with the header `x-desk-key` (a `desk_keys` row's key): the bot's list, with `listed`, `pushed_at`,
+  `ping_at` and `joinable` (its JOIN link works; never the host's id); 401 without it. `season-desk`'s `lobbies` stays as it was.
+- `node --test server/supabase/tests/lobbies.test.ts`: 16 cases.
+- Live 2026-12-24: both migrations, `lobbies` v4 (the bot reads it with its own desk key, "Discord bot (VM rm-bot)").
+
 ## Tester logs (2026-12-09)
 
 The user's Online: What's Next workshop (https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW): T2 "upload", T3 "auto", T4 "card".

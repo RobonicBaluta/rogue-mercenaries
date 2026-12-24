@@ -3,6 +3,14 @@
 // The game's public host says its lobby is up (every 60 s and at each change) and gone when it ends; ONLINE CO-OP asks how many
 // are up; the Discord bot reads the ones their hosts let it post (season-desk "lobbies"). The game never talks to Discord.
 // On its own, without the season's code, so the function stays small.
+//
+// Better join (desk better-join, the Better join workshop 2026-12-24, https://claude.ai/artifact/7UfCpYkhniM568zURDoDYD): the
+// host's LB POST ON DISCORD is an "up" with `push` (any lobby, FRIENDS ONLY too: `listed` false keeps it out of the counts),
+// at most every PUSH_EVERY seconds; it asks the bot to move the card to the newest and ping the opt-in Co-op ping role, at most
+// once per host every PING_EVERY seconds (lobby_pings). A posted lobby carries its host's Steam id for its JOIN link: a GET of
+// this function with ?join=<lobby> answers 302 to steam://joinlobby/21690/<lobby>/<host> while it has a free seat, and keeps
+// the click under the caller's place (lobby_clicks) so a game Steam starts for it (its lobby id dropped by RE5's Launcher.exe)
+// asks "clicked" and joins it. The bot reads its rows with "posted" and its desk key (deskKeyKnown's check, as season-desk's).
 
 interface DbError {
   code?: string;
@@ -37,8 +45,26 @@ export const SWEEP_SECONDS = 600;
 export const MAX_LIVE = 200;
 /** The most live lobbies from one place (the caller's address, kept only as a keyed hash): one PC hosts one at a time. */
 export const MAX_PER_CLIENT = 3;
+/** LB POST ON DISCORD again after this long (the game's POSTED 0:42 AGO · AGAIN IN 1:18). */
+export const PUSH_EVERY = 120;
+/** The Co-op ping role at most once per host this often (the user's pick "role": at most once per host every 15 minutes). */
+export const PING_EVERY = 900;
+/** ... and from one place (the caller's address) as often, whatever host ids it sends; any two pings this far apart at least
+ * (the second read, 2026-12-24: a made-up host id each time pinged at will). */
+export const PING_FLOOR = 120;
+/** A JOIN click answers the game Steam starts for it this long. */
+export const CLICK_SECONDS = 180;
+/** RE5's Steam app id (steam://joinlobby/21690/...). */
+export const APP_ID = 21690;
 
 const LOBBY = /^[0-9]{15,20}$/; // a Steam lobby id (CSteamID, decimal)
+const PERSON = /^[0-9]{17}$/; // a Steam account's id (CSteamID, decimal)
+// Every person's CSteamID: universe 1 (public), account type 1 (individual), instance 1.
+const PERSON_HIGH = 0x01100001n;
+/** A Steam person's id, in decimal. */
+export function steamPerson(value: unknown): value is string {
+  return typeof value === "string" && PERSON.test(value) && BigInt(value) >> 32n === PERSON_HIGH;
+}
 // Every matchmaking lobby's CSteamID has the same top half: universe 1 (public), account type 8 (chat), the lobby flags.
 const LOBBY_HIGH = 0x01860000n;
 /** A Steam matchmaking lobby's id, in decimal. */
@@ -66,14 +92,20 @@ export interface LobbyUp {
   arenas: number; // the run's length (0: endless)
   ascension: number;
   wear: string; // the host's "character/skin" ("" unknown)
-  post: boolean; // the host let the Discord bot post it
+  post: boolean; // the host let the Discord bot post it (DISCORD LOBBIES, or LB POST ON DISCORD for this lobby)
   name: string | null; // the host's Steam name, only when they let it be posted with it
+  listed: boolean; // Browse Hosts lists it (false: FRIENDS ONLY, posted only by LB, never counted)
+  host: string | null; // the host's Steam id, only with post (the JOIN link's steam://joinlobby/.../<host>)
+  push: boolean; // LB POST ON DISCORD pressed now (only with post)
 }
 
 /** A text kept to printable characters on one line, at most `max` long ("" for anything else). */
+// The control characters and the two line separators, built from their code points: a deploy through the Supabase MCP turns
+// a written backslash-u escape into its character, which ends a regex's line (2026-12-20; README "Rolled out").
+const UNPRINTABLE = new RegExp("[" + String.fromCharCode(0x00, 0x2d, 0x1f, 0x7f, 0x2028, 0x2029) + "]", "g");
 export function cleanName(value: unknown, max = 32): string {
   if (typeof value !== "string") return "";
-  return value.replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+  return value.replace(UNPRINTABLE, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
 const int = (v: unknown, lo: number, hi: number): number | null =>
@@ -97,7 +129,11 @@ export function parseUp(body: Record<string, unknown>): LobbyUp | string {
   const wear = typeof body.wear === "string" && WEAR.test(body.wear) ? body.wear : "";
   const post = body.post === true;
   const name = post ? cleanName(body.name) || null : null; // a name only goes with a post the host allowed
-  return { lobby, token, build, version, test: body.test === true, state, arena, stage, arenas, ascension, wear, post, name };
+  const listed = body.listed !== false; // an older game says nothing: its lobbies were all listed
+  const host = post && steamPerson(body.host) ? body.host : null; // the host's id only with a post
+  const push = post && body.push === true;
+  if (push && !host) return "bad host";
+  return { lobby, token, build, version, test: body.test === true, state, arena, stage, arenas, ascension, wear, post, name, listed, host, push };
 }
 
 /** The token's SHA-256, as the row keeps it. */
@@ -117,14 +153,15 @@ export interface Counts {
 
 /** What ONLINE CO-OP shows: the live lobbies now, `build`'s own among them. */
 export async function countLobbies(db: Admin, build: string, now = Date.now()): Promise<Counts> {
-  const rows: Row[] = await q(db.from("lobbies").select("build, version, state").gte("seen_at", since(now, LIVE_SECONDS)).limit(MAX_LIVE));
+  const rows: Row[] = await q(db.from("lobbies").select("build, version, state, listed").gte("seen_at", since(now, LIVE_SECONDS)).limit(MAX_LIVE));
   const c: Counts = { hosts: 0, joinable: 0, playing: 0, versions: {} };
   for (const r of rows ?? []) {
+    if (r.listed === false) continue; // FRIENDS ONLY: posted by LB alone, never counted
     if (r.state === "playing") {
       c.playing++;
       continue;
     }
-    if (r.state !== "open") continue;
+    if (r.state !== "open" || r.listed === false) continue; // FRIENDS ONLY: posted by its host's LB, never found by others
     c.hosts++;
     if (r.build === build) c.joinable++;
     c.versions[r.version] = (c.versions[r.version] ?? 0) + 1;
@@ -139,13 +176,24 @@ export async function countLobbies(db: Admin, build: string, now = Date.now()): 
 export async function lobbyUp(db: Admin, up: LobbyUp, now = Date.now(), client = ""): Promise<Answer> {
   await q(db.from("lobbies").delete().lt("seen_at", since(now, SWEEP_SECONDS)));
   const hash = await hashToken(up.token);
-  const held: Row | null = await q(db.from("lobbies").select("token_hash, started_at").eq("lobby", up.lobby).maybeSingle());
+  const held: Row | null = await q(db.from("lobbies").select("token_hash, started_at, pushed_at").eq("lobby", up.lobby).maybeSingle());
   if (held && held.token_hash !== hash) return no(403, "not this lobby's token");
   const at = new Date(now).toISOString();
-  const fields = {
+  const fields: Row = {
     build: up.build, version: up.version, test_build: up.test, state: up.state, arena: up.arena, stage: up.stage, arenas: up.arenas,
-    ascension: up.ascension, wear: up.wear, post: up.post, name: up.name, seen_at: at,
+    ascension: up.ascension, wear: up.wear, post: up.post, name: up.name, listed: up.listed, host: up.host, seen_at: at,
   };
+  // LB POST ON DISCORD: the card to the newest at most every PUSH_EVERY s; the ping (pingAllowed) once the row is kept.
+  let pushed: Record<string, unknown> | null = null;
+  if (up.push && up.host) {
+    const last = held?.pushed_at ? Date.parse(held.pushed_at) : NaN;
+    if (Number.isFinite(last) && now - last < PUSH_EVERY * 1000) {
+      pushed = { pushed: false, again: Math.ceil((PUSH_EVERY * 1000 - (now - last)) / 1000) };
+    } else {
+      fields.pushed_at = at;
+      pushed = { pushed: true, ping: false, again: PUSH_EVERY };
+    }
+  }
   if (!held) {
     const fresh = since(now, LIVE_SECONDS);
     const live: Row[] = await q(db.from("lobbies").select("lobby").gte("seen_at", fresh).limit(MAX_LIVE));
@@ -164,7 +212,25 @@ export async function lobbyUp(db: Admin, up: LobbyUp, now = Date.now(), client =
     const kept: Row[] = await q(db.from("lobbies").update(fields).eq("lobby", up.lobby).eq("token_hash", hash).select("lobby"));
     if (!kept || kept.length === 0) return no(403, "not this lobby's token");
   }
-  return ok({ ...(await countLobbies(db, up.build, now)) });
+  // The push kept: whether it pings (ping_at = pushed_at tells the bot).
+  if (pushed?.pushed && up.host && (await pingAllowed(db, up.host, now, client))) {
+    await q(db.from("lobbies").update({ ping_at: at }).eq("lobby", up.lobby).eq("token_hash", hash));
+    pushed.ping = true;
+  }
+  return ok({ ...(await countLobbies(db, up.build, now)), ...(pushed ? { push: pushed } : {}) });
+}
+
+/**
+ * Whether `host`'s push pings the Co-op ping role now: none for this host, nor from this place (`client`, "" unknown), in the
+ * last PING_EVERY s, and none at all in the last PING_FLOOR s; taken when it does.
+ */
+export async function pingAllowed(db: Admin, host: string, now = Date.now(), client = ""): Promise<boolean> {
+  await q(db.from("lobby_pings").delete().lt("at", since(now, 3600)));
+  const recent: Row[] = (await q(db.from("lobby_pings").select("host, client, at").gt("at", since(now, PING_EVERY)))) ?? [];
+  const floor = now - PING_FLOOR * 1000;
+  if (recent.some((r) => r.host === host || (client && r.client === client) || Date.parse(r.at) > floor)) return false;
+  await q(db.from("lobby_pings").upsert({ host, client: client || null, at: new Date(now).toISOString() }, { onConflict: "host" }));
+  return true;
 }
 
 /** A host's lobby gone (left, the run over): its row deleted (the same token only). */
@@ -179,9 +245,16 @@ export async function lobbyDown(db: Admin, body: Record<string, unknown>): Promi
   return ok({ gone: true });
 }
 
-/** The game's POST: {action: "up" | "down" | "count", ...}; `client` the caller's place as a keyed hash ("" unknown). */
-export async function lobbiesAction(db: Admin, body: Record<string, unknown>, now = Date.now(), client = ""): Promise<Answer> {
+/**
+ * The game's POST: {action: "up" | "down" | "count" | "clicked", ...}, and the bot's "posted" (`desk`: its desk key checked);
+ * `client` the caller's place as a keyed hash ("" unknown).
+ */
+export async function lobbiesAction(db: Admin, body: Record<string, unknown>, now = Date.now(), client = "", desk = false): Promise<Answer> {
   switch (body.action) {
+    case "posted":
+      return desk ? ok({ rows: await botLobbies(db, now) }) : no(401, "not a desk key");
+    case "clicked":
+      return ok({ lobby: await clickedLobby(db, client, now) });
     case "up": {
       const up = parseUp(body);
       return typeof up === "string" ? no(400, up) : await lobbyUp(db, up, now, client);
@@ -203,6 +276,68 @@ export async function clientKey(address: string, secret: string): Promise<string
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("rogue-lobbies|" + address));
   return Array.from(new Uint8Array(mac), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The Discord bot's list (the lobbies function's "posted"): the live lobbies their hosts let it post, oldest first, with when
+ * LB last pushed each (pushed_at) and whether that push pings (ping_at equal to it). No tokens, hosts' ids or places.
+ */
+export async function botLobbies(db: Admin, now = Date.now()): Promise<Row[]> {
+  const rows: Row[] = await q(
+    db.from("lobbies")
+      .select("lobby, version, test_build, state, arena, stage, arenas, ascension, wear, name, listed, host, started_at, seen_at, pushed_at, ping_at")
+      .eq("post", true).gte("seen_at", since(now, LIVE_SECONDS)).order("started_at", { ascending: true }).limit(50),
+  );
+  // Whether its JOIN link works (the host's game sent its id: 0.4.0a and older don't), never the id itself.
+  return (rows ?? []).map(({ host, ...r }) => ({ ...r, joinable: typeof host === "string" && host.length > 0 }));
+}
+
+/** The bot's desk key: its SHA-256 a row of desk_keys (the same check as season.ts deskKeyKnown, kept here so this stays small). */
+export async function deskKeyKnown(db: Admin, key: string | null): Promise<boolean> {
+  if (!key || key.length < 32 || key.length > 256) return false;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+  const hash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  const row: Row | null = await q(db.from("desk_keys").select("hash").eq("hash", hash).maybeSingle());
+  return !!row;
+}
+
+export interface JoinAnswer {
+  status: number;
+  location?: string; // the steam:// link (302)
+  text?: string; // why not (plain text: Supabase serves a function's pages as text)
+}
+
+/**
+ * A JOIN link's click (GET ?join=<lobby>): 302 to Steam's join of the lobby while it is posted, live and has a free seat; the
+ * click kept under `client` for "clicked". Otherwise a line saying why.
+ */
+export async function joinLobby(db: Admin, lobby: unknown, now = Date.now(), client = ""): Promise<JoinAnswer> {
+  if (!steamLobby(lobby)) return { status: 400, text: "That is not a Rogue Mercenaries lobby link." };
+  const row: Row | null = await q(
+    db.from("lobbies").select("state, host, post, seen_at").eq("lobby", lobby).maybeSingle(),
+  );
+  const live = row && row.post === true && Date.parse(row.seen_at) >= now - LIVE_SECONDS * 1000;
+  if (!live) return { status: 410, text: "This Rogue Mercenaries lobby is gone: its host left, or its run is over." };
+  if (!row.host) {
+    return { status: 409, text: "This lobby's host plays an older Rogue Mercenaries: find it in the game, ONLINE CO-OP > BROWSE HOSTS." };
+  }
+  if (row.state !== "open") {
+    return { status: 409, text: row.state === "full" ? "This Rogue Mercenaries lobby is full now." : "This lobby's run has started." };
+  }
+  if (client) {
+    await q(db.from("lobby_clicks").delete().lt("at", since(now, 600)));
+    await q(db.from("lobby_clicks").upsert({ client, lobby, at: new Date(now).toISOString() }, { onConflict: "client" }));
+  }
+  return { status: 302, location: `steam://joinlobby/${APP_ID}/${lobby}/${row.host}` };
+}
+
+/** The lobby a JOIN link sent this place to in the last CLICK_SECONDS (null none): a game Steam started without its lobby id. */
+export async function clickedLobby(db: Admin, client: string, now = Date.now()): Promise<string | null> {
+  if (!client) return null;
+  const row: Row | null = await q(db.from("lobby_clicks").select("lobby, at").eq("client", client).maybeSingle());
+  if (!row) return null;
+  await q(db.from("lobby_clicks").delete().eq("client", client)); // a click starts one game
+  return Date.parse(row.at) >= now - CLICK_SECONDS * 1000 ? String(row.lobby) : null;
 }
 
 /** The Discord bot's list (season-desk "lobbies"): the live lobbies their hosts let it post, oldest first. No tokens. */
