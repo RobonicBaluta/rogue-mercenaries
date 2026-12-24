@@ -308,6 +308,107 @@ TEST_CASE("drone view: the arena's box from its bounds, or from its points", "[d
     CHECK_FALSE(none.Holds(4100.0f, 0.0f));
 }
 
+// Discord "Spectator Mode is on Drugs" (1585704936266661909, MrPatriot, 0.4.0, 2026-12-24): Public Assembly's arena got the
+// Civilian Checkpoint's points (x 5260..12873, z 373..8120) and the camera's spot, and the drone was held at x 895 and z -627,
+// the middle of the square where both players stood. Where the players are is inside the box, 10 m round them.
+TEST_CASE("drone view: the box takes in where the players stand, whatever the map's points say", "[drone-view]") {
+    const std::vector<std::array<double, 3>> checkpoint = {{5259.7, 0.0, 630.5}, {12831.0, 0.0, 5368.6}, {10380.4, 89.9, 372.6},
+                                                           {11665.7, 52.9, 8120.0}, {12872.7, 0.0, 4788.9}};
+    const Vec3 camera{1895.0f, 300.0f, -400.0f};
+    const dv::Box points = dv::BoxOfPoints(checkpoint, camera);
+    CHECK_FALSE(points.Holds(765.0f, -682.0f));  // the old box: the players' own spot outside it
+    const std::vector<Vec3> players = {{765.0f, 43.0f, -682.0f}, {700.0f, 43.0f, -980.0f}};
+    const dv::Box box = dv::TakingIn(points, players, dv::kPointsMargin);
+    CHECK(box.Holds(765.0f, -682.0f));
+    CHECK(box.minX == Approx(700.0f - dv::kPointsMargin));
+    CHECK(box.minZ == Approx(-980.0f - dv::kPointsMargin));
+    CHECK(box.maxX == Approx(points.maxX));  // the far side as the points had it
+    // The drone flies on across the square there (the old box held it at x 895).
+    const dv::FlyResult r = dv::Fly({1262.0f, 200.0f, -535.0f}, {800.0f, 200.0f, -725.0f}, box, Yard());
+    CHECK_FALSE(r.edge);
+    CHECK(r.at[0] == Approx(800.0f));
+    const dv::FlyResult old = dv::Fly({1262.0f, 200.0f, -535.0f}, {800.0f, 200.0f, -725.0f}, points, Yard());
+    CHECK(old.edge);
+    CHECK(old.bounds);
+    // A player not read (not finite) changes nothing; a bounds map's box takes in the camera with no margin.
+    const dv::Box same = dv::TakingIn(points, {{std::nanf(""), 0.0f, 0.0f}}, dv::kPointsMargin);
+    CHECK(same.minX == Approx(points.minX));
+    CHECK(same.minZ == Approx(points.minZ));
+    dv::Box area = dv::BoxOfArea({-1000.0, 0.0, -1000.0}, {1000.0, 0.0, 1000.0});
+    area = dv::TakingIn(area, {{2000.0f, 0.0f, 0.0f}}, 0.0f);
+    CHECK(area.maxX == Approx(2000.0f));
+}
+
+TEST_CASE("drone view: what held the drone, the box or no floor, and where it met a wall", "[drone-view]") {
+    const dv::Collide yard = Yard();
+    const dv::Box box{-3000.0f, -3000.0f, 3000.0f, 3000.0f};
+    dv::FlyResult r = dv::Fly({2990.0f, 200.0f, 0.0f}, {3100.0f, 200.0f, 0.0f}, box, yard);
+    CHECK(r.edge);
+    CHECK(r.bounds);
+    const dv::Box wide{-9000.0f, -9000.0f, 9000.0f, 9000.0f};
+    r = dv::Fly({4990.0f, 200.0f, 0.0f}, {5100.0f, 200.0f, 0.0f}, wide, yard);
+    CHECK(r.edge);
+    CHECK_FALSE(r.bounds);  // no floor there, the box is wide
+    r = dv::Fly({950.0f, 200.0f, 0.0f}, {1050.0f, 200.0f, 100.0f}, box, yard);
+    CHECK(r.wall);
+    CHECK(r.hit[0] == Approx(1000.0f));  // the wall at x 1000, met on the way to (1050, 100)
+    CHECK(r.hit[2] == Approx(50.0f));
+    r = dv::Fly({0.0f, 200.0f, 0.0f}, {100.0f, 200.0f, 0.0f}, box, yard);
+    CHECK_FALSE(r.wall);
+    CHECK_FALSE(r.edge);
+}
+
+// The second read's (2026-12-24): an awning just over the drone is no floor (it could neither climb nor sink under one), and a
+// ledge over a drop deeper than 20 m is an edge (it would sink below the ledge and never climb back over it).
+TEST_CASE("drone view: the floor under it is the higher mesh's, never a roof just over it; no ledge over a drop past 20 m", "[drone-view]") {
+    CHECK(dv::FloorOf(0.0f, 120.0f, 200.0f).value_or(-1.0f) == Approx(120.0f));  // a car's roof (only the seen mesh has its top)
+    CHECK(dv::FloorOf(0.0f, 210.0f, 200.0f).value_or(-1.0f) == Approx(0.0f));    // an awning 10 cm over it: the ground
+    CHECK_FALSE(dv::FloorOf(std::nullopt, 210.0f, 200.0f).has_value());
+    CHECK(dv::FloorOf(30.0f, std::nullopt, 200.0f).value_or(-1.0f) == Approx(30.0f));
+    CHECK_FALSE(dv::FloorOf(std::nullopt, std::nullopt, 200.0f).has_value());
+
+    // A ledge at x 1000: the floor at 0 before it, `drop` below after it.
+    const auto ledge = [](float drop) {
+        dv::Collide c;
+        c.blocked = [](const Vec3&, const Vec3&, Vec3&) { return false; };
+        c.floor = [drop](float x, float y, float z, float& floorY) {
+            (void)y;
+            (void)z;
+            floorY = x < 1000.0f ? 0.0f : -drop;
+            return true;
+        };
+        return c;
+    };
+    const dv::Box box{-9000.0f, -9000.0f, 9000.0f, 9000.0f};
+    dv::FlyResult r = dv::Fly({990.0f, 100.0f, 0.0f}, {1010.0f, 100.0f, 0.0f}, box, ledge(2500.0f));
+    CHECK(r.edge);
+    CHECK_FALSE(r.bounds);
+    CHECK(r.at[0] == Approx(990.0f));
+    // 15 m down: over it, and back over the ledge from there.
+    r = dv::Fly({990.0f, 100.0f, 0.0f}, {1010.0f, 100.0f, 0.0f}, box, ledge(1500.0f));
+    CHECK_FALSE(r.edge);
+    CHECK(r.at[0] == Approx(1010.0f));
+    r = dv::Fly(r.at, {990.0f, 100.0f, 0.0f}, box, ledge(1500.0f));
+    CHECK(r.at[0] == Approx(990.0f));
+}
+
+// The mouse: an inch of a gaming mouse (some 1000 counts) turns the view 50 to 120 degrees, not 258 as it did (0.0045 a
+// count: the view spun at a touch, the same report).
+TEST_CASE("drone view: the mouse turns the camera at a gaming mouse's pace", "[drone-view]") {
+    dv::Drone d;
+    d.Start({0.0f, 200.0f, 0.0f}, {0.0f, 200.0f, 500.0f});
+    dv::Input in;
+    in.mouseX = 100.0f;  // a tenth of an inch at 1000 counts an inch
+    d.Turn(in, 1.0 / 60.0);
+    const float degrees = std::fabs(dv::Wrap(d.yaw)) * 180.0f / dv::kPi;
+    CHECK(degrees > 5.0f);
+    CHECK(degrees < 12.0f);
+    dv::Chase c;
+    c.Step(0.0f, dv::Input{}, 1.0 / 60.0, 0.0);
+    c.Step(0.0f, in, 1.0 / 60.0, 0.1);
+    CHECK(std::fabs(c.yawOffset) * 180.0f / dv::kPi == Approx(degrees));
+}
+
 TEST_CASE("drone view: a ping takes the enemy nearest the screen's middle that the camera sees", "[drone-view]") {
     const Vec3 eye{0.0f, 200.0f, 0.0f}, dir{0.0f, 0.0f, 1.0f};
     const std::vector<Vec3> enemies = {

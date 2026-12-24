@@ -5,8 +5,9 @@
 // DriveDroneView runs each game tick with the run mutex (TickLocked, after DriveOnlineStage). While this PC's player is down
 // for good in an online arena (the host's fallen seats, the clear's recovery too: until the next arena) it takes the camera
 // over through the scene camera (areacams::SetSceneCamera, the view hook Uroboros's scene uses): behind the partner's player
-// on this PC, or the drone, Y (F) switching. The drone asks the level with the game's own segment query (engine::CastSegment,
-// both of the level's meshes for walls and roofs, the walked one for the floor): it stops at walls, flies only over a floor, half a metre to 20 m above it, inside the map's bounds. A ping
+// on this PC, or the drone, Y (F) switching. The drone asks the level with the game's own segment query (engine::CastSegment:
+// the seen mesh for walls and roofs, either mesh for the floor): it stops at walls, flies only over a floor, half a metre to
+// 20 m above it, inside the online arena's map's bounds and where the players are. A ping
 // (A, E, the left button; once every 2 s) marks the enemy in the middle of the screen, else the surface there, on both
 // screens; it goes to the partner's PC as "RMD1" (net_probe), where the mark follows the enemy within 2 m of it, with a cue
 // and the notice "<NAME> PINGED". DrawDroneView draws the strip (WATCHING <NAME>, the enemies left and their health at the
@@ -37,6 +38,11 @@ struct DroneViewState {
     std::array<int, 4> moveKeys{0x11, 0x1F, 0x1E, 0x20};  // RE5's MOVE FORWARD, MOVE BACK, TURN LEFT, TURN RIGHT (W S A D)
     double moveKeysAt = -100.0;
     int wallsTold = 0, edgesTold = 0, missesTold = 0;
+    bool walled = false, held = false;  // a wall or the edge stopped it last tick (a stop is told once as it begins)
+    int walkedTold = 0;                 // through a wall only the walked mesh has (the log's)
+    double mouseSince = -1.0;           // the mouse's first second of turning: its counts, told (the log's)
+    long mouseX = 0, mouseY = 0;
+    int mouseTold = 0;
     // This PC's ping (the downed player's).
     double lastPing = -100.0;
     std::uint32_t sequence = 0;
@@ -69,21 +75,23 @@ bool DroneSegmentBlocked(const dv::Vec3& from, const dv::Vec3& to, dv::Vec3& hit
 
 dv::Collide DroneCollide() {
     dv::Collide c;
-    // Walls and roofs on either mesh (an arch, an awning or an upper floor nobody walks under may be on the seen one only);
-    // the nearer hit counts.
+    // Walls and roofs as they are seen: the seen mesh (what shots hit). Until 2026-12-24 the walked one's too, and it has walls
+    // only characters meet (unseen ones round stalls, ledges and the arena's ways out): the drone stopped in what looked like
+    // open air (Discord "Spectator Mode is on Drugs", 1585704936266661909).
     c.blocked = [](const dv::Vec3& a, const dv::Vec3& b, dv::Vec3& hit) {
-        dv::Vec3 walked{}, seen{};
-        const bool w = DroneSegmentBlocked(a, b, walked, engine::StageMesh::Walked);
-        const bool s = DroneSegmentBlocked(a, b, seen, engine::StageMesh::Seen);
-        if (!w && !s) return false;
-        hit = !s || (w && dv::Length(dv::Sub(walked, a)) <= dv::Length(dv::Sub(seen, a))) ? walked : seen;
-        return true;
+        return DroneSegmentBlocked(a, b, hit, engine::StageMesh::Seen);
     };
+    // The floor: the higher of the two meshes' under it (the walked one may have no top on what nobody stands on, a car or a
+    // stall, and the seen one's is what the drone looks at). The seen one is looked for from the drone's own height: an
+    // awning just over it is no floor (droneview::FloorOf).
     c.floor = [](float x, float y, float z, float& floorY) {
-        const dv::Vec3 from{x, y + 20.0f, z}, to{x, y - dv::kDroneFloorSearch, z};
-        dv::Vec3 hit{};
-        if (!DroneSegmentBlocked(from, to, hit, engine::StageMesh::Walked)) return false;
-        floorY = hit[1];
+        const dv::Vec3 to{x, y - dv::kDroneFloorSearch, z};
+        dv::Vec3 walked{}, seen{};
+        const bool w = DroneSegmentBlocked({x, y + 20.0f, z}, to, walked, engine::StageMesh::Walked);
+        const bool s = DroneSegmentBlocked({x, y, z}, to, seen, engine::StageMesh::Seen);
+        const auto floor = dv::FloorOf(w ? std::optional<float>(walked[1]) : std::nullopt, s ? std::optional<float>(seen[1]) : std::nullopt, y);
+        if (!floor) return false;
+        floorY = *floor;
         return true;
     };
     return c;
@@ -111,29 +119,36 @@ std::vector<DroneEnemy> DroneEnemies() {
     return out;
 }
 
-// Where the drone may fly: the map's bounds, else its spawns, chests and starts.
-void DroneBoxFor(const dv::Vec3& around) {
-    const rm::MapDef* map = CurrentMap();
+// Where the drone may fly: the online arena's map's bounds, else its spawns, chests and starts; and where both players stand.
+// The arena's map is the one its startup bound (its online key): CurrentMap() online is the last solo run's override, and on
+// 2026-12-24 it gave Public Assembly's arena the Civilian Checkpoint's points, which held the drone in the middle of the
+// square (Discord "Spectator Mode is on Drugs", 1585704936266661909).
+void DroneBoxFor(const dv::Vec3& around, std::uintptr_t partner) {
+    const int key = g_onlineStageStartup ? g_onlineStageStartup->stage : -1;
+    const rm::MapDef* map = key >= 0 ? g->content->FindMapByStage(key) : nullptr;
+    std::vector<dv::Vec3> players;
+    for (const std::uintptr_t unit : {engine::LocalPlayer(), partner}) {
+        if (!unit) continue;
+        const dv::Vec3 at = DroneUnitAt(unit);
+        if (at[0] != 0.0f || at[1] != 0.0f || at[2] != 0.0f) players.push_back(at);  // all zero: not read
+    }
+    const std::string name = map != nullptr ? map->id : "map " + std::to_string(key) + " (not in maps.json)";
     if (map != nullptr && map->area) {
-        g_drone.box = dv::BoxOfArea(map->area->min, map->area->max);
-        g_drone.boxFrom = "the map's bounds";
-        if (!g_drone.box.Holds(around[0], around[2])) {  // a camera outside them: the box takes it in
-            g_drone.box.minX = std::min(g_drone.box.minX, around[0]);
-            g_drone.box.maxX = std::max(g_drone.box.maxX, around[0]);
-            g_drone.box.minZ = std::min(g_drone.box.minZ, around[2]);
-            g_drone.box.maxZ = std::max(g_drone.box.maxZ, around[2]);
+        g_drone.box = dv::TakingIn(dv::TakingIn(dv::BoxOfArea(map->area->min, map->area->max), {around}, 0.0f), players, dv::kAreaMargin);
+        g_drone.boxFrom = name + "'s bounds";
+    } else {
+        std::vector<std::array<double, 3>> points;
+        if (map != nullptr) {
+            points = map->points;
+            points.insert(points.end(), map->chests.begin(), map->chests.end());
+            if (map->start) points.push_back(*map->start);
+            if (map->start2) points.push_back(*map->start2);
         }
-        return;
+        g_drone.box = dv::TakingIn(dv::BoxOfPoints(points, around), players, dv::kPointsMargin);
+        g_drone.boxFrom = points.empty() ? "40 m around the camera (" + name + " has no points)"
+                                         : name + "'s " + std::to_string(points.size()) + " points";
     }
-    std::vector<std::array<double, 3>> points;
-    if (map != nullptr) {
-        points = map->points;
-        points.insert(points.end(), map->chests.begin(), map->chests.end());
-        if (map->start) points.push_back(*map->start);
-        if (map->start2) points.push_back(*map->start2);
-    }
-    g_drone.box = dv::BoxOfPoints(points, around);
-    g_drone.boxFrom = points.empty() ? "40 m around the camera (no map points)" : "the map's " + std::to_string(points.size()) + " points";
+    g_drone.boxFrom += " and " + std::to_string(players.size()) + " player" + (players.size() == 1 ? "" : "s");
 }
 
 // This tick's input: the pad's (this PC's pad) and the keyboard's and mouse's together; nothing while a screen, a card asking
@@ -146,6 +161,8 @@ dv::Input DroneInput(double now) {
     if (GamePaused() || matchui::IsOpen() || overlay::IsFocused() || mapeditor::Open() || g_orc.cardShowing || g_orc.stuckShowing ||
         ItemScreenOpen()) {
         in.blocked = true;
+        g_drone.mouseSince = -1.0;  // the mouse's second (the log's) begins again after
+        g_drone.mouseX = g_drone.mouseY = 0;
         return in;
     }
     using rm::keybinds::Bind;
@@ -185,6 +202,22 @@ dv::Input DroneInput(double now) {
         pSwitch = (b & 0x8000) != 0;  // Y
         pPing = (b & 0x1000) != 0;    // A
         if (px != 0.0f || py != 0.0f || rx != 0.0f || ry != 0.0f || pc != 0.0f || (b & 0xF3FF) != 0) g_drone.padAt = now;
+    }
+    if (mx != 0 || my != 0) {
+        // The mouse's counts in its first second of turning (twice a view): what a second of it turns the camera.
+        if (g_drone.mouseSince < 0.0 && g_drone.mouseTold < 2) g_drone.mouseSince = now;
+        if (g_drone.mouseSince >= 0.0) {
+            g_drone.mouseX += mx;
+            g_drone.mouseY += my;
+        }
+    }
+    if (g_drone.mouseSince >= 0.0 && now - g_drone.mouseSince >= 1.0) {
+        ++g_drone.mouseTold;
+        RM_LOGI("drone view: the mouse moved %ld across and %ld down in a second: the view turned %.0f and %.0f degrees", g_drone.mouseX,
+                g_drone.mouseY, static_cast<double>(g_drone.mouseX) * dv::kMouseTurn * 180.0 / dv::kPi,
+                static_cast<double>(g_drone.mouseY) * dv::kMouseTurn * 180.0 / dv::kPi);
+        g_drone.mouseSince = -1.0;
+        g_drone.mouseX = g_drone.mouseY = 0;
     }
     in.moveX = std::clamp(kx + px, -1.0f, 1.0f);
     in.moveY = std::clamp(ky + py, -1.0f, 1.0f);
@@ -376,15 +409,22 @@ void DriveDroneView(double now) {
             g_drone.eye = {at[0], at[1] + 400.0f, at[2]};
             g_drone.target = {at[0], at[1], at[2] + 300.0f};
         }
-        DroneBoxFor(g_drone.eye);
+        DroneBoxFor(g_drone.eye, partner);
         if (g_drone.view.mode() == dv::Mode::Drone) g_drone.drone.Start(g_drone.eye, g_drone.target);
         RM_LOGI("drone view: on (%s; the partner's player %08X), the drone's box x %.0f..%.0f z %.0f..%.0f from %s; %s",
                 dv::ModeName(g_drone.view.mode()), static_cast<unsigned>(partner), g_drone.box.minX, g_drone.box.maxX, g_drone.box.minZ,
                 g_drone.box.maxZ, g_drone.boxFrom.c_str(),
                 !engine::Caps().sceneCamera ? "no view hook: the game's own camera stays" : g_drone.camera ? "the camera found" : "no camera yet");
     } else if (changed) {
-        if (g_drone.view.mode() == dv::Mode::Drone) g_drone.drone.Start(g_drone.eye, g_drone.target);
-        else g_drone.chase = {};  // behind them again, as they face now
+        if (g_drone.view.mode() == dv::Mode::Drone) {
+            // The box again, taking in where the camera and both players are now (the partner may have gone past the one made
+            // as the view began: the drone would start outside it and jump to its edge).
+            DroneBoxFor(g_drone.eye, partner);
+            g_drone.drone.Start(g_drone.eye, g_drone.target);
+            g_drone.walled = g_drone.held = false;
+        } else {
+            g_drone.chase = {};  // behind them again, as they face now
+        }
         RM_LOGI("drone view: %s%s", dv::ModeName(g_drone.view.mode()), partner ? "" : " (the partner's player is not on this PC)");
     }
 
@@ -406,14 +446,32 @@ void DriveDroneView(double now) {
     } else if (g_drone.view.mode() == dv::Mode::Drone) {
         g_drone.drone.Turn(in, dt);
         const dv::Vec3 want = g_drone.drone.Wanted(in, dt);
-        const dv::FlyResult r = dv::Fly(g_drone.drone.at, want, g_drone.box, DroneCollide());
-        if (r.wall && dv::Across(g_drone.drone.at, want) > 1.0f && g_drone.wallsTold < 3) {
+        const dv::Vec3 from = g_drone.drone.at;
+        const dv::FlyResult r = dv::Fly(from, want, g_drone.box, DroneCollide());
+        const bool walled = r.wall && dv::Across(from, want) > 1.0f;
+        if (walled && !g_drone.walled && g_drone.wallsTold < 6) {
             ++g_drone.wallsTold;
-            RM_LOGI("drone view: a wall stopped the drone at (%.0f %.0f %.0f)", r.at[0], r.at[1], r.at[2]);
+            RM_LOGI("drone view: a wall stopped the drone at (%.0f %.0f %.0f), %.1f m over the floor; it met it at (%.0f %.0f %.0f)",
+                    r.at[0], r.at[1], r.at[2], r.floorSeen ? (r.at[1] - r.floorY) / 100.0f : -1.0f, r.hit[0], r.hit[1], r.hit[2]);
         }
-        if (r.edge && g_drone.edgesTold < 3) {
+        g_drone.walled = walled;
+        if (r.edge && !g_drone.held && g_drone.edgesTold < 6) {
             ++g_drone.edgesTold;
-            RM_LOGI("drone view: the arena's edge held the drone at (%.0f %.0f %.0f)", r.at[0], r.at[1], r.at[2]);
+            RM_LOGI("drone view: the arena's edge held the drone at (%.0f %.0f %.0f): %s", r.at[0], r.at[1], r.at[2],
+                    r.bounds ? Fmt("its box (x %.0f..%.0f z %.0f..%.0f)", g_drone.box.minX, g_drone.box.maxX, g_drone.box.minZ,
+                                   g_drone.box.maxZ).c_str()
+                             : "no floor within 20 m under where it went");
+        }
+        g_drone.held = r.edge;
+        if (g_drone.walkedTold < 3 && dv::Across(from, r.at) > 0.5f) {
+            // Through a wall only characters meet (the walked mesh's, no longer the drone's): where, for the log.
+            const dv::Vec3 level{r.at[0], from[1], r.at[2]};
+            dv::Vec3 hit{};
+            if (DroneSegmentBlocked(from, level, hit, engine::StageMesh::Walked)) {
+                ++g_drone.walkedTold;
+                RM_LOGI("drone view: through a wall only the walked mesh has, at (%.0f %.0f %.0f) (the drone %.1f m over the floor)", hit[0],
+                        hit[1], hit[2], r.floorSeen ? (r.at[1] - r.floorY) / 100.0f : -1.0f);
+            }
         }
         if (dv::Finite(r.at)) g_drone.drone.at = r.at;
         g_drone.floorSeen = r.floorSeen;

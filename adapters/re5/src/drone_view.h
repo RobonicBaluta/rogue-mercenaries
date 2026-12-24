@@ -13,6 +13,10 @@
 //          buttons at the bottom right."
 // The second read's fixes (2026-12-23): a button held as a screen closes is no press; the drone's walls on both of the
 // level's meshes; no floor under it, its height stays; the right stick's own dead zone; PARTNER hidden with no partner.
+// Discord "Spectator Mode is on Drugs" (MrPatriot, 0.4.0, 2026-12-24: "weird wall detection and rotates and stops in places
+// that are supposedly open space"): the box is the online arena's own map's and takes in both players (another map's held it in
+// the open); walls and roofs are the seen mesh's only (the walked one has walls only characters meet), the floor either mesh's;
+// the mouse turns it a third as fast.
 // Decided on the page without asking: online only; it starts when this PC's player is down for good (the host's fallen seats,
 // YOU ARE DOWN) and ends with the arena; the drone flies at about running speed (faster with LB or Shift), stops at walls (the
 // game's own segment query), stays half a metre to 20 m above the floor and does nothing in the arena; the camera follows the
@@ -53,7 +57,9 @@ inline constexpr float kSwingBackRate = 3.0f;     // its swing back, per second
 inline constexpr float kFollowRate = 5.0f;        // how fast it comes round behind them as they turn, per second
 inline constexpr float kStickTurn = 2.6f;         // radians a second at full stick
 inline constexpr float kStickPitch = 1.6f;
-inline constexpr float kMouseTurn = 0.0045f;      // radians per mouse count
+inline constexpr float kMouseTurn = 0.0015f;      // radians per mouse count (0.0045 until 2026-12-24: 200 to 400 degrees an inch
+                                                  // of a gaming mouse, the view spun at a touch; Discord "Spectator Mode is on
+                                                  // Drugs", 1585704936266661909)
 inline constexpr float kOrbitPitchMin = -0.45f;   // the turn's height, from kChasePitch: down to level ...
 inline constexpr float kOrbitPitchMax = 0.90f;    // ... up to steeply over them
 inline constexpr float kDroneSpeed = 500.0f;      // "about running speed", cm a second
@@ -235,6 +241,13 @@ struct Box {
         x = std::clamp(x, minX, maxX);
         z = std::clamp(z, minZ, maxZ);
     }
+    /// Wider, to take in (x, z) and `margin` round it.
+    void Take(float x, float z, float margin = 0.0f) {
+        minX = std::min(minX, x - margin);
+        maxX = std::max(maxX, x + margin);
+        minZ = std::min(minZ, z - margin);
+        maxZ = std::max(maxZ, z + margin);
+    }
 };
 /// The map's own bounds (MapDef::area), kAreaMargin wider.
 inline Box BoxOfArea(const std::array<double, 3>& min, const std::array<double, 3>& max) {
@@ -258,8 +271,28 @@ inline Box BoxOfPoints(const std::vector<std::array<double, 3>>& points, const V
     b.maxZ = std::max(b.maxZ, around[2]) + kPointsMargin;
     return b;
 }
+/// The box widened to take in where the players stand, `margin` round each: a map's bounds or points that leave out where
+/// someone is are not the arena's edge there (another map's points held the drone in the middle of Public Assembly, Discord
+/// "Spectator Mode is on Drugs", 1585704936266661909, 2026-12-24).
+inline Box TakingIn(Box box, const std::vector<Vec3>& players, float margin) {
+    for (const Vec3& p : players) {
+        if (Finite(p)) box.Take(p[0], p[2], margin);
+    }
+    return box;
+}
 
-/// The level, as the drone asks it (the game's segment query on the adapter's side).
+/// The floor under the drone from the two meshes' hits looking down (`y` its height): the higher of them, but a seen surface
+/// above the drone is over it (an awning's underside), not its floor: taken as one, the drone could neither climb (the roof
+/// check met the underside) nor sink (the floor's gap held it). The walked mesh's is looked for from a little above, as
+/// before (a ramp ahead a little higher than the drone is its floor).
+inline std::optional<float> FloorOf(std::optional<float> walked, std::optional<float> seen, float y) {
+    if (seen && *seen > y) seen.reset();
+    if (walked && seen) return std::max(*walked, *seen);
+    return walked ? walked : seen;
+}
+
+/// The level, as the drone asks it (the game's segment query on the adapter's side: walls and roofs as they are seen, the
+/// floor on either of the level's meshes).
 struct Collide {
     /// True when the segment from `from` to `to` meets a wall, a roof or a floor; `hit` where.
     std::function<bool(const Vec3& from, const Vec3& to, Vec3& hit)> blocked;
@@ -270,7 +303,9 @@ struct Collide {
 struct FlyResult {
     Vec3 at{};
     bool wall = false;     // a wall stopped it (or slid it along)
+    Vec3 hit{};            // ... where it met it first (the log's)
     bool edge = false;     // no floor under where it went, or the arena's bounds: it stayed
+    bool bounds = false;   // ... the bounds (the box) held it
     bool floorSeen = false;
     float floorY = 0.0f;   // the floor under it (floorSeen)
 };
@@ -281,7 +316,7 @@ inline FlyResult Fly(const Vec3& from, const Vec3& want, const Box& box, const C
     FlyResult r;
     r.at = from;
     Vec3 to = want;
-    if (!box.Holds(to[0], to[2])) r.edge = true;
+    if (!box.Holds(to[0], to[2])) r.edge = r.bounds = true;
     box.Keep(to[0], to[2]);
     // Across, at its own height: a wall stops it short; it then slides along it (each of the two ways alone, the longer).
     const auto across = [&](float x, float z, bool& hitWall) {
@@ -290,6 +325,7 @@ inline FlyResult Fly(const Vec3& from, const Vec3& want, const Box& box, const C
         hitWall = false;
         if (c.blocked && Across(from, goal) > 0.5f && c.blocked(from, goal, hit)) {
             hitWall = true;
+            if (!r.wall) r.hit = hit;
             const float planned = Across(from, goal);
             const float keep = std::max(0.0f, Across(from, hit) - kDroneWallMargin);
             const float k = planned > 0.0f ? std::min(1.0f, keep / planned) : 0.0f;
@@ -312,11 +348,14 @@ inline FlyResult Fly(const Vec3& from, const Vec3& want, const Box& box, const C
         }
         float floorY = 0.0f;
         if (Across(from, next) > 0.5f) {
-            if (c.floor && c.floor(next[0], from[1], next[2], floorY)) {
+            // Over a floor no more than 20 m under it (kDroneCeiling): off a ledge over a deeper drop it would sink there and
+            // could not climb back over the ledge (walls are the seen mesh's since 2026-12-24, so the walked one's unseen
+            // walls no longer keep it from the edge).
+            if (c.floor && c.floor(next[0], from[1], next[2], floorY) && floorY >= from[1] - kDroneCeiling) {
                 pos[0] = next[0];
                 pos[2] = next[2];
             } else {
-                r.edge = true;  // nothing under it there: the arena ends
+                r.edge = true;  // nothing under it there (or far below): the arena ends
             }
         }
     }
@@ -336,6 +375,7 @@ inline FlyResult Fly(const Vec3& from, const Vec3& want, const Box& box, const C
         const Vec3 a{pos[0], from[1], pos[2]}, b{pos[0], y, pos[2]};
         Vec3 hit{};
         if (c.blocked(a, b, hit)) {
+            if (!r.wall) r.hit = hit;
             r.wall = true;
             y = y > from[1] ? std::max(from[1], hit[1] - kDroneWallMargin) : std::min(from[1], hit[1] + kDroneWallMargin);
         }

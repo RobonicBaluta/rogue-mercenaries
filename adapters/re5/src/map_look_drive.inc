@@ -31,8 +31,12 @@ void LookFromRun() {
         const std::string id = look != nullptr ? look->id : std::string();
         if (id == g_mapLook.id) return;
         g_mapLook.id = id;
-        RM_LOGI("map look: %s%s: %s", online ? "online, " : "", CurrentMap() ? CurrentMap()->id.c_str() : "this stage",
-                id.empty() ? "the map's own" : id.c_str());
+        // Online the arena's map is the one its startup bound (CurrentMap() is the last solo run's override there: it named
+        // Civilian Checkpoint for Public Assembly, 2026-12-24).
+        const bool bound = online && g_onlineStageStartup && g_onlineStageStartup->epoch;
+        const rm::MapDef* map = !online ? CurrentMap() : bound ? g->content->FindMapByStage(g_onlineStageStartup->stage) : nullptr;
+        RM_LOGI("map look: %s%s: %s", online ? "online, " : "",
+                map ? map->id.c_str() : online && !bound ? "the arena's map (not bound yet)" : "this stage", id.empty() ? "the map's own" : id.c_str());
         if (online && look != nullptr) g->toasts.Push(Plain(look->line));  // solo's is in the arena's start line
     };
     if (online) {
