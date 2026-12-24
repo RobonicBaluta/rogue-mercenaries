@@ -136,8 +136,22 @@ filter, and each side ranks on its own", and "whatever I said in the questionnai
 person's best on that side, and ALL tags each run with Enhanced Movement EM. An online pair is WITH EM when either PC's record
 says so. The run's end, DAILY RUN's place and the boards from the run's end use the run's own side. The places that win
 something (the day's first, top 3 and top 10, World First and the other record boards) come from each side on its own, and the
-Discord bot's Monday card shows each side somebody played, a picture each. QOL Fixes' switches (`QOL.dll`, which Enhanced
-Movement 4.0 loads) stay as its own ini says: its code is not read yet (the log says so once).
+Discord bot's Monday card shows each side somebody played, a picture each.
+
+**QOL Fixes in runs** (2026-12-24, the same workshop's "Off in runs" for QOL's game switches; the user sent its download, "RE5 QOL
+261031.zip"): `QOL.dll` (which Enhanced Movement 4.0 shows the settings of) writes its changes into the game's code once, at the
+game's start, as its QOL.ini says. In a ranked run Rogue puts the game's own code back where six of its switches changed it, and
+QOL's back after the run (changed only while no stage is up: from START RUN with a RANKED pick, CONTINUE RUN or Rogue's online menus, before the
+first arena): SkipDyingState, ProDyingBarOverride, DisableInventoryReloads, ExtraAICommands, RE4MercsScoring and
+FourPlayerMercs (adapters/re5/src/qol_limits.h, 35 places; `scripts/qol_switch_sites.py` finds them again by running QOL's
+startup in an emulator over the game's dump). Its fixes, look, controls and unlocks stay. A place that is neither QOL's nor the
+game's (another mod's change there, another QOL version's) is left alone, and MOD SETTINGS > MODS says NOT ALL LIMITED (a new
+version NEW VERSION). UNRANKED runs keep all of it. Three of its other changes are where Rogue changes the game too, and QOL's
+bytes are the ones left there whichever starts first (read statically, not changed): the flamethrower's hand link
+(`0x00BA51D6`, always; the same fix as Rogue's), the cockpit's life layout (`0x009F3C0D`, with TextFixes or HudIconFixes on: its
+own layout in every mode, in place of Rogue's Gold-edition one for Mercenaries' rings) and the Organize screen's item table
+(`0x00A02A23`, always: the picture lookup reads QOL's own copy of the table, so the run's gun pictures Rogue writes into the
+game's may not show there; when QOL started first, the signature `itembox_picture_name` fails and Rogue leaves them out).
 
 **UNRANKED runs** (2026-12-24, desk `offline-unranked-mode-for-mods`, a player's suggestion: "I would really like to play offline
 rogue mercenaries with these mods"; the Unranked runs for mods workshop): RUN LENGTH has a RANKING row under ASCENSION (RANKED /

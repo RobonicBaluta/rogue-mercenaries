@@ -242,6 +242,8 @@ struct Settings {
     // The Enhanced Movement version the run's note told about (em_limits.h VersionId; the Enhanced Movement in runs workshop,
     // 2026-12-23: "one note at the first run with EM, and again after a new EM version"). "" never told.
     std::string emLimitsTold;
+    // QOL Fixes the same (qol_limits.h): its version and the switches the note said were off ("26/10/31 0,5"). "" never told.
+    std::string qolLimitsTold;
     // Voices (rm/voices.h; the Merchant and announcer workshop, 2026-12-20): the packs picked in the SHOP's VOICES tab
     // ("" the kind's starter) and MOD SETTINGS' VOICES rows, 0 (off) to 10.
     std::string voiceMerchant;

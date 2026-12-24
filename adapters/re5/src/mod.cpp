@@ -211,6 +211,7 @@
 #include "plugin_host.h"
 #include "plugin_mods.h"
 #include "em_limits.h"
+#include "qol_limits.h"
 #include "late_hooks.h"
 #include "boss_armor.h"
 #include "boss_entrance.h"
@@ -388,6 +389,7 @@ private:
 
 struct MatchState {
     bool inMatch = false;
+    bool localUp = false;  // this PC's player's unit is there (a stage is up)
     int mode = -1;
     int mercMode = -1;
     int stage = -1;
@@ -767,6 +769,7 @@ void ObserveMatch(double now) {
     m.stage = work ? work->stage : -1;
     m.timer = work ? work->mercTimer : 0.0f;
     const auto* local = players.localSlot >= 0 ? &players.players[players.localSlot] : nullptr;
+    m.localUp = local != nullptr && players.count > 0;
     m.localClass = local ? local->className : std::string{};
     m.localCharacter = local ? engine::CharacterIdForClass(local->className) : std::string{};
     m.localHp = local ? local->hp.hp : 0;
@@ -2689,14 +2692,6 @@ void DriveEnhancedMovementLimits(bool inRun) {
     const emlimits::TickReport r = emlimits::Drive(inRun);
     static bool marked = false;
     static bool notePending = false;
-    // QOL Fixes (QOL.dll; Enhanced Movement 4.0 loads it from plugins\): the workshop's answer was its game switches off in runs
-    // too ("Off in runs: All three"), but its switches live in its own closed code, not read yet: said once in the log.
-    static bool qolTold = false;
-    if (r.began && !qolTold) {
-        qolTold = true;
-        if (GetModuleHandleW(L"QOL.dll") != nullptr)
-            RM_LOGW("enhanced movement: QOL.dll (QOL Fixes) is in the game: its switches are not limited in runs yet (they stay as its QOL.ini says)");
-    }
     const emlimits::State st = emlimits::Current();
     if (!st.loaded) return;
     if (!marked) {
@@ -2721,6 +2716,81 @@ void DriveEnhancedMovementLimits(bool inRun) {
     g->settings.emLimitsTold = st.version;
     if (!SaveMenuSettings(g->paths, g->settings)) RM_LOGW("enhanced movement: the note's version could not be saved in menu_settings.json");
     RM_LOGI("enhanced movement: in run: the note (version %s): %s", st.version.c_str(), line.c_str());
+}
+
+// QOL Fixes held in ranked runs (qol_limits.h; the Enhanced Movement in runs workshop, 2026-12-23: QOL's game switches "Off in
+// runs"; the user, 2026-12-24: "whatever I said in the questionnaire goes"): its six game switches back to the game's own code
+// while `wanted`, as its QOL.ini says after, changed only while no stage is up (qollimits::HoldNow). One note in the first arena
+// that held something or could not, again after a new version of it or other switches.
+void DriveQolLimits(bool wanted) {
+    static bool held = false;
+    static double waitingSince = -1.0;
+    // A stage is up: a match, or a player's unit, unless the Play menu (Rogue's menus) is at input, which is never over one.
+    const bool stageUp = (g->match.inMatch || g->match.localUp) && !nativemenu::MenuAtInput();
+    held = qollimits::HoldNow(held, wanted, stageUp);
+    if (held == wanted) {
+        waitingSince = -1.0;
+    } else if (waitingSince < 0.0) {
+        waitingSince = Now();
+    } else if (Now() - waitingSince > 30.0) {
+        waitingSince = Now() + 1e9;  // said once for this wait
+        RM_LOGW("qol: the %s of QOL Fixes' switches has waited 30 s for the stage to go (match %d, player %d)", wanted ? "hold" : "release",
+                g->match.inMatch ? 1 : 0, g->match.localUp ? 1 : 0);
+    }
+    const qollimits::TickReport r = qollimits::Drive(held);
+    static bool notePending = false;
+    static std::string told;  // the pending note's version and switches
+    static std::vector<int> off, notOff;
+    if (r.began) {
+        off = r.taken;
+        notOff = r.failed;
+        for (std::size_t sw = 0; sw < r.states.size(); ++sw) {
+            if (r.states[sw].state == qollimits::State::Unknown) notOff.push_back(static_cast<int>(sw));
+        }
+        std::sort(notOff.begin(), notOff.end());
+        const auto list = [](const std::vector<int>& v) {
+            std::string s;
+            for (const int sw : v) s += (s.empty() ? "" : ",") + std::to_string(sw);
+            return s;
+        };
+        told = qollimits::Current().version + " " + list(off) + (notOff.empty() ? "" : " not " + list(notOff));
+        notePending = (!off.empty() || !notOff.empty()) && g->settings.qolLimitsTold != told;
+    }
+    if (r.ended) notePending = false;
+    if (!notePending || !g->match.inMatch) return;
+    notePending = false;
+    const bool known = qollimits::Current().known;
+    std::string line;
+    if (!notOff.empty()) {  // what could not be turned off first (MOD SETTINGS says NOT ALL LIMITED / NEW VERSION)
+        line = std::string(known ? "QOL Fixes" : "A new QOL Fixes version") + ": in Rogue runs " + qollimits::Words(notOff) +
+               " could not be turned off.";
+    } else if (known) {
+        line = "Ranked runs turn off QOL Fixes' " + qollimits::Words(off) + ". Its fixes stay; UNRANKED on RUN LENGTH keeps it all.";
+    } else {
+        line = "A new QOL Fixes version: ranked runs still turn off its " + qollimits::Words(off) + ". UNRANKED on RUN LENGTH keeps it all.";
+    }
+    g->toasts.Push(line, 9.0);
+    g->settings.qolLimitsTold = told;
+    if (!SaveMenuSettings(g->paths, g->settings)) RM_LOGW("qol: the note's version could not be saved in menu_settings.json");
+    RM_LOGI("qol: in run: the note (%s): %s", told.c_str(), line.c_str());
+}
+
+// MOD SETTINGS' QOL FIXES line (qollimits::Judge), shown while QOL.dll is in the game.
+std::optional<qollimits::Line> QolLine() {
+    static std::optional<qollimits::Line> last;
+    static double at = -100.0;
+    const double now = Now();
+    if (now - at < 2.0) return last;
+    at = now;
+    const qollimits::Status s = qollimits::Current();
+    if (!s.loaded) return last = std::nullopt;
+    const qollimits::Line line = qollimits::Judge(s);
+    if (!last || last->value != line.value) {
+        std::string help = line.help;
+        std::replace(help.begin(), help.end(), '\n', ' ');
+        RM_LOGI("qol: MOD SETTINGS: QOL FIXES %s (%s)", line.value.c_str(), help.c_str());
+    }
+    return last = line;
 }
 
 #include "project_bingo_status.inc"
@@ -10260,6 +10330,9 @@ private:
                             if (const pluginmods::Status em = EmStatus(); em.show && em.problem) {
                                 item.detail = "!";
                                 item.help = "Enhanced Movement: " + em.value + ".\nIts line in MOD SETTINGS says what to do.";
+                            } else if (const std::optional<qollimits::Line> qol = QolLine(); qol && qol->problem) {
+                                item.detail = "!";  // QOL Fixes left something on in runs (qol_limits.h)
+                                item.help = "QOL Fixes: " + qol->value + ".\nIts line in MOD SETTINGS says more.";
                             } else if (KeysClash()) {
                                 // A key picked on the KEYS tab that RE5 also has, kept (the workshop's quick pick "a ! while keys clash").
                                 item.detail = "!";
@@ -10383,6 +10456,12 @@ private:
                     Item item{"ENHANCED MOVEMENT   " + em.value, em.help, false, 0, "boot"};
                     if (em.problem) item.detail = "!";
                     add(st::kMovement, std::move(item));
+                }
+                // QOL Fixes (qol_limits.h), while it is in the game: its game switches held off in ranked runs.
+                if (const std::optional<qollimits::Line> qol = QolLine()) {
+                    Item item{"QOL FIXES   " + qol->value, qol->help, false, 0, "boot"};
+                    if (qol->problem) item.detail = "!";
+                    add(st::kQol, std::move(item));
                 }
                 // Project Bingo (RE4 Enemies), when something of it is there (bingo_plugin.h): the same.
                 if (const pluginmods::Status bingo = BingoStatus(); bingo.show) {
@@ -12353,7 +12432,7 @@ private:
                 }
                 namespace st = settingstabs;
                 const std::string key = SettingKey(index);
-                if (key == st::kMovement || key == st::kBingo || key == st::kEnemyMods || key == st::kFanMaps) {
+                if (key == st::kMovement || key == st::kQol || key == st::kBingo || key == st::kEnemyMods || key == st::kFanMaps) {
                     d.outcome = Outcome::Denied;  // the MODS tab only tells
                 } else if (key == st::kSeasonTag) {
                     // The tag to the clipboard (a supporter writes it in their Ko-fi message).
@@ -42986,9 +43065,15 @@ private:
             // UNRANKED (2026-12-24): its mods as the player set them, nothing held off (each PC its own player's, online too).
             const bool unranked = inRun && UnrankedRunNow();
             static bool toldUnranked = false;
-            if (unranked && !toldUnranked) RM_LOGI("unranked: in an UNRANKED run: Enhanced Movement is not limited");
+            if (unranked && !toldUnranked) RM_LOGI("unranked: in an UNRANKED run: Enhanced Movement and QOL Fixes are not limited");
             toldUnranked = unranked;
             DriveEnhancedMovementLimits(inRun && !unranked);
+            // QOL Fixes' game switches (qol_limits.h): the same runs, from their start's menus (a solo run starts, and a guest's
+            // counts, only once its first arena is up, and QOL's code changes only between stages).
+            // A solo, daily or style run starts once its first match is up (HandleNativeMenu): from START RUN on, its ranked pick.
+            const bool onlineMenus = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
+            const bool startPending = g->rogueModePending && !g->run->HasActiveRun() && !g->run->UnrankedPick();
+            DriveQolLimits(((inRun || onlineMenus) && !UnrankedRunNow()) || startPending);
         }
         // The run's boss takes gunfire where its own check would refuse it (Uroboros Wesker); online (2026-12-20) the host's
         // boss and the guest's copy of it (OnlineGunfireBoss).

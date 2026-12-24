@@ -73,6 +73,7 @@ inline constexpr const char* kLobbies = "set/lobbies";
 inline constexpr const char* kSeasonTag = "season/tag";     // season_menus.h TagRow
 inline constexpr const char* kSteamLink = "season/link";    // season_menus.h SteamLinkRow
 inline constexpr const char* kMovement = "set/movement";
+inline constexpr const char* kQol = "set/qol";  // QOL Fixes (qol_limits.h)
 inline constexpr const char* kBingo = "set/bingo";
 inline constexpr const char* kEnemyMods = "set/enemy-mods";
 inline constexpr const char* kFanMaps = "set/fan-maps";
@@ -94,7 +95,8 @@ inline constexpr Place kPlaces[] = {
     {kVoices, kSoundTab},     {kAmbience, kSoundTab},    {kMenuSounds, kSoundTab}, {kMerchant, kSoundTab},
     {kAnnouncer, kSoundTab},  {kStyleVoice, kSoundTab},  {kCues, kSoundTab},       {kResetSound, kSoundTab},
     {kName, kOnlineTab},      {kBoards, kOnlineTab},     {kLobbies, kOnlineTab},   {kSeasonTag, kOnlineTab}, {kSteamLink, kOnlineTab},
-    {kMovement, kModsTab},    {kBingo, kModsTab},        {kEnemyMods, kModsTab},   {kFanMaps, kModsTab},
+    {kMovement, kModsTab},    {kQol, kModsTab},          {kBingo, kModsTab},       {kEnemyMods, kModsTab},
+    {kFanMaps, kModsTab},
     {kReport, kHelpTab},
 };
 inline int PlaceOf(std::string_view key) {

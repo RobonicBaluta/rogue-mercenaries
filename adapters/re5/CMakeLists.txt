@@ -41,6 +41,7 @@ set(RM_RE5_SOURCES
     src/proxy.cpp
     src/plugin_host.cpp
     src/em_limits.cpp
+    src/qol_limits.cpp
     src/bingo_plugin.cpp
     src/em_bingo_chain.cpp
     src/log.cpp
