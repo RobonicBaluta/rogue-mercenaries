@@ -158,8 +158,9 @@ OTHER RE5 MODS (THE PLUGINS FOLDER)
     - Enhanced Movement (Nutelcio's, Nexus mod 1142): put its download, as it comes, into
       RogueMercenaries\mods\Enhanced Movement, like a skin's. Nothing else: not its
       dinput8.dll, not its plugins or nativePC_MT folders. The first start unpacks it;
-      from the next one it runs. MOD SETTINGS says ENHANCED MOVEMENT RUNNING when it
-      runs, or what is missing and the one thing to do. Installed already the way its
+      from the next one it runs. MOD SETTINGS says ENHANCED MOVEMENT LIMITED IN RUNS when
+      it runs (in a Rogue run its dodge, gun and speed changes and drone are off), or
+      what is missing and the one thing to do. Installed already the way its
       own page says? That works too (its dinput8.dll is a plugin loader: it loads Rogue
       Mercenaries from plugins, so keep RogueMercenaries.dll there).
     - Project Bingo (RE4 Enemies) by Cixon64, Toukii and iZacky (Nexus mod 1326): put its
@@ -1604,6 +1605,34 @@ ONLINE LEADERBOARDS
       they left (Steam losing its servers for a moment, seen on a Steam Deck) while
       their game is still playing with yours: Steam's word counts only after 15 s with
       no word from their game.
+    - New in 0.3.9p: NIGHTMARE EL GIGANTE (with Project Bingo). Once you have beaten El
+      Gigante as he is, arena 8 can offer his Nightmare: after your first cut (on a
+      climb, or at his open back) the ground shakes again and a second El Gigante walks
+      in, ash grey, with 60% of the health and one mark at half (one climb and cut ends
+      him). Both have to fall, and while you climb one the other stands still. It has
+      its own achievement, and Sweet Dreams now counts eight Nightmare bosses.
+    - New in 0.3.9p: online, a player who is down until the next arena watches from
+      behind their partner (the right stick or the mouse turns the camera round them),
+      or flies a drone over the arena with Y (F). A (E, a left click) pings the enemy in
+      the middle: your partner sees a red mark on it with its distance for 5 s. The
+      strip at the bottom shows who you watch and the enemies left. MOD SETTINGS > KEYS
+      has five new rows for it.
+    - New in 0.3.9p: Enhanced Movement is limited in Rogue runs, solo and online: its
+      dodge, gun changes (fire rate, damage, range, reload), speed changes and drone are
+      off from the first arena to the end screen; moving while shooting stays. The
+      story, the game's own Mercenaries and its page keep all of it, and your EM
+      settings are back after the run. MOD SETTINGS > MODS says ENHANCED MOVEMENT
+      LIMITED IN RUNS.
+    - New in 0.3.9p: Josh's Backup call while Sheva is already out (two Joshes online,
+      or a stop's radio partner) really brings Jill now (0.3.9o asked the game for an
+      outfit of hers no run loads, so only Sheva came). A call nobody can answer says
+      why on both screens.
+    - New in 0.3.9p: a mouse click on SELL in ORGANIZE sells again (since SELL became a
+      short hold, a click did nothing). The pad's A, Enter and Space keep the hold, and
+      ABANDON RUN still needs it.
+    - New in 0.3.9p: online, when the partner is lost on the way to the next arena, the
+      run's stop says who left and the game goes back to ONLINE CO-OP so the rejoin can
+      start (it sat on an error box).
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

@@ -1,6 +1,6 @@
 {
-  "version": "0.3.9o",
-  "made": "2026-12-23T15:27:12+01:00",
+  "version": "0.3.9p",
+  "made": "2026-12-24T03:01:44+01:00",
   "checks": [
     {
       "id": "online-shop-and-refine-as-solo-shows-the#1",
@@ -920,35 +920,35 @@
       "card": "check-newest-logs-and-make-me-options-fo",
       "label": "TWO JOSHES #1",
       "text": "Online, both players as Josh BSAA: one calls Backup (Sheva comes, a small gold SHEVA over both Backup rings), then the other calls in the same arena: Jill comes beside him on both screens (JILL JOINS YOU on his PC, JILL JOINS YOUR PARTNER on the other) and the tag turns red: SHEVA + JILL",
-      "since": "0.3.9o"
+      "since": "0.3.9p"
     },
     {
       "id": "check-newest-logs-and-make-me-options-fo#2",
       "card": "check-newest-logs-and-make-me-options-fo",
       "label": "TWO JOSHES #2",
       "text": "Do it both ways (the guest calls second, then the host calls second), and once with both pressing at the same moment: the second one waits about a second, then Jill comes",
-      "since": "0.3.9o"
+      "since": "0.3.9p"
     },
     {
       "id": "check-newest-logs-and-make-me-options-fo#3",
       "card": "check-newest-logs-and-make-me-options-fo",
       "label": "TWO JOSHES #3",
       "text": "Watch Jill for half a minute on both screens: she moves and shoots in the same places on both; her kills bring the count down, hits never put her down",
-      "since": "0.3.9o"
+      "since": "0.3.9p"
     },
     {
       "id": "check-newest-logs-and-make-me-options-fo#4",
       "card": "check-newest-logs-and-make-me-options-fo",
       "label": "TWO JOSHES #4",
       "text": "At the arena's end both partners go and the next arena loads normally; in the next arena the first call brings Sheva again",
-      "since": "0.3.9o"
+      "since": "0.3.9p"
     },
     {
       "id": "check-newest-logs-and-make-me-options-fo#5",
       "card": "check-newest-logs-and-make-me-options-fo",
       "label": "TWO JOSHES #5",
       "text": "If backup ever can't come, the screen says BACKUP CAN'T COME: why CHARGE KEPT and the Backup ring is ready again at once (tell me the why)",
-      "since": "0.3.9o"
+      "since": "0.3.9p"
     },
     {
       "id": "check-newest-logs-and-make-me-options-fo#6",
@@ -991,6 +991,237 @@
       "label": "MISSION HOURGLASS ONLINE #5",
       "text": "A boss arena online: its one hourglass, taken by one of you, disappears on the other screen too",
       "since": "0.3.9o"
+    },
+    {
+      "id": "josh-skill-online#1",
+      "card": "josh-skill-online",
+      "label": "JOSH SKILL ONLINE #1",
+      "text": "ONLINE CO-OP, both players Josh BSAA. In the first arena one calls Backup (Sheva comes), then the other calls: Jill in BSAA joins beside him on both screens (JILL JOINS YOU on his, JILL JOINS YOUR PARTNER on the other), and the tag over the Backup rings turns red: SHEVA + JILL",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "josh-skill-online#2",
+      "card": "josh-skill-online",
+      "label": "JOSH SKILL ONLINE #2",
+      "text": "Both ways round: once the host calls second, once the guest calls second. Backup is once every two arenas, so both Joshes call in the same arena (arena 1, then arena 3)",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "josh-skill-online#3",
+      "card": "josh-skill-online",
+      "label": "JOSH SKILL ONLINE #3",
+      "text": "Watch Jill for half a minute on both screens: she moves and shoots in the same places on both, her kills count; at the arena's end both partners leave and the next arena loads normally",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "josh-skill-online#4",
+      "card": "josh-skill-online",
+      "label": "JOSH SKILL ONLINE #4",
+      "text": "If a call ever brings nobody, both screens now say why: BACKUP CAN'T COME: why, CHARGE KEPT on the caller's, and YOUR PARTNER'S BACKUP CAN'T COME: why on the other. Tell me the why",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "josh-skill-online#5",
+      "card": "josh-skill-online",
+      "label": "JOSH SKILL ONLINE #5",
+      "text": "Solo Josh: Backup brings Sheva as before",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "when-selling-on-mouse-and-keyboard-you-c#1",
+      "card": "when-selling-on-mouse-and-keyboard-you-c",
+      "label": "SELL WITH THE MOUSE #1",
+      "text": "A run's shop, ORGANIZE, with the mouse: click an item in your grid, move the pointer to SELL and click once: it sells at once (Naira goes up, 'Sold for' in the strip). On SELL the footer reads 'Click Sell' and the help 'Click to sell...'.",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "when-selling-on-mouse-and-keyboard-you-c#2",
+      "card": "when-selling-on-mouse-and-keyboard-you-c",
+      "label": "SELL WITH THE MOUSE #2",
+      "text": "The same SELL with the pad's A or Enter/Space: still the short hold (a tap does nothing, the bar fills, then it sells); the footer says 'Hold to sell'",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "when-selling-on-mouse-and-keyboard-you-c#3",
+      "card": "when-selling-on-mouse-and-keyboard-you-c",
+      "label": "SELL WITH THE MOUSE #3",
+      "text": "No double-click sale: in ORGANIZE click a stored item in the storage list, then click again at once without moving the mouse (SELL is now under the pointer): nothing sells; nudge the mouse on SELL and click: it sells",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "when-selling-on-mouse-and-keyboard-you-c#4",
+      "card": "when-selling-on-mouse-and-keyboard-you-c",
+      "label": "SELL WITH THE MOUSE #4",
+      "text": "Online (either PC): ORGANIZE, pick a stored or carried item, click SELL: it sells at once, the Naira changes on both screens",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "when-selling-on-mouse-and-keyboard-you-c#5",
+      "card": "when-selling-on-mouse-and-keyboard-you-c",
+      "label": "SELL WITH THE MOUSE #5",
+      "text": "The RUN card's ABANDON RUN with the mouse: a click does not end the run; holding the click fills the bar and ends it, as before",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "enhanced-movement#1",
+      "card": "enhanced-movement",
+      "label": "ENHANCED MOVEMENT #1",
+      "text": "MOD SETTINGS > MODS with Enhanced Movement 4.0 running: the line reads ENHANCED MOVEMENT LIMITED IN RUNS (its help: in a Rogue run its dodge, gun and speed changes and drone are off)",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "enhanced-movement#2",
+      "card": "enhanced-movement",
+      "label": "ENHANCED MOVEMENT #2",
+      "text": "In a run (solo): EM's dodge (a direction + Left Alt, or its pad button) does nothing; the game's own dodge prompts still dodge, and Josh's PERFECT DODGE still works",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "enhanced-movement#3",
+      "card": "enhanced-movement",
+      "label": "ENHANCED MOVEMENT #3",
+      "text": "In a run: a gun you changed in EM's Weapons page fires, hits and reloads as without EM; walking and running are the normal speed; F8 turns no drone on; walking and running while aiming, shooting and reloading still work",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "enhanced-movement#4",
+      "card": "enhanced-movement",
+      "label": "ENHANCED MOVEMENT #4",
+      "text": "The first arena with EM shows one note: \"Enhanced Movement in Rogue runs: its dodge, gun and speed changes and drone are off. Moving while shooting stays.\" It does not come again in later runs",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "enhanced-movement#5",
+      "card": "enhanced-movement",
+      "label": "ENHANCED MOVEMENT #5",
+      "text": "After the run (back in the Rogue menu, the story, or the game's own Mercenaries): EM's dodge, gun changes and speeds are back as you set them, and its page shows your own values (also if you changed something in EM's page during a run)",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "enhanced-movement#6",
+      "card": "enhanced-movement",
+      "label": "ENHANCED MOVEMENT #6",
+      "text": "Online (both PCs with EM, or one): each PC's own player is limited in the arenas the same way, also right after the trip to the next arena; nothing changes for a PC without EM",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "enhanced-movement#7",
+      "card": "enhanced-movement",
+      "label": "ENHANCED MOVEMENT #7",
+      "text": "MOD SETTINGS > MODS with Enhanced Movement 3.5 instead: the line reads LIMITED IN RUNS and its help names no drone",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "nightmare-version-of-el-gigante#1",
+      "card": "nightmare-version-of-el-gigante",
+      "label": "NIGHTMARE EL GIGANTE #1",
+      "text": "Before you beat El Gigante as he is, arena 8's choice never offers NIGHTMARE EL GIGANTE. Beat him once at arena 8; after that arena 8's choice can offer it beside his plain fight (as likely as the other Nightmares). The everything-unlocked package counts him as beaten already.",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "nightmare-version-of-el-gigante#2",
+      "card": "nightmare-version-of-el-gigante",
+      "label": "NIGHTMARE EL GIGANTE #2",
+      "text": "With Project Bingo installed, pick NIGHTMARE EL GIGANTE at arena 8: the notice reads NIGHTMARE EL GIGANTE - MOD BY ..., and one giant starts his usual fight.",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "nightmare-version-of-el-gigante#3",
+      "card": "nightmare-version-of-el-gigante",
+      "label": "NIGHTMARE EL GIGANTE #3",
+      "text": "After your first Cut (a climb, or the cut from the ground at his open back), the toast says The ground shakes again. A second El Gigante walks in, ash grey (blue-grey, not the clone's violet), with his own thin bar under the first's and one gold mark at half. He has 60% of the first's health (11,700 at arena 8). If the first falls before any Cut, the second comes anyway.",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "nightmare-version-of-el-gigante#4",
+      "card": "nightmare-version-of-el-gigante",
+      "label": "NIGHTMARE EL GIGANTE #4",
+      "text": "While you climb one giant, the other stands where he is (no walking, punches or grabs) until the climb ends, then moves again. Try it both ways: climb the first while the second stands, and the second while the first stands.",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "nightmare-version-of-el-gigante#5",
+      "card": "nightmare-version-of-el-gigante",
+      "label": "NIGHTMARE EL GIGANTE #5",
+      "text": "The second giant: shoot him down to his mark (half), climb and cut. That one Cut ends him.",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "nightmare-version-of-el-gigante#6",
+      "card": "nightmare-version-of-el-gigante",
+      "label": "NIGHTMARE EL GIGANTE #6",
+      "text": "Both must fall: the arena ends only when both are dead. The first one to die dies his own Project Bingo death (no burst, no vanishing). Then NIGHTMARE BEATEN and the Nightmare reward.",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "nightmare-version-of-el-gigante#7",
+      "card": "nightmare-version-of-el-gigante",
+      "label": "NIGHTMARE EL GIGANTE #7",
+      "text": "Achievements: Nightmare El Gigante (Feats tab) unlocks on the win, and Sweet Dreams now reads out of eight.",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "drone-view#1",
+      "card": "drone-view",
+      "label": "DRONE VIEW #1",
+      "text": "ONLINE CO-OP, one player goes down for good (YOU ARE DOWN): the camera moves behind the partner, about 3 m back and a little above them",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "drone-view#2",
+      "card": "drone-view",
+      "label": "DRONE VIEW #2",
+      "text": "Behind the partner: the right stick (or the mouse) turns the camera round them; let go and 2 s later it swings back behind them; with a wall behind them the camera comes in front of the wall, not through it",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "drone-view#3",
+      "card": "drone-view",
+      "label": "DRONE VIEW #3",
+      "text": "The strip: bottom left WATCHING <NAME>, the enemies left (a boss's share) and their health bar; bottom right Y DRONE, A PING, RS TURN (F, E, MOUSE once you use the keyboard or mouse); the skill rings gone while you're down",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "drone-view#4",
+      "card": "drone-view",
+      "label": "DRONE VIEW #4",
+      "text": "Y (F): the drone, from where the camera was. Left stick / W A S D flies the way it looks, right stick / mouse looks, RT and LT (Space, Ctrl) up and down, LB (Shift) faster. It stops at walls and under roofs and arches, stays over the arena's floor, half a metre to 20 m up (off a roof's edge it sinks gently). Corner brackets, DRONE N M UP at the bottom, the partner marked in blue with name and dist",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "drone-view#5",
+      "card": "drone-view",
+      "label": "DRONE VIEW #5",
+      "text": "A (E, a left click) with an enemy in the middle: a red PINGED mark on it on your screen; on the partner's screen a red mark on that enemy with its distance, following it, for 5 s, the last-enemy cue and <NAME> PINGED at the top. Pressing again within 2 s does nothing; no enemy in the middle marks the spot (ground or wall). Works in both cameras",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "drone-view#6",
+      "card": "drone-view",
+      "label": "DRONE VIEW #6",
+      "text": "While down, close the pause menu (or the partner's RUN card) with A or Y: no ping and no camera switch as it closes",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "drone-view#7",
+      "card": "drone-view",
+      "label": "DRONE VIEW #7",
+      "text": "Through the arena's clear and the reward the camera stays; the next arena gives you your own camera and skill rings back. If the partner gets you up just as the arena clears, your own camera comes back right away",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "drone-view#8",
+      "card": "drone-view",
+      "label": "DRONE VIEW #8",
+      "text": "MOD SETTINGS > KEYS: five new rows after RUN CARD: SWITCH CAMERA F, PING E, DRONE UP SPACE, DRONE DOWN CTRL, DRONE FASTER SHIFT (pad Y, A, RT, LT, LB fixed). A new key is taken without asking about RE5's keys, except one of RE5's move keys (W A S D), which asks first. RESET KEYS puts them back",
+      "since": "0.3.9p"
+    },
+    {
+      "id": "drone-view#9",
+      "card": "drone-view",
+      "label": "DRONE VIEW #9",
+      "text": "Solo and split screen: going down changes nothing (the game's own camera)",
+      "since": "0.3.9p"
     },
     {
       "id": "stops-online#1",
