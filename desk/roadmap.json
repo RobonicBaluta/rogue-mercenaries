@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-24T14:06:53+01:00",
+ "updated": "2026-12-24T14:39:16+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -27114,9 +27114,54 @@
     "title": "Plan after 0.3.9p"
    },
    "waiting": ""
+  },
+  {
+   "id": "online-view",
+   "title": "Online view",
+   "ask": "Online menu rework, select ascension in lobby, some more options in lobby, streamline the menu and rework it to look good",
+   "source": "You, 2026-12-24",
+   "area": "menus",
+   "priority": "next",
+   "rank": 128,
+   "stage": "workshop",
+   "created": "2026-12-24T14:26:51+01:00",
+   "updated": "2026-12-24T14:39:16+01:00",
+   "history": [
+    {
+     "at": "2026-12-24T14:26:51+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-24T14:26:51+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-24T14:39:16+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Seven questions and quick picks: the ONLINE CO-OP menu's shape (big doors / short list / join or host), public vs friends only, which run settings move into the lobby (arena, length, Ascension, ranking), the lobby's layout (run strip / RUN card / RUN tab), whose Ascension level, a change after the guest is READY, the look (Heat / arena behind / face-off); more lobby options as do/later/leave (STARTING IN 5, again together, remove the partner, the partner's record, Quick Join by level, quick lines, lobby tag, perk words, nudge). Today's screens drawn by the mod's own code; nothing built until a"
+    }
+   ],
+   "progress": "Seven questions and quick picks: the ONLINE CO-OP menu's shape (big doors / short list / join or host), public vs friends only, which run settings move into the lobby (arena, length, Ascension, ranking), the lobby's layout (run strip / RUN card / RUN tab), whose Ascension level, a change after the guest is READY, the look (Heat / arena behind / face-off); more lobby options as do/later/leave (STARTING IN 5, again together, remove the partner, the partner's record, Quick Join by level, quick lines, lobby tag, perk words, nudge). Today's screens drawn by the mod's own code; nothing built until a",
+   "workshop": {
+    "url": "https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds",
+    "title": "Online view"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds",
+   "title": "Online view",
+   "date": "2026-12-24",
+   "state": "open",
+   "about": "Seven questions and quick picks: the ONLINE CO-OP menu's shape (big doors / short list / join or host), public vs friends only, which run settings move into the lobby (arena, length, Ascension, ranking), the lobby's layout (run strip / RUN card / RUN tab), whose Ascension level, a change after the guest is READY, the look (Heat / arena behind / face-off); more lobby options as do/later/leave (STARTING IN 5, again together, remove the partner, the partner's record, Quick Join by level, quick lines, lobby tag, perk words, nudge). Today's screens drawn by the mod's own code; nothing built until answered."
+  },
   {
    "url": "https://claude.ai/artifact/EcCmaY1Augu1em1zCrq9g9",
    "title": "Plan after 0.3.9p",
