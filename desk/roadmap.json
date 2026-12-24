@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-24T23:43:12+01:00",
+ "updated": "2026-12-25T00:21:08+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -27917,7 +27917,8 @@
     {
      "text": "HOST (this PC): under the lobby's title four tiles ARENA, LENGTH, ASCENSION, RANKING; D-pad up into them, left/right change the tile under the cursor, A on ARENA opens the arena list, LB/RB step tiles, the line under them says what the tile does (Ascension: its debuffs). Log: online view: the run's settings published again for the guest: ...",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.4.0b"
     },
     {
      "text": "View (M) while alone in your lobby: the chip says FRIENDS ONLY INVITE WITH RB and the other PC's BROWSE HOSTS and QUICK JOIN don't find it; View again: PUBLIC LOBBY. RB opens Steam's invite in both, never by itself. Log: online view: the lobby is FRIENDS ONLY: out of every search ... (then PUBLIC again)",
@@ -28139,9 +28140,9 @@
    "area": "menus",
    "priority": "next",
    "rank": 130,
-   "stage": "decided",
+   "stage": "testing",
    "created": "2026-12-24T21:53:08+01:00",
-   "updated": "2026-12-24T23:43:12+01:00",
+   "updated": "2026-12-25T00:21:07+01:00",
    "history": [
     {
      "at": "2026-12-24T21:53:08+01:00",
@@ -28168,13 +28169,26 @@
      "text": "Answered 2026-12-24 23:04-23:05: the run's tiles were the weird part; one grid, A opens a drop-down, the cards stay pictures only; B asks before leaving, the button line, the guest visits the tiles"
     },
     {
+     "at": "2026-12-24T23:25:44+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Building the one-grid lobby: left/right along the run's tiles and the action bar, up/down between them (Up back to the tile you left, ARENA first), A opens a tile's drop-down (up/down choose, A sets, B keeps), B asks LEAVE? before leaving, the guest visits the host's tiles, the moves shown as prompts on the line under the tiles"
+    },
+    {
      "at": "2026-12-24T23:43:12+01:00",
      "by": "claude",
      "stage": "building",
      "text": "From better join (landed 74614ac6, after this card's base 52449fdd): the host's empty seat now draws LB POST ON DISCORD and RB INVITE A STEAM FRIEND (or INVITE <LAST PARTNER>) as shoulder-button lines on the card, no cursor stop; the bar's partner item can read INVITE <NAME>. LB posts from anywhere in the lobby except while the run's strip has the cursor (there LB/RB still step tiles). With the one grid: keep LB (Q) as the post from anywhere, drop the strip's LB/RB tile steps, and show LB POST ON DISCORD on the button line while the host's seat is empty"
+    },
+    {
+     "at": "2026-12-25T00:21:07+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built, landed c0b8709a and installed (test DLL 329FE3FF1058A30C on this PC and desktop-rjc1qut; the Deck offline). The lobby is one grid: left/right along the run's tiles or the action bar, up/down between them; A on a tile opens its list (up/down choose, A sets, B keeps); B asks LEAVE? first; the line under the tiles says what the cursor is on and shows its buttons; your card lost its gold frame; the guest's cursor visits the host's tiles. LB stays POST ON DISCORD from anywhere (better join landed meanwhile; the line shows it while the seat is empty). A second read caught 4 things, all fixed:",
+     "commit": "c0b8709a"
     }
    ],
-   "progress": "From better join (landed 74614ac6, after this card's base 52449fdd): the host's empty seat now draws LB POST ON DISCORD and RB INVITE A STEAM FRIEND (or INVITE <LAST PARTNER>) as shoulder-button lines on the card, no cursor stop; the bar's partner item can read INVITE <NAME>. LB posts from anywhere in the lobby except while the run's strip has the cursor (there LB/RB still step tiles). With the one grid: keep LB (Q) as the post from anywhere, drop the strip's LB/RB tile steps, and show LB POST ON DISCORD on the button line while the host's seat is empty",
+   "progress": "Built, landed c0b8709a and installed (test DLL 329FE3FF1058A30C on this PC and desktop-rjc1qut; the Deck offline). The lobby is one grid: left/right along the run's tiles or the action bar, up/down between them; A on a tile opens its list (up/down choose, A sets, B keeps); B asks LEAVE? first; the line under the tiles says what the cursor is on and shows its buttons; your card lost its gold frame; the guest's cursor visits the host's tiles. LB stays POST ON DISCORD from anywhere (better join landed meanwhile; the line shows it while the seat is empty). A second read caught 4 things, all fixed:",
    "workshop": {
     "url": "https://claude.ai/artifact/TmxgTY9Gx6dhW76SCoAxMi",
     "title": "Moving in the lobby"
@@ -28188,6 +28202,56 @@
     "Quick picks, do: B asks before leaving (B goes to LEAVE, LEAVE? B AGAIN, a second B leaves; A on LEAVE leaves at once); the line under the tiles shows the buttons for where the cursor is; the guest's cursor visits the host's tiles to read them",
     "Quick picks: the mouse wheel on a tile later; the host starting on ARENA and a first-time tip left out",
     "Decided without asking, no note against: only the cursor is gold (your card's own frame quieter); start on CHARACTER; rows stop at their ends and remember your place; X/Y/RB/M shortcuts stay; the mouse as now (a click does what A does); keyboard and Deck the same; nothing new between the PCs; READY locks the run; START AT a fifth tile; only this screen changes"
+   ],
+   "checks": [
+    {
+     "text": "Host a lobby: on the bar left/right moves along CHARACTER, PERKS, INVITE/REMOVE, READY, LEAVE (up/down no longer move along it); Up goes to ARENA the first time, then back to the tile you left; Down on a tile goes back to the bar; Down on the bar does nothing",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On the tiles left/right moves between ARENA, LENGTH, ASCENSION, RANKING (START AT with TEST BUILD on) and stops at the ends: it no longer changes a value, and LB/RB no longer step tiles",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A on a tile opens its list under it on the value now (NOW at its right); up/down choose (ARENA's picture follows the highlighted arena, the line says what the choice does), A sets it and the tile shows it, B closes it keeping the old value. ARENA's long list scrolls as the cursor reaches its edge (small arrows at its top and foot). Log: online lobby: ARENA's list opened (N choices, on ...)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With your partner READY, set a tile from its list: their tile flashes CHANGED a > b and their READY goes back, as before. Guest log: online view: the host changed ... ; this player's READY taken back",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "B on a tile or the bar: the cursor jumps to LEAVE, which reads LEAVE? and the line says Leave this lobby? Press again to leave; anything else stays. B again leaves; a move or another button stays in the lobby. Log: online lobby: B asked LEAVE?",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The line under the tiles: what the cursor is on on the left, its buttons on the right (D-pad, A, B with a pad; arrows, Enter, Esc on the keyboard; Click with the mouse); LB POST ON DISCORD while your seat is empty, VIEW FRIENDS ONLY while alone. Your own card has no gold frame now: only the cursor is gold",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Guest (desktop-rjc1qut): the cursor visits the host's tiles and shows their help; A there only buzzes",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "X (PERKS), Y (READY), RB (INVITE/REMOVE), LB (POST ON DISCORD) and View (M, FRIENDS ONLY) still work from anywhere in the lobby; while a tile's list is open they do nothing",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Mouse: pointing at a tile moves the cursor, a click opens its list, moving over the rows never scrolls the list, a click on a row sets that row, the tile's small arrows (mouse only) step its value, right click is B. MENU TEXT small to large: the list stays above the bar",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "c0b8709a"
    ]
   },
   {
@@ -28198,9 +28262,9 @@
    "area": "menus",
    "priority": "next",
    "rank": 131,
-   "stage": "decided",
+   "stage": "building",
    "created": "2026-12-24T21:53:45+01:00",
-   "updated": "2026-12-24T23:06:41+01:00",
+   "updated": "2026-12-24T23:08:43+01:00",
    "history": [
     {
      "at": "2026-12-24T21:53:45+01:00",
@@ -28225,9 +28289,15 @@
      "by": "claude",
      "stage": "decided",
      "text": "Every question my pick, and four of five quick picks Do (no notes, ideas or comments)"
+    },
+    {
+     "at": "2026-12-24T23:08:43+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Starting with the server: lone online records shown with the partner named, one player in both seats counted once, ONLINE and SPLIT SCREEN apart; then the game's tabs, the RT length chip and the door"
     }
    ],
-   "progress": "Every question my pick, and four of five quick picks Do (no notes, ideas or comments)",
+   "progress": "Starting with the server: lone online records shown with the partner named, one player in both seats counted once, ONLINE and SPLIT SCREEN apart; then the game's tabs, the RT length chip and the door",
    "workshop": {
     "url": "https://claude.ai/artifact/6nfPgj38P1dpLfbMhnbTUn",
     "title": "Online leaderboards"
