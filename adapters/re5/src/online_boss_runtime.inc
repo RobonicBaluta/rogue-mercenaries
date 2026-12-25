@@ -133,7 +133,8 @@ void DriveOnlineBossFall(double now) {
     bool listed = false;
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) listed = listed || e.object == d.unit();
     const std::string cls = listed ? engine::ClassName(d.unit()) : std::string();
-    const ScriptedFall* fall = listed ? online_bosses::OnlineFall(cls) : nullptr;  // Uroboros Aheri's: her corpse
+    // Uroboros Aheri's: her corpse; the Uroboros' and U-8's: their own death (online_bosses::kOwnDeathFalls, 2026-12-25)
+    const ScriptedFall* fall = listed ? online_bosses::OnlineFall(cls) : nullptr;
     const std::string current = fall ? engine::CurrentActionName(d.unit()) : std::string();
     const auto step = d.Step(now, fall, current, listed);
     if (!listed) {
@@ -145,7 +146,55 @@ void DriveOnlineBossFall(double now) {
         RM_LOGI("online boss: host: the %s fell by itself (%s), %.2f s after its death", cls.c_str(), current.c_str(), now - d.diedAt());
         return;
     }
+    if (step == online_bosses::AfterDeath::GaveUp) {
+        RM_LOGW("%s", safetynets::RescueLine(safetynets::Net::ZeroHealth,
+                                             Fmt("online boss: host: the %s's fall (%s) could not be started in %.1f s (it is in %s): held still "
+                                                 "under the arena's end with what is left",
+                                                 cls.c_str(), fall ? fall->action : "none", now - d.diedAt(), current.empty() ? "-" : current.c_str()))
+                          .c_str());
+        return;
+    }
     if (step != online_bosses::AfterDeath::Fall && step != online_bosses::AfterDeath::Refall) return;
+    // A standing player (this PC's or the partner's copy, never the computer's) in the boss's own event: an own death waits for
+    // them (online_bosses::BeforeFallStep).
+    std::string inEvent;
+    if (online_bosses::OwnDeathFall(fall)) {
+        const auto manager = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
+        for (int i = 0; manager && i < 4 && inEvent.empty(); ++i) {
+            const auto p = ReadOr<std::uintptr_t>(manager + re5::off::kSPlayerList + i * 4, 0);
+            const auto hp = p ? engine::ReadHp(p) : std::nullopt;
+            if (!hp || hp->hp <= 0 || ReadOr<std::int32_t>(p + re5::off::kPlayerControl, -1) == kControlComputer) continue;
+            if ((ReadOr<std::uint32_t>(p + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0) continue;
+            const std::string pa = engine::CurrentActionName(p);
+            if (online_bosses::PlayerInEventOf(cls, pa)) inEvent = pa;
+        }
+    }
+    switch (online_bosses::BeforeFallStep(fall, current, !inEvent.empty())) {
+        case online_bosses::BeforeFall::LetGo: {
+            // At zero in a hold that ends in a kill (the Uroboros' near grab, cEm40ActNearCatchOk): the player is let go first
+            // through its escape (started at zero health), as ReleaseBossHolds lets go of a living boss's (that rule no longer
+            // looks at a beaten boss); its fall once the player is out of its event.
+            const BossHold* hold = LethalHold(current);
+            const bool ok = ReleaseHold(d.unit(), *hold, true);
+            static std::uintptr_t told = 0;  // once a dead boss (a hold taken again would be let go again, quietly)
+            if (std::exchange(told, d.unit()) != d.unit())
+                RM_LOGW("%s", safetynets::RescueLine(safetynets::Net::BossHold,
+                                                     Fmt("online boss: host: the %s holds a player in %s at zero health, %.2f s after its death: "
+                                                         "%s %s, its fall next",
+                                                         cls.c_str(), current.c_str(), now - d.diedAt(), hold->escape, ok ? "started" : "REFUSED"))
+                                  .c_str());
+            return;
+        }
+        case online_bosses::BeforeFall::Wait: {
+            static std::uintptr_t told = 0;  // once a dead boss
+            if (std::exchange(told, d.unit()) != d.unit())
+                RM_LOGI("online boss: host: the %s's fall (%s) waits, %.2f s after its death: a player is in its %s (the boss in %s)",
+                        cls.c_str(), fall->action, now - d.diedAt(), inEvent.c_str(), current.c_str());
+            return;
+        }
+        case online_bosses::BeforeFall::Start:
+            break;
+    }
     const auto ids = engine::ActionIdsOf(d.unit(), fall->action);
     if (ids.empty() || !engine::StartAction(d.unit(), ids.front(), fall->action, true)) return;
     d.Started(step);

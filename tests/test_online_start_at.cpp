@@ -590,7 +590,8 @@ TEST_CASE("Uroboros Aheri online: her death refused, counted at her last point, 
     CHECK(std::string(corpse->action) == "cEm42ActDeadLock");
     CHECK(rmre5::FindScriptedFall("uEm42") == nullptr);  // solo: her own death, as before
     CHECK(ob::OnlineFall("uEm82") == rmre5::FindScriptedFall("uEm82"));
-    CHECK(ob::OnlineFall("uEm40") == nullptr);
+    CHECK(ob::OnlineFall("uEm40") != nullptr);  // its own death (kOwnDeathFalls, 2026-12-25)
+    CHECK(ob::OnlineFall("uEm99") == nullptr);
     ob::DeadBoss d;
     d.Died(0x2000, 1, 10.0);
     CHECK(d.Step(10.0, corpse, "cEm42ActWait", true) == ob::AfterDeath::Fall);

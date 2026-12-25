@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "boss_holds.h"
+#include "online_arena_over.h"
 
 namespace rmre5::online_bosses {
 
@@ -175,12 +176,16 @@ private:
 // --- the boss after its death (2026-12-10, the order's NEXT) -------------------------------------------------------------
 // Online the arena ends when the host counts the boss's death, and the match goes on under the results and the shop. A boss
 // that fights on at zero health would fight on there: Jill and Popokarimu after damage that was no hit, Uroboros Mkono with
-// the story's 32767 (boss_holds.h kScriptedFalls). A death that starts the story's scene (the Uroboros' cEm40ActDead) sets
+// the story's 32767 (boss_holds.h kScriptedFalls), the Uroboros and U-8 after damage that was no hit (kOwnDeathFalls,
+// 2026-12-25). A death that starts the story's scene (the Uroboros' cEm40ActDead) sets
 // the application's event flags, which held solo's next stage until they were cleared (2026-11-23). So the host does for its
 // own unit what solo does (mod.cpp DriveBossFall, ClearDeadBossFlags): its fall if it has begun none, the fall again when it
 // attacks, and the flags cleared while the match lasts; the guest's PC clears its own flags once its copy is dead. Only while
 // the game lists the unit: one the game has let go is never acted on again.
-enum class AfterDeath { Nothing, FellByItself, Fall, Refall };
+// GaveUp (2026-12-25): kBossFallSeconds passed and no fall could be started; from then the boss is no falling one
+// (Falling), and the arena's end holds it still with the other leftovers (online_arena_over.h).
+enum class AfterDeath { Nothing, FellByItself, Fall, Refall, GaveUp };
+inline bool OwnDeathFall(const ScriptedFall* fall);  // below: a fall that is the boss's own death (kOwnDeathFalls)
 class DeadBoss {
 public:
     void Died(std::uintptr_t unit, int generation, double now) {
@@ -197,6 +202,9 @@ public:
     int refalls() const { return refalls_; }
     // Whether its fall still wants a look at the unit (whether it is listed, its action).
     bool Watching() const { return unit_ != 0 && !over_; }
+    // Whether it is a falling boss the arena's end leaves alone (online_arena_over.h Unit::bossFalling): fallen (or dying by
+    // itself), or its fall still to come. One whose fall could not be started (GaveUp) is not.
+    bool Falling() const { return unit_ != 0 && (fell_ || !over_); }
     // One look: `listed` whether the game still lists the unit, `fall` its class's scripted fall (nullptr: none, it dies by
     // itself), `current` its action now.
     AfterDeath Step(double now, const ScriptedFall* fall, std::string_view current, bool listed) {
@@ -207,21 +215,23 @@ public:
         }
         if (fell_) {
             // Fallen, it attacks no more: an attack gives way to its fall again (solo's RefallDue, an action named Atk, at most
-            // kMaxRefalls times).
+            // kMaxRefalls times); an own death (the Uroboros', U-8's: none of their attacks is named Atk) also a grab or an attack
+            // that is no death (online_arena_over::FightsOn; the second read, 2026-12-25).
             if (fall == nullptr || refalls_ >= kMaxRefalls) {
                 over_ = true;
                 return AfterDeath::Nothing;
             }
-            return RefallDue(current, refalls_) ? AfterDeath::Refall : AfterDeath::Nothing;
+            const bool fightsOn = OwnDeathFall(fall) && !FallingByItself(current) && online_arena_over::FightsOn(current);
+            return RefallDue(current, refalls_) || fightsOn ? AfterDeath::Refall : AfterDeath::Nothing;
         }
         switch (BossFallStep(fall, now - diedAt_, current)) {
             case FallStep::Late:
-                over_ = true;  // kBossFallSeconds without a fall that could be started: left as solo leaves it
-                return AfterDeath::Nothing;
+                over_ = true;  // kBossFallSeconds without a fall that could be started: no more asks, held still from here
+                return AfterDeath::GaveUp;
             case FallStep::Wait:
                 return AfterDeath::Nothing;
             case FallStep::ItsOwn:
-                fell_ = over_ = true;  // the Uroboros' death sequence, the U-8's own
+                fell_ = over_ = true;  // a class with no fall known (OnlineFall): left to its own death
                 return AfterDeath::Nothing;
             case FallStep::Fell:
                 fell_ = true;
@@ -440,9 +450,54 @@ inline bool RefusedDeath(std::string_view actionClass) {
 }
 // Her fall online: the corpse, at once (an attack gives way to it again, as any fall's: DeadBoss).
 inline constexpr ScriptedFall kAheriCorpse{"uEm42", "cEm42ActDeadLock", 0.0};
+// The bosses a killing hit gives their death, but who fight on at zero health from damage that was no hit (Discord
+// 1585799777956790304, "Cheating Uroboros", MrPatriot, 0.4.0a): on 2026-12-25 00:19:17 a Plague poison's tick (the mod's
+// own damage, the game's SubHp) took the host's Uroboros to 0 of 24000; the host counted it beaten and opened the stage's
+// end, and the Uroboros, no death begun, fought on under it: the host's Rebecca knocked down 5 s later, the guest's Sheva
+// held in its near grab from 00:19:27 until her health was gone at 00:19:40. Solo's zero-health net gives such a boss its
+// own death 1 s on (mod.cpp DriveZeroHealth once the boss's unit is let go: "uEm40 ... still in cEm40ActSunnySideUpLoop 1 s
+// at zero: cEm40ActDead started", 2026-12-10; "uEm43 ... still in cEm43ActDownEnd 1 s at zero: cEm43ActDie started",
+// 2026-12-15); online that net runs on no run and the beaten boss was left to a death that never came. So online their own
+// death is their fall, as the Uroboros' is Uroboros Mkono's: a killing hit's starts at once (FellByItself), damage that
+// was no hit has it started 0.3 s on. Solo keeps its net.
+inline constexpr ScriptedFall kOwnDeathFalls[] = {
+    {"uEm40", "cEm40ActDead", 0.3},
+    {"uEm43", "cEm43ActDie", 0.3},
+};
 inline const ScriptedFall* OnlineFall(std::string_view unitClass) {
     if (unitClass == kAheriCorpse.cls) return &kAheriCorpse;
-    return FindScriptedFall(unitClass);
+    if (const ScriptedFall* fall = FindScriptedFall(unitClass)) return fall;
+    for (const ScriptedFall& f : kOwnDeathFalls) {
+        if (unitClass == f.cls) return &f;
+    }
+    return nullptr;
+}
+inline bool OwnDeathFall(const ScriptedFall* fall) {
+    for (const ScriptedFall& f : kOwnDeathFalls) {
+        if (fall == &f) return true;
+    }
+    return false;
+}
+// A standing player's action that is one of boss `cls`'s own events on them: "c" + the class without its "u", a word, and
+// "_PL" or "_Pl" at its end (the Uroboros' cEm40ActNearCatch_PL and the escape from it, U-8's cEm43ActShakeAttack_Pl and
+// cEm43GrenadDamageStart_Pl).
+inline bool PlayerInEventOf(std::string_view cls, std::string_view playerAction) {
+    if (cls.size() < 2 || cls.front() != 'u' || playerAction.size() < cls.size() + 3 || playerAction.front() != 'c') return false;
+    if (playerAction.substr(1, cls.size() - 1) != cls.substr(1)) return false;
+    const char next = playerAction[cls.size()];
+    if (next < 'A' || next > 'Z') return false;
+    const std::string_view end = playerAction.substr(playerAction.size() - 3);
+    return end == "_PL" || end == "_Pl";
+}
+// Before a beaten boss's fall is started (DeadBoss::Step's Fall or Refall): a hold that ends in a kill (boss_holds.h
+// kLethalHolds, the Uroboros' near grab) is let go first through its escape, at zero health; and an own death
+// (kOwnDeathFalls, a fall these classes never had forced online before) waits while a standing player is in the boss's event
+// (its grab, the escape from it, U-8's shake): forced from there the player's part could wait for an end that never comes.
+// Waiting past kBossFallSeconds, the boss is given up (GaveUp) and held still under the arena's end (online_arena_over.h).
+enum class BeforeFall { Start, LetGo, Wait };
+inline BeforeFall BeforeFallStep(const ScriptedFall* fall, std::string_view current, bool playerInEvent) {
+    if (LethalHold(current) != nullptr) return BeforeFall::LetGo;
+    return OwnDeathFall(fall) && playerInEvent ? BeforeFall::Wait : BeforeFall::Start;
 }
 // The host's boss that counts at its last point, this tick: at it (`hp` <= 1), or its own death asked for and refused.
 inline PhaseStep LastPointStep(int hp, bool deathRefused) {

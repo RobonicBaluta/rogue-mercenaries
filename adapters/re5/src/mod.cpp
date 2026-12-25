@@ -19343,9 +19343,10 @@ std::uintptr_t OnlineBossUnit();  // the host's online boss (online_boss_runtime
 std::uintptr_t OnlineBossCopy();  // the guest's copy of it (the same file): only its own PC's input is given back by it
 std::vector<std::uintptr_t> OnlineBossAddUnits();  // a boss's adds that are bosses themselves online (below the online combat)
 
-bool ReleaseHold(std::uintptr_t grabber, const BossHold& h) {
+// `atZeroHp`: a beaten boss's (online_boss_runtime.inc DriveOnlineBossFall), whose start StartAction refuses otherwise.
+bool ReleaseHold(std::uintptr_t grabber, const BossHold& h, bool atZeroHp = false) {
     const auto ids = engine::ActionIdsOf(grabber, h.escape);
-    return !ids.empty() && engine::StartAction(grabber, ids.front(), h.escape);
+    return !ids.empty() && engine::StartAction(grabber, ids.front(), h.escape, atZeroHp);
 }
 
 // The player a held kill has in its event (HeldKill::victimIn), the partner's copy online among them, and whether another
@@ -26622,8 +26623,10 @@ void HoldOnlineLeftovers(std::uint64_t epoch, int stage, bool host, double now) 
     const rm::MapDef* map = g->content ? g->content->FindMapByStage(stage) : nullptr;
     const std::string bossClass = map && map->boss ? map->boss->unit_class : std::string();
     const std::uintptr_t bossUnit = host ? g_onlineStageCombat.boss.unit : 0;
-    // The boss beaten, its fall playing: the host's own (DriveOnlineBossFall), the guest's copy seen dead here.
-    const std::uintptr_t falling = host ? (g_onlineDeadBoss.generation() == g->matchGeneration ? g_onlineDeadBoss.unit() : 0)
+    // The boss beaten, its fall playing: the host's own (DriveOnlineBossFall; one whose fall could not be started is held still
+    // as any leftover, Discord "Cheating Uroboros" 2026-12-25), the guest's copy seen dead here; either held as a standing boss
+    // while it grabs or attacks (over::FightsOn).
+    const std::uintptr_t falling = host ? (g_onlineDeadBoss.generation() == g->matchGeneration && g_onlineDeadBoss.Falling() ? g_onlineDeadBoss.unit() : 0)
                                         : (g_onlineBossWatch.dead.generation() == g->matchGeneration ? g_onlineBossWatch.dead.unit() : 0);
     int deaths = 0, refused = 0;
     const std::size_t heldBefore = o.held.size();
@@ -26643,6 +26646,7 @@ void HoldOnlineLeftovers(std::uint64_t epoch, int stage, bool host, double now) 
         u.ownedHere = engine::EnemyOwnedHere(unit);
         u.ownDeathWatch = TearsHeadForHealth(cls);
         u.grabbing = over::GrabbingAction(action);
+        u.fightsOn = over::FightsOn(action);
         const auto asked = o.asked.find(unit);
         const over::Step step = over::Next(u, host, asked != o.asked.end() ? asked->second : over::Asked{}, now);
         if (over::LetGo(step, o.held.count(unit) > 0)) {

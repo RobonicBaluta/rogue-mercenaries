@@ -9,8 +9,8 @@
 //
 // So from the moment this PC's arena is over (its display phase 2) until the next arena starts, each tick, every enemy in the
 // game's list:
-//  - left alone: one dying already, a falling boss (its fall is the boss code's), one a player holds (the neck snap, a
-//    finisher: they end in its death by themselves);
+//  - left alone: one dying already, a falling boss (its fall is the boss code's; held as a standing boss while it grabs or
+//    attacks, FightsOn), one a player holds (the neck snap, a finisher: they end in its death by themselves);
 //  - on the host, one at zero health this PC runs: while it cannot react (getting up, a climb) it is left to end that action,
 //    held it never would, but one holding a player is held (its grab would play out under the screens); then given its death
 //    (DriveZeroHealth's: a Majini its blow-away reaction, any other class its own death; the game sends that action to the
@@ -41,6 +41,7 @@ struct Unit {
     bool ownedHere = false;      // this PC runs it now (engine::EnemyOwnedHere)
     bool ownDeathWatch = false;  // a dog: DriveOnlineDogDeaths gives its death
     bool grabbing = false;       // its action holds a player (GrabbingAction)
+    bool fightsOn = false;       // its action holds a player or attacks (FightsOn): a falling boss's fall given up
 };
 
 // An enemy's action that holds a player: CanReact's grabs (a catch, a hold, a hang, a bite).
@@ -50,6 +51,12 @@ inline bool GrabbingAction(std::string_view action) {
     return false;
 }
 
+// A beaten boss's action that is no fall: a grab or an attack (the game took it back into the fight; Discord "Cheating
+// Uroboros" 2026-12-25: the Uroboros at zero held the guest's player in its near grab under the stage clear, killed her). Such
+// a boss is held still as a standing boss is, on both PCs (the guest's copy plays the host's actions), and let go once its
+// action is none of these (its escape, its fall started by the host's DriveOnlineBossFall).
+inline bool FightsOn(std::string_view action) { return GrabbingAction(action) || action.find("Atk") != std::string_view::npos; }
+
 // Its death asked: when last and how many times (`asks` 0: never).
 struct Asked {
     double at = 0.0;
@@ -58,7 +65,7 @@ struct Asked {
 
 // One enemy this tick, the arena over: `host` this PC runs the run.
 inline Step Next(const Unit& u, bool host, const Asked& asked, double now) {
-    if (u.dying || u.playerHold || u.bossFalling) return Step::Leave;
+    if (u.dying || u.playerHold || (u.bossFalling && !u.fightsOn)) return Step::Leave;
     if (u.boss) return Step::Hold;
     if (host && u.hp <= 0 && u.ownedHere) {
         if (!u.canReact) return u.grabbing ? Step::Hold : Step::Leave;

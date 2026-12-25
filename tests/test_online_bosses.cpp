@@ -10,6 +10,7 @@
 #include <set>
 
 #include "../adapters/re5/src/online_arena_codec.h"
+#include "../adapters/re5/src/online_arena_over.h"
 #include "../adapters/re5/src/online_arena_pool.h"
 #include "../adapters/re5/src/online_bosses.h"
 #include "../adapters/re5/src/online_fight_keep.h"
@@ -1075,10 +1076,161 @@ TEST_CASE("The dead boss: its fall if it fights on at zero, again when it attack
     CHECK(d.Step(30.0, nullptr, "", true) == ob::AfterDeath::Nothing);
     CHECK_FALSE(d.Watching());
     CHECK(d.FlagsDue(30.3, true));
-    // A fall never begun within its 3 s is left as solo leaves it.
+    // A fall never begun within its 3 s: no more asks, and it is no falling boss any more (the arena's end holds it still).
     d.Died(0x4000, 6, 40.0);
-    CHECK(d.Step(43.5, jill, "cEm84ActWalk", true) == ob::AfterDeath::Nothing);
+    CHECK(d.Falling());
+    CHECK(d.Step(43.5, jill, "cEm84ActWalk", true) == ob::AfterDeath::GaveUp);
     CHECK_FALSE(d.Watching());
+    CHECK_FALSE(d.Falling());
+    CHECK(d.Step(43.6, jill, "cEm84ActWalk", true) == ob::AfterDeath::Nothing);
+}
+
+TEST_CASE("The Uroboros at zero from no hit online: its own death 0.3 s on, not a fight under the stage's end",
+          "[online][online_bosses]") {
+    // Discord "Cheating Uroboros" (1585799777956790304, MrPatriot, 0.4.0a, the host's log 2026-12-25): a Plague poison's tick
+    // took the Uroboros to 0 of 24000 at 00:19:17 ("online combat: checking ticket=1 ... last_hp=0", "kill ... (a special)");
+    // the host counted it beaten and opened the stage's end, and it fought on in cEm40ActSSUDamage, then held the guest's
+    // Sheva in its near grab until her health was gone (00:19:40). A killing hit starts its death; damage that was no hit
+    // does not, and online nothing gave it one (solo's zero-health net does, 1 s on). Now its own death is its fall online.
+    const rmre5::ScriptedFall* uro = ob::OnlineFall("uEm40");
+    const rmre5::ScriptedFall* u8 = ob::OnlineFall("uEm43");
+    REQUIRE(uro != nullptr);
+    REQUIRE(u8 != nullptr);
+    CHECK(std::string(uro->action) == "cEm40ActDead");
+    CHECK(std::string(u8->action) == "cEm43ActDie");
+    CHECK(uro->after == Catch::Approx(0.3));
+    // Solo keeps its own net (DriveZeroHealth gives them their death once the boss's unit is let go): its tables unchanged.
+    CHECK(rmre5::FindScriptedFall("uEm40") == nullptr);
+    CHECK(rmre5::FindScriptedFall("uEm43") == nullptr);
+    // Uroboros Mkono keeps the Uroboros' death as before.
+    REQUIRE(ob::OnlineFall("uEm41") != nullptr);
+    CHECK(std::string(ob::OnlineFall("uEm41")->action) == "cEm40ActDead");
+
+    // The report's fight: beaten at 17.653 in cEm40ActSSUDamage; its own death may still come for 0.3 s, then it is started.
+    ob::DeadBoss d;
+    d.Died(0xBBEBE00, 7, 17.653);
+    CHECK(d.Step(17.70, uro, "cEm40ActSSUDamage", true) == ob::AfterDeath::Nothing);
+    CHECK(d.Falling());  // the arena's end leaves it to its fall meanwhile
+    CHECK(d.Step(17.96, uro, "cEm40ActSSUDamage", true) == ob::AfterDeath::Fall);
+    CHECK(d.Step(17.97, uro, "cEm40ActSunnySideUpLoop", true) == ob::AfterDeath::Fall);  // refused: asked again
+    d.Started(ob::AfterDeath::Fall);
+    CHECK(d.fell());
+    CHECK(d.Falling());
+    CHECK(d.Step(18.0, uro, "cEm40ActDead", true) == ob::AfterDeath::Nothing);
+    CHECK(d.Step(19.0, uro, "cEm40ActDead", true) == ob::AfterDeath::Nothing);
+    // Its story flags (cEm40ActDead sets them) cleared from 0.3 s on while the match lasts.
+    CHECK(d.FlagsDue(17.96, true));
+
+    // A killing hit's own death, at once: nothing started over it.
+    d.Died(0xBBEBE00, 8, 30.0);
+    CHECK(d.Step(30.0, uro, "cEm40ActDead", true) == ob::AfterDeath::FellByItself);
+    CHECK(d.Step(30.5, uro, "cEm40ActDead", true) == ob::AfterDeath::Nothing);
+
+    // U-8 at zero in its down's end (as solo's net found it, 2026-12-15): its own death.
+    d.Died(0x5000, 9, 50.0);
+    CHECK(d.Step(50.4, u8, "cEm43ActDownEnd", true) == ob::AfterDeath::Fall);
+
+    // Its death refused for 3 s: given up, then held still with the other leftovers under the stage's end, never left to
+    // fight on as a "falling" boss.
+    namespace over = rmre5::online_arena_over;
+    d.Died(0xBBEBE00, 10, 60.0);
+    for (double t = 60.35; t <= 63.0; t += 0.5) REQUIRE(d.Step(t, uro, "cEm40ActRun", true) == ob::AfterDeath::Fall);
+    CHECK(d.Step(63.1, uro, "cEm40ActRun", true) == ob::AfterDeath::GaveUp);
+    over::Unit u;
+    u.hp = 0;
+    u.boss = true;
+    u.bossFalling = d.Falling();
+    u.canReact = true;
+    u.ownedHere = true;
+    CHECK(over::Next(u, true, {}, 63.2) == over::Step::Hold);
+    u.bossFalling = true;  // as it was before: left alone, and it fought on
+    CHECK(over::Next(u, true, {}, 63.2) == over::Step::Leave);
+}
+
+TEST_CASE("A beaten boss in its grab online: let go first, its own death waits for the player, held while it fights on",
+          "[online][online_bosses]") {
+    // The second read (2026-12-25): the escape from the near grab was started where StartAction refuses a unit at zero health
+    // (now asked at zero), an own death forced over a player in the boss's event could leave their part waiting, and a fallen
+    // Uroboros taken back into its grab was left alone under the arena's end.
+    const rmre5::ScriptedFall* uro = ob::OnlineFall("uEm40");
+    const rmre5::ScriptedFall* u8 = ob::OnlineFall("uEm43");
+    const rmre5::ScriptedFall* wesker = ob::OnlineFall("uEm82");
+    REQUIRE(uro != nullptr);
+    REQUIRE(u8 != nullptr);
+    REQUIRE(wesker != nullptr);
+    CHECK(ob::OwnDeathFall(uro));
+    CHECK(ob::OwnDeathFall(u8));
+    CHECK_FALSE(ob::OwnDeathFall(wesker));
+    CHECK_FALSE(ob::OwnDeathFall(&ob::kAheriCorpse));
+    CHECK_FALSE(ob::OwnDeathFall(ob::OnlineFall("uEm41")));  // Uroboros Mkono's is solo's scripted fall
+    CHECK_FALSE(ob::OwnDeathFall(nullptr));
+
+    // The players' parts in a boss's events, as the logs name them.
+    CHECK(ob::PlayerInEventOf("uEm40", "cEm40ActNearCatch_PL"));
+    CHECK(ob::PlayerInEventOf("uEm40", "cEm40ActNearCatchEscape_PL"));
+    CHECK(ob::PlayerInEventOf("uEm43", "cEm43ActShakeAttack_Pl"));
+    CHECK(ob::PlayerInEventOf("uEm43", "cEm43GrenadDamageStart_Pl"));
+    CHECK_FALSE(ob::PlayerInEventOf("uEm40", "cEm43ActShakeAttack_Pl"));  // another boss's
+    CHECK_FALSE(ob::PlayerInEventOf("uEm4", "cEm40ActNearCatch_PL"));     // a class that is only the start of another's
+    CHECK_FALSE(ob::PlayerInEventOf("uEm40", "cPlAction_pl_act_damage_get_up_front"));
+    CHECK_FALSE(ob::PlayerInEventOf("uEm40", "cEm40ActNearCatch"));  // the boss's own action: no player's part
+    CHECK_FALSE(ob::PlayerInEventOf("uEm40", ""));
+    CHECK_FALSE(ob::PlayerInEventOf("", "cEm40ActNearCatch_PL"));
+
+    // Its near grab at zero: let go first (its escape), whatever its fall.
+    CHECK(ob::BeforeFallStep(uro, "cEm40ActNearCatchOk", true) == ob::BeforeFall::LetGo);
+    CHECK(ob::BeforeFallStep(uro, "cEm40ActNearCatchOk", false) == ob::BeforeFall::LetGo);
+    CHECK(ob::BeforeFallStep(wesker, "cEm82AtkDrillWait", true) == ob::BeforeFall::LetGo);
+    // Then, while the player is in the escape from it, its own death waits; out of it, it is started.
+    CHECK(ob::BeforeFallStep(uro, "cEm40ActNearEscape", true) == ob::BeforeFall::Wait);
+    CHECK(ob::BeforeFallStep(uro, "cEm40ActNearEscape", false) == ob::BeforeFall::Start);
+    CHECK(ob::BeforeFallStep(u8, "cEm43ActShakeAttack", true) == ob::BeforeFall::Wait);
+    CHECK(ob::BeforeFallStep(u8, "cEm43ActDownEnd", false) == ob::BeforeFall::Start);
+    // The falls forced online before (Wesker's, Aheri's corpse) are forced as before.
+    CHECK(ob::BeforeFallStep(wesker, "cEm82AtkTornado", true) == ob::BeforeFall::Start);
+    CHECK(ob::BeforeFallStep(&ob::kAheriCorpse, "cEm42ActWalk", true) == ob::BeforeFall::Start);
+
+    // DeadBoss asks again (Fall, not started) while it is let go and while it waits.
+    ob::DeadBoss d;
+    d.Died(0xBBEBE00, 11, 70.0);
+    CHECK(d.Step(70.35, uro, "cEm40ActNearCatchOk", true) == ob::AfterDeath::Fall);  // let go here
+    CHECK(d.Step(70.40, uro, "cEm40ActNearEscape", true) == ob::AfterDeath::Fall);   // the player still in it: waits
+    CHECK(d.Step(71.40, uro, "cEm40ActNearEscape", true) == ob::AfterDeath::Fall);   // out of it: started
+    d.Started(ob::AfterDeath::Fall);
+    CHECK(d.Step(71.45, uro, "cEm40ActDead", true) == ob::AfterDeath::Nothing);
+    // Fallen, the game takes it back into its grab or its slam: its fall again (none of the Uroboros' attacks is named Atk).
+    CHECK(d.Step(72.0, uro, "cEm40ActNearCatch", true) == ob::AfterDeath::Refall);
+    d.Started(ob::AfterDeath::Refall);
+    CHECK(d.refalls() == 1);
+    CHECK(d.Step(72.1, uro, "cEm40ActRun", true) == ob::AfterDeath::Nothing);  // a walk is no fight: left to it
+    CHECK(d.Step(72.2, uro, "cEm40ActDead", true) == ob::AfterDeath::Nothing);
+    // Wesker's refalls stay solo's (an attack named Atk): a hold of his alone is none.
+    ob::DeadBoss w;
+    w.Died(0x6000, 12, 80.0);
+    CHECK(w.Step(80.0, wesker, wesker->action, true) == ob::AfterDeath::FellByItself);
+    CHECK(w.Step(80.5, wesker, "cEm82DmgCatch", true) == ob::AfterDeath::Nothing);
+    CHECK(w.Step(80.6, wesker, "cEm82AtkTornado", true) == ob::AfterDeath::Refall);
+
+    // The arena's end: a falling boss that grabs or attacks is held as a standing boss is, on both PCs; let go once it is
+    // out of it (its escape, its fall).
+    namespace over = rmre5::online_arena_over;
+    CHECK(over::FightsOn("cEm40ActNearCatchOk"));
+    CHECK(over::FightsOn("cEm40ActNearCatch"));
+    CHECK(over::FightsOn("cEm82AtkTornado"));
+    CHECK_FALSE(over::FightsOn("cEm40ActNearEscape"));
+    CHECK_FALSE(over::FightsOn("cEm40ActDead"));
+    CHECK_FALSE(over::FightsOn("cEm43ActDownEnd"));
+    over::Unit u;
+    u.hp = 0;
+    u.boss = u.bossFalling = true;
+    u.grabbing = u.fightsOn = true;  // cEm40ActNearCatchOk
+    CHECK(over::Next(u, true, {}, 72.0) == over::Step::Hold);
+    CHECK(over::Next(u, false, {}, 72.0) == over::Step::Hold);  // the guest's copy too
+    u.grabbing = u.fightsOn = false;  // its escape: its motion back
+    CHECK(over::Next(u, true, {}, 72.1) == over::Step::Leave);
+    CHECK(over::LetGo(over::Next(u, false, {}, 72.1), true));
+    u.dying = u.fightsOn = true;  // a death named for an attack (cEm82AtkDrillDie): dying, left alone
+    CHECK(over::Next(u, true, {}, 72.2) == over::Step::Leave);
 }
 
 TEST_CASE("The soldier's gift online: each player's spray and grenades at the boss arena's start, its notice on both PCs",
