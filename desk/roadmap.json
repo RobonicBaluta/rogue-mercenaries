@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T15:19:51+01:00",
+ "updated": "2026-12-25T15:20:20+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -28642,6 +28642,44 @@
    ]
   },
   {
+   "id": "refine-ui",
+   "title": "refine UI",
+   "ask": "refine the HUD with better style and visuals",
+   "source": "You, 2026-12-25",
+   "area": "menus",
+   "priority": "next",
+   "rank": 133,
+   "stage": "workshop",
+   "created": "2026-12-25T15:04:25+01:00",
+   "updated": "2026-12-25T15:20:20+01:00",
+   "history": [
+    {
+     "at": "2026-12-25T15:04:25+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-25T15:04:25+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-25T15:20:20+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "The HUD's new finish, 7 questions: how far it goes (my pick: everything on the fight screen), the finish (Kijuju Heat finished / Field kit / Clean / Score attack), the ring's lap (notches every tenth), health's colour (Fine/Caution/Danger), the partner (face and bar), how it moves (subtle), danger on screen (red edges); 5 quick picks and ideas. Live mock-up with Today/Yours and health states; today's real HUD from the mod's own drawing code"
+    }
+   ],
+   "progress": "The HUD's new finish, 7 questions: how far it goes (my pick: everything on the fight screen), the finish (Kijuju Heat finished / Field kit / Clean / Score attack), the ring's lap (notches every tenth), health's colour (Fine/Caution/Danger), the partner (face and bar), how it moves (subtle), danger on screen (red edges); 5 quick picks and ideas. Live mock-up with Today/Yours and health states; today's real HUD from the mod's own drawing code",
+   "workshop": {
+    "url": "https://claude.ai/artifact/VXAZbNqor3oPwoa4rbvLyf",
+    "title": "Refine the HUD"
+   },
+   "waiting": ""
+  },
+  {
    "id": "countdown",
    "title": "Countdown",
    "ask": "lobby countdown to start the game is too small and far away to be undestood",
@@ -28681,6 +28719,13 @@
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/VXAZbNqor3oPwoa4rbvLyf",
+   "title": "Refine the HUD",
+   "date": "2026-12-25",
+   "state": "open",
+   "about": "The HUD's new finish, 7 questions: how far it goes (my pick: everything on the fight screen), the finish (Kijuju Heat finished / Field kit / Clean / Score attack), the ring's lap (notches every tenth), health's colour (Fine/Caution/Danger), the partner (face and bar), how it moves (subtle), danger on screen (red edges); 5 quick picks and ideas. Live mock-up with Today/Yours and health states; today's real HUD from the mod's own drawing code"
+  },
   {
    "url": "https://claude.ai/artifact/P2KyJvVkshUvBDksrEDrPa",
    "title": "Project Bingo online",
