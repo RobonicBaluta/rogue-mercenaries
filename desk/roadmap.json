@@ -19372,16 +19372,152 @@
    "area": "bosses",
    "priority": "later",
    "rank": 40,
-   "stage": "asked",
+   "stage": "testing",
    "created": "2026-12-16T22:17:53+01:00",
-   "updated": "2026-12-16T22:17:53+01:00",
+   "updated": "2026-12-25T17:46:27+01:00",
    "history": [
     {
      "at": "2026-12-16T22:17:53+01:00",
      "by": "claude",
      "stage": "asked",
      "text": "Asked"
+    },
+    {
+     "at": "2026-12-25T15:08:43+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-25T15:21:33+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "11 questions and 5 quick picks: his place (a hard boss at arena 4, any arena 4, or 4/8/12), from which Ascension, his map (Public Assembly at night, Raccoon City Cemetery, Missile Area), his fight (three acts gatling/rockets/hunt with a knee and supply case between, or one rule), how a rocket warns you, what a supply case holds, Majini with him, players without the mod, his Nightmare, his music (the RE3 album), online now or next"
+    },
+    {
+     "at": "2026-12-25T15:43:38+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-25T15:43:56+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Nemesis is a hard boss at arena 4 in any run with the mod, on Raccoon City Cemetery (Public Assembly at night without it), in three acts (gatling, laser-aimed rockets, the hunt) with a knee and a supply case between, alone; online in the same build"
+    },
+    {
+     "at": "2026-12-25T15:44:06+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading how El Gigante joined arena 8 (a mod boss on a map key of his own), the champion boss's pauses, fan maps and online bosses, to plan Nemesis's arena 4 fight"
+    },
+    {
+     "at": "2026-12-25T15:56:14+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Planned: two hidden boss arenas (the Raccoon City Cemetery offline when it is installed, else Public Assembly at night, which also plays online), drawn at arena 4 from A0 when the Nemesis mod is in the mods folder; three acts with knees and supply cases, laser-aimed rockets and the hunt; now writing the core (config, arenas, the draw, tests) in a worktree of my own"
+    },
+    {
+     "at": "2026-12-25T16:06:49+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core written: his two hidden arenas (Raccoon City Cemetery when it plays, else Public Assembly at Night), the draw at arena 4 once Uroboros is beaten (his mod found, from A0, never a daily), his Nightmare (rockets and the hunt from the start), a resumed run without the mod or the map, his look from the mod, achievements S.T.A.R.S. and Nightmare Nemesis; next: the fight in the adapter (knees, cases, laser rockets, the hunt) and online"
+    },
+    {
+     "at": "2026-12-25T16:43:15+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core and the in-game fight are built and all tests pass: three acts by his knees, his armor in act 1, a supply case at each knee, his red line and rockets (cover takes the blast), the hunt, a player's rocket to his next knee, online through the host's new message. Next: his night sky on Public Assembly, a second read, then the install"
+    },
+    {
+     "at": "2026-12-25T17:15:24+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and second-read: the reviewer's 7 real bugs are fixed (online seats, the act-3 return that never fired, a melee hit counted as a rocket, the champion fallback, the guest's Nightmare and case, old cases). Every test passes on main's latest (commit 523c4ee6); landing through the gate behind the launcher's landing, then the install on this PC, desktop-rjc1qut and the Deck"
+    },
+    {
+     "at": "2026-12-25T17:46:27+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Nemesis is a boss when his mod is in mods\\Enemies\\Nemesis: arena 4 of a SHORT run, beside U-8 and Popokarimu once Uroboros is beaten, from Ascension 0. His arena is the Raccoon City Cemetery (when it is in mods\\Maps, offline), else Public Assembly at night. 12,000 health in three acts with a knee and a supply case between them: act 1 gatling and armored, act 2 ROCKETS (a red laser on one of you for 2 s, then the blast where it points; cover takes it), act 3 THE HUNT (faster, rockets every 7 s, lose him and he comes back behind you). A Rocket Launcher hit takes him to his next knee. His Nightma",
+     "commit": "e4bdad93"
     }
+   ],
+   "progress": "Nemesis is a boss when his mod is in mods\\Enemies\\Nemesis: arena 4 of a SHORT run, beside U-8 and Popokarimu once Uroboros is beaten, from Ascension 0. His arena is the Raccoon City Cemetery (when it is in mods\\Maps, offline), else Public Assembly at night. 12,000 health in three acts with a knee and a supply case between them: act 1 gatling and armored, act 2 ROCKETS (a red laser on one of you for 2 s, then the blast where it points; cover takes it), act 3 THE HUNT (faster, rockets every 7 s, lose him and he comes back behind you). A Rocket Launcher hit takes him to his next knee. His Nightma",
+   "workshop": {
+    "url": "https://claude.ai/artifact/XozXw3sDXawYUGbiRVD2rR",
+    "title": "Nemesis as a boss"
+   },
+   "waiting": "",
+   "decisions": [
+    "Place (hard4): a hard boss at arena 4 beside U-8 and Popokarimu, drawn once Uroboros is beaten there; his win is the short run's hard win",
+    "Ascension (a0): he can be the boss in any run, from Ascension 0; his champion and break-in stay at A6+",
+    "Map (cemetery): Raccoon City Cemetery (WonderBoyCreations' fan map) when the player has it in mods\\Maps, else Public Assembly at night; the map's maker credited on the poster",
+    "Fight (three): three acts as RE3: 1 the gatling, armored; at two thirds a knee and a supply case; 2 rockets between his bursts; at one third a knee and a case; 3 the hunt: enraged, faster, and lost he comes back behind you",
+    "Rockets (laser): a red line from him settles on one of you for 2 s, then the blast lands where it points; cover in the way takes it",
+    "Supply case (ammo): ammo for both guns you carry, and one of a green herb, a hand grenade or a flash",
+    "Majini (alone): no Majini in his fight, a duel",
+    "Without the mod (skip): he is never drawn, arena 4 as today",
+    "Nightmare (hunted): his own Nightmare: rockets and the hunt from the first second, still the knees, cases and marks",
+    "Music (turns): the boss songs of the albums that are on, as every boss",
+    "Online (now): in the same build: the host's mod decides, both PCs fight the same acts; a partner without the mod sees the Gatling Majini",
+    "Quick picks: his achievements (Beat Nemesis, Beat Nightmare Nemesis) do; S.T.A.R.S... and a banner for each act do; he stays a champion and break-in from A6 do; your rocket drops him to his next knee at once do; he stalks the run first later"
+   ],
+   "checks": [
+    {
+     "text": "Quickest way in: add \"test_nemesis\": true to RogueMercenaries\\adapter.json; a SHORT run's arena 4 choice then offers NEMESIS (otherwise beat Uroboros once). His mod must be unpacked in mods\\Enemies\\Nemesis: only desktop-rjc1qut has it (this PC and the Deck have only the PUT THE DOWNLOAD HERE note), so play him there, or get it with Rogue Launcher's ENEMIES tab first",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "His arena: on desktop-rjc1qut the Raccoon City Cemetery (it is in mods\\Maps there); with that fan map out of mods\\Maps, or online, Public Assembly at night, with a dark sky",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The start: the notice NEMESIS - MOD BY ANGELTITILXYZ, the toast S.T.A.R.S..., a boss song from the albums. Act 1: his gatling; your gun hits take 60% (explosions full)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "His knees at two thirds and at one third: NEMESIS IS DOWN (- HIS ARMOR IS GONE the first time), about 4 s when he takes no damage, and a supply case at his feet on your side: break it for ammo for your two guns plus a green herb, hand grenade or flash",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Act 2 ROCKETS: every 10 s a red line from his gun settles on you for 2 s (brighter and blinking for the last 0.6 s), then the blast lands there (about 30% of your health within 3.5 m). Step behind a wall or pillar while it blinks: the rocket hits the cover and you take nothing",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Act 3 THE HUNT: he is faster and fires every 7 s. Get out of his sight for 6 s (or 20 m away): NEMESIS IS BEHIND YOU, and he is 8-12 m behind you, out of view (at most once in 15 s)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rocket Launcher: a hit in act 1 or 2 shows 'The rocket brings him to his knee' and he goes straight to his next knee (a kick with the launcher in your hands does not)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Beat him: the achievement S.T.A.R.S.; after that a Nightmare run's arena 4 can offer NIGHTMARE NEMESIS (ROCKETS AND THE HUNT from the first second), its achievement Nightmare Nemesis",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen: the laser picks either player, both get the case's items, the hunt says NEMESIS IS BEHIND PLAYER 2",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (both PCs on this DLL): desktop-rjc1qut hosts (it has his mod): START AT 4 offers NEMESIS. The Deck as the guest (no mod) sees the Gatling Majini in his place, with the banners, the knees and its own case at the same spot, the red line when it is on the guest, its own player hurt by blasts, NEMESIS IS BEHIND YOU when he comes back behind the guest. The logs' lines start 'nemesis:' (the guest's say 'online guest')",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "e4bdad93"
    ]
   },
   {
@@ -28990,6 +29126,13 @@
    "date": "2026-12-25",
    "state": "answered",
    "about": "How the launcher gets each costume from its maker's page (catch the browser download, a Nexus sign-in, or catch now and sign-in when Nexus approves), Piers and Sherry from the forum, GET ALL, where costumes sit in the launcher and how they're laid out, the game's MOD screen, enemies and Enhanced Movement too, thanking the makers"
+  },
+  {
+   "url": "https://claude.ai/artifact/XozXw3sDXawYUGbiRVD2rR",
+   "title": "Nemesis as a boss",
+   "date": "2026-12-25",
+   "state": "answered",
+   "about": "11 questions and 5 quick picks: his place (a hard boss at arena 4, any arena 4, or 4/8/12), from which Ascension, his map (Public Assembly at night, Raccoon City Cemetery, Missile Area), his fight (three acts gatling/rockets/hunt with a knee and supply case between, or one rule), how a rocket warns you, what a supply case holds, Majini with him, players without the mod, his Nightmare, his music (the RE3 album), online now or next"
   },
   {
    "url": "https://claude.ai/artifact/VXAZbNqor3oPwoa4rbvLyf",
