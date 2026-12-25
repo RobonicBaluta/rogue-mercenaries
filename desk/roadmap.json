@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T12:16:07+01:00",
+ "updated": "2026-12-25T13:27:48+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -28387,7 +28387,7 @@
    "rank": 132,
    "stage": "testing",
    "created": "2026-12-25T10:16:00+01:00",
-   "updated": "2026-12-25T12:16:07+01:00",
+   "updated": "2026-12-25T12:25:38+01:00",
    "history": [
     {
      "at": "2026-12-25T10:16:00+01:00",
@@ -28443,9 +28443,15 @@
      "stage": "testing",
      "text": "Built as you answered: three drone modes (LEVEL as before, ANGLE, ACRO) picked with DRONE FLIGHT and switched in the air with D-pad up / R; DRONE PAD (TRIGGER or RADIO); Space throttle, mouse tilt, A/D turn, Ctrl brake; the FPV lens (about 100 degrees, tilted up) and OSD; crashes that tumble to the floor and lift off 2 s after landing; B/Q flip; the horn on the partner's PC; the bump; the stats line at the clear on both PCs. The partner's PC draws the drone (our own stand-in, a small quad in the mod's dark, gold and olive with an RM plate) and hears its whine within 15 m; SOUND has a DRONE row",
      "commit": "cead84f0"
+    },
+    {
+     "at": "2026-12-25T12:25:38+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Installed on the Deck too (after its Tailscale sign-in): test DLL 87FD98D018B88A5F and configs\\models\\rmDrone.arc, and, as you asked, the Deck's player invincible online (adapter.json dev.online_local_invulnerable true; online matches only, such runs stay off the boards; backup ~/rm-backups/pc-test-62B5CF25-20261225-122531). Let the PC's player go down and fly; the Deck watches the drone"
     }
    ],
-   "progress": "Built as you answered: three drone modes (LEVEL as before, ANGLE, ACRO) picked with DRONE FLIGHT and switched in the air with D-pad up / R; DRONE PAD (TRIGGER or RADIO); Space throttle, mouse tilt, A/D turn, Ctrl brake; the FPV lens (about 100 degrees, tilted up) and OSD; crashes that tumble to the floor and lift off 2 s after landing; B/Q flip; the horn on the partner's PC; the bump; the stats line at the clear on both PCs. The partner's PC draws the drone (our own stand-in, a small quad in the mod's dark, gold and olive with an RM plate) and hears its whine within 15 m; SOUND has a DRONE row",
+   "progress": "Installed on the Deck too (after its Tailscale sign-in): test DLL 87FD98D018B88A5F and configs\\models\\rmDrone.arc, and, as you asked, the Deck's player invincible online (adapter.json dev.online_local_invulnerable true; online matches only, such runs stay off the boards; backup ~/rm-backups/pc-test-62B5CF25-20261225-122531). Let the PC's player go down and fly; the Deck watches the drone",
    "workshop": {
     "url": "https://claude.ai/artifact/A1yJB66cDyzwditafdXnno",
     "title": "Drone flight modes"
@@ -28524,6 +28530,97 @@
    ],
    "commits": [
     "cead84f0"
+   ]
+  },
+  {
+   "id": "drone-explodes-on-impact-every-30-s",
+   "title": "Drone explodes on impact every 30 s",
+   "ask": "what about once every 30 seconds that the drone can explode on impact? only when you are using on the angle or acro",
+   "source": "You, 2026-12-25: \"what about once every 30 seconds that the drone can explode on impact? only when you are using on the angle or acro\"",
+   "area": "online",
+   "priority": "now",
+   "rank": 29,
+   "stage": "testing",
+   "created": "2026-12-25T12:44:14+01:00",
+   "updated": "2026-12-25T13:27:48+01:00",
+   "history": [
+    {
+     "at": "2026-12-25T12:44:14+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-25T12:54:42+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built: the blast (ANGLE/ACRO, charged at the start, every 30 s; BOMB READY / BOMB 23 on the OSD; 1000 damage within 4 m; a grenade's look and our own boom on both PCs, the guest's hits through the host). 25 drone tests pass, 4 negative controls fail as they should. Now: a second read, the full build, then the gate."
+    },
+    {
+     "at": "2026-12-25T13:16:16+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read done: 4 bugs found and fixed (the partner's first boom silent, a blast lost as the view ended, BOOM after a revive, a guest with no way for its hits blowing up for nothing); 27 drone tests pass, 8 negative controls caught. Landing through the gate now (1a788b85), then installing on the PC, rjc1qut and the Deck."
+    },
+    {
+     "at": "2026-12-25T13:27:48+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The drone blows up on impact in ANGLE and ACRO, once every 30 s: charged as the arena starts; a crash or a flight into enemies with one within 4 m explodes (1000 damage each, a boss hurt without the knock-down; the grenade's explosion and a boom on both PCs; BOOM, back up in 2 s); a crash with nobody near keeps the charge. OSD top right: BOMB READY / BOMB n. Stats at the clear add n BLASTS. New drone message RMD3: test DLL 864DD627EDC10764 on this PC, desktop-rjc1qut and the Deck (the Deck still invulnerable online).",
+     "commit": "1a788b85"
+    }
+   ],
+   "progress": "The drone blows up on impact in ANGLE and ACRO, once every 30 s: charged as the arena starts; a crash or a flight into enemies with one within 4 m explodes (1000 damage each, a boss hurt without the knock-down; the grenade's explosion and a boom on both PCs; BOOM, back up in 2 s); a crash with nobody near keeps the charge. OSD top right: BOMB READY / BOMB n. Stats at the clear add n BLASTS. New drone message RMD3: test DLL 864DD627EDC10764 on this PC, desktop-rjc1qut and the Deck (the Deck still invulnerable online).",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Down online on both PCs with this DLL, D-pad up to ANGLE or ACRO: top right says BOMB READY in red (LEVEL shows no OSD and never blows up)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Fly fast into a group of Majini: an explosion and a deep boom there, BOOM on screen, the Majini in reach die, the drone is back up 2 s after it lands; top right counts BOMB 30 down to BOMB READY",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Crash into a wall or the floor near enemies (within about 4 m) while BOMB READY: it blows up the same way",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Crash into a wall with nobody near while BOMB READY: a plain CRASHED and the charge stays (still BOMB READY)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "While the bomb counts down, fly into a Majini: the old bump (it flinches, the drone crashes), no explosion",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Fly into a boss while BOMB READY: it blows up and the boss loses health but is not knocked over",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On the partner's PC: the explosion where the drone was and the boom, loud even far away, and the enemies there die (both ways: the host flying and the guest flying)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "At the clear on both PCs: DRONE: ... n CRASHES n BLASTS",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS > KEYS > DRONE FLIGHT at ANGLE or ACRO: its help has the line 'A crash or a flight into enemies blows up, once every 30 s.'",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "1a788b85"
    ]
   }
  ],
