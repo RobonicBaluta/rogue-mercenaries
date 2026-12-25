@@ -28900,9 +28900,9 @@
    "area": "menus",
    "priority": "next",
    "rank": 133,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-25T15:04:25+01:00",
-   "updated": "2026-12-25T15:20:20+01:00",
+   "updated": "2026-12-25T18:03:32+01:00",
    "history": [
     {
      "at": "2026-12-25T15:04:25+01:00",
@@ -28921,14 +28921,111 @@
      "by": "claude",
      "stage": "workshop",
      "text": "The HUD's new finish, 7 questions: how far it goes (my pick: everything on the fight screen), the finish (Kijuju Heat finished / Field kit / Clean / Score attack), the ring's lap (notches every tenth), health's colour (Fine/Caution/Danger), the partner (face and bar), how it moves (subtle), danger on screen (red edges); 5 quick picks and ideas. Live mock-up with Today/Yours and health states; today's real HUD from the mod's own drawing code"
+    },
+    {
+     "at": "2026-12-25T15:31:16+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-25T15:31:43+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "The HUD's new finish: Kijuju Heat finished on everything on the fight screen, notches every tenth, Fine/Caution/Danger, the partner's face, only the ring when low; heartbeat line and counter jolt"
+    },
+    {
+     "at": "2026-12-25T15:31:51+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the HUD's drawing code (hud_modules.inc, own_hud_draw.inc) and setting up a worktree for the new finish"
+    },
+    {
+     "at": "2026-12-25T15:35:26+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Writing the finish: plates that fall from light to dark with a gold hairline and grit, soft shadows under every word, the ring's notches and Fine/Caution/Danger"
+    },
+    {
+     "at": "2026-12-25T16:45:47+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and seen in offline pictures; a second read caught nine things (a blink at every arena's start for builds with more or less health, jagged plate edges, the tag not sliding with the ring, the whole HUD sliding again after a slow frame...), fixing them, then the last build and the test install"
+    },
+    {
+     "at": "2026-12-25T17:14:36+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and checked: both trees 40/40, the second read's nine fixes in, negative controls fail as they should (the settle and the frame-counted slide too); offline pictures of every state on https://claude.ai/artifact/PXsWXMQTnsYd9EWypc7PEe . Landing through the gate now (waits behind the launcher's landing), then the test install on the three machines"
+    },
+    {
+     "at": "2026-12-25T18:03:32+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Your answers built (landed d1567ba3, test DLL 1980C72E29F72E7C on this PC, desktop-rjc1qut and the Deck): Kijuju Heat finished on everything on the fight screen (plates falling from light to dark, a gold hairline, a dark line under, fine grit, soft shadows on every word; the menus keep their own look; nothing moved or grew), your ring with a notch every tenth, Fine / Caution / Danger with the word and a heartbeat on the tag, your partner's face beside their panel (their skin's own picture), Subtle motion (numbers roll, white/green blinks, parts slide in), the counter knocking down on kills and",
+     "commit": "d1567ba3"
     }
    ],
-   "progress": "The HUD's new finish, 7 questions: how far it goes (my pick: everything on the fight screen), the finish (Kijuju Heat finished / Field kit / Clean / Score attack), the ring's lap (notches every tenth), health's colour (Fine/Caution/Danger), the partner (face and bar), how it moves (subtle), danger on screen (red edges); 5 quick picks and ideas. Live mock-up with Today/Yours and health states; today's real HUD from the mod's own drawing code",
+   "progress": "Your answers built (landed d1567ba3, test DLL 1980C72E29F72E7C on this PC, desktop-rjc1qut and the Deck): Kijuju Heat finished on everything on the fight screen (plates falling from light to dark, a gold hairline, a dark line under, fine grit, soft shadows on every word; the menus keep their own look; nothing moved or grew), your ring with a notch every tenth, Fine / Caution / Danger with the word and a heartbeat on the tag, your partner's face beside their panel (their skin's own picture), Subtle motion (numbers roll, white/green blinks, parts slide in), the counter knocking down on kills and",
    "workshop": {
     "url": "https://claude.ai/artifact/VXAZbNqor3oPwoa4rbvLyf",
     "title": "Refine the HUD"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "How far: everything on the fight screen (your ring and tag, partner, perks, counter, the run line, skill rings, score and rank, boss bar, the cards that slide in); the menus stay as they are",
+    "The finish: Kijuju Heat, finished (same colours and letters; plates that fall from light to dark with a gold hairline and fine grit, a glow on your health and a mark where it ends, soft shadows under every word)",
+    "The ring: a notch every tenth of your health, a bolder one at half, one smooth fill",
+    "Health's colour: Fine, Caution, Danger (green, yellow then orange, red), the word on your tag and the tag's edge in the colour",
+    "Your partner: their face (a skin's own picture when worn) beside name, number and bar",
+    "How it moves: not answered on the page; built with my pick, Subtle (numbers roll, a white blink on a hit and green on a heal, parts slide in). Say if you want Still or Lively",
+    "Danger on the screen: only the ring (no red edges, no flash)",
+    "Quick picks, do it: a heartbeat line on your tag (slow Fine, faster Caution, racing Danger); the counter knocks down on each kill, gold at 3 or fewer",
+    "Quick picks, later: rounds as pips, a colour-blind setting. Leave it: today's look as a setting"
+   ],
+   "checks": [
+    {
+     "text": "Solo, HUD = ROGUE: the run line, the cards and the tags have the new finish (light at the top to dark at the bottom, a thin gold line on top, fine grit) and every word a soft shadow; nothing moved or grew from before, and the menus look as before",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Your ring: a notch every tenth of the lap (the half bolder), green with FINE and a slow heartbeat on the tag; take hits: yellow CAUTION under two thirds, orange under two fifths, red DANGER at a quarter (the heartbeat faster each time); down: red, DYING and the seconds",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A hit: the ring blinks white and the number rolls down in about a third of a second; a herb: a green blink and the number rolls up; no blink as an arena starts",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Your partner (split screen or Josh's Backup): their face left of the panel (Sheva for Josh's Sheva, a skin's own picture when worn), their name, FINE/CAUTION/DANGER, the number rolling, a bar with a tick every tenth; red over the face while they are down",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Motion: the ring (its tag with it) and the partner's panel slide in from the right as a fight starts and after the pause, each perk as it starts to work, the counter from above; nothing slides in again in the middle of a fight",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The counter: each kill knocks the number down and back; at 3 enemies or fewer it is gold; a boss's percent and a timed fight's seconds don't knock. Naira and the score roll to a new sum; the skills' rings and the boss bar have the lit finish",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, two PCs: each side's partner panel shows the other's face in the skin they picked; adapter.log on each says own hud: faces: ... with the partner's pick (never portrait -1 once their pick is known)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "d1567ba3"
+   ],
+   "links": [
+    "https://claude.ai/artifact/PXsWXMQTnsYd9EWypc7PEe"
+   ]
   },
   {
    "id": "countdown",
