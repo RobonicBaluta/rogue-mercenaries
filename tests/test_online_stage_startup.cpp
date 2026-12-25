@@ -89,6 +89,25 @@ TEST_CASE("The travel's end passes a player down on the guest at the host's end 
     CHECK_FALSE(TravelEndPasses(true, false, true, kOwnGame));
 }
 
+// 2026-12-25 14:23:43, the Deck as guest on the trip to arena 4: the host's end passed at 43.651, the match stayed up 0.6 s,
+// and the guest's shop, still ticked, read "inventory session changed" and stopped the run ("The destination could not be
+// confirmed by both players."). The guest's old match is over at the host's end; the host's only at its own.
+TEST_CASE("The guest's old match is over for the trip once the host's end comes in", "[online][online_continuation]") {
+    using online_maps::OldMatchOver;
+    constexpr bool kHost = true, kGuest = false;
+    // OldMatchOver(host, ending, left, partner ends at the arm, partner ends now)
+    // The guest: ticked until the host's end comes in (the count moves since the arm), or until it ends or left itself.
+    CHECK_FALSE(OldMatchOver(kGuest, false, false, 4, 4));
+    CHECK(OldMatchOver(kGuest, false, false, 4, 5));
+    CHECK(OldMatchOver(kGuest, false, false, 0xFFFFFFFFu, 0));  // the count wrapping still moved
+    CHECK(OldMatchOver(kGuest, true, false, 4, 4));
+    CHECK(OldMatchOver(kGuest, false, true, 4, 4));
+    // The host: the partner's end does not end its old match (its own end comes first; leaving before it is a stop).
+    CHECK_FALSE(OldMatchOver(kHost, false, false, 4, 6));
+    CHECK(OldMatchOver(kHost, true, false, 4, 4));
+    CHECK(OldMatchOver(kHost, false, true, 4, 4));
+}
+
 // Discord 1585811167731912746 (MrPatriot, 0.4.0a, 2026-12-25 00:00:18): the host's player lay down as the vote's trip ended the
 // match; the pair let go at once, the old stage still up, and the game's "continue?" screen came in place of the results. The
 // fall stays hidden from the match's end until the old stage's players are gone, only for a trip.

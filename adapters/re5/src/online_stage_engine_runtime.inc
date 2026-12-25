@@ -34,6 +34,8 @@ struct OnlineRematch {
     online_maps::PartnerGone partnerGone;  // the partner's game left during the trip (its Steam lobby, RE5's removal)
     std::uint32_t removals = 0;            // RE5's removals of the other member as the trip began (steamword::Removals)
     bool goneTold = false;
+    std::uint32_t partnerEnds = 0;         // the partner's end messages passed as the trip began (PartnerMatchEndsPassed)
+    bool hostEndTold = false;
 };
 std::optional<OnlineRematch> g_onlineMapRematch;
 bool g_onlineStopOnTrip = false;  // the last stop came during a trip between arenas (the proofs': the next arena's start)
@@ -1174,6 +1176,7 @@ void BeginOnlineMapRematch(OnlineExperimentalStartup& startup, int stage, double
     g_onlineMapRematch.emplace(OnlineRematch{{live, startup.generation, stage, now + 95, startup.stage, host::MatchSetups()},
         std::move(gear), startup.epoch, a.localSlot, a.peerSlot, now});
     g_onlineMapRematch->removals = steamword::Removals();
+    g_onlineMapRematch->partnerEnds = PartnerMatchEndsPassed();
     g->onlineWave.message = std::string("Traveling to ") + online_maps::Name(stage) + ".";
     if (startup.host && g_onlineStageIntermission) g_onlineStageIntermission->HostTravelArmed();  // the guest's receipt can go now
     RM_LOGI("online map: %s captured equipment and armed native replay %d -> %d (%s%s)", startup.host ? "host" : "guest", startup.stage, stage,
@@ -1254,8 +1257,25 @@ void TickOnlineMapRematch(double now) {
     }
     if (state == Transfer::OldMatch) {
         // Once the match being left ended here, its coming back is only waited out: its intermission and readiness are
-        // over (the guest's ends at the host's time-up, before its own fallback sets `ending`).
-        if (transfer.ending || transfer.left) return;
+        // over (the guest's ends at the host's time-up, before its own fallback sets `ending`; online_maps::OldMatchOver).
+        const std::uint32_t partnerEnds = PartnerMatchEndsPassed();
+        if (online_maps::OldMatchOver(startup.host, transfer.ending, transfer.left, transfer.partnerEnds, partnerEnds)) {
+            // The host's stop during the trip ends its match as well, its Aborted said first: the guest stops with it here, not
+            // at the trip's time-out (its shop, which failed at once on such a stop before, is no longer ticked).
+            if (!startup.host && !transfer.ending && !transfer.left &&
+                netprobe::FreshGuestHostAbort(netprobe::GetArenaExchangeStatus(), startup.epoch)) {
+                StopOnlineStage("The host stopped the Rogue run during the trip to the next arena.");
+                return;
+            }
+            if (!startup.host && !transfer.ending && !transfer.left && !transfer.hostEndTold) {
+                transfer.hostEndTold = true;
+                RM_LOGI("online map: the host's end of the match came in for the trip to %s (%u end message(s), %.1f s since the "
+                        "travel was armed, %s); this match's shop and readiness are over here", online_maps::Name(destination),
+                        static_cast<unsigned>(partnerEnds - transfer.partnerEnds), now - transfer.startedAt,
+                        transfer.readyAt >= 0 ? "both ready" : "before this PC saw both ready");
+            }
+            return;
+        }
         if (!g_onlineStageIntermission || !g_onlineStageIntermission->Tick(now, {true, true})) {
             StopOnlineStage("The destination could not be confirmed by both players."); return;
         }

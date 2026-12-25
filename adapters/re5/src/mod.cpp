@@ -4177,6 +4177,8 @@ online_lobby_gate::Verdict OnlineLobbyGateVerdict();  // the host's check of its
 online_costume::Hold OnlineLobbySeatHold();            // the seat the host's start waits for (online_lobby_gate.inc)
 int OnlineLobbyRole();                                 // this PC's side of its lobby, 0 host, 1 guest, -1 none (online_lobby_role.h)
 std::vector<std::string> WornSkinsHere();
+std::string MenuLocalSkin();    // the menu's pick as the menu resolves it, below
+std::string OnlineLocalSkin();  // this machine's player's skin online, with the HUD names
 std::string g_partnerSkinWorn;  // the online partner's skin among WornSkins' (its files read here too), "" none
 
 // The skins worn now: each seat's in a run, else the menu's (player 2's too with PLAYERS 2); online, the partner's mod skin
@@ -4203,7 +4205,11 @@ std::string ArmedDailySkin() {
 }
 
 // This machine's own players' skins: each seat's in a run, else the menu's (player 2's too with PLAYERS 2); player 1's is an
-// armed daily's outfit when the day fixes it.
+// armed daily's outfit when the day fixes it. Player 1's menu pick is the menu's as it resolves it (MenuLocalSkin; online the
+// one published to the partner, OnlineLocalSkin), never g->selectedSkin raw: 2026-12-25 online, the host picked HUNK
+// (hunk_re2r, a mod over Chris's STARS slot), went to Claire's tile and back to HUNK's without the SKINS screen, which left
+// selectedSkin empty; the partner was told "hunk/hunk_re2r" but this PC loaded arena 1 with no "hunk_re2r wears its mod",
+// so the host played the slot's own Chris STARS until the run's own skin came in at arena 2.
 std::vector<std::string> WornSkinsHere() {
     rm::RunController& run = *g->run;
     std::vector<std::string> out;
@@ -4214,7 +4220,8 @@ std::vector<std::string> WornSkinsHere() {
         }
     } else {
         const std::string daily = ArmedDailySkin();
-        out.push_back(daily.empty() ? g->selectedSkin : daily);
+        const bool online = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
+        out.push_back(!daily.empty() ? daily : online ? OnlineLocalSkin() : MenuLocalSkin());
         if (g->coopPlayers == 2) {
             static std::string key, pick;
             const std::string now = g->p2Skin + "|" + g->selectedSkin + "|" + std::to_string(g->selectedCharacter) + "|" +
@@ -4228,8 +4235,6 @@ std::vector<std::string> WornSkinsHere() {
     }
     return out;
 }
-
-std::string OnlineLocalSkin();  // with the HUD names, below
 
 // ---- Two players in one costume slot, each in their own look (rm/costume_looks.h; 2026-12-07, the user after the PC as Piers
 // (a mod in Barry's slot 16) and the Deck as Barry: "the one that selected barry see 2 barry's and the one that selected Piers

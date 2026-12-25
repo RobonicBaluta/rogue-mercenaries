@@ -56,6 +56,18 @@ inline bool TravelEndPasses(bool host, bool armed, bool ending, int sender) {
     return armed && (ending || (!host && sender >= 0));
 }
 
+// The match being left, still up (Transfer::OldMatch), is over for the trip: this PC asked its end (`ending`), it ended
+// here (`left`), or, on the guest, the host's end came in (the partner's end messages passed since the trip was armed,
+// hooks' PartnerMatchEndsPassed, moved). Its shop and readiness are not ticked after that: the game is taking the match
+// down, the inventory session with it (2026-12-25 14:23:43, the Deck as guest on the trip to arena 4 with the host's player
+// down: the host's end passed at 43.651; 0.6 s later, the match still up, the shop read "inventory session changed" and
+// the guest stopped the run with "The destination could not be confirmed by both players." 8 ms before its match ended;
+// the host, already past both readies, saw its partner leave the Duo session as the next arena loaded). The host does not
+// go by the partner's end: its own end comes first, and leaving before it is the host's stop (Transfer::Loading).
+inline bool OldMatchOver(bool host, bool ending, bool left, std::uint32_t partnerEndsAtArm, std::uint32_t partnerEndsNow) {
+    return ending || left || (!host && partnerEndsNow != partnerEndsAtArm);
+}
+
 // A fall hidden as a trip ends the match stays hidden until the match's old stage is gone (Discord 1585811167731912746,
 // MrPatriot on 0.4.0a, 2026-12-25 00:00:18, 00:19:35, 00:26:54 and 00:40:32; 0.4.0 at 16:37:57; the 2026-12-11 host at
 // 10:28:34). The online pair let go the moment the match ended ("co-op: a fallen player ends the match"), with the old

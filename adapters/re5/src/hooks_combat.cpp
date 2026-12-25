@@ -224,6 +224,7 @@ std::atomic<int> g_onlineDeathOwnerSlot{-1}, g_onlineDeathPeerSlot{-1};
 std::atomic<ULONGLONG> g_onlineDeathSeen{0};
 std::atomic<bool> g_onlineReplayEnding{false};  // this PC asked its map travel's end (SetOnlineDeathPair)
 std::atomic<bool> g_onlineTravelArmed{false}, g_onlineTravelHost{false};
+std::atomic<std::uint32_t> g_partnerEndsPassed{0};  // the partner's end messages passed (PartnerMatchEndsPassed)
 }  // namespace
 online_survivors::DeathSigns OnlineDeathSigns(std::uintptr_t player, int hp) {
     online_survivors::DeathSigns s;
@@ -969,6 +970,7 @@ void __fastcall MercEndDetour(std::uintptr_t self, void* edx, int sender, std::u
                       : hold && standing > 0 && down ? "passed (the online travel's end, a player down)" : "passed");
     }
     if (block) return;
+    if (sender >= 0) g_partnerEndsPassed.fetch_add(1);
     g_origMercEnd(self, edx, sender, message);
 }
 
@@ -1865,6 +1867,8 @@ void KeepOnlineDeathPair(bool travelArmed, bool travelEnding) {
     g_onlineReplayEnding = travelArmed && travelEnding;
     g_onlineDeathSeen = GetTickCount64();
 }
+
+std::uint32_t PartnerMatchEndsPassed() { return g_partnerEndsPassed.load(); }
 
 void SetCoopMatchEndWanted(bool wanted) { g_coopEndWanted = wanted; }
 void SetDeathEventPass(bool pass) { g_deathEventPass = pass; }

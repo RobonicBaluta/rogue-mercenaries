@@ -182,6 +182,9 @@ struct OnlinePairNow {
 OnlinePairNow ReadOnlinePairNow();
 /// The same pair kept one more tick after its match ended for a trip, every end message passing (`travelArmed`, `ending`).
 void KeepOnlineDeathPair(bool travelArmed, bool travelEnding);
+/// How many match end messages came from the partner's game (sender >= 0) and passed, since the start. A guest whose count
+/// moved since its trip was armed has the host's end in hand: the match it leaves is ending (TickOnlineMapRematch).
+std::uint32_t PartnerMatchEndsPassed();
 /// How dead an online player is as this PC sees it (online_survivors.h DeathSigns), `hp` its health as just read. The death
 /// hooks and the host's own fall check read it the same way.
 online_survivors::DeathSigns OnlineDeathSigns(std::uintptr_t player, int hp);

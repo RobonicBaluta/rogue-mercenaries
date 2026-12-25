@@ -9,10 +9,12 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "MinHook.h"
 #include "engine.h"
@@ -58,8 +60,6 @@ constexpr std::uint16_t kDroneProtocol = droneview::kProtocol;  // the downed pl
 static_assert(droneview::kProtocol == 26 && droneview::kPacketSize == 52, "Update the native drone ping check as well");
 constexpr std::uint16_t kDronePoseProtocol = dronefly::kProtocol;  // the downed player's drone (drone_flight.h, 2026-12-25)
 static_assert(dronefly::kProtocol == 27 && dronefly::kPacketSize == 92, "Update the native drone pose check as well");
-// The drone's poses go only while RE5's queue to the partner holds less than this (they are a look, many a second).
-constexpr std::uint32_t kDronePoseQueueMost = 1024;
 // "Still here", each second while a Rogue pair shares RE5's session (steam_word.cpp, 2026-12-23): between arenas the two games
 // say little else for a while, and Steam's word that the partner is gone is weighed against their silence.
 constexpr std::uint16_t kAliveProtocol = 25;
@@ -292,6 +292,78 @@ SendQueue ReadSendQueue(std::uintptr_t session) {
 online_wire::Gate g_sendGate;
 std::atomic<std::uint32_t> g_sendQueueSeen{0};  // the queue at our last message: RE5 empties it with the partner
 std::atomic<DWORD> g_sendQueueSeenAt{0};
+
+// What our messages to the partner were, kind by kind, over 10 s: said in one line when RE5's queue went past half its size
+// in that time or one of ours waited (2026-12-25, the Deck on Wi-Fi as guest: the host's queue sat at 6-7 KB of 8 through
+// arena 4's fight and RE5 dropped the partner at 14:25:35 with its game still talking; the log could not say which of our
+// messages filled it). Each kind is named by its four letters (bytes 4-7) or its protocol (bytes 2-3). At most 90 lines.
+struct SendTally {
+    struct Kind {
+        std::uint16_t protocol = 0;
+        char name[5] = {};
+        std::uint32_t sent = 0, held = 0, bytes = 0;
+    };
+    std::vector<Kind> kinds;
+    DWORD since = 0;
+    std::uint32_t queueMost = 0, capacity = 0;
+    bool anyHeld = false;
+    int lines = 0;
+    std::mutex mutex;
+
+    void Count(const std::uint8_t* bytes, std::size_t size, std::size_t count, bool room, const SendQueue& queue, DWORD now) {
+        std::lock_guard lock(mutex);
+        if (!since) since = now;
+        if (queue.capacity) {
+            capacity = queue.capacity;
+            queueMost = std::max(queueMost, queue.used);
+        }
+        if (!room) anyHeld = true;
+        for (std::size_t i = 0; i < count && bytes && size >= 8; ++i) {
+            const std::uint8_t* at = bytes + i * size;
+            const std::uint16_t protocol = static_cast<std::uint16_t>(at[2] | (at[3] << 8));
+            auto it = std::find_if(kinds.begin(), kinds.end(), [&](const Kind& k) { return k.protocol == protocol; });
+            if (it == kinds.end()) {
+                Kind k;
+                k.protocol = protocol;
+                bool letters = true;
+                for (int c = 0; c < 4; ++c) letters = letters && at[4 + c] >= 0x30 && at[4 + c] < 0x7F;
+                if (letters) std::memcpy(k.name, at + 4, 4);
+                else std::snprintf(k.name, sizeof(k.name), "p%u", static_cast<unsigned>(protocol % 1000));
+                kinds.push_back(k);
+                it = kinds.end() - 1;
+            }
+            ++(room ? it->sent : it->held);
+            if (room) it->bytes += static_cast<std::uint32_t>(size);
+        }
+        if (now - since < 10000) return;
+        if (lines < 90 && capacity && (anyHeld || queueMost > capacity / 2)) {
+            ++lines;
+            std::sort(kinds.begin(), kinds.end(), [](const Kind& a, const Kind& b) { return a.bytes > b.bytes; });
+            std::string list;
+            std::uint32_t total = 0;
+            for (const Kind& k : kinds) {
+                total += k.bytes;
+                char one[64];
+                std::snprintf(one, sizeof(one), "%s%s %ux%u B", list.empty() ? "" : ", ", k.name, k.sent,
+                              k.sent ? k.bytes / k.sent : 0u);
+                list += one;
+                if (k.held) {
+                    std::snprintf(one, sizeof(one), " (%u tries held)", k.held);
+                    list += one;
+                }
+            }
+            RM_LOGW("online send: our messages to the partner in the last %.0f s, RE5's queue at most %u of %u bytes: %u B/s, %s",
+                    (now - since) / 1000.0, queueMost, capacity, static_cast<unsigned>(total * 1000ull / std::max<DWORD>(now - since, 1)),
+                    list.c_str());
+        }
+        kinds.clear();
+        since = now;
+        queueMost = 0;
+        anyHeld = false;
+    }
+};
+SendTally g_sendTally;
+
 bool SendToPartnerRaw(const LiveSession& live, const std::uint8_t* bytes, std::size_t size, std::size_t count, online_wire::Say say) {
     static DWORD saidAt = 0;
     static unsigned heldBack = 0;
@@ -302,6 +374,7 @@ bool SendToPartnerRaw(const LiveSession& live, const std::uint8_t* bytes, std::s
         g_sendQueueSeenAt = now;
     }
     const bool room = !queue.capacity || g_sendGate.Takes(queue.used, queue.capacity, size, count, now, say);
+    g_sendTally.Count(bytes, size, count, room, queue, now);
     if (!room) ++heldBack;
     if ((!room || queue.used > queue.capacity / 4 * 3) && (!saidAt || now - saidAt > 2000)) {
         saidAt = now;
@@ -1613,14 +1686,20 @@ bool SendDronePose(const dronefly::Pose& pose) {
     LiveSession live;
     bool host = false;
     if (!ReadLiveSession(live) || !ReadArenaRole(host) || host != pose.fromHost) return false;
-    if (const SendQueue queue = ReadSendQueue(live.session); queue.capacity && queue.used > kDronePoseQueueMost) return false;
+    // Fewer as RE5's queue to the partner fills, none past 1 KB (dronefly::PoseGoes: they are a look, many a second).
+    static DWORD sentAt = 0;
+    const DWORD tick = GetTickCount();
+    if (const SendQueue queue = ReadSendQueue(live.session);
+        queue.capacity && !dronefly::PoseGoes(queue.used, sentAt ? (tick - sentAt) / 1000.0 : 100.0)) return false;
     dronefly::Packet packet{};
     {
         std::lock_guard lock(g_statusMutex);
         const auto binding = ChestBindingLocked(live, host, GetTickCount());
         if (!binding || binding->epoch != pose.epoch || !dronefly::Encode(*binding, pose, packet)) return false;
     }
-    return SendToPartner(live, packet);
+    if (!SendToPartner(live, packet)) return false;
+    sentAt = std::max<DWORD>(tick, 1);
+    return true;
 }
 
 std::optional<dronefly::Pose> LatestDronePose(std::uint64_t epoch, double* age) {

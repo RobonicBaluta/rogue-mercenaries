@@ -824,3 +824,22 @@ TEST_CASE("drone flight: its whine is higher and louder with the throttle, the h
     synth.Render(out.data(), static_cast<int>(out.size()));
     CHECK(Energy(out) == 0.0);
 }
+
+// 2026-12-25, the Deck on Wi-Fi as guest: the host's drone sent 15 poses a second into RE5's queue to the partner as the link
+// stalled (8098 of 8192 bytes). They go 15 a second on a near-empty queue, 5 a second while it holds a few messages, none past
+// 1 KB.
+TEST_CASE("drone flight: the poses thin out as RE5's queue to the partner fills", "[drone-flight]") {
+    // An empty or nearly empty queue: every pose (the sender's own 15 a second).
+    CHECK(df::PoseGoes(0, 0.0));
+    CHECK(df::PoseGoes(df::kQueueEasy, 1.0 / 15.0));
+    // A few messages waiting: about 5 a second, the sender's third try after a pose (0.187 s on a 15.6 ms clock) goes, its
+    // second (0.133 s) not.
+    CHECK_FALSE(df::PoseGoes(df::kQueueEasy + 1, 1.0 / 15.0));
+    CHECK_FALSE(df::PoseGoes(600, 2.0 / 15.0));
+    CHECK(df::PoseGoes(600, 0.187));
+    CHECK(df::PoseGoes(600, 0.2));
+    CHECK(df::PoseGoes(df::kQueueMost, 0.5));
+    // Past 1 KB: none, however long since the last.
+    CHECK_FALSE(df::PoseGoes(df::kQueueMost + 1, 100.0));
+    CHECK_FALSE(df::PoseGoes(8098, 100.0));
+}

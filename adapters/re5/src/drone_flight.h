@@ -860,6 +860,22 @@ using Packet = std::array<std::uint8_t, kPacketSize>;
 using dv::Binding;
 inline constexpr double kSendEvery = 1.0 / 15.0;  // "about 15 times a second"
 inline constexpr double kGoneAfter = 1.0;         // the partner's PC: no word for a second, the drone is put away
+
+// The poses as RE5's queue to the partner fills (its reliable queue, 8 KB; RE5 drops the partner when it is full): about 15 a
+// second while it is nearly empty, 5 a second while it holds a few messages, none past kQueueMost. 2026-12-25, the Deck on
+// Wi-Fi as guest: the host flew its drone through arena 1's end, 15 poses a second (92 B each, more than the arena's own
+// 652 B a second) went while the queue held up to 1 KB; then the link stalled, the queue reached 8098 of 8192 and the run
+// stopped. The poses are a look: fewer of them on a slow link leave its room to the fight's messages.
+inline constexpr std::uint32_t kQueueEasy = 256;   // bytes waiting in RE5's queue: up to here, every pose goes
+inline constexpr std::uint32_t kQueueMost = 1024;  // past here, none
+// In between, about 5 a second: the sender tries every 1/15 s and GetTickCount moves in 10-16 ms steps, so its third try
+// after a pose measures 0.187 s to 0.2 s (0.2 here let the fourth go, under 4 a second).
+inline constexpr double kSendEveryBusy = 0.18;
+/// Whether a pose goes now, with `queued` bytes in RE5's queue to the partner and `sinceSent` seconds since the last that went.
+inline bool PoseGoes(std::uint32_t queued, double sinceSent) {
+    if (queued > kQueueMost) return false;
+    return queued <= kQueueEasy || sinceSent >= kSendEveryBusy;
+}
 inline constexpr float kHornHeard = 1500.0f;      // the whine is heard up to 15 m away (the horn too)
 inline constexpr float kHornNear = 200.0f;        // ... at its loudest within 2 m
 inline constexpr double kHornEvery = 2.0;         // "it would have the ping's 2 s wait"
