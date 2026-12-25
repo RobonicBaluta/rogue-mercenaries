@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T18:50:17+01:00",
+ "updated": "2026-12-25T21:38:55+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -21371,7 +21371,8 @@
     {
      "text": "Zealot arena: \"You hear chanting.\" on both PCs; every regular enemy is a Zealot in black robes on BOTH screens (never a plain Majini on the Deck); they fight and die on both",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.4.0b"
     },
     {
      "text": "Sisters arena: BELLA SISTERS BREAK IN on both, both Sisters with chainsaws on both screens; kill one: HER SISTER IS FURIOUS",
@@ -29493,7 +29494,7 @@
    "area": "maps",
    "priority": "next",
    "rank": 137,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-25T18:40:11+01:00",
    "links": [
     "https://discord.com/channels/1573994989816381571/1586075536780697720"
@@ -29501,7 +29502,7 @@
    "suggestions": [
     "1586075536780697720"
    ],
-   "updated": "2026-12-25T18:49:11+01:00",
+   "updated": "2026-12-25T21:38:55+01:00",
    "history": [
     {
      "at": "2026-12-25T18:40:11+01:00",
@@ -29520,14 +29521,95 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Five questions: which maps their arena may take when the RE4 maps are in (coin toss / any / RE4 maps always theirs / as now), how often it comes, Zealots outside their own arena (own only / a squad breaks in / a few among the Majini), its look on a non-RE4 map (as it comes / always night or fog / a red dusk), extras (own line away from home, an achievement, a MOD SETTINGS switch); plus what I decided myself and an ideas box. Found: without the RE4 maps they already come on any map; with them the cult arena moves there more than 8 in 10 (MrPatriot's 0.3.9f cult arenas were RE4 Cabin and Village"
+    },
+    {
+     "at": "2026-12-25T18:52:51+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-25T18:53:14+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Coin toss between the RE4 maps and any map, one cult arena in each three arenas, a few Zealots among the Majini everywhere, the map as it comes, their own line away from home and an achievement"
+    },
+    {
+     "at": "2026-12-25T18:59:25+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Los Iluminados everywhere: one in three arenas, a coin toss for RE4 homes, a few Zealots among the Majini from arena 3, the far-from-home line and MISSIONARIES"
+    },
+    {
+     "at": "2026-12-25T19:19:06+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built in a worktree: one cult arena in each three, a coin toss for the RE4 maps, Zealots among the Majini (1 in 8) from arena 3 solo and online, the far-from-home line, MISSIONARIES; building and testing now"
+    },
+    {
+     "at": "2026-12-25T19:41:46+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read taken in: the Zealot now has its own share of the director's picks (it had made a soldiers-only map all Zealots at threat 2), their arenas never in a row, the host's mix refusal told once; rebuilding and testing"
+    },
+    {
+     "at": "2026-12-25T20:27:31+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (40 of 40, negative controls caught); landing through the gate (8f538a1c on main ca092a98), then the season function for MISSIONARIES and the installs"
+    },
+    {
+     "at": "2026-12-25T21:38:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Los Iluminados on every map built, landed (39f7f168 on main) and installed: test DLL E3F98693D754808B with configs economy.json and achievements.json on this PC, desktop-rjc1qut and the Deck; season v12 live (MISSIONARIES). With Project Bingo V3: from arena 3 about 1 enemy in 8 in an ordinary arena is a Zealot among the Majini (never an elite or plaga, no banner or line there); their own arena comes at most once in each three arenas and never two in a row; with RE4 maps in the run it goes to one by a coin toss; on an RE5 map its line is 'You hear chanting. Far from home.'; MISSIONARIES (silver",
+     "commit": "39f7f168"
     }
    ],
-   "progress": "Five questions: which maps their arena may take when the RE4 maps are in (coin toss / any / RE4 maps always theirs / as now), how often it comes, Zealots outside their own arena (own only / a squad breaks in / a few among the Majini), its look on a non-RE4 map (as it comes / always night or fog / a red dusk), extras (own line away from home, an achievement, a MOD SETTINGS switch); plus what I decided myself and an ideas box. Found: without the RE4 maps they already come on any map; with them the cult arena moves there more than 8 in 10 (MrPatriot's 0.3.9f cult arenas were RE4 Cabin and Village",
+   "progress": "Los Iluminados on every map built, landed (39f7f168 on main) and installed: test DLL E3F98693D754808B with configs economy.json and achievements.json on this PC, desktop-rjc1qut and the Deck; season v12 live (MISSIONARIES). With Project Bingo V3: from arena 3 about 1 enemy in 8 in an ordinary arena is a Zealot among the Majini (never an elite or plaga, no banner or line there); their own arena comes at most once in each three arenas and never two in a row; with RE4 maps in the run it goes to one by a coin toss; on an RE5 map its line is 'You hear chanting. Far from home.'; MISSIONARIES (silver",
    "workshop": {
     "url": "https://claude.ai/artifact/NQx2A3e9WmiVB43HPyNAfu",
     "title": "Los Iluminados on every map"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Which maps: a coin toss (maps coin). With an RE4 map in the run, half of Los Iluminados' arenas go to it; the other half stay on the map their fork already had, RE5's or a fan map.",
+    "How often: more often (often more). From arena 3, at most one of their arenas in each three arenas, by the same 3 in 4 chance: about 3 in a 12-arena run, 2 in an 8-arena one.",
+    "Zealots outside their own arena: a few among the Majini (mix few, not my pick). From arena 3, about 1 enemy in 8 in ordinary arenas is a Zealot, like the Shield Majini and the Bombers.",
+    "Their arena on a map that isn't RE4's: the map as it comes (look asis). By day, or in its own night or fog as the run drew it; nothing new to tune.",
+    "Extras: a line of their own away from home (\"You hear chanting. Far from home.\" when their arena is on a map that isn't RE4's) and an achievement (MISSIONARIES: clear Los Iluminados' arena on 5 different maps; a season update on the server). Not the MOD SETTINGS switch.",
+    "Decided without asking, no note against it: their arena the same on any map (Zealots, the Leader, pay x1.5, the friends), the places it never goes, the map rules, the run map's tag, online follows solo, nothing new without the 4GB Patch."
+   ],
+   "checks": [
+    {
+     "text": "Solo on desktop-rjc1qut (test_project_bingo off), a LONG run: from arena 3, ordinary arenas have a Zealot here and there among the Majini (black robes, a scythe or flail; about 1 in 8), none glowing as an elite, no plaga out of one, no LOS ILUMINADOS banner or line in those arenas; arenas 1-2, boss arenas, champion fights and ? stops have none",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The run map: a fork with the LOS ILUMINADOS tag about once every three arenas, never two of their arenas in a row",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Their own arena on an RE5 map: the line says 'You hear chanting. Far from home.'; on an RE4 map (Cabin, Castle, Village by Day are in mods\\Maps) just 'You hear chanting.'; over a few runs about half of their arenas land on an RE4 map",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "ACHIEVEMENTS > FEATS: Missionaries shows 0/5; clear their arena on a map: 1/5; clear it again on the same map: still 1/5",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, desktop-rjc1qut hosts and the Deck joins (both V3 READY): from arena 3 the Zealots among the Majini show on both screens as Zealots (not plain Majini on the Deck), no banner on either PC in those arenas; their own arena with the banner and 'Far from home.' on both",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "39f7f168"
+   ]
   }
  ],
  "workshops": [

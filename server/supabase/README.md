@@ -283,6 +283,16 @@ questionnaire goes" (each board its own: the first of each is a Daily Champion, 
   FOR TWO check); `season` imports only its `LIMITS`, unchanged. v11's achievements_data.ts has GIANT SLAYERS but not Nemesis'
   S.T.A.R.S. and Nightmare Nemesis (desk nemesis-as-a-boss left `season` undeployed): main's next `season` deploy carries all.
 
+## MISSIONARIES, Los Iluminados on every map's achievement (2026-12-25)
+
+- `functions/_shared/achievements_data.ts` from configs/achievements.json: `feat-missionaries` (silver, the game's counter
+  `cult_maps`: Los Iluminados' own Project Bingo arena cleared on 5 different maps) and its PC look
+  `ach-feat-missionaries-title` (desk los-iluminados-as-a-possibility-on-every). No migration.
+- Live 2026-12-25: `season` v12, all seven files from 8f538a1c (main ca092a98 + this change; landed as 39f7f168), read back
+  equal file by file. v11 was read back first: equal to 64ec3241 but for achievements_data.ts, which lacked Nemesis'
+  `feat-nemesis` and `feat-nm-nemesis` (nothing live that the repo lacks). v12 carries S.T.A.R.S., Nightmare Nemesis, GIANT
+  SLAYERS and MISSIONARIES.
+
 ## Not built yet
 
 - The Steam sign-in that links a player (Steam's OpenID: no key needed; a one-time code in `link_codes`).
