@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T01:17:07+01:00",
+ "updated": "2026-12-25T02:28:08+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -27973,7 +27973,7 @@
    "rank": 129,
    "stage": "testing",
    "created": "2026-12-24T14:58:54+01:00",
-   "updated": "2026-12-24T23:43:12+01:00",
+   "updated": "2026-12-25T02:28:08+01:00",
    "history": [
     {
      "at": "2026-12-24T14:58:54+01:00",
@@ -28031,9 +28031,15 @@
      "by": "claude",
      "stage": "testing",
      "text": "The second read caught, all fixed before landing: pings with made-up host ids (now once per host and once per place every 15 minutes, any two 2 minutes apart, only after the lobby row is kept), the friends scan beating a clicked JOIN link, clicks never used up, FRIENDS ONLY counted as playing, a press lost when the old lobby closed, \"[unknown]\" names, a long saved name. Not as on the page: Co-op ping isn't mentionable (the bot pings it), a lobby from an older game gets no JOIN button. Kept: the JOIN click is matched to RE5's start by address (a VPN or IPv6 can miss it)"
+    },
+    {
+     "at": "2026-12-25T02:28:08+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Your first test (2026-12-25 01:58) posted fine: the server kept the push and its ping, but the bot only looked for a channel named co-op-lobbies, which the server never had, so no card. The cards now go to the server's own #online-search (the bot fixed on the VM 02:04; its Co-op ping message is there; members still chat there, the bot touches only its own messages). The seat's line says #online-search too: landed 11789771, test DLL D341AFA6D563C631 on this PC and desktop-rjc1qut (the Deck offline). Host, press LB, the card shows within 30 s"
     }
    ],
-   "progress": "The second read caught, all fixed before landing: pings with made-up host ids (now once per host and once per place every 15 minutes, any two 2 minutes apart, only after the lobby row is kept), the friends scan beating a clicked JOIN link, clicks never used up, FRIENDS ONLY counted as playing, a press lost when the old lobby closed, \"[unknown]\" names, a long saved name. Not as on the page: Co-op ping isn't mentionable (the bot pings it), a lobby from an older game gets no JOIN button. Kept: the JOIN click is matched to RE5's start by address (a VPN or IPv6 can miss it)",
+   "progress": "Your first test (2026-12-25 01:58) posted fine: the server kept the push and its ping, but the bot only looked for a channel named co-op-lobbies, which the server never had, so no card. The cards now go to the server's own #online-search (the bot fixed on the VM 02:04; its Co-op ping message is there; members still chat there, the bot touches only its own messages). The seat's line says #online-search too: landed 11789771, test DLL D341AFA6D563C631 on this PC and desktop-rjc1qut (the Deck offline). Host, press LB, the card shows within 30 s",
    "workshop": {
     "url": "https://claude.ai/artifact/7UfCpYkhniM568zURDoDYD",
     "title": "Better join"
@@ -28088,7 +28094,7 @@
      "note": ""
     },
     {
-     "text": "Discord first: make a text channel named co-op-lobbies (members read only; the bot's role sees, sends, attaches files, reads history); within 30 s the bot puts the Co-op ping buttons at its top",
+     "text": "On Discord: #online-search (the server's own channel for finding a partner) has the bot's Co-op ping message with Ping me / Stop pinging me; the lobby cards go there too",
      "result": "",
      "note": ""
     },
@@ -28098,7 +28104,7 @@
      "note": ""
     },
     {
-     "text": "#co-op-lobbies shows the picture card (bust, name, character, the arena behind, run, Ascension, seats, version) with JOIN IN STEAM; LB again after 2 minutes moves the card to the newest",
+     "text": "#online-search shows the picture card (bust, name, character, the arena behind, run, Ascension, seats, version) with JOIN IN STEAM; LB again after 2 minutes moves the card to the newest",
      "result": "",
      "note": ""
     },
