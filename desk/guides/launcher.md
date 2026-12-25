@@ -28,7 +28,9 @@ group: Desk & release
    - **LOADS AS**: DINPUT8.DLL, or a plugin of another mod's dinput8.dll.
    - **FAN MAPS**: on or off, for the versions that carry them.
 5. **VERSIONS** holds the newest five of each list. Going back costs no more than going forward: only the files that differ come down.
-6. **MODS** installs or removes the six weapon packs whose makers said yes.
+6. **MODS** has four tabs:
+   - **WEAPON PACKS** installs or removes the six weapon packs whose makers said yes.
+   - **COSTUMES**, **ENEMIES** and **MOVEMENT** get the other makers' mods from the makers' own pages (see below).
 7. **TOOLS** has six tiles:
    - **CHECK FILES** checks every file and puts any broken one right.
    - **PUT BACK** restores the folder as it was before one of the last three installs.
@@ -39,6 +41,42 @@ group: Desk & release
 8. **SIGN IN WITH DISCORD** (top right) opens the browser. A member with the Beta Tester role then sees **TESTER BUILDS** in VERSIONS. Signing in sends only the Discord id and name; the launcher keeps a token of its own, protected by Windows.
 
 The launcher updates itself when it starts (RogueLauncher.exe on the server is newer). The game also tells the player: when a newer version is out (a test build counts the tester list too), a card says so above the Rogue menu, once per version.
+
+## Costumes, enemies and Enhanced Movement (launcher 1.2)
+
+From your answers on the "Costume mods inside the mod" workshop (2026-12-25; desk card `costume-mods-inside`): "add them directly on the launcher to get from nexus, but not from us, since its going to be a very large size". None of these files passes through our server.
+
+- **The list** comes with the installed version: `configs/characters.json` (each costume's drop folder, files and sizes), `economy.json` (the enemy mods and Project Bingo) and `configs/downloads.json` (one line per download: the Nexus page and file id, or the forum post's MediaFire / Google Drive link, and its size). A new costume needs a new version anyway, so the list goes with it. An older version without `downloads.json` makes the tabs say to install the newest one.
+- **GET** opens the maker's page at that exact file (a free Nexus account has to press Manual download, then Slow download). The launcher watches the Downloads folder (CHANGE picks another; on the Deck the Deck's own Downloads under Wine). When the file has stopped growing, it unpacks it with the game's own ZIP / RAR / 7z code into the same folder the game would (`mods\Skins\<folder>\<archive name>`, with the `.rm-unpacked` marker, so the game does not unpack it again), checks every file's name and size against the config, and moves the download out of Downloads into that folder. A wrong file is refused with the reason, and nothing is left behind.
+- **READY** shows for any costume the game plays. Its files can be at their sizes anywhere in the mods folder (the launcher's, or put there by hand) or in the game's own `nativePC_MT\Image\Archive` (where Fluffy puts them). They can also be another version of its files in its own folder. The tile then offers **ENDORSE**, which opens the maker's page. The maker's name opens the page too. A download that would not unpack is not offered again: GET opens its page.
+- **GET ALL MISSING** goes through every missing download one at a time, with SKIP and STOP.
+- **REMOVE** (on a picked READY tile, game closed) empties that costume's drop folder, keeping its PUT THE DOWNLOAD HERE note. CHECK FILES, PUT BACK and installing a version never touch the mods folder.
+- **A newer file.** Once a session the launcher asks Nexus's public GraphQL (no key; only the mod ids are sent) for each page's files. A MAIN or UPDATE file that `downloads.json` does not list in `known` puts a rust dot on the tile and "A NEWER FILE IS ON ITS PAGE" on its card. `python scripts/downloads_check.py` asks the same from here. Check the new file by hand, then move the line to it.
+- **SIGN IN WITH NEXUS** (one press, the launcher downloading by itself for Premium members) waits for Nexus to approve the launcher as an app. Their API policy wants a test build that works with a personal API key first: `RogueLauncher.exe --nexus-test` is that build. Its COSTUMES / ENEMIES / MOVEMENT tabs swap HOW IT WORKS for **PASTE KEY** (a personal key from the clipboard, kept with DPAPI in `nexus.bin`). With a Premium key, GET downloads the file straight from Nexus, with a bar and STOP, then unpacks and checks it as a caught one. With a free key, GET opens the page, because Nexus gives download links to Premium accounts only. Same from a terminal: `nexus-key KEY`, `fetch ID`, `nexus-forget`.
+
+### The message to Nexus (you send it)
+
+Send it to **support@nexusmods.com** from your Nexus account's email, with `build/nexus-app/rogue-launcher-logo-256.png` and the test build (`build\x64\Release\RogueLauncher.exe` 1.2, or the server's once it is published). When they answer with a slug, I add SIGN IN WITH NEXUS.
+
+> **Subject:** API application registration: Rogue Launcher (Resident Evil 5 Gold Edition)
+>
+> Hello,
+>
+> I make Rogue Mercenaries, a mod for Resident Evil 5 Gold Edition (https://www.nexusmods.com/residentevil5goldedition/mods/1274). Its launcher, Rogue Launcher, installs and updates the mod. It now also helps players get the costume, enemy and movement mods that Rogue Mercenaries supports (28 mods) from their makers' Nexus pages. I would like to register it as an application so that players can sign in with Nexus SSO.
+>
+> What it does with your API:
+> - Without a key, once per session, one v2 GraphQL request (`modFiles` for those 28 mods) shows a player when a maker has uploaded a newer file. GET opens that file's page on nexusmods.com in the player's browser, where they download it the usual way. The launcher then unpacks the file it finds in their Downloads folder.
+> - With the player's key (today a personal API key, later SSO), `users/validate.json` runs once when the key is entered. `download_link.json` runs only when the player presses GET on one file. GET ALL MISSING goes one file at a time and opens each page for free accounts.
+> - Nothing is mirrored or re-hosted. The files and the key never reach our server; the key stays on the player's PC, encrypted with Windows' DPAPI. Every request carries `Application-Name: Rogue Launcher` and `Application-Version`.
+> - Each costume tile names its maker and links to the mod's page, and a READY tile asks the player to endorse it there.
+>
+> The test build is attached. Start `RogueLauncher.exe --nexus-test`, open MODS > COSTUMES, copy a personal API key, press PASTE KEY in the right-hand column, then press GET on any costume. A Premium key downloads the file directly; a free key opens the file's page.
+>
+> Name: Rogue Launcher. Description: "Installs and updates Rogue Mercenaries for Resident Evil 5, and gets the costume and enemy mods it supports from their makers' Nexus pages." The logo is attached (256 px).
+>
+> Thank you!
+
+From a terminal: `RogueLauncher.exe --cli --game <folder> mods` (every download, its state and its link), `take ID FILE` (unpacks and checks one download; exit 4 = not this mod's file), `drop ID` (empties its folder), `newer` (asks Nexus). An ID is `skin:<folder>`, `enemy:<folder>`, `bingo:<folder>` or `movement:<folder>`, or the folder alone. The code: `core/launcher/mod_downloads.cpp` (the list and the checks, tested in `tests/test_mod_downloads.cpp`), `tools/launcher/app/mods.cpp` (the folders, unpacking, removing), the tabs in `ui.cpp`. `python tools/launcher/shoot.py OUT costumes enemies movement` draws the tabs (`READY=<folder>;...`, `WHEEL=n`, `CLICK=x,y`).
 
 ## Send a version (you)
 
@@ -87,7 +125,7 @@ Logs: `ssh -i G:/Projects/re5modbot/oracle_ssh_key ubuntu@152.70.9.24 'sudo jour
 
 ## Tests
 
-- `rm_tests "[launcher]"`: versions, manifests, switches, the plan, Steam's files, the game's card, the signatures (checked against ones Python's `cryptography` made).
+- `rm_tests "[launcher]"`: versions, manifests, switches, the plan, Steam's files, the game's card, the signatures (checked against ones Python's `cryptography` made), and the MODS tabs' list and checks (every shipped download has its config line, and a wrong file is named).
 - `node --test server/launcher/test/*.test.mjs`: the server, with a fake Discord.
 - `python tools/launcher/test_publish.py`: the publisher, on made-up zips, with a key of its own.
 - `python tools/launcher/test_e2e.py`: the real 0.3.9b and 0.3.9d zips published to a local server, then the exe's `--cli` installing each switch combination into a made-up game folder, which is compared with each package byte for byte. Then a list, a pack and the launcher are changed after signing and refused. It signs with the real key, so it runs only on this PC.

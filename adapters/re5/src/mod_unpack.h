@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -66,6 +67,81 @@ inline std::string FolderNote(const std::vector<Status>& unpacks, const std::fil
         if (u.done && !u.ok && modfiles::IsBelowFolder(u.archive, folder)) return FailureText(u);
     }
     return {};
+}
+
+/// A download as the mods folder's walk finds it: .zip, .7z or .rar.
+inline bool IsModArchive(const std::filesystem::path& p) {
+    const std::wstring ext = p.extension().wstring();
+    return _wcsicmp(ext.c_str(), L".zip") == 0 || _wcsicmp(ext.c_str(), L".7z") == 0 || _wcsicmp(ext.c_str(), L".rar") == 0;
+}
+
+/// The note in a folder made from a download: which archive, its size and time (ArchiveStamp). The game unpacks an archive
+/// again only when its folder's note differs; Rogue Launcher writes the same note, so the game takes its unpacking as done.
+inline std::filesystem::path UnpackMarker(const std::filesystem::path& folder) { return folder / L".rm-unpacked"; }
+
+inline std::string ArchiveStamp(const std::filesystem::path& archive) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(archive, ec);
+    if (ec) return {};
+    const auto time = std::filesystem::last_write_time(archive, ec).time_since_epoch().count();
+    if (ec) return {};
+    return "RM-MOD-UNPACK-V2\n" + rm::PathText(archive.lexically_normal()) + "\n" + std::to_string(size) + "\n" +
+           std::to_string(time) + "\n";
+}
+
+/// A path as two spellings of one file compare: ASCII case folded (Windows' paths ignore case) and without a long-path
+/// "\\?\" in front. Rogue Launcher spells the game's folder as Steam's files have it, the game as Windows started it.
+inline std::string PathKey(std::string s) {
+    if (s.rfind("\\\\?\\UNC\\", 0) == 0) s = "\\\\" + s.substr(8);
+    else if (s.rfind("\\\\?\\", 0) == 0) s = s.substr(4);
+    return modfiles::LowerAscii(std::move(s));
+}
+
+/// Whether a folder's .rm-unpacked note is this stamp: the same archive (its path spelled either way), size and time.
+inline bool SameStamp(const std::string& note, const std::string& stamp) {
+    if (note.empty() || stamp.empty()) return false;
+    const auto key = [](const std::string& s) {
+        const std::size_t a = s.find('\n'), b = a == std::string::npos ? a : s.find('\n', a + 1);
+        if (b == std::string::npos) return s;
+        return s.substr(0, a + 1) + PathKey(s.substr(a + 1, b - a - 1)) + s.substr(b);
+    };
+    return key(note) == key(stamp);
+}
+
+inline std::string ReadUnpackMarker(const std::filesystem::path& folder) {
+    std::ifstream in(UnpackMarker(folder), std::ios::binary);
+    if (!in) return {};
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+inline bool MarkerBelongsToArchive(const std::filesystem::path& folder, const std::filesystem::path& archive) {
+    using modfiles::LowerAscii;
+    const std::string note = ReadUnpackMarker(folder);
+    if (note.empty()) return false;
+    if (note.rfind("RM-MOD-UNPACK-V2\n", 0) == 0) {
+        const std::size_t end = note.find('\n', 17);
+        if (end == std::string::npos) return false;
+        return PathKey(note.substr(17, end - 17)) == PathKey(rm::PathText(archive.lexically_normal()));
+    }
+    // Older releases stored only the archive's file name. Keep their extraction folders reusable.
+    return LowerAscii(note) == LowerAscii(rm::PathText(archive.filename())) ||
+           LowerAscii(note) == LowerAscii(rm::PathText(archive.filename()) + "\n");
+}
+
+/// Where an archive in `folder` unpacks: a folder of its name beside it, or, when one of that name is someone else's (a
+/// player's own extraction), "<name> (Rogue Mercenaries)".
+inline std::filesystem::path UnpackDestination(const std::filesystem::path& folder, const std::filesystem::path& archive) {
+    const std::filesystem::path base = folder / archive.stem();
+    std::error_code ec;
+    if (!std::filesystem::exists(base, ec) || MarkerBelongsToArchive(base, archive)) return base;
+    // A user may already have manually extracted the archive into a same-named folder. Preserve it and
+    // keep the automatic extraction in a separate, stable folder beside it.
+    const std::wstring name = archive.stem().wstring() + L" (Rogue Mercenaries)";
+    for (unsigned int suffix = 0; suffix < 1000; ++suffix) {
+        const std::filesystem::path candidate = folder / (suffix == 0 ? name : name + L" " + std::to_wstring(suffix + 1));
+        if (!std::filesystem::exists(candidate, ec) || MarkerBelongsToArchive(candidate, archive)) return candidate;
+    }
+    return folder / (name + L" " + std::to_wstring(GetTickCount64()));
 }
 
 /// The unpacker's output, cut to its first non-empty line (at most 160 characters) for the log and the MOD screen.

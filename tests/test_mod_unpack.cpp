@@ -97,3 +97,33 @@ TEST_CASE("A failed download says why and what to do, or to download it again", 
     CHECK(modunpack::FirstLine("").empty());
     CHECK(modunpack::FirstLine(std::string(300, 'x')).size() == 160);
 }
+
+// Rogue Launcher unpacks a caught download (desk costume-mods-inside) with the game's own note and folder name, so the game
+// takes it as unpacked and never makes a second copy.
+TEST_CASE("A download unpacks beside itself, its folder's note naming it", "[modfiles]") {
+    rm::test::TempDir dir("mod_unpack_dest");
+    const auto archive = Write(dir.path(), "Chris RE6.zip", std::string("PK\x03\x04", 4));
+    const std::string stamp = modunpack::ArchiveStamp(archive);
+    CHECK(stamp.rfind("RM-MOD-UNPACK-V2\n" + rm::PathText(archive.lexically_normal()) + "\n4\n", 0) == 0);
+    CHECK(modunpack::UnpackDestination(dir.path(), archive) == dir.path() / "Chris RE6");
+    // A folder of that name that is the player's own: the unpacking goes beside it.
+    std::filesystem::create_directories(dir.path() / "Chris RE6");
+    CHECK_FALSE(modunpack::MarkerBelongsToArchive(dir.path() / "Chris RE6", archive));
+    CHECK(modunpack::UnpackDestination(dir.path(), archive) == dir.path() / "Chris RE6 (Rogue Mercenaries)");
+    // With this download's note it is its own again.
+    rm::test::WriteText(modunpack::UnpackMarker(dir.path() / "Chris RE6"), stamp);
+    CHECK(modunpack::ReadUnpackMarker(dir.path() / "Chris RE6") == stamp);
+    CHECK(modunpack::MarkerBelongsToArchive(dir.path() / "Chris RE6", archive));
+    CHECK(modunpack::UnpackDestination(dir.path(), archive) == dir.path() / "Chris RE6");
+    CHECK(modunpack::IsModArchive(archive));
+    CHECK_FALSE(modunpack::IsModArchive(dir.path() / "uPl00ChrisCos2.arc"));
+    // Rogue Launcher spells the game's folder as Steam's files have it (c:/program files (x86)/steam...), the game as
+    // Windows started it: one note either way, so the game does not unpack the launcher's download again.
+    const std::string path = rm::PathText(archive.lexically_normal());
+    CHECK(modunpack::SameStamp(stamp, "RM-MOD-UNPACK-V2\n" + modfiles::LowerAscii(path) + stamp.substr(17 + path.size())));
+    CHECK(modunpack::SameStamp("RM-MOD-UNPACK-V2\n\\\\?\\" + path + stamp.substr(17 + path.size()), stamp));
+    CHECK_FALSE(modunpack::SameStamp(modfiles::LowerAscii(stamp), stamp));  // the header is not a path
+    CHECK_FALSE(modunpack::SameStamp(stamp, stamp.substr(0, stamp.size() - 1) + "1\n"));  // another time
+    CHECK_FALSE(modunpack::SameStamp(stamp, "RM-MOD-UNPACK-V2\n" + path + "\n5\n" + stamp.substr(stamp.rfind('\n', stamp.size() - 2) + 1)));  // another size
+    CHECK_FALSE(modunpack::SameStamp("", stamp));
+}

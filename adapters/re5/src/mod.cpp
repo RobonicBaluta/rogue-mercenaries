@@ -2219,55 +2219,14 @@ std::atomic<std::uint64_t> g_unpackTempId{0};
 
 std::string LowerAscii(std::string s);
 
-bool IsModArchive(const std::filesystem::path& p) {
-    const std::wstring ext = p.extension().wstring();
-    return _wcsicmp(ext.c_str(), L".zip") == 0 || _wcsicmp(ext.c_str(), L".7z") == 0 || _wcsicmp(ext.c_str(), L".rar") == 0;
-}
-
-std::filesystem::path UnpackMarker(const std::filesystem::path& folder) { return folder / L".rm-unpacked"; }
-
-std::string ArchiveStamp(const std::filesystem::path& archive) {
-    std::error_code ec;
-    const auto size = std::filesystem::file_size(archive, ec);
-    if (ec) return {};
-    const auto time = std::filesystem::last_write_time(archive, ec).time_since_epoch().count();
-    if (ec) return {};
-    return "RM-MOD-UNPACK-V2\n" + rm::PathText(archive.lexically_normal()) + "\n" + std::to_string(size) + "\n" +
-           std::to_string(time) + "\n";
-}
-
-std::string ReadUnpackMarker(const std::filesystem::path& folder) {
-    std::ifstream in(UnpackMarker(folder), std::ios::binary);
-    if (!in) return {};
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-
-bool MarkerBelongsToArchive(const std::filesystem::path& folder, const std::filesystem::path& archive) {
-    const std::string note = ReadUnpackMarker(folder);
-    if (note.empty()) return false;
-    if (note.rfind("RM-MOD-UNPACK-V2\n", 0) == 0) {
-        const std::size_t end = note.find('\n', 17);
-        if (end == std::string::npos) return false;
-        return LowerAscii(note.substr(17, end - 17)) == LowerAscii(rm::PathText(archive.lexically_normal()));
-    }
-    // Older releases stored only the archive's file name. Keep their extraction folders reusable.
-    return LowerAscii(note) == LowerAscii(rm::PathText(archive.filename())) ||
-           LowerAscii(note) == LowerAscii(rm::PathText(archive.filename()) + "\n");
-}
-
-std::filesystem::path UnpackDestination(const std::filesystem::path& folder, const std::filesystem::path& archive) {
-    const std::filesystem::path base = folder / archive.stem();
-    std::error_code ec;
-    if (!std::filesystem::exists(base, ec) || MarkerBelongsToArchive(base, archive)) return base;
-    // A user may already have manually extracted the archive into a same-named folder. Preserve it and
-    // keep the automatic extraction in a separate, stable folder beside it.
-    const std::wstring name = archive.stem().wstring() + L" (Rogue Mercenaries)";
-    for (unsigned int suffix = 0; suffix < 1000; ++suffix) {
-        const std::filesystem::path candidate = folder / (suffix == 0 ? name : name + L" " + std::to_wstring(suffix + 1));
-        if (!std::filesystem::exists(candidate, ec) || MarkerBelongsToArchive(candidate, archive)) return candidate;
-    }
-    return folder / (name + L" " + std::to_wstring(GetTickCount64()));
-}
+// The note a download's folder keeps, and where a download unpacks to: mod_unpack.h, shared with Rogue Launcher's MODS tabs
+// (desk costume-mods-inside), which unpacks a caught download the same way.
+using modunpack::ArchiveStamp;
+using modunpack::IsModArchive;
+using modunpack::MarkerBelongsToArchive;
+using modunpack::ReadUnpackMarker;
+using modunpack::UnpackDestination;
+using modunpack::UnpackMarker;
 
 void RunUnpack(std::filesystem::path archive, std::filesystem::path dest, std::string sourceStamp) {
     // Extract beside the final folder and publish only a complete result. The scanner ignores these
@@ -2509,7 +2468,7 @@ void StartUnpack(const std::filesystem::path& root, const std::filesystem::path&
     const std::string stamp = ArchiveStamp(archive);
     if (stamp.empty()) return;
     const std::filesystem::path dest = UnpackDestination(archive.parent_path(), archive);
-    if (ReadUnpackMarker(dest) == stamp) return;
+    if (modunpack::SameStamp(ReadUnpackMarker(dest), stamp)) return;  // Rogue Launcher's note too (its path spelled its way)
     {
         std::lock_guard lock(g_unpackMutex);
         if (std::any_of(g_unpacks.begin(), g_unpacks.end(), [&](const Unpack& u) { return u.archive == archive && u.sourceStamp == stamp; }))

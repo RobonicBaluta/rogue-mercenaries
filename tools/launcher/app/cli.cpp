@@ -10,6 +10,12 @@
 //   pack ID | unpack ID            a weapon pack in or out
 //   copies                         the progress copies
 //   launcher                       whether the server's launcher is signed (what the window checks before updating itself)
+//   mods                           the MODS tabs' downloads (costumes, enemies, Enhanced Movement): each one's state
+//   take ID FILE                   FILE (a download) unpacked, checked and moved into ID's folder, as GET's catch does
+//   drop ID                        ID's folder emptied (REMOVE)
+//   newer                          the Nexus pages with a newer file than the list's (asks Nexus)
+//   nexus-key [KEY] | nexus-forget  a personal Nexus API key checked and kept (the test build for Nexus), or who it is; forgotten
+//   fetch ID                       ID's file straight from Nexus with that key (Premium; exit 5 when Nexus says no), then as take
 
 #include <windows.h>
 
@@ -77,6 +83,72 @@ int RunCli(const std::vector<std::wstring>& args) {
             lastShown = f;
         }
     };
+
+    // A personal Nexus API key (the test build Nexus asks to see before it gives the launcher a sign-in).
+    if (cmd == "nexus-forget") {
+        e.ForgetNexusKey();
+        Out("forgotten");
+        return 0;
+    }
+    if (cmd == "nexus-key") {
+        rm::moddl::NexusAccount who;
+        if (!arg.empty()) {
+            const Result r = e.SetNexusKey(arg, who);
+            Out(r.message);
+            return r.ok ? 0 : 1;
+        }
+        const std::string key = e.NexusKey();
+        if (key.empty()) { Out("no key"); return 1; }
+        std::string error;
+        who = e.NexusCheck(key, error);
+        Out(who.ok ? who.name + (who.premium ? " (Premium)" : " (free)") : error);
+        return who.ok ? 0 : 1;
+    }
+
+    // The mods folder's downloads: no server (their files come from their makers' pages).
+    if (cmd == "mods" || cmd == "take" || cmd == "drop" || cmd == "newer" || cmd == "fetch") {
+        const rm::moddl::List l = e.ReadMods();
+        if (!l.error.empty()) { Out(l.error); return 1; }
+        if (cmd == "mods") {
+            const auto states = e.ScanMods(l);
+            for (std::size_t i = 0; i < l.items.size(); ++i) {
+                const auto& d = l.items[i];
+                const auto& s = states[i];
+                const char* word = s.state == 2 ? (s.inFolder ? "ready" : "ready elsewhere") : s.state == 1 ? "downloaded" : "missing";
+                Out(d.Id() + "  " + word + (s.where.empty() ? "" : " (" + s.where + ")") + "  " + rm::moddl::SizeText(d.Bytes()) + "  " + d.get);
+            }
+            for (const auto& f : e.DownloadFolders()) Out("watching " + Utf8(f));
+            return 0;
+        }
+        if (cmd == "newer") {
+            for (const int m : e.NexusNewer(l)) Out("a newer file on mods/" + std::to_string(m));
+            return 0;
+        }
+        const int i = l.Find(arg);
+        if (i < 0) { Out("no such download: " + arg); return 1; }
+        const auto& d = l.items[static_cast<std::size_t>(i)];
+        if (cmd == "drop") {
+            const Result r = e.RemoveMod(d);
+            Out(r.message);
+            return r.ok ? 0 : 1;
+        }
+        if (cmd == "fetch") {
+            std::wstring file;
+            bool notPremium = false;
+            const Result f = e.FetchMod(l, d, loud, file, &notPremium);
+            if (!f.ok) { Out(f.message); return notPremium ? 5 : 1; }
+            bool notThis = false;
+            const Result r = e.TakeMod(d, file, loud, &notThis);
+            e.ForgetFetch(file);
+            Out(r.message);
+            return r.ok ? 0 : notThis ? 4 : 1;
+        }
+        if (rest.size() < 3) { Out("which file?"); return 1; }
+        bool notThis = false;
+        const Result r = e.TakeMod(d, Wide(rest[2]), loud, &notThis);
+        Out(r.message);
+        return r.ok ? 0 : notThis ? 4 : 1;
+    }
 
     Catalogue cat = e.FetchCatalogue();
     Installed inst = e.ReadInstalled(&cat);

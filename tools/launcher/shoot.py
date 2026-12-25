@@ -1,13 +1,16 @@
 """Screenshots of Rogue Launcher's window against a local server, to check its screens after a change (it opens the
-window, never the game): python tools/launcher/shoot.py OUTDIR [play versions mods tools]
+window, never the game): python tools/launcher/shoot.py OUTDIR [play versions mods tools costumes enemies movement]
 
 The real packages in dist/ (0.3.9b, 0.3.9a, 0.3.9 public; 0.3.9c, 0.3.9d tester; RL_DIST for another folder, such as the
 main checkout's from a worktree) go to a local server with made-up news and the six weapon packs, signed with the real key
 (this PC only). The environment picks the state: SIGNED=1 (signed in as a Beta Tester), INSTALL=<version> (installed
 first), CHANNEL=public, OFFLINE=1 (no server), NOGAME=1 (no --game: the launcher looks for the game itself, read only),
-CLICK=x,y (a click before the shot, in the window's pixels), WAIT=seconds before the shot (4).
+CLICK=x,y (a click before the shot, in the window's pixels), WHEEL=n (n notches down
+the page before it, negative up), NEXUSTEST=1 (the test build for Nexus: PASTE KEY), WAIT=seconds before the shot (4). The made-up game folder has
+the repository's characters.json, economy.json, downloads.json and portraits (the MODS tabs' list); READY=<drop folder>;...
+puts those costumes' files in its mods folder (empty files of their sizes).
 """
-import ctypes, ctypes.wintypes as W, hashlib, json, os, subprocess, sys, tempfile, time, zlib
+import ctypes, ctypes.wintypes as W, hashlib, json, os, shutil, subprocess, sys, tempfile, time, zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'launcher'))
 import publish as P
@@ -19,7 +22,21 @@ tabs = sys.argv[2:] or ['play', 'versions', 'mods', 'tools']
 tmp = tempfile.mkdtemp()
 server, cache, game, data = (os.path.join(tmp, n) for n in ('server', 'cache', 'game', 'data'))
 for d in (game, data, os.path.join(tmp, 'RogueMercenaries')): os.makedirs(d)
-if not os.environ.get('NOGAME'): open(os.path.join(game, 're5dx9.exe'), 'wb').close()
+if not os.environ.get('NOGAME'):
+    open(os.path.join(game, 're5dx9.exe'), 'wb').close()
+    cfg = os.path.join(game, 'RogueMercenaries', 'configs')
+    os.makedirs(cfg)
+    for n in ('characters.json', 'economy.json', 'downloads.json'): shutil.copy(os.path.join(ROOT, 'configs', n), cfg)
+    shutil.copytree(os.path.join(ROOT, 'configs', 'portraits'), os.path.join(cfg, 'portraits'))
+    ready = [r for r in os.environ.get('READY', '').split(';') if r]
+    for ch in json.load(open(os.path.join(ROOT, 'configs', 'characters.json'), encoding='utf-8'))['characters']:
+        for s in ch.get('skins', []):
+            m = s.get('mod') or {}
+            if m.get('drop_folder') not in ready: continue
+            for f in m.get('files', []):
+                d = os.path.join(game, 'RogueMercenaries', 'mods', 'Skins', m['drop_folder'], s['id'])
+                os.makedirs(d, exist_ok=True)
+                with open(os.path.join(d, f['name']), 'wb') as fh: fh.truncate(f.get('size') or f['sizes'][0])
 q = lambda *a: None
 cache = os.path.join(ROOT, 'build', 'launcher', 'blobs')
 P.main(['--local', server, '--cache', cache, 'version', '0.3.9b', '--channel', 'public', '--dist', DIST], say=q)
@@ -73,6 +90,7 @@ user32 = ctypes.windll.user32; gdi32 = ctypes.windll.gdi32
 user32.SetProcessDPIAware()
 for tab in tabs:
     args = [EXE, '--server', url, '--data', data, '--tab', tab] + ([] if os.environ.get('NOGAME') else ['--game', game])
+    if os.environ.get('NEXUSTEST'): args.append('--nexus-test')
     p = subprocess.Popen(args)
     hwnd = 0
     for _ in range(50):
@@ -80,6 +98,12 @@ for tab in tabs:
         hwnd = user32.FindWindowW('RogueLauncher', None)
         if hwnd: break
     time.sleep(float(os.environ.get('WAIT', '4')))
+    if os.environ.get('WHEEL'):
+        r0 = W.RECT(); user32.GetWindowRect(hwnd, ctypes.byref(r0))
+        for _ in range(abs(int(os.environ['WHEEL']))):
+            d = (-120 if int(os.environ['WHEEL']) > 0 else 120) & 0xFFFF
+            user32.SendMessageW(hwnd, 0x020A, d << 16, ((r0.top + 300) << 16) | (r0.left + 300))
+        time.sleep(0.5)
     if os.environ.get('CLICK'):
         cx, cy = (int(v) for v in os.environ['CLICK'].split(','))
         user32.SendMessageW(hwnd, 0x0201, 1, (cy << 16) | cx); user32.SendMessageW(hwnd, 0x0202, 0, (cy << 16) | cx)

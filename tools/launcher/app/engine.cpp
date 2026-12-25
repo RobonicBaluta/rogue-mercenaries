@@ -247,12 +247,14 @@ void Engine::LoadSettings() {
     settings.sw.unlocked = j.value("unlocked", false);
     settings.sw.plugin = j.value("plugin", false);
     settings.sw.fanMaps = j.value("fanmaps", false);
+    settings.downloads = Wide(j.value("downloads", std::string()));
 }
 
 void Engine::SaveSettings() const {
     json j = {{"game", Utf8(settings.game)}, {"channel", settings.channel}, {"switches_set", settings.swSet},
               {"unlocked", settings.sw.unlocked}, {"plugin", settings.sw.plugin}, {"fanmaps", settings.sw.fanMaps}};
     if (!settings.server.empty()) j["server"] = settings.server;
+    if (!settings.downloads.empty()) j["downloads"] = Utf8(settings.downloads);
     WriteFileAtomic(fs::path(dataDir) / L"settings.json", j.dump(2) + "\n");
 }
 

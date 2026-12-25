@@ -80,6 +80,7 @@ add_library(rm_core STATIC
     core/common/screen_fx.cpp
     core/common/dxt.cpp
     core/launcher/launcher.cpp
+    core/launcher/mod_downloads.cpp
     core/rng/rng.cpp
     core/content/content_loader.cpp
     core/content/rule_files.cpp
@@ -235,6 +236,7 @@ if(RM_BUILD_TESTS)
         tests/test_map_edits.cpp
         tests/test_inventory_plan.cpp
         tests/test_launcher.cpp
+        tests/test_mod_downloads.cpp
         tests/test_intermission_storage.cpp
         tests/test_gun_levels.cpp
         tests/test_upgrade_stats.cpp
@@ -549,10 +551,12 @@ endif()
 # x64 only: one exe for everyone, the static CRT (no redistributable), and the tests' tree builds it.
 if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     add_executable(RogueLauncher WIN32
-        tools/launcher/app/ui.cpp tools/launcher/app/engine.cpp tools/launcher/app/net.cpp tools/launcher/app/cli.cpp
-        tools/launcher/app/launcher.rc)
+        tools/launcher/app/ui.cpp tools/launcher/app/engine.cpp tools/launcher/app/mods.cpp tools/launcher/app/net.cpp
+        tools/launcher/app/cli.cpp tools/launcher/app/launcher.rc
+        adapters/re5/src/mod_extract.cpp)  # the game's own RAR and 7z readers: a caught download unpacks as the game would
     target_include_directories(RogueLauncher PRIVATE tools/launcher/app adapters/re5/src)
-    target_link_libraries(RogueLauncher PRIVATE rm_core rm_json rm_launcher_sign winhttp bcrypt crypt32 gdiplus shlwapi comctl32 ole32 shell32)
+    target_link_libraries(RogueLauncher PRIVATE rm_core rm_json rm_launcher_sign rm_unrar rm_lzma winhttp bcrypt crypt32 gdiplus shlwapi comctl32
+                                                ole32 shell32)
     target_compile_definitions(RogueLauncher PRIVATE NOMINMAX UNICODE _UNICODE)
     target_compile_features(RogueLauncher PRIVATE cxx_std_20)
     target_link_options(RogueLauncher PRIVATE /MANIFEST:NO)  # launcher.rc carries its own (DPI, common controls)

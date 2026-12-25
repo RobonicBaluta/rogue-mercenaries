@@ -1100,7 +1100,7 @@ MOD_SKINS = [
 ]
 MOD_SKINS.append(
     {'character': 'jill', 'base': 'jill_bsaa', 'id': 'jill_classic', 'name': 'Classic',
-     'mod': {'name': 'Jill HDR Casual', 'author': '',
+     'mod': {'name': 'Jill HDR Casual', 'author': 'kai_e39',
              'url': 'https://www.nexusmods.com/residentevil5goldedition/mods/135',
              # Its four variants of her BSAA outfit's file (gear or not, gloves or not): any one.
              'files': [{'name': 'uPl02JillCos1.arc', 'sizes': [35058761, 34773905, 34708493, 34423428]}],

@@ -5,10 +5,13 @@
 //
 //   %LOCALAPPDATA%\RogueLauncher\settings.json   the game folder, the server, the switches and list picked
 //   %LOCALAPPDATA%\RogueLauncher\account.bin     the Discord sign-in's launcher token (DPAPI, this Windows user only)
+//   %LOCALAPPDATA%\RogueLauncher\nexus.bin       a personal Nexus API key, only in the test build for Nexus (--nexus-test; DPAPI)
 //   %LOCALAPPDATA%\RogueLauncher\cache\<sha256>  downloaded files as the server keeps them (zlib-packed or not)
 //   %LOCALAPPDATA%\RogueLauncher\backups\<time>  the files an install replaced or removed (newest three): PUT BACK
 //   %LOCALAPPDATA%\RogueLauncher\progress\<time> copies of the mod's progress files (newest ten), made before every install
 //   <game>\RogueMercenaries\launcher.json         what the launcher installed (version, switches, each file's fingerprint)
+//   <game>\RogueMercenaries\mods\...               costumes, enemy mods, Enhanced Movement: caught from the player's own
+//                                                 Downloads folder and unpacked there as the game would (mods.cpp)
 
 #include <atomic>
 #include <cstdint>
@@ -21,6 +24,7 @@
 #include <vector>
 
 #include "rm/launcher.h"
+#include "rm/mod_downloads.h"
 
 namespace rl {
 
@@ -41,6 +45,7 @@ struct Settings {
     std::string channel;           // "public" or "tester": the list picked ("" = the installed version's)
     rm::launcher::Switches sw;     // wanted switches
     bool swSet = false;            // the player has picked them (else the installed version's)
+    std::wstring downloads;        // the folder the player's browser saves to, when not Windows' own Downloads ("" that one)
 };
 
 struct VersionInfo {
@@ -132,6 +137,27 @@ struct ProgressCopy {
     std::size_t files = 0;
 };
 
+/// A download of the MODS tabs (costumes, enemies, Enhanced Movement), as the mods folder and the Downloads folder have it.
+struct ModState {
+    int state = 0;              // 0 not here, 1 its download is here but not unpacked (in Downloads or its folder), 2 ready
+    std::vector<bool> looks;    // each costume of it ready (a pack can be part there)
+    bool inFolder = false;      // ready from its own drop folder (REMOVE clears it); else from elsewhere (where)
+    bool other = false;         // ready, a file of it another version's (a size no costume lists: the game plays it too)
+    std::string where;          // ready: its drop folder from the mods folder, else the folder its files are in from the
+                                // game's folder (Fluffy: nativePC_MT\Image\Archive); 1: where its download is
+    std::wstring archive;       // 1: the download's file (the first of archives)
+    std::vector<std::pair<std::wstring, std::string>> archives;  // 1: every download of it found, its folder's first: the
+                                                                 // file and where ("its folder", "Downloads")
+};
+
+/// A file in a watched Downloads folder: an archive, or one a browser is still writing.
+struct Arrival {
+    std::wstring path;
+    std::uint64_t size = 0;
+    std::int64_t time = 0;
+    bool partial = false;
+};
+
 class Engine {
 public:
     explicit Engine(std::wstring dataDir = {});
@@ -183,6 +209,35 @@ public:
     bool SelfUpdate(const Catalogue& cat, const Progress& p, std::string& error);
     /// True when the server's launcher entry carries publish.py's signature of its version, hash and size.
     static bool LauncherIsSigned(const Catalogue& cat);
+
+    // ---- the MODS tabs' downloads (mods.cpp) ----
+    /// The installed version's list: its configs' costumes, enemies and their downloads (error set when it has none).
+    rm::moddl::List ReadMods() const;
+    std::vector<ModState> ScanMods(const rm::moddl::List& l) const;
+    /// The folders watched for a download: settings.downloads, Windows' Downloads, a Steam Deck's own (~/Downloads).
+    std::vector<std::wstring> DownloadFolders() const;
+    std::vector<Arrival> ListDownloads() const;
+    /// Unpacks `archive` beside its drop folder, checks it, then moves it in with its folder and the game's note. Not
+    /// this download's file: false, `notThis` set, nothing moved. `broken`: the file itself will never do (not this one's,
+    /// or it does not unpack), not a moment's trouble (open in another program, a folder not made).
+    Result TakeMod(const rm::moddl::Download& d, const std::wstring& archive, const Progress& p, bool* notThis = nullptr,
+                   bool* broken = nullptr);
+    /// Its drop folder emptied (its "PUT THE DOWNLOAD HERE" note stays).
+    Result RemoveMod(const rm::moddl::Download& d);
+    /// The Nexus mods with a newer file on their page than the list's (one question to Nexus; empty when it does not answer).
+    std::set<int> NexusNewer(const rm::moddl::List& l);
+
+    // ---- Nexus with a personal API key: the test build Nexus asks to see before the launcher gets its sign-in (mods.cpp) ----
+    /// Whose key it is (asks Nexus); `error` in the player's words when it does not work.
+    rm::moddl::NexusAccount NexusCheck(const std::string& key, std::string& error) const;
+    /// Checked with Nexus, then kept on this PC only (DPAPI).
+    Result SetNexusKey(const std::string& key, rm::moddl::NexusAccount& who);
+    void ForgetNexusKey();
+    std::string NexusKey() const;  // "" none
+    /// The download straight from Nexus (Premium only: `notPremium` set when Nexus says no) into a folder beside its drop
+    /// folder that the game leaves alone; `file` is where it is. TakeMod then moves it in; ForgetFetch clears what is left.
+    Result FetchMod(const rm::moddl::List& l, const rm::moddl::Download& d, const Progress& p, std::wstring& file, bool* notPremium = nullptr);
+    void ForgetFetch(const std::wstring& file) const;
 
     std::wstring dataDir;  // %LOCALAPPDATA%\RogueLauncher
     bool checkRunning = true;  // the command line's tests work on a folder of their own while the game may run

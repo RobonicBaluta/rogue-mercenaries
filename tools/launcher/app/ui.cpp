@@ -26,11 +26,13 @@ using std::min;
 #include <condition_variable>
 #include <ctime>
 #include <deque>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -48,6 +50,7 @@ namespace {
 using namespace Gdiplus;
 using rl::Engine;
 namespace L = rm::launcher;
+namespace M = rm::moddl;
 
 constexpr UINT WM_RUN = WM_APP + 1;
 constexpr UINT_PTR kTimer = 1;
@@ -65,6 +68,9 @@ enum Id {
     kNone = -1, kClose = 1, kMin, kTabPlay, kTabVersions, kTabMods, kTabTools, kAccount, kMain, kCancel, kSwUnlocked, kSwPlugin, kSwFan,
     kChannelPublic, kChannelTester, kVersionTile, kNewsItem, kPackInstall, kPackRemove, kPackPage, kToolCheck, kToolBackups, kToolCopies,
     kToolLogs, kToolGame, kToolModsFolder, kBackupRow, kCopyRow, kDialogButton, kFootGame, kNexus, kSignInTester, kNoteItem, kRetry,
+    // The MODS tabs (desk costume-mods-inside). A tile's arg is its download * 100 + its costume.
+    kModTab, kModGet, kModTile, kModMaker, kModEndorse, kModRemove, kModFolder, kModPage, kModGetAll, kModSkip, kModStop, kModAgain,
+    kModWatch, kModBack, kNexusPaste, kNexusForget,
 };
 
 struct Hot {
@@ -93,6 +99,7 @@ struct Fonts {
 
 // --data, --server and --game on the command line (a test's own folder and server; not for players).
 std::wstring g_dataArg, g_serverArg, g_gameArg, g_tabArg;
+bool g_nexusTest = false;  // --nexus-test: the test build Nexus asks to see before the launcher gets its sign-in
 
 struct App {
     HWND hwnd = nullptr;
@@ -124,6 +131,9 @@ struct App {
     std::string step, detail;
     double frac = 0;
     std::atomic<bool> cancel{false};
+    std::atomic<bool> modCancel{false};  // the MODS tabs' STOP (a download from Nexus): never an install's CANCEL
+    std::string modDetail;                // the MODS tabs' work, as step and detail are an install's
+    double modFrac = 0;
     std::string message;
     bool messageBad = false;
     std::optional<Dialog> dialog;
@@ -136,6 +146,32 @@ struct App {
     float scroll = 0;
     int openNote = -1;  // the changelog line shown whole (the others fold at three lines)
     bool tracking = false;
+    // The MODS tabs: the installed version's list of downloads, what the mods and Downloads folders have, and the catch
+    // (GET opened a page; what arrives in Downloads is unpacked into its folder).
+    int modTab = 0;  // 0 weapon packs, 1 costumes, 2 enemies, 3 movement
+    M::List mods;
+    std::vector<rl::ModState> modStates;
+    std::vector<std::wstring> watched;
+    bool modsRead = false, modsScanning = false, nexusAsked = false;
+    std::set<int> newer;  // Nexus mods with a newer file on their page than the list's
+    std::map<std::string, std::unique_ptr<Bitmap>> portraits;
+    std::wstring portraitsFrom;
+    float mainScroll = 0;
+    int modSel = -1;   // the download shown in the side column
+    int waitFor = -1;  // the download GET opened the page of
+    bool catchReady = false, polling = false;
+    std::map<std::wstring, std::pair<std::uint64_t, std::int64_t>> before;  // Downloads as it was at GET
+    std::map<std::wstring, std::uint64_t> lastSeen;                        // the last look's sizes: taken once one stays
+    std::set<std::wstring> triedFiles;
+    std::uint64_t coming = 0;  // a browser's part file so far
+    int working = -1;          // the download being unpacked
+    std::map<int, std::string> modFail;
+    std::set<std::wstring> badArchives;  // downloads that would not unpack or were not the right file: GET opens the page
+    std::deque<int> queue;  // GET ALL MISSING
+    int queueItem = -1, queueTotal = 0, queueAt = 0;
+    // The test build for Nexus (--nexus-test): a personal API key; with Premium, GET downloads straight from Nexus.
+    bool nexusTest = false, nexusChecked = false, nexusPremium = false, nexusFetching = false;
+    std::string nexusName;  // whose key is kept ("" none)
     // The worker.
     std::thread worker;
     std::mutex mutex;
@@ -185,6 +221,23 @@ void WorkerLoop() {
             });
         }
     }
+}
+
+// The MODS tabs' unpacking and downloads: their own STOP and bar, never an install's.
+rl::Progress ModReporter() {
+    rl::Progress p;
+    p.cancel = &g->modCancel;
+    auto last = std::make_shared<DWORD>(0);
+    p.report = [last](const std::string&, double f, const std::string& detail) {
+        const DWORD now = GetTickCount();
+        if (now - *last < 50 && f < 1.0) return;
+        *last = now;
+        Ui([f, detail](App& a) {
+            a.modFrac = f;
+            a.modDetail = detail;
+        });
+    };
+    return p;
 }
 
 rl::Progress Reporter() {
@@ -960,10 +1013,135 @@ void DrawVersions(App& a, Graphics& gr) {
     DrawSide(a, gr, a.cat.Find(target));
 }
 
-void DrawMods(App& a, Graphics& gr) {
-    Backdrop(a, gr);
-    float y = kTop + 26;
-    PageHeading(a, gr, "MODS", "WEAPON ", "PACKS", "Their makers said yes to these coming with Rogue Mercenaries: each gives its guns a new look in your runs.", y);
+// ---- MODS: costumes, enemy mods, Enhanced Movement (mods.cpp; desk costume-mods-inside) ----------------------------------
+
+constexpr float kModTop = kTop + 92;  // where a MODS tab's content starts
+constexpr float kTileW = 88, kTileH = 168;
+const char* const kModTabNames[] = {"WEAPON PACKS", "COSTUMES", "ENEMIES", "MOVEMENT"};
+
+bool OnModTab(const M::Download& d, int tab) {
+    if (tab == 1) return d.kind == M::Kind::Skin;
+    if (tab == 2) return d.kind == M::Kind::Enemy || d.kind == M::Kind::Bingo;
+    if (tab == 3) return d.kind == M::Kind::Movement;
+    return false;
+}
+
+const rl::ModState& StateOf(const App& a, int i) {
+    static const rl::ModState none;
+    return i >= 0 && i < static_cast<int>(a.modStates.size()) ? a.modStates[static_cast<std::size_t>(i)] : none;
+}
+
+// A path as Windows compares it (case ignored).
+std::wstring LowerPath(std::wstring w) {
+    if (!w.empty()) CharLowerBuffW(w.data(), static_cast<DWORD>(w.size()));
+    return w;
+}
+
+// Its first download here that has not failed already (else none: GET opens its page): the file and where.
+const std::pair<std::wstring, std::string>* Takeable(const App& a, int i) {
+    const rl::ModState& s = StateOf(a, i);
+    if (s.state != 1) return nullptr;
+    for (const auto& f : s.archives)
+        if (!a.badArchives.count(f.first)) return &f;
+    return nullptr;
+}
+
+bool Unpackable(const App& a, int i) { return Takeable(a, i) != nullptr; }
+
+bool LookReady(const App& a, int i, std::size_t k) {
+    const rl::ModState& s = StateOf(a, i);
+    return s.state == 2 || (k < s.looks.size() && s.looks[k]);
+}
+
+bool SafeUrl(const std::string& u) { return u.rfind("https://", 0) == 0; }
+
+// A tab's costumes (or enemies) ready, of all.
+std::pair<int, int> ModCount(const App& a, int tab) {
+    int ready = 0, all = 0;
+    for (std::size_t i = 0; i < a.mods.items.size(); ++i) {
+        const auto& d = a.mods.items[i];
+        if (!OnModTab(d, tab)) continue;
+        for (std::size_t k = 0; k < std::max<std::size_t>(1, d.looks.size()); ++k) {
+            ++all;
+            if (LookReady(a, static_cast<int>(i), k)) ++ready;
+        }
+    }
+    return {ready, all};
+}
+
+std::vector<int> MissingOn(const App& a, int tab) {
+    std::vector<int> out;
+    for (std::size_t i = 0; i < a.mods.items.size(); ++i)
+        if (OnModTab(a.mods.items[i], tab) && StateOf(a, static_cast<int>(i)).state != 2) out.push_back(static_cast<int>(i));
+    return out;
+}
+
+// A costume's picture from the installed version's configs\portraits, made once at the tile's size.
+Bitmap* Portrait(App& a, const std::string& file) {
+    if (file.empty()) return nullptr;
+    if (a.portraitsFrom != a.game) {
+        a.portraits.clear();
+        a.portraitsFrom = a.game;
+    }
+    auto it = a.portraits.find(file);
+    if (it == a.portraits.end()) {
+        std::unique_ptr<Bitmap> out;
+        const std::wstring path = a.game + L"\\RogueMercenaries\\configs\\portraits\\" + W(file);
+        std::unique_ptr<Bitmap> src(Bitmap::FromFile(path.c_str()));
+        if (src && src->GetLastStatus() == Ok) {
+            const INT n = std::max<INT>(16, static_cast<INT>(std::ceil((kTileW - 10) * a.s)));
+            out = std::make_unique<Bitmap>(n, n, PixelFormat32bppPARGB);
+            Graphics g2(out.get());
+            g2.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+            g2.SetPixelOffsetMode(PixelOffsetModeHalf);
+            g2.DrawImage(src.get(), 0, 0, n, n);
+        }
+        it = a.portraits.emplace(file, std::move(out)).first;
+    }
+    return it->second.get();
+}
+
+std::string ModsPath(const M::Download& d) {
+    std::string s = d.rel;
+    if (s.rfind("RogueMercenaries/", 0) == 0) s = s.substr(17);
+    std::replace(s.begin(), s.end(), '/', '\\');
+    return s;
+}
+
+void DrawModTabs(App& a, Graphics& gr) {
+    Kicker(a, gr, "MODS", 42, kTop + 18);
+    const float y = kTop + 40, w = 660, seg = w / 4;
+    const RectF whole = R(a, 42, y, w, 38);
+    GraphicsPath p;
+    CutPath(p, whole, 10 * a.s);
+    gr.SetClip(&p);
+    for (int t = 0; t < 4; ++t) {
+        const RectF r = R(a, 42 + t * seg, y, seg, 38);
+        const bool on = a.modTab == t, hov = !on && Hovered(a, kModTab, t);
+        Fill(gr, r, on ? kRust : hov ? kRow : kCell);
+        std::string label = kModTabNames[t];
+        if (t == 1 || t == 2) {
+            const auto [ready, all] = ModCount(a, t);
+            if (all) label += "  " + std::to_string(ready) + "/" + std::to_string(all);
+        }
+        SpacedIn(a, gr, label, F(a, kBold, 13), on ? kLight : hov ? kGold : kMuted, r, kCenter, 1.3f);
+        if (t) Fill(gr, R(a, 42 + t * seg, y + 9, 1, 20), on || a.modTab == t - 1 ? Alpha(kRule, 0) : kRule);
+        if (!on) AddHot(a, r, kModTab, t);
+    }
+    gr.ResetClip();
+    FrameCut(a, gr, whole, kRule, 1.2f, 10);
+}
+
+// The weapon packs (from our server, with their makers' yes), as the MODS tab had them.
+void DrawPacks(App& a, Graphics& gr) {
+    float y = kModTop;
+    {
+        const std::string sub = "Their makers said yes to these coming with Rogue Mercenaries: each gives its guns a new look in your runs.";
+        Font* f = F(a, kMedium, 16);
+        const float h = TextHeight(gr, sub, f, 640 * a.s) / a.s;
+        Text(a, gr, sub, f, kMuted, R(a, 42, y, 650, h + 4), kLeft, false, true);
+        y += h + 14;
+    }
     if (a.cat.packs.empty()) {
         if (Offline(a) || a.fetching) EmptyCard(a, gr, 42, y, 660, kIRadio, a.fetching ? "ASKING THE SERVER" : "THE SERVER IS QUIET", a.fetching ? "One moment." : OfflineText(a), !a.fetching || a.tried);
         else EmptyCard(a, gr, 42, y, 660, kISupplies, "NO PACKS YET", "The server has no weapon packs yet.", false);
@@ -1021,23 +1199,438 @@ void DrawMods(App& a, Graphics& gr) {
     const float tx = x + 26, tw2 = kSide - 52;
     Kicker(a, gr, "MORE MODS", tx, cy);
     cy += 20;
-    TwoTone(a, gr, "BRING YOUR ", "OWN", 30, tx - 2, cy);
+    TwoTone(a, gr, "FROM THEIR ", "MAKERS", 30, tx - 2, cy);
     cy += 54;
-    auto card = [&](int icon, const std::string& title, const std::string& text) {
+    auto card = [&](int icon, const std::string& title, const std::string& text, int tab) {
         Font* f = F(a, kMedium, 14.5f);
         const float th2 = TextHeight(gr, text, f, (tw2 - 70) * a.s) / a.s;
         const float hh = std::max(84.0f, th2 + 46);
-        Panel(a, gr, R(a, tx, cy, tw2, hh), kCard, kRule, 12, 1.2f);
+        const RectF r = R(a, tx, cy, tw2, hh);
+        const bool hov = tab >= 0 && Hovered(a, kModTab, tab);
+        Panel(a, gr, r, hov ? kRow : kCard, hov ? kGold : kRule, 12, 1.2f);
         Icon(a, gr, icon, R(a, tx + 14, cy + 14, 38, 38), kGold, true);
-        Text(a, gr, title, F(a, kDisplay, 18), kPaper, R(a, tx + 62, cy + 10, tw2 - 74, 28));
+        Text(a, gr, title, F(a, kDisplay, 18), hov ? kGold : kPaper, R(a, tx + 62, cy + 10, tw2 - 74, 28));
         Text(a, gr, text, f, kMuted, R(a, tx + 62, cy + 36, tw2 - 74, th2 + 4), kLeft, false, true);
+        if (tab >= 0) AddHot(a, r, kModTab, tab);
         cy += hh + 10;
     };
-    card(kIShades, "COSTUMES", "From their makers' pages on Nexus Mods, into the mods folder's Skins folder. MOD SETTINGS in the game lists every one it knows.");
-    card(kISkull, "ENEMIES", "Enemy mods go in the Enemies folder: a download dropped there is unpacked for you.");
-    card(kIFlag, "FAN-MADE MAPS", "Come with the versions that have them: the FAN MAPS switch on PLAY.");
+    card(kIShades, "COSTUMES", "Every costume the mod plays, from its maker's page: GET, and the launcher does the rest.", 1);
+    card(kISkull, "ENEMIES", "The enemy mods and Project Bingo, the same way.", 2);
+    card(kIFlag, "FAN-MADE MAPS", "Come with the versions that have them: the FAN MAPS switch on PLAY.", -1);
     cy += 4;
     GhostButton(a, gr, R(a, tx, cy, tw2, 38), "OPEN THE MODS FOLDER", kToolModsFolder, 0, Engine::IsGameDir(a.game));
+}
+
+// A costume's (or an enemy's) tile: its picture, name, makers, size, and GET, WAITING, UNPACK or READY.
+void ModTile(App& a, Graphics& gr, float x, float y, int i, std::size_t k) {
+    const M::Download& d = a.mods.items[static_cast<std::size_t>(i)];
+    const M::Look* look = k < d.looks.size() ? &d.looks[k] : nullptr;
+    const int arg = i * 100 + static_cast<int>(k);
+    const bool ready = LookReady(a, i, k), sel = a.modSel == i, working = a.working == i, waiting = a.waitFor == i && !working;
+    const bool failed = a.modFail.count(i) > 0;
+    const RectF r = R(a, x, y, kTileW, kTileH);
+    const bool hov = Hovered(a, kModTile, arg);
+    Panel(a, gr, r, hov || sel ? kRow : kCard, sel ? kGold : working || waiting ? Alpha(kGold, 190) : ready ? Alpha(kOlive, 150) : failed ? Alpha(kRust, 170) : kRule, 10,
+          sel ? 1.8f : 1.2f);
+    AddHot(a, r, kModTile, arg);
+    const RectF pic = R(a, x + 5, y + 5, kTileW - 10, kTileW - 10);
+    Fill(gr, pic, kCell);
+    if (Bitmap* b = look ? Portrait(a, look->portrait) : nullptr) gr.DrawImage(b, pic);
+    else Icon(a, gr, d.kind == M::Kind::Skin ? kIShades : d.kind == M::Kind::Movement ? kIBolt : kISkull, R(a, x + 22, y + 22, 44, 44), kFaint, true);
+    if (ready) {
+        FillCut(a, gr, R(a, x + kTileW - 28, y + 8, 20, 20), kOliveDark, 4);
+        Icon(a, gr, kIShield, R(a, x + kTileW - 24, y + 12, 12, 12), kOlive);
+    }
+    if (d.Nexus() && a.newer.count(d.nexusMod)) {
+        SolidBrush dot(kRust);
+        gr.FillEllipse(&dot, R(a, x + 11, y + 11, 9, 9));
+    }
+    Text(a, gr, look && !look->name.empty() ? look->name : d.title, F(a, kSemi, 13.5f), kPaper, R(a, x + 5, y + kTileW - 1, kTileW - 10, 18));
+    const RectF mr = R(a, x + 5, y + kTileW + 16, kTileW - 10, 16);
+    const bool mh = Hovered(a, kModMaker, arg);
+    Text(a, gr, "by " + d.author, F(a, kMedium, 12), mh ? kGold : kDust, mr);
+    AddHot(a, mr, kModMaker, arg);
+    std::string line;
+    Color lc = kFaint;
+    if (working) {
+        line = a.nexusFetching ? "DOWNLOADING…" : "UNPACKING…";
+        lc = kGold;
+    } else if (ready) {
+        line = "READY";
+        lc = kOlive;
+    } else if (failed) {
+        line = "DID NOT WORK";
+        lc = kRust;
+    } else if (const auto* t = Takeable(a, i)) {
+        line = t->second == "Downloads" ? "IN DOWNLOADS" : "IN ITS FOLDER";
+        lc = kDust;
+    } else {
+        line = M::SizeText(d.looks.size() > 1 && look ? look->bytes : d.Bytes());
+    }
+    Text(a, gr, line, F(a, kBold, 11.5f), lc, R(a, x + 5, y + kTileW + 32, kTileW - 10, 16));
+    const RectF b = R(a, x + 5, y + kTileH - 31, kTileW - 10, 25);
+    if (working) {
+        Panel(a, gr, b, kCell, Alpha(kGold, 150), 6, 1.0f);
+        SpacedIn(a, gr, "WAIT", F(a, kBold, 12), kGold, b, kCenter, 1.2f);
+    } else if (waiting) {
+        GhostButton(a, gr, b, "WAITING", kModAgain, arg, true, 12);
+    } else if (ready) {
+        GhostButton(a, gr, b, d.Nexus() ? "ENDORSE" : "ITS POST", d.Nexus() ? kModEndorse : kModPage, arg, true, 12);
+    } else {
+        Button(a, gr, b, Unpackable(a, i) ? "UNPACK" : "GET", kModGet, arg, kGold, kInk, a.working < 0 && Engine::IsGameDir(a.game), 12.5f);
+    }
+}
+
+// The bar over a tab's tiles while something is caught: what, how far, PAGE AGAIN, SKIP, STOP. Else the last message.
+float DrawModBar(App& a, Graphics& gr, float y) {
+    const bool catching = a.waitFor >= 0 || a.working >= 0 || a.queueItem >= 0 || !a.queue.empty();
+    if (!catching) {
+        if (a.message.empty()) return 0;
+        Font* f = F(a, kSemi, 15);
+        const float th = std::min(TextHeight(gr, a.message, f, 606 * a.s) / a.s, 60.0f);
+        const Color edge = a.messageBad ? kRust : kOliveDark;
+        Panel(a, gr, R(a, 42, y, 660, th + 20), kCard, edge, 8, 1.2f);
+        Icon(a, gr, a.messageBad ? kIBolt : kIShield, R(a, 55, y + (th + 20) / 2 - 9, 18, 18), a.messageBad ? kRust : kOlive);
+        Text(a, gr, a.message, f, a.messageBad ? Color(255, 0xff, 0xc4, 0xb0) : kPaper, R(a, 84, y + 10, 606, th + 2), kLeft, false, true);
+        return th + 30;
+    }
+    const int i = a.working >= 0 ? a.working : a.waitFor >= 0 ? a.waitFor : a.queueItem;
+    const M::Download* d = i >= 0 && i < static_cast<int>(a.mods.items.size()) ? &a.mods.items[static_cast<std::size_t>(i)] : nullptr;
+    const std::string title = d ? d->title : std::string("the next one");
+    const RectF r = R(a, 42, y, 660, 58);
+    Panel(a, gr, r, kRow, kGold, 10, 1.4f);
+    Kicker(a, gr, a.queueTotal ? "GETTING ALL MISSING  ·  " + std::to_string(std::max(1, a.queueAt)) + " OF " + std::to_string(a.queueTotal) : "GETTING " + Upper(title), 56, y + 10,
+           kGold, 12);
+    std::string sub;
+    if (a.working >= 0 && a.nexusFetching) sub = "Downloading it from Nexus" + (a.modDetail.empty() ? std::string("…") : ": " + a.modDetail + ".");
+    else if (a.working >= 0) sub = "Unpacking and checking " + title + "…";
+    else if (a.messageBad && !a.message.empty()) sub = a.message;
+    else if (a.coming) sub = "Your browser is bringing it in: " + M::SizeText(a.coming) + " so far.";
+    else if (d) sub = "Waiting for it in your Downloads: on its page, press " + std::string(d->Nexus() ? "Manual download, then Slow download" : "Download") + ".";
+    Text(a, gr, (a.queueTotal && d ? title + ": " : std::string()) + sub, F(a, kMedium, 14), kPaper, R(a, 56, y + 29, 420, 20));
+    float bx = 702 - 12;
+    const auto button = [&](const char* label, int id, bool on) {
+        const float bw = Spaced(a, gr, label, F(a, kBold, 12), kPaper, 0, 0, 1.3f, false) + 26;
+        bx -= bw;
+        GhostButton(a, gr, R(a, bx, y + 15, bw, 28), label, id, 0, on, 12);
+        bx -= 8;
+    };
+    if (a.nexusFetching) {
+        Fill(gr, R(a, 56, y + 50, 420, 3), kRule);
+        Fill(gr, R(a, 56, y + 50, 420 * static_cast<float>(std::clamp(a.modFrac, 0.0, 1.0)), 3), kGold);
+    }
+    button("STOP", kModStop, a.working < 0 || a.nexusFetching);
+    if (a.queueTotal) button("SKIP", kModSkip, a.working < 0);
+    if (a.waitFor >= 0 && a.working < 0) button("PAGE AGAIN", kModAgain, true);
+    return 68;
+}
+
+struct ModBlock {
+    std::string title, sub;
+    std::vector<int> items;
+};
+
+std::vector<ModBlock> ModBlocks(const App& a, int tab) {
+    std::vector<ModBlock> out;
+    std::map<std::string, std::size_t> at;
+    for (std::size_t i = 0; i < a.mods.items.size(); ++i) {
+        const auto& d = a.mods.items[i];
+        if (!OnModTab(d, tab)) continue;
+        std::string key, title;
+        if (d.kind == M::Kind::Skin) {
+            key = d.looks.empty() ? d.folder : d.looks.front().whoId;
+            title = d.looks.empty() ? d.title : d.looks.front().who;
+        } else if (d.kind == M::Kind::Enemy) {
+            key = "enemies";
+            title = "Enemy mods";
+        } else if (d.kind == M::Kind::Bingo) {
+            key = "bingo";
+            title = "Project Bingo";
+        } else {
+            key = "movement";
+            title = d.title;
+        }
+        auto it = at.find(key);
+        if (it == at.end()) {
+            it = at.emplace(key, out.size()).first;
+            out.push_back({title, {}, {}});
+        }
+        out[it->second].items.push_back(static_cast<int>(i));
+    }
+    for (auto& b : out) {
+        std::size_t n = 0;
+        for (const int i : b.items) n += std::max<std::size_t>(1, a.mods.items[static_cast<std::size_t>(i)].looks.size());
+        if (tab == 1) b.sub = std::to_string(n) + (n == 1 ? " COSTUME" : " COSTUMES");
+        else if (b.title == "Enemy mods") b.sub = std::to_string(n) + " ENEMIES";
+        else if (b.title == "Project Bingo") b.sub = "RE4'S ENEMIES";
+        else b.sub = "BY " + Upper(a.mods.items[static_cast<std::size_t>(b.items.front())].author);
+    }
+    return out;
+}
+
+// A tab's tiles, by character (or kind), the costumes of one download in a dashed line; scrolled with the wheel.
+void DrawModGrid(App& a, Graphics& gr, int tab, float top) {
+    const float bottom = kH - kFoot, left = 42, right = 702;
+    const RectF clip = R(a, 0, top, kW - kSide, bottom - top);
+    gr.SetClip(clip);
+    const std::size_t firstHot = a.hots.size();
+    float y = top + 4 - a.mainScroll, x = left, rowH = 0;
+    Font* hf = F(a, kDisplay, 18);
+    Font* sf = F(a, kBold, 11);
+    for (const ModBlock& b : ModBlocks(a, tab)) {
+        // Its downloads (a tile, or a dashed group of one download's costumes) in lines no wider than the grid.
+        std::vector<std::vector<int>> lines(1);
+        std::vector<bool> grouped(1, false);
+        float bw = 0, lw = 0;
+        for (const int i : b.items) {
+            const std::size_t n = std::max<std::size_t>(1, a.mods.items[static_cast<std::size_t>(i)].looks.size());
+            const float uw = n * kTileW + (n - 1) * 8 + (n > 1 ? 12 : 0);
+            if (!lines.back().empty() && lw + 8 + uw > right - left) {
+                lines.emplace_back();
+                grouped.push_back(false);
+                lw = 0;
+            }
+            lw += (lines.back().empty() ? 0 : 8) + uw;
+            lines.back().push_back(i);
+            grouped.back() = grouped.back() || n > 1;
+            bw = std::max(bw, lw);
+        }
+        const float tw1 = TextWidth(gr, Upper(b.title), hf) / a.s;
+        const float hw = tw1 + 10 + Spaced(a, gr, b.sub, sf, kFaint, 0, 0, 1.2f, false);
+        bw = std::min(std::max(bw, hw), right - left);
+        float bh = 28;
+        for (std::size_t l = 0; l < lines.size(); ++l) bh += (l ? 12 : 0) + (grouped[l] ? 24 : 0) + kTileH;
+        if (x > left && x + bw > right) {
+            x = left;
+            y += rowH + 16;
+            rowH = 0;
+        }
+        // GDI+ draws a little wider than it measures: the box has room to spare so the heading is never cut.
+        Text(a, gr, Upper(b.title), hf, kPaper, R(a, x, y, tw1 + 18, 26));
+        Spaced(a, gr, b.sub, sf, kFaint, x + tw1 + 10, y + 8, 1.2f);
+        float ly = y + 28;
+        for (std::size_t l = 0; l < lines.size(); ++l) {
+            float ux = x;
+            const float ty = ly + (grouped[l] ? 18 : 0);
+            for (const int i : lines[l]) {
+                const M::Download& d = a.mods.items[static_cast<std::size_t>(i)];
+                const std::size_t n = d.looks.size();
+                if (n > 1) {
+                    const float gw = n * kTileW + (n - 1) * 8 + 12;
+                    GraphicsPath gp;
+                    CutPath(gp, R(a, ux, ty - 18, gw, kTileH + 24), 8 * a.s);
+                    Pen dash(Alpha(kGold, 140), 1.2f * a.s);
+                    dash.SetDashStyle(DashStyleDash);
+                    gr.DrawPath(&dash, &gp);
+                    Text(a, gr, "ONE DOWNLOAD  ·  " + M::SizeText(d.Bytes()), F(a, kBold, 10.5f), kDust, R(a, ux + 7, ty - 16, gw - 14, 14));
+                    for (std::size_t k = 0; k < n; ++k) ModTile(a, gr, ux + 6 + k * (kTileW + 8), ty, i, k);
+                    ux += gw + 8;
+                } else {
+                    ModTile(a, gr, ux, ty, i, 0);
+                    ux += kTileW + 8;
+                }
+            }
+            ly += (grouped[l] ? 24 : 0) + kTileH + 12;
+        }
+        rowH = std::max(rowH, bh);
+        x += bw + 24;
+    }
+    const float total = y + rowH + 16 + a.mainScroll - top, view = bottom - top;
+    // Only what shows answers the mouse.
+    for (std::size_t k = firstHot; k < a.hots.size();) {
+        RectF in;
+        if (!RectF::Intersect(in, a.hots[k].r, clip)) a.hots.erase(a.hots.begin() + static_cast<std::ptrdiff_t>(k));
+        else a.hots[k++].r = in;
+    }
+    if (total > view) {
+        if (total - view - a.mainScroll > 1) {
+            LinearGradientBrush fade(PointF(0, (bottom - 36) * a.s - 1), PointF(0, bottom * a.s + 1), Alpha(kBg, 0), Alpha(kBg, 235));
+            gr.FillRectangle(&fade, R(a, 0, bottom - 36, kW - kSide, 36));
+        }
+        const float bar = std::max(40.0f, view * view / total), at = top + (view - bar) * std::clamp(a.mainScroll / (total - view), 0.0f, 1.0f);
+        Fill(gr, R(a, kW - kSide - 7, at + 4, 3, bar - 8), kRule);
+    }
+    gr.ResetClip();
+    a.mainScroll = std::max(0.0f, std::min(a.mainScroll, total - view));
+}
+
+// The side column of a MODS tab: one download's card when a tile is picked, else the count, GET ALL and how it works.
+void DrawModSide(App& a, Graphics& gr, int tab) {
+    const float x = kW - kSide, h = kH - kTop - kFoot;
+    Fill(gr, R(a, x, kTop, kSide, h), kPanel);
+    Fill(gr, R(a, x, kTop, 1, h), kRule);
+    float cy = kTop + 24;
+    const float tx = x + 26, tw = kSide - 52;
+    const auto para = [&](const std::string& s, Font* f, const Color& c, float gap = 8) {
+        const float th = TextHeight(gr, s, f, tw * a.s) / a.s;
+        Text(a, gr, s, f, c, R(a, tx, cy, tw, th + 4), kLeft, false, true);
+        cy += th + gap;
+    };
+    const int i = a.modSel;
+    if (i >= 0 && i < static_cast<int>(a.mods.items.size()) && OnModTab(a.mods.items[static_cast<std::size_t>(i)], tab)) {
+        const M::Download& d = a.mods.items[static_cast<std::size_t>(i)];
+        const rl::ModState& s = StateOf(a, i);
+        Kicker(a, gr, d.kind == M::Kind::Skin ? (d.looks.size() > 1 ? "COSTUMES" : "COSTUME") : d.kind == M::Kind::Enemy ? "ENEMY MOD" : "PLUGIN", tx, cy);
+        Link(a, gr, x + kSide - 26, cy - 4, 22, "BACK", kModBack, 0, kRight);
+        cy += 24;
+        Font* tf = F(a, kDisplay, 25);
+        const float th = std::min(TextHeight(gr, Upper(d.title), tf, tw * a.s) / a.s, 70.0f);
+        Text(a, gr, Upper(d.title), tf, kPaper, R(a, tx, cy, tw, th + 4), kLeft, false, true);
+        cy += th + 2;
+        const RectF byr = R(a, tx, cy, tw, 22);
+        const bool bh = Hovered(a, kModPage, i * 100);
+        Text(a, gr, "by " + d.author, F(a, kSemi, 15), bh ? kGold : kDust, byr);
+        AddHot(a, byr, kModPage, i * 100);
+        cy += 32;
+        const auto fact = [&](const char* label, const std::string& value, const Color& c) {
+            Spaced(a, gr, label, F(a, kBold, 11), kFaint, tx, cy + 3, 1.4f);
+            Font* vf = F(a, kMedium, 14.5f);
+            const float vh = std::min(TextHeight(gr, value, vf, (tw - 84) * a.s) / a.s, 40.0f);
+            Text(a, gr, value, vf, c, R(a, tx + 84, cy, tw - 84, vh + 2), kLeft, false, true);
+            cy += vh + 8;
+        };
+        fact("THE FILE", (d.file.empty() ? d.title : d.file) + "  ·  " + M::SizeText(d.Bytes()), kPaper);
+        fact("FROM", d.host, kPaper);
+        fact("GOES IN", ModsPath(d), kMuted);
+        std::string now;
+        Color nc = kMuted;
+        const auto found = std::count(s.looks.begin(), s.looks.end(), true);
+        if (a.working == i) {
+            now = "Being unpacked.";
+            nc = kGold;
+        } else if (s.state == 2) {
+            now = (s.inFolder ? std::string("Ready, in its folder") : "Ready, from " + s.where) +
+                  (s.other ? " (another version of its files: the game plays it too)." : ".");
+            nc = kOlive;
+        } else if (const auto* t = Takeable(a, i)) {
+            now = t->second == "Downloads" ? "In your Downloads: UNPACK puts it in." : "In its folder, not unpacked: UNPACK, or the game does it when it starts.";
+            nc = kDust;
+        } else if (d.kind == M::Kind::Skin && found > 0) {
+            now = std::to_string(found) + " of its " + std::to_string(d.looks.size()) + " costumes found.";
+        } else {
+            now = "Not here yet.";
+        }
+        fact("NOW", now, nc);
+        cy += 4;
+        const auto warn = [&](const std::string& text, const Color& edge) {
+            Font* f = F(a, kMedium, 14);
+            const float wh = std::min(TextHeight(gr, text, f, (tw - 24) * a.s) / a.s, 80.0f);
+            Panel(a, gr, R(a, tx, cy, tw, wh + 18), kCard, edge, 8, 1.2f);
+            Text(a, gr, text, f, kPaper, R(a, tx + 12, cy + 9, tw - 24, wh + 2), kLeft, false, true);
+            cy += wh + 28;
+        };
+        if (d.Nexus() && a.newer.count(d.nexusMod))
+            warn("A newer file is on its page. GET still takes the one this version of Rogue Mercenaries was checked with.", kRust);
+        if (const auto f = a.modFail.find(i); f != a.modFail.end()) warn(f->second, kRust);
+        const RectF main = R(a, tx, cy, tw, 42);
+        if (a.working == i) {
+            Panel(a, gr, main, kCell, Alpha(kGold, 150), 8, 1.2f);
+            SpacedIn(a, gr, "UNPACKING…", F(a, kBold, 14), kGold, main, kCenter, 1.3f);
+        } else if (s.state == 2) {
+            if (d.Nexus()) Button(a, gr, main, "ENDORSE ON NEXUS", kModEndorse, i * 100, kOliveDark, kLight, true, 14);
+            else Button(a, gr, main, "THANK THEM ON THEIR POST", kModPage, i * 100, kOliveDark, kLight, true, 14);
+        } else if (a.waitFor == i) {
+            Button(a, gr, main, "OPEN ITS PAGE AGAIN", kModAgain, i * 100, kGold, kInk, true, 14);
+        } else {
+            Button(a, gr, main, (Unpackable(a, i) ? "UNPACK" : "GET  ·  " + M::SizeText(d.Bytes())), kModGet, i * 100, kGold, kInk, a.working < 0 && Engine::IsGameDir(a.game), 14);
+        }
+        cy += 52;
+        const float half = (tw - 8) / 2;
+        GhostButton(a, gr, R(a, tx, cy, half, 34), d.Nexus() ? "ITS PAGE" : "ITS POST", kModPage, i * 100, true, 12.5f);
+        GhostButton(a, gr, R(a, tx + half + 8, cy, half, 34), "ITS FOLDER", kModFolder, i * 100, Engine::IsGameDir(a.game), 12.5f);
+        cy += 44;
+        if (s.state == 2 && s.inFolder) GhostButton(a, gr, R(a, tx, cy, tw, 34), "REMOVE", kModRemove, i * 100, a.working < 0, 12.5f);
+        return;
+    }
+    if (tab == 3) {
+        Kicker(a, gr, "ENHANCED MOVEMENT", tx, cy);
+        cy += 22;
+        TwoTone(a, gr, "MOVE ", "BETTER", 30, tx - 2, cy);
+        cy += 54;
+        para("Nutelcio's Enhanced Movement: running while aiming, quick turns, a dodge. Its download goes into the mods folder's "
+             "Enhanced Movement folder, and the game starts it from there.", F(a, kMedium, 15), kMuted, 14);
+        para("Installed the way its own page says (the game's plugins folder)? That works too, and shows READY.", F(a, kMedium, 15), kMuted, 18);
+    } else {
+        Kicker(a, gr, tab == 1 ? "YOUR COSTUMES" : "YOUR ENEMY MODS", tx, cy);
+        cy += 18;
+        const auto [ready, all] = ModCount(a, tab);
+        Font* big = F(a, kDisplay, 62);
+        const std::string n = std::to_string(ready);
+        const float nw = TextWidth(gr, n, big) / a.s;
+        Text(a, gr, n, big, kGold, R(a, tx - 2, cy - 4, nw + 12, 84));
+        Text(a, gr, "OF " + std::to_string(all), F(a, kDisplay, 24), kMuted, R(a, tx + nw + 8, cy + 38, 140, 34));
+        cy += 88;
+    }
+    const std::vector<int> missing = MissingOn(a, tab);
+    std::uint64_t bytes = 0;
+    for (const int m : missing) bytes += a.mods.items[static_cast<std::size_t>(m)].Bytes();
+    const bool free = a.working < 0 && a.queue.empty() && a.queueItem < 0 && Engine::IsGameDir(a.game);
+    if (tab == 3) {
+        // One download: its GET is on its tile.
+    } else if (!missing.empty()) {
+        Button(a, gr, R(a, tx, cy, tw, 44), "GET ALL MISSING  ·  " + M::SizeText(bytes), kModGetAll, tab, kGold, kInk, free, 14.5f);
+        cy += 58;
+    } else if (!a.mods.items.empty()) {
+        Panel(a, gr, R(a, tx, cy, tw, 44), kOliveDark, Alpha(kOlive, 160), 8, 1.2f);
+        SpacedIn(a, gr, "YOU HAVE THEM ALL", F(a, kBold, 14.5f), kOlive, R(a, tx, cy, tw, 44), kCenter, 1.4f);
+        cy += 58;
+    }
+    Font* sf = F(a, kMedium, 14);
+    if (a.nexusTest) {
+        // The test build Nexus asks to see before it gives the launcher a sign-in: a personal API key.
+        Kicker(a, gr, "NEXUS API KEY  ·  TEST BUILD", tx, cy, kDust, 12);
+        cy += 22;
+        if (a.nexusName.empty()) {
+            para("For Nexus's check of the launcher: copy your personal API key (nexusmods.com > Site preferences > API Keys), then press "
+                 "PASTE KEY. It stays on this PC.",
+                 sf, kMuted, 10);
+            Button(a, gr, R(a, tx, cy, tw, 36), "PASTE KEY", kNexusPaste, 0, kGold, kInk, a.working < 0, 13);
+            cy += 50;
+        } else {
+            para(a.nexusName + (a.nexusPremium ? "  ·  PREMIUM: GET downloads straight from Nexus, with no browser."
+                                               : "  ·  FREE: Nexus gives a program download links for Premium only, so GET opens the page."),
+                 sf, kMuted, 10);
+            GhostButton(a, gr, R(a, tx, cy, tw, 32), "FORGET THE KEY", kNexusForget, 0, a.working < 0, 12);
+            cy += 46;
+        }
+    } else {
+        Kicker(a, gr, "HOW IT WORKS", tx, cy, kDust, 12);
+        cy += 22;
+        const char* steps[] = {"GET opens the file on its maker's page. Press Manual download there (a free Nexus account waits a few seconds).",
+                               "Your browser saves it in Downloads, and the launcher sees it come in.",
+                               "It unpacks it into the mods folder and checks it: the tile turns READY. Nothing comes from our server."};
+        for (int k = 0; k < 3; ++k) {
+            FillCut(a, gr, R(a, tx, cy + 2, 18, 18), kRow, 4);
+            Text(a, gr, std::to_string(k + 1), F(a, kBold, 12), kGold, R(a, tx, cy + 2, 18, 18), kCenter, true);
+            const float sh = TextHeight(gr, steps[k], sf, (tw - 28) * a.s) / a.s;
+            Text(a, gr, steps[k], sf, kMuted, R(a, tx + 28, cy, tw - 28, sh + 4), kLeft, false, true);
+            cy += sh + 8;
+        }
+        cy += 6;
+    }
+    Kicker(a, gr, "WATCHING", tx, cy, kDust, 12);
+    cy += 20;
+    const std::string where = a.watched.empty() ? "no Downloads folder found" : rl::Utf8(a.watched.front()) + (a.watched.size() > 1 ? "  +" + std::to_string(a.watched.size() - 1) : "");
+    const float lw = Link(a, gr, x + kSide - 26, cy, 22, "CHANGE", kModWatch, 0, kRight);
+    Text(a, gr, where, F(a, kMedium, 13.5f), a.watched.empty() ? kRust : kMuted, R(a, tx, cy, tw - lw - 8, 22), kLeft, true, false, true);
+    cy += 34;
+    GhostButton(a, gr, R(a, tx, cy, tw, 36), "OPEN THE MODS FOLDER", kToolModsFolder, 0, Engine::IsGameDir(a.game), 13);
+}
+
+void DrawMods(App& a, Graphics& gr) {
+    Backdrop(a, gr);
+    DrawModTabs(a, gr);
+    if (a.modTab == 0) {
+        DrawPacks(a, gr);
+        return;
+    }
+    float top = kModTop;
+    top += DrawModBar(a, gr, top);
+    if (!Engine::IsGameDir(a.game)) EmptyCard(a, gr, 42, top, 660, kICrosshair, "WHERE IS THE GAME?", "Pick Resident Evil 5's folder first: the mods go in its mods folder.", false);
+    else if (!a.modsRead) EmptyCard(a, gr, 42, top, 660, kISupplies, "LOOKING IN THE MODS FOLDER", "One moment.", false);
+    else if (!a.mods.error.empty()) EmptyCard(a, gr, 42, top, 660, kISupplies, "NO LIST YET", a.mods.error, false);
+    else DrawModGrid(a, gr, a.modTab, top);
+    DrawModSide(a, gr, a.modTab);
 }
 
 void ToolCard(App& a, Graphics& gr, float x, float y, float w, float h, int icon, const std::string& title, const std::string& text, const std::string& button,
@@ -1185,6 +1778,11 @@ void Paint(App& a, HDC hdc) {
 
 void Redraw() { InvalidateRect(g->hwnd, nullptr, FALSE); }
 
+void LoadMods(App& a);
+void PollCatch(App& a);
+void StopCatch(App& a);
+void ModClick(App& a, int id, int arg);
+
 // ---- the work, from the window -------------------------------------------------------------------------------------------
 
 void Say(App& a, const std::string& text, bool bad = false) {
@@ -1273,6 +1871,7 @@ void ReloadNow(App& a, bool catalogueToo) {
             a.plans.clear();
             a.started = true;
             WantPlans(a);
+            if (a.tab == Tab::Mods) LoadMods(a);
         });
         if (catalogueToo && cat.loaded && !e.token.empty()) e.CheckIn(inst);
     });
@@ -1401,6 +2000,390 @@ void PickGameFolder(App& a) {
 }
 
 void Open(const std::wstring& what) { ShellExecuteW(nullptr, L"open", what.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
+
+// ---- the MODS tabs' work: the list, GET and its catch, GET ALL, REMOVE ----------------------------------------------------
+
+void LoadMods(App& a) {
+    if (a.modsScanning) return;
+    a.modsScanning = true;
+    WithEngine([](Engine& e) {
+        const M::List l = e.ReadMods();
+        const std::vector<rl::ModState> states = e.ScanMods(l);
+        const std::vector<std::wstring> watched = e.DownloadFolders();
+        Ui([l, states, watched](App& a) {
+            bool same = a.mods.items.size() == l.items.size();
+            for (std::size_t k = 0; same && k < l.items.size(); ++k) same = a.mods.items[k].Id() == l.items[k].Id();
+            if (!same) {
+                StopCatch(a);
+                a.modFail.clear();
+                a.modSel = -1;
+                a.newer.clear();
+                a.nexusAsked = false;
+            }
+            a.mods = l;
+            a.modStates = states;
+            a.watched = watched;
+            a.modsScanning = false;
+            a.modsRead = true;
+            if (a.modSel >= static_cast<int>(l.items.size())) a.modSel = -1;
+            if (!a.nexusAsked && l.error.empty()) {
+                a.nexusAsked = true;
+                WithEngine([l](Engine& e) {
+                    const std::set<int> n = e.NexusNewer(l);
+                    Ui([n](App& a) { a.newer = n; });
+                });
+            }
+            if (a.nexusTest && !a.nexusChecked) {
+                a.nexusChecked = true;
+                WithEngine([](Engine& e) {
+                    const std::string key = e.NexusKey();
+                    std::string error;
+                    const M::NexusAccount who = key.empty() ? M::NexusAccount{} : e.NexusCheck(key, error);
+                    Ui([who](App& a) {
+                        a.nexusName = who.ok ? who.name : std::string();
+                        a.nexusPremium = who.ok && who.premium;
+                    });
+                });
+            }
+        });
+    });
+}
+
+void NextInQueue(App& a);
+
+// What came of unpacking download i (TakeMod's answer), on the window's thread.
+// `guessed`: a caught file no download is known by (name or size), tried as the one waited for; `path` the file tried.
+void Took(App& a, int i, const rl::Result& r, bool notThis, bool broken, bool fromCatch, bool guessed, const std::wstring& path,
+          const std::vector<rl::ModState>& states) {
+    a.working = -1;
+    a.modStates = states;
+    const bool waiting = a.waitFor >= 0 && a.waitFor < static_cast<int>(a.mods.items.size());
+    if (r.ok) {
+        a.modFail.erase(i);
+        Say(a, r.message);
+        if (a.waitFor == i) a.waitFor = -1;
+    } else if (fromCatch && waiting && (notThis || guessed || i != a.waitFor)) {
+        // Something else came in meanwhile (another file, another download's old version): still waiting for this one.
+        Say(a, r.message + " Still waiting for " + a.mods.items[static_cast<std::size_t>(a.waitFor)].title + ".", true);
+        return;
+    } else {
+        if (i >= 0 && i < static_cast<int>(a.mods.items.size())) a.modFail[i] = r.message;
+        if (broken && !path.empty()) a.badArchives.insert(path);  // not a moment's trouble (open in another program)
+        Say(a, r.message, true);
+        if (a.waitFor == i) a.waitFor = -1;
+    }
+    if (a.queueItem == i) {
+        a.queueItem = -1;
+        NextInQueue(a);
+    }
+}
+
+// The download unpacked, checked and moved in (a caught one, one in Downloads already, or one in its own folder).
+void TakeFile(App& a, int i, const std::wstring& path, bool fromCatch, bool guessed = false) {
+    if (i < 0 || i >= static_cast<int>(a.mods.items.size())) return;
+    a.working = i;
+    a.message.clear();
+    const M::List l = a.mods;
+    WithEngine([i, path, fromCatch, guessed, l](Engine& e) {
+        bool notThis = false, broken = false;
+        const rl::Result r = e.TakeMod(l.items[static_cast<std::size_t>(i)], path, ModReporter(), &notThis, &broken);
+        const std::vector<rl::ModState> states = e.ScanMods(l);
+        Ui([i, r, notThis, broken, fromCatch, guessed, path, states](App& a) { Took(a, i, r, notThis, broken, fromCatch, guessed, path, states); });
+    });
+}
+
+void GetMod(App& a, int i);
+
+// The test build for Nexus: with a Premium key, GET downloads the file straight from Nexus (no browser), then unpacks and
+// checks it as a caught one. Nexus says no (not Premium): the page opens, as for everyone else.
+void FetchFile(App& a, int i) {
+    a.working = i;
+    a.nexusFetching = true;
+    a.modCancel = false;
+    a.modFrac = 0;
+    a.modDetail.clear();
+    a.modFail.erase(i);
+    a.message.clear();
+    const M::List l = a.mods;
+    WithEngine([i, l](Engine& e) {
+        const M::Download& d = l.items[static_cast<std::size_t>(i)];
+        std::wstring file;
+        bool notPremium = false, notThis = false, broken = false;
+        rl::Result r = e.FetchMod(l, d, ModReporter(), file, &notPremium);
+        const bool fetched = r.ok;
+        if (fetched) {
+            Ui([](App& a) { a.nexusFetching = false; });
+            r = e.TakeMod(d, file, ModReporter(), &notThis, &broken);
+            e.ForgetFetch(file);
+        }
+        const std::vector<rl::ModState> states = e.ScanMods(l);
+        Ui([i, r, notThis, broken, notPremium, fetched, states](App& a) {
+            a.nexusFetching = false;
+            if (notPremium || (!fetched && a.modCancel)) {
+                a.working = -1;
+                a.modStates = states;
+                Say(a, r.message);
+                if (notPremium) {
+                    a.nexusPremium = false;
+                    if (!a.modCancel) GetMod(a, i);  // its page in the browser, and the catch (not after STOP)
+                }
+                return;
+            }
+            Took(a, i, r, notThis, broken, false, false, {}, states);
+        });
+    });
+}
+
+// GET: the folders looked at again first. Its download in Downloads or its folder (one that has not failed): unpacked.
+// Else its page in the browser, and the catch starts (the test build for Nexus with a Premium key: straight from Nexus).
+void GetMod(App& a, int i) {
+    if (i < 0 || i >= static_cast<int>(a.mods.items.size()) || a.working >= 0) return;
+    a.waitFor = i;
+    a.catchReady = false;
+    a.coming = 0;
+    a.before.clear();
+    a.lastSeen.clear();
+    a.triedFiles.clear();
+    a.modFail.erase(i);
+    a.message.clear();
+    const M::List l = a.mods;
+    WithEngine([i, l](Engine& e) {
+        const std::vector<rl::ModState> states = e.ScanMods(l);
+        const std::vector<rl::Arrival> now = e.ListDownloads();  // only what comes after the page opens counts
+        Ui([i, states, now](App& a) {
+            if (a.waitFor != i || a.working >= 0) return;
+            a.modStates = states;
+            const M::Download& d = a.mods.items[static_cast<std::size_t>(i)];
+            if (const auto* t = Takeable(a, i)) {
+                a.waitFor = -1;
+                TakeFile(a, i, t->first, false);
+                return;
+            }
+            if (StateOf(a, i).state == 2) {
+                a.waitFor = -1;
+                Say(a, d.title + " is here already: READY.");
+                if (a.queueItem == i) {
+                    a.queueItem = -1;
+                    NextInQueue(a);
+                }
+                return;
+            }
+            if (a.nexusTest && a.nexusPremium && d.Nexus()) {
+                a.waitFor = -1;
+                FetchFile(a, i);
+                return;
+            }
+            if (!SafeUrl(d.get)) {
+                a.waitFor = -1;
+                return;
+            }
+            for (const auto& f : now) a.before[f.path] = {f.size, f.time};
+            a.catchReady = true;
+            Open(W(d.get));
+        });
+    });
+}
+
+void NextInQueue(App& a) {
+    while (!a.queue.empty()) {
+        const int i = a.queue.front();
+        a.queue.pop_front();
+        ++a.queueAt;
+        if (i < 0 || i >= static_cast<int>(a.mods.items.size()) || StateOf(a, i).state == 2) continue;
+        a.queueItem = i;
+        GetMod(a, i);
+        return;
+    }
+    if (a.queueTotal) {
+        Say(a, "GET ALL MISSING went through all " + std::to_string(a.queueTotal) + ".");
+        a.queueTotal = 0;
+        a.queueAt = 0;
+    }
+}
+
+void StopCatch(App& a) {
+    a.queue.clear();
+    a.queueItem = -1;
+    a.queueTotal = 0;
+    a.queueAt = 0;
+    a.waitFor = -1;
+    a.coming = 0;
+}
+
+// Every two seconds while a page is open: a new archive in Downloads, its size the same twice running, is taken.
+void PollCatch(App& a) {
+    if (a.waitFor < 0 || !a.catchReady || a.polling || a.working >= 0) return;
+    a.polling = true;
+    WithEngine([](Engine& e) {
+        const std::vector<rl::Arrival> now = e.ListDownloads();
+        Ui([now](App& a) {
+            a.polling = false;
+            if (a.waitFor < 0 || a.working >= 0) return;
+            std::uint64_t coming = 0;
+            // Firefox puts an empty file of the final name beside its X.zip.part until it is done.
+            std::set<std::wstring> growing;
+            for (const auto& f : now)
+                if (f.partial) growing.insert(LowerPath(std::filesystem::path(f.path).replace_extension().wstring()));
+            for (const auto& f : now) {
+                const auto b = a.before.find(f.path);
+                if (b != a.before.end() && b->second.first == f.size && b->second.second == f.time) continue;
+                if (f.partial) {
+                    coming = std::max(coming, f.size);
+                    continue;
+                }
+                if (f.size == 0 || growing.count(LowerPath(f.path))) continue;
+                if (a.triedFiles.count(f.path)) continue;
+                std::uint64_t& last = a.lastSeen[f.path];
+                if (last != f.size + 1) {
+                    last = f.size + 1;  // seen once: taken when the next look finds it the same
+                    continue;
+                }
+                a.triedFiles.insert(f.path);
+                const int j = M::ByArchive(a.mods, rl::Utf8(std::filesystem::path(f.path).filename().wstring()), f.size);
+                TakeFile(a, j >= 0 ? j : a.waitFor, f.path, true, j < 0);
+                return;
+            }
+            a.coming = coming;
+        });
+    });
+}
+
+void PickDownloadsFolder(App& a) {
+    IFileOpenDialog* dlg = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return;
+    DWORD opts = 0;
+    dlg->GetOptions(&opts);
+    dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    dlg->SetTitle(L"The folder your browser saves downloads in");
+    dlg->SetOkButtonLabel(L"Watch this folder");
+    if (SUCCEEDED(dlg->Show(a.hwnd))) {
+        IShellItem* item = nullptr;
+        if (SUCCEEDED(dlg->GetResult(&item))) {
+            PWSTR path = nullptr;
+            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                a.settings.downloads = path;
+                CoTaskMemFree(path);
+                WithEngine([](Engine& e) { e.SaveSettings(); });
+                Say(a, "Watching " + rl::Utf8(a.settings.downloads) + " for downloads, and Windows' Downloads folder.");
+                LoadMods(a);
+            }
+            item->Release();
+        }
+    }
+    dlg->Release();
+}
+
+void ModClick(App& a, int id, int arg) {
+    const int i = id == kModTab || id == kModGetAll ? -1 : arg / 100;
+    const M::Download* d = i >= 0 && i < static_cast<int>(a.mods.items.size()) ? &a.mods.items[static_cast<std::size_t>(i)] : nullptr;
+    switch (id) {
+        case kModTab:
+            a.modTab = std::clamp(arg, 0, 3);
+            a.mainScroll = 0;
+            a.modSel = -1;
+            if (!a.modsScanning) LoadMods(a);
+            break;
+        case kModGet:
+            if (!d) break;
+            if (a.queueItem >= 0 && a.queueItem != i) StopCatch(a);  // another GET by hand ends GET ALL
+            GetMod(a, i);
+            break;
+        case kModTile: a.modSel = a.modSel == i ? -1 : i; break;
+        case kModBack: a.modSel = -1; break;
+        case kModMaker: case kModPage: case kModEndorse:
+            if (d && SafeUrl(d->page)) Open(W(d->page));
+            break;
+        case kModAgain:
+            if (a.waitFor >= 0 && a.waitFor < static_cast<int>(a.mods.items.size()) && SafeUrl(a.mods.items[static_cast<std::size_t>(a.waitFor)].get)) Open(W(a.mods.items[static_cast<std::size_t>(a.waitFor)].get));
+            break;
+        case kModFolder:
+            if (d && Engine::IsGameDir(a.game)) {
+                std::wstring dir = a.game + L"\\" + W(d->rel);
+                std::replace(dir.begin(), dir.end(), L'/', L'\\');
+                if (GetFileAttributesW(dir.c_str()) == INVALID_FILE_ATTRIBUTES) dir = a.game + L"\\RogueMercenaries\\mods";
+                Open(dir);
+            }
+            break;
+        case kModRemove:
+            if (d) {
+                const int n = static_cast<int>(d->looks.size());
+                Ask(a, "REMOVE " + Upper(d->title) + "?",
+                    "Its folder, " + ModsPath(*d) + ", is emptied: the download and what was unpacked from it" +
+                        (d->kind == M::Kind::Skin && n > 1 ? ", all " + std::to_string(n) + " costumes in it." : ".") + " GET brings it back.",
+                    {{"REMOVE", [id = d->Id()]() {
+                          const M::List l = g->mods;
+                          const int j = l.Find(id);
+                          if (j < 0) return;  // not in the list any more (another version's)
+                          WithEngine([j, l](Engine& e) {
+                              const rl::Result r = e.RemoveMod(l.items[static_cast<std::size_t>(j)]);
+                              const std::vector<rl::ModState> states = e.ScanMods(l);
+                              Ui([r, states](App& a) {
+                                  a.modStates = states;
+                                  Say(a, r.message, !r.ok);
+                              });
+                          });
+                      }},
+                     {"CANCEL", []() {}}});
+            }
+            break;
+        case kModGetAll: {
+            StopCatch(a);
+            for (const int m : MissingOn(a, arg)) a.queue.push_back(m);
+            a.queueTotal = static_cast<int>(a.queue.size());
+            a.queueAt = 0;
+            NextInQueue(a);
+            break;
+        }
+        case kModSkip:
+            a.waitFor = -1;
+            a.queueItem = -1;
+            NextInQueue(a);
+            break;
+        case kModStop:
+            if (a.nexusFetching) a.modCancel = true;  // the download from Nexus (the test build) stops; nothing of it stays
+            StopCatch(a);
+            Say(a, "Stopped. What came in so far stays.");
+            break;
+        case kModWatch: PickDownloadsFolder(a); break;
+        case kNexusPaste: {
+            std::wstring text;
+            if (OpenClipboard(a.hwnd)) {
+                if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
+                    if (const auto* t = static_cast<const wchar_t*>(GlobalLock(h))) {
+                        text = t;
+                        GlobalUnlock(h);
+                    }
+                }
+                CloseClipboard();
+            }
+            const std::size_t b = text.find_first_not_of(L" \t\r\n"), e = text.find_last_not_of(L" \t\r\n");
+            const std::string key = b == std::wstring::npos ? std::string() : rl::Utf8(text.substr(b, e - b + 1));
+            if (key.empty()) {
+                Say(a, "Copy your API key first: nexusmods.com > Site preferences > API Keys.", true);
+                break;
+            }
+            WithEngine([key](Engine& e) {
+                M::NexusAccount who;
+                const rl::Result r = e.SetNexusKey(key, who);
+                Ui([r, who](App& a) {
+                    if (r.ok) {
+                        a.nexusName = who.name;
+                        a.nexusPremium = who.premium;
+                    }
+                    Say(a, r.message, !r.ok);
+                });
+            });
+            break;
+        }
+        case kNexusForget:
+            WithEngine([](Engine& e) { e.ForgetNexusKey(); });
+            a.nexusName.clear();
+            a.nexusPremium = false;
+            Say(a, "The Nexus key is forgotten on this PC.");
+            break;
+        default: break;
+    }
+}
 
 void RunInstall(App& a, const std::string& version, L::Switches sw) {
     a.busy = true;
@@ -1560,6 +2543,10 @@ void Click(App& a, int id, int arg) {
             a.scroll = 0;
             a.openNote = -1;
             if (a.tab == Tab::Play) a.selVersion.clear();
+            if (a.tab == Tab::Mods) {
+                a.mainScroll = 0;
+                LoadMods(a);
+            }
             WantPlans(a);
             break;
         case kAccount:
@@ -1695,6 +2682,10 @@ void Click(App& a, int id, int arg) {
         case kToolModsFolder:
             if (Engine::IsGameDir(a.game)) Open(a.game + L"\\RogueMercenaries\\mods");
             break;
+        case kModTab: case kModGet: case kModTile: case kModMaker: case kModEndorse: case kModRemove: case kModFolder: case kModPage:
+        case kModGetAll: case kModSkip: case kModStop: case kModAgain: case kModWatch: case kModBack: case kNexusPaste: case kNexusForget:
+            ModClick(a, id, arg);
+            break;
         default: break;
     }
     Redraw();
@@ -1802,6 +2793,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (pt.x > (kW - kSide) * a.s) {
                 a.scroll = std::max(0.0f, a.scroll - GET_WHEEL_DELTA_WPARAM(wp) / 120.0f * 60.0f);
                 Redraw();
+            } else if (a.tab == Tab::Mods && a.modTab != 0) {
+                a.mainScroll = std::max(0.0f, a.mainScroll - GET_WHEEL_DELTA_WPARAM(wp) / 120.0f * 80.0f);
+                Redraw();
             }
             return 0;
         }
@@ -1813,6 +2807,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_TIMER:
             WatchGame(a);
+            PollCatch(a);
             if (!a.nonce.empty()) PollSignIn();
             if (a.started && !a.busy && GetTickCount() - a.lastReload > 10 * 60 * 1000) ReloadNow(a, true);  // the lists and news, every ten minutes
             return 0;
@@ -1825,6 +2820,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_CLOSE:
+            if (a.working >= 0) {
+                Ask(a, "STILL UNPACKING", "A download is being unpacked into the mods folder. Closing now leaves it half done: GET it again later.",
+                    {{"KEEP GOING", []() {}}, {"CLOSE", []() { DestroyWindow(g->hwnd); }}});
+                Redraw();
+                return 0;
+            }
             if (a.busy) {
                 Ask(a, "STILL WORKING", "An install is under way. Closing now stops it; the game folder is put back as it was.",
                     {{"KEEP GOING", []() {}}, {"STOP AND CLOSE", []() {
@@ -1923,6 +2924,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     LocalFree(argv);
     const bool cli = std::find(args.begin(), args.end(), L"--cli") != args.end();
     const bool updated = std::find(args.begin(), args.end(), L"--updated") != args.end();
+    g_nexusTest = std::find(args.begin(), args.end(), L"--nexus-test") != args.end();
     for (std::size_t i = 0; i + 1 < args.size(); ++i) {
         if (args[i] == L"--data") g_dataArg = args[i + 1];
         if (args[i] == L"--server") g_serverArg = args[i + 1];
@@ -1973,9 +2975,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         App app;
         g = &app;
         app.s = SystemScale();
+        app.nexusTest = g_nexusTest;
         if (g_tabArg == L"versions") app.tab = Tab::Versions;
         if (g_tabArg == L"mods") app.tab = Tab::Mods;
         if (g_tabArg == L"tools") app.tab = Tab::Tools;
+        for (int t = 1; t < 4; ++t) {
+            const wchar_t* names[] = {L"", L"costumes", L"enemies", L"movement"};
+            if (g_tabArg == names[t]) {
+                app.tab = Tab::Mods;
+                app.modTab = t;
+            }
+        }
         LoadFonts(app);
         app.hero = ImageResource(IDR_HERO);
         app.icon = ImageResource(IDR_ICON_PNG);
@@ -2023,6 +3033,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
             std::lock_guard<std::mutex> lock(app.mutex);
             app.quitting = true;
             app.cancel = true;
+            app.modCancel = true;
         }
         app.wake.notify_all();
         // A download under way stops at its next piece; an install puts the folder back. Waited for, ten seconds at most.
