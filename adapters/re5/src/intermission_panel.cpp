@@ -4707,6 +4707,13 @@ const ShopSquare* SquareOf(const View& v, const ViewRow& row) {
     return i >= 0 && i < static_cast<int>(v.shop->squares.size()) ? &v.shop->squares[static_cast<std::size_t>(i)] : nullptr;
 }
 
+// The run's shop's square of a row (its first items are its squares; the bar's buttons have none).
+using RunSquare = nativemenu::RunShop::Square;
+const RunSquare* RunSquareOf(const View& v, const ViewRow& row) {
+    if (!v.runShop || row.index < 0 || row.index >= static_cast<int>(v.runShop->squares.size())) return nullptr;
+    return &v.runShop->squares[static_cast<std::size_t>(row.index)];
+}
+
 void UpdateShopClock(const View& v, int seat, double now) {
     ShopClock& t = g_shopClock[seat == 1 ? 1 : 0];
     const std::string screen = matchui::MotionKey(v);
@@ -4719,14 +4726,16 @@ void UpdateShopClock(const View& v, int seat, double now) {
         if (row.selected) selected = &row;
     }
     const ShopSquare* sq = selected ? SquareOf(v, *selected) : nullptr;
-    if (sq != nullptr) {
-        if (selected->key == t.key && !t.price.empty() && sq->price.empty()) {
+    const RunSquare* run = selected ? RunSquareOf(v, *selected) : nullptr;  // the run's shop's (its price gone once bought)
+    if (sq != nullptr || run != nullptr) {
+        const std::string& price = sq != nullptr ? sq->price : run->price;
+        if (selected->key == t.key && !t.price.empty() && price.empty()) {
             t.flipping = selected->key;
-            t.stamp = sq->chip.empty() ? std::string("OWNED") : sq->chip;
+            t.stamp = run != nullptr ? std::string("BOUGHT") : sq->chip.empty() ? std::string("OWNED") : sq->chip;
             t.flipAt = now;
         }
         t.key = selected->key;
-        t.price = sq->price;
+        t.price = price;
     } else {
         t.key.clear();
         t.price.clear();
@@ -5213,6 +5222,316 @@ void DrawShop(const Canvas& c, const Layout& layout, const View& v, const Motion
     Rect footer = layout.footer;
     footer.right -= kPanelSlant * 1.25f;
     c.Prompts(ShopPrompts(v, selected, cursorSquare), footer, layout.detailSize * 0.85f, kMuted);
+}
+
+// ---- the run's shop between arenas as shelves (the user's Refine shop answers, 2026-12-25,
+// https://claude.ai/artifact/MfGeA7arCKLo9W8FPx9JLj; run_shop_layout.h the boxes, run_shop.h what is on them) -------------
+// Across the top what the player carries (each gun, the skill, the reroll tokens; what the cursor's offer is for lit with its
+// change), three labelled shelves five across, the bar of buttons under them (RESTOCK, ORGANIZE, LEAVE SHOP in green), the
+// cursor's offer at the right as the panel always drew it. A buy flips its square and stamps BOUGHT on it while the Naira tick
+// down, as the main menu SHOP does; a bought square keeps its place, dimmed, with its stamp.
+
+// Reroll tokens as diamonds, filled for each one held.
+void TokenPips(const Canvas& c, float left, float cy, float d, int have, int most) {
+    for (int i = 0; i < most; ++i) {
+        const float cx = left + static_cast<float>(i) * d * 1.6f + d * 0.5f;
+        const ImVec2 n = c.At(cx, cy - d * 0.5f), e = c.At(cx + d * 0.5f, cy), s = c.At(cx, cy + d * 0.5f), w = c.At(cx - d * 0.5f, cy);
+        if (i < have) c.draw->AddQuadFilled(n, e, s, w, kGold);
+        else c.draw->AddQuad(n, e, s, w, kGold, 1.3f * c.scale);
+    }
+}
+
+// A strip slot's two lines: `top` its name, `low` under it.
+struct StripLines {
+    Rect top, low;
+};
+StripLines StripLinesOf(Rect r, float left, float name, float small) {
+    const float mid = (r.top + r.bottom) * 0.5f;
+    return {{left, mid - name - 1.0f, r.right - 6.0f, mid - 1.0f}, {left, mid + 1.0f, r.right - kChipSlant - 3.0f, mid + small + 3.0f}};
+}
+
+void DrawRunStrip(const Canvas& c, const runshoplayout::Layout& s, const View& v, const RunSquare* cursor) {
+    const nativemenu::RunShop& shop = *v.runShop;
+    const float small = std::max(9.0f, s.nameSize * (s.compact ? 0.86f : 0.82f));
+    const float name = s.nameSize * (s.compact ? 0.95f : 1.0f);
+    if (s.carry.Width() > 0.0f) {
+        const float mid = (s.carry.top + s.carry.bottom) * 0.5f;
+        c.Line("YOU", {s.carry.left, mid - small - 1.0f, s.carry.right, mid - 1.0f}, small, kFaint);
+        c.Line("CARRY", {s.carry.left, mid + 1.0f, s.carry.right, mid + small + 1.0f}, small, kFaint);
+    }
+    const auto slab = [&](Rect r, bool lit, std::uint32_t rarity) {
+        c.Slab(r, lit ? Mix2(kCell, kGold, 0.16f) : kCell, kChipSlant);
+        if (rarity != 0) c.SlabEdge(r, FromArgb(0xFF000000u | rarity, kRowLine), kChipSlant, 4.0f);
+        c.SlabFrame(r, lit ? kGold : kRowLine, kChipSlant, lit ? 2.0f : 1.0f);
+    };
+    const bool skillOffer = cursor != nullptr && cursor->kind == "SKILL";
+    const bool tokenOffer = cursor != nullptr && cursor->kind == "TOKEN";
+    std::size_t slot = 0;
+    for (const nativemenu::RunShop::Gun& g : shop.guns) {
+        if (slot >= s.slots.size()) break;
+        const Rect r = s.slots[slot++];
+        const bool lit = cursor != nullptr && std::find(cursor->guns.begin(), cursor->guns.end(), g.key) != cursor->guns.end();
+        slab(r, lit, g.rarity);
+        const float pad = s.compact ? 2.0f : 4.0f, pic = r.Height() - pad * 2.0f;
+        float x = r.left + kChipSlant * 0.6f + 5.0f;
+        if (c.ItemPicture(g.gameItem, g.namedGun, x, r.top + pad, pic, g.stored ? IM_COL32(255, 255, 255, 110) : IM_COL32(255, 255, 255, 255)))
+            x += pic + 4.0f;
+        const StripLines lines = StripLinesOf(r, x, name, small);
+        FitLine(c, g.name, lines.top, name, g.rarity != 0 ? FromArgb(0xFF000000u | g.rarity, kPaper) : kPaper);
+        // Its rounds at the lower line's right; its level at its left, or what the cursor's offer does to it, lit.
+        const std::string rounds = g.stored ? std::string("STORED") : g.rounds >= 0 ? std::to_string(g.rounds) + " RDS" : std::string();
+        const float roundsW = rounds.empty() ? 0.0f : c.Width(rounds, small) + 2.0f;
+        if (!rounds.empty()) c.Line(rounds, lines.low, small, g.stored ? kMuted : g.low ? kShort : kDust, true);
+        const Rect left{lines.low.left, lines.low.top, lines.low.right - roundsW - 6.0f, lines.low.bottom};
+        if (lit && !cursor->gunChange.empty()) FitLine(c, cursor->gunChange, left, small, kGreen);
+        else if (g.level > 0) c.Line("LV " + std::to_string(g.level), left, small, kMuted);
+    }
+    if (!shop.skill.empty() && slot < s.slots.size()) {
+        const Rect r = s.slots[slot++];
+        slab(r, skillOffer, 0);
+        const float icon = std::min(r.Height() - (s.compact ? 6.0f : 18.0f), 32.0f);
+        float x = r.left + kChipSlant * 0.6f + 6.0f;
+        if (c.Icon(shop.skillIcon, x, (r.top + r.bottom - icon) * 0.5f, icon, IM_COL32(255, 255, 255, 255))) x += icon + 6.0f;
+        const StripLines lines = StripLinesOf(r, x, name, small);
+        FitLine(c, shop.skill, lines.top, name, kPaper);
+        if (skillOffer && !cursor->change.empty()) FitLine(c, "SKILL " + cursor->change, lines.low, small, kGreen);
+        else c.Line("SKILL " + shop.skillLevel, lines.low, small, kMuted);
+    }
+    if (shop.tokens >= 0 && slot < s.slots.size()) {
+        const Rect r = s.slots[slot++];
+        slab(r, tokenOffer, 0);
+        const StripLines lines = StripLinesOf(r, r.left + kChipSlant * 0.6f + 8.0f, small, small);
+        c.Line("REROLL TOKENS", lines.top, small, kMuted);
+        TokenPips(c, lines.low.left + 2.0f, (lines.low.top + lines.low.bottom) * 0.5f, small * 0.8f, shop.tokens, shop.tokenMax);
+    }
+}
+
+// BOUGHT across a bought square, tilted: `k` its landing (0 large and clear .. 1 in place).
+void RunStamp(const Canvas& c, Rect box, float k) {
+    const int start = c.draw->VtxBuffer.Size;
+    const float size = std::clamp(box.Height() * 0.2f, 10.0f, 19.0f);
+    const float w = c.Display(size)->CalcTextSizeA(size, FLT_MAX, 0, "BOUGHT").x;
+    const float cx = (box.left + box.right) * 0.5f, cy = box.top + box.Height() * 0.46f;
+    const Rect r{cx - w * 0.5f - 8.0f, cy - size * 0.5f - 4.0f, cx + w * 0.5f + 8.0f, cy + size * 0.5f + 4.0f};
+    c.Fill(r, IM_COL32(29, 19, 12, 190));
+    c.Frame(r, kGreen, 2.0f);
+    c.Title("BOUGHT", {r.left + 8.0f, r.top, r.right, r.bottom}, size, kGreen);
+    const float s = 1.8f - 0.8f * k;
+    TransformVertices(c.draw, start, c.At(cx, cy), s, s, -0.21f, 0.0f, 0.0f, std::min(k * 1.5f, 1.0f));
+}
+
+void DrawRunSquare(const Canvas& c, const runshoplayout::Layout& s, const ViewRow& row, const RunSquare& sq, Rect box, bool stamp) {
+    const bool cursor = row.selected;
+    if (cursor) {
+        box.top -= 3.0f;
+        box.bottom -= 3.0f;
+    }
+    c.Slab(box, cursor ? kGold : kCell, kTileSlant);
+    if (sq.rarity != 0) c.SlabEdge(box, FromArgb(0xFF000000u | sq.rarity, kRowLine), kTileSlant, 4.0f);
+    // Split screen's squares are wide and low: the picture at the left, the words beside it.
+    const bool wide = box.Width() > box.Height() * 1.5f;
+    const float nameSize = s.nameSize * (wide ? 0.95f : 1.0f);
+    const float small = std::max(8.5f, s.nameSize * (wide ? 0.78f : 0.74f));
+    const float footH = std::max(small + 6.0f, nameSize * (wide ? 1.05f : 1.2f));
+    Rect pic{}, kind{}, name{}, foot{};
+    if (wide) {
+        // The picture a third of the width at most, the words beside it on three lines.
+        const float side = std::min(box.Height() - 8.0f, box.Width() * 0.3f);
+        const float picTop = (box.top + box.bottom - side) * 0.5f;
+        pic = {box.left + kTileSlant * 0.5f + 4.0f, picTop, box.left + kTileSlant * 0.5f + 4.0f + side, picTop + side};
+        const float x = pic.right + 5.0f;
+        kind = {x, box.top + 2.0f, box.right - 5.0f, box.top + 3.0f + small};
+        foot = {x, box.bottom - footH - 3.0f, box.right - kTileSlant * 0.5f - 3.0f, box.bottom - 3.0f};
+        name = {x, kind.bottom, box.right - 5.0f, foot.top};
+    } else {
+        kind = {box.left + kTileSlant + 3.0f, box.top + 4.0f, box.right - 6.0f, box.top + 6.0f + small};
+        foot = {box.left + 6.0f, box.bottom - footH - 4.0f, box.right - kTileSlant * 0.6f - 4.0f, box.bottom - 4.0f};
+        name = {box.left + 6.0f, foot.top - nameSize - 4.0f, box.right - 6.0f, foot.top - 1.0f};
+        const float side = std::max(16.0f, std::min(name.top - kind.bottom - 4.0f, box.Width() - 22.0f));
+        const float left = (box.left + box.right - side) * 0.5f;
+        pic = {left, kind.bottom + 2.0f, left + side, kind.bottom + 2.0f + side};
+    }
+    // The top line: what it is; at its right LOW, what is short, or the tokens held (split screen's narrow squares: the note
+    // at the foot, in the change's place).
+    float kindRight = kind.right;
+    const bool noteBelow = wide && !sq.low && !sq.note.empty();
+    if (sq.low) {
+        const float h = small + 4.0f, w = c.Width("LOW", h * 0.62f) + h * 0.9f;
+        Tag(c, "LOW", kind.right - w, kind.top - 1.0f, h, IM_COL32(226, 65, 44, 255), IM_COL32(255, 255, 255, 255));
+        kindRight -= w + 4.0f;
+    } else if (!sq.note.empty() && !noteBelow) {
+        const float w = std::min(c.Width(sq.note, small) + 2.0f, kind.Width() * 0.55f);
+        FitLine(c, sq.note, {kind.right - w, kind.top, kind.right, kind.bottom}, small, cursor ? kInk : sq.noteShort ? kShort : kDust, true);
+        kindRight -= w + 6.0f;
+    }
+    const ImU32 rarity = sq.rarity != 0 ? FromArgb(0xFF000000u | sq.rarity, kFaint) : kFaint;
+    FitLine(c, sq.kind, {kind.left, kind.top, kindRight, kind.bottom}, small, cursor ? kInk : rarity);
+    // Its picture: the item's own (a gun's with the upgrade's star), else its icon smaller.
+    const ImU32 tint = IM_COL32(255, 255, 255, 255);
+    if (c.ItemPicture(row.gameItem, row.namedGun, pic.left, pic.top, pic.Width(), tint)) StarBadge(c, row, pic.right, pic.top, pic.Width());
+    else c.Icon(row.icon, pic.left + pic.Width() * 0.18f, pic.top + pic.Height() * 0.18f, pic.Width() * 0.64f, tint);
+    // Its name; at its foot its change in green and its price on a chip.
+    const std::string& title = sq.name.empty() ? row.label : sq.name;
+    if (wide) FitLine(c, title, name, nameSize, cursor ? kInk : kPaper);
+    else FitCentred(c, title, name, nameSize, cursor ? kInk : kPaper);
+    float changeRight = foot.right;
+    if (!sq.price.empty()) {
+        const float size = small * 1.1f;
+        const float w = std::max(c.Width(sq.price, size) + (wide ? 10.0f : 14.0f), wide ? 30.0f : 54.0f);
+        const float left = sq.change.empty() && !wide ? (box.left + box.right - w) * 0.5f : foot.right - w;
+        const Rect chip{left, foot.top + 1.0f, left + w, foot.bottom};
+        c.Slab(chip, cursor ? kInk : IM_COL32(42, 27, 16, 255), 4.0f);
+        if (!cursor) c.SlabFrame(chip, kRule, 4.0f);
+        c.Centred(sq.price, chip, size, cursor ? kGold : sq.afford ? kDust : kShort);
+        changeRight = chip.left - 5.0f;
+    }
+    if (noteBelow) FitLine(c, sq.note, {foot.left, foot.top, changeRight, foot.bottom}, small, cursor ? kInk : sq.noteShort ? kShort : kDust);
+    else if (!sq.change.empty()) FitLine(c, sq.change, {foot.left, foot.top, changeRight, foot.bottom}, small * 1.05f, cursor ? kInk : kGreen);
+    // Bought or too dear: dimmed (not under the cursor); bought: its stamp.
+    if (!cursor && (sq.bought || !sq.afford)) c.Slab(box, IM_COL32(12, 7, 4, sq.bought ? 128 : 92), kTileSlant);
+    c.SlabFrame(box, cursor ? kGold : kRowLine, kTileSlant, cursor ? 2.0f : 1.0f);
+    if (sq.bought && stamp) RunStamp(c, box, 1.0f);
+}
+
+// The bar under the shelves: flat buttons with their pad button, no picture or price chip; LEAVE SHOP green at the right.
+void DrawRunBar(const Canvas& c, const runshoplayout::Layout& s, const View& v) {
+    const nativemenu::RunShop& shop = *v.runShop;
+    for (const ViewRow& row : v.rows) {
+        const int b = row.index - s.squares;
+        if (b < 0 || b >= static_cast<int>(s.buttons.size())) continue;
+        const Rect r = s.buttons[static_cast<std::size_t>(b)];
+        const bool leave = b == shop.leave, cursor = row.selected;
+        constexpr float slant = 7.0f;
+        c.Slab(r, cursor ? kGold : leave ? IM_COL32(29, 38, 20, 248) : IM_COL32(36, 23, 16, 248), slant);
+        c.SlabFrame(r, cursor ? kGold : leave ? kGreen : IM_COL32(106, 68, 48, 255), slant, leave || cursor ? 1.6f : 1.2f);
+        const float glyph = std::min(r.Height() * 0.56f, s.compact ? 15.0f : 21.0f);
+        float x = r.left + slant + (s.compact ? 4.0f : 8.0f);
+        const std::string button = leave ? std::string("B") : row.button;
+        if (!button.empty()) {
+            if (const float w = c.Button(v, button, x, (r.top + r.bottom - glyph) * 0.5f, glyph); w > 0.0f) x += w + (s.compact ? 6.0f : 9.0f);
+        }
+        const float size = s.nameSize * (s.compact ? 1.0f : 1.14f);
+        float right = r.right - slant - (s.compact ? 5.0f : 12.0f);
+        if (leave) {
+            // Its arrow: on to the route.
+            const float h = size * 0.42f, mid = (r.top + r.bottom) * 0.5f;
+            c.draw->AddTriangleFilled(c.At(right - h * 1.2f, mid - h), c.At(right, mid), c.At(right - h * 1.2f, mid + h), cursor ? kInk : kGreen);
+            right -= h * 1.2f + 8.0f;
+        } else if (!row.detail.empty()) {
+            const float dsize = size * 0.9f;
+            const float w = std::min(c.Width(row.detail, dsize) + 2.0f, (right - x) * 0.5f);
+            FitLine(c, row.detail, {right - w, r.top, right, r.bottom}, dsize, cursor ? kInk : row.locked ? kShort : kDust, true);
+            right -= w + 8.0f;
+        }
+        FitLine(c, row.label, {x, r.top, right, r.bottom}, size, cursor ? kInk : row.locked ? kMuted : kPaper);
+    }
+}
+
+// The footer's buttons on the run's shop.
+std::vector<Prompt> RunShopPrompts(const View& v, const ViewRow* selected) {
+    std::vector<Prompt> out;
+    if (v.input != prompts::Input::Mouse) AddPrompt(out, v, "LBRB", "Shelf");
+    AddPrompt(out, v, "DPAD", "Move");
+    if (selected != nullptr) {
+        if (const RunSquare* sq = RunSquareOf(v, *selected)) {
+            if (!sq->bought) AddPrompt(out, v, "A", "Buy");
+        } else {
+            AddPrompt(out, v, "A", "Choose");
+        }
+    }
+    for (const ViewRow& row : v.rows) {
+        if (row.button == "X") AddPrompt(out, v, "X", "Restock");
+        if (row.button == "Y") AddPrompt(out, v, "Y", "Organize");
+    }
+    if (v.musicButton) AddPrompt(out, v, "VIEW", "Music");
+    AddPrompt(out, v, "B", v.backAction.empty() ? std::string("Leave shop") : v.backAction);
+    return out;
+}
+
+void DrawRunShop(const Canvas& c, const Layout& layout, const View& v, const Motion& motion, double now, int seat) {
+    const nativemenu::RunShop& shop = *v.runShop;
+    const auto s = runshoplayout::Make(layout, v.textSize, v.compact, shop, v.totalItems);
+    const ViewRow* selected = nullptr;
+    for (const ViewRow& row : v.rows) {
+        if (row.selected) selected = &row;
+    }
+    UpdateBuyTick(v, seat, now);  // an upgrade's lines tick over in the panel after its buy
+    int start = c.draw->VtxBuffer.Size;
+    DrawRunStrip(c, s, v, selected ? RunSquareOf(v, *selected) : nullptr);
+    Rise(c, start, motion, now, 1, 18.0f);
+    // The shelves' names: a line above each shelf (LB and RB at the first one's right), or a column at their left.
+    const int first = v.firstListed;
+    for (int l = first; l < static_cast<int>(s.lines.size()); ++l) {
+        if (!s.LineShown(l, first)) break;
+        const Rect r = s.Head(l, first);
+        if (r.Width() <= 0.0f) continue;
+        const int shelf = s.lines[static_cast<std::size_t>(l)].shelf;
+        const std::string name = shelf >= 0 && shelf < static_cast<int>(shop.shelves.size()) ? shop.shelves[static_cast<std::size_t>(shelf)] : std::string();
+        int count = 0;
+        for (const RunSquare& sq : shop.squares) count += sq.shelf == shelf ? 1 : 0;
+        const std::string n = std::to_string(count);
+        if (s.Labels()) {
+            const float size = s.nameSize * 0.9f, mid = (r.top + r.bottom) * 0.5f;
+            FitLine(c, name, {r.left, mid - size - 1.0f, r.right, mid - 1.0f}, size, kDust);
+            c.Line(n, {r.left, mid + 1.0f, r.right, mid + size + 1.0f}, size * 0.9f, kFaint);
+            continue;
+        }
+        const float size = s.nameSize * 0.95f;
+        float x = r.left + 2.0f;
+        c.Line(name, {x, r.top, r.right, r.bottom - 2.0f}, size, kDust);
+        x += c.Width(name, size) + 8.0f;
+        c.Line(n, {x, r.top, x + 40.0f, r.bottom - 2.0f}, size * 0.88f, kFaint);
+        x += c.Width(n, size * 0.88f) + 10.0f;
+        float ruleRight = r.right;
+        if (l == first && v.input != prompts::Input::Mouse) {
+            const float g = r.Height() * 0.7f, top = r.top + (r.Height() - g) * 0.5f - 1.0f;
+            const float rb = c.Button(v, "RB", r.right, top, g, true);
+            const float lb = c.Button(v, "LB", r.right - rb - 4.0f, top, g, true);
+            ruleRight = r.right - rb - lb - 14.0f;
+        }
+        const float y = (r.top + r.bottom) * 0.5f - 1.0f;
+        if (ruleRight > x) c.Fill({x, y, ruleRight, y + 1.5f}, IM_COL32(61, 42, 29, 255));
+    }
+    // The squares; a buy flips its square over, then BOUGHT stamps on it.
+    const ShopClock& clock = g_shopClock[seat == 1 ? 1 : 0];
+    int order = 2;
+    for (const ViewRow& row : v.rows) {
+        const RunSquare* sq = RunSquareOf(v, row);
+        if (sq == nullptr) continue;
+        const Rect box = s.Square(row.index, first);
+        if (box.Width() <= 0.0f) continue;
+        const float t = static_cast<float>(now - clock.flipAt);
+        const bool buying = !clock.flipping.empty() && clock.flipping == row.key && t >= 0.0f && t < kStampSeconds + 0.6f;
+        start = c.draw->VtxBuffer.Size;
+        DrawRunSquare(c, s, row, *sq, box, !buying);
+        if (buying) {
+            const ImVec2 mid = c.At((box.left + box.right) * 0.5f, (box.top + box.bottom) * 0.5f);
+            if (t < kFlipSeconds) TransformVertices(c.draw, start, mid, std::max(0.04f, std::fabs(std::cos(t / kFlipSeconds * 3.14159f))), 1.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+            if (t >= kFlipSeconds * 0.6f) RunStamp(c, row.selected ? Rect{box.left, box.top - 3.0f, box.right, box.bottom - 3.0f} : box,
+                                                   std::clamp((t - kFlipSeconds * 0.6f) / 0.25f, 0.0f, 1.0f));
+        }
+        Rise(c, start, motion, now, std::min(order++, 12), 18.0f);
+    }
+    // More lines than shown: a bar at the shelves' right, the part shown in the accent.
+    if (!s.lines.empty()) {
+        int last = first;
+        while (last + 1 < static_cast<int>(s.lines.size()) && s.LineShown(last + 1, first)) ++last;
+        const int total = static_cast<int>(s.lines.size());
+        if (first > 0 || last + 1 < total) {
+            const float x = s.grid.right + 5.0f, unit = s.grid.Height() / static_cast<float>(total);
+            c.Fill({x, s.grid.top, x + 3.0f, s.grid.bottom}, kRule);
+            c.Fill({x, s.grid.top + static_cast<float>(first) * unit, x + 3.0f, s.grid.top + static_cast<float>(last + 1) * unit}, kGold);
+        }
+    }
+    start = c.draw->VtxBuffer.Size;
+    DrawRunBar(c, s, v);
+    Rise(c, start, motion, now, std::min(order, 12), 18.0f);
+    // The cursor's offer at the right, as the shop's panel always drew it (its picture, name, change, lines, price).
+    start = c.draw->VtxBuffer.Size;
+    Layout side = layout;
+    side.help = s.side;
+    DrawDescription(c, side, v, selected, 0, seat);
+    Rise(c, start, motion, now, 2, 18.0f);
 }
 
 // A run, opened: its player and place, the character and outfit, the perks and totals, every arena beside the player's best.
@@ -7033,8 +7352,8 @@ void DrawIntermissionPanel(const View& v, int seat) {
         // The player's Naira beside the title, its sign before the amount (the menu's SHOP: their Credits; its SEASON and
         // WARDROBE tabs: their BOUNTY).
         // The SHOP shelf's Credits tick down after a buy ("A buy you can see").
-        if (v.shop) UpdateShopClock(v, seat, now);  // a buy this frame: the money ticks down from what was shown
-        std::string money = MoneyText(v, v.shop ? ShopMoneyShown(v, seat, now) : v.money, true);
+        if (v.shop || v.runShop) UpdateShopClock(v, seat, now);  // a buy this frame: the money ticks down from what was shown
+        std::string money = MoneyText(v, v.shop || v.runShop ? ShopMoneyShown(v, seat, now) : v.money, true);
         for (const ViewRow& row : v.rows) {
             if (v.season && row.selected && (row.category == "SEASON" || row.category == "FINISHES" || row.category == "WARDROBE"))
                 money = v.season->bounty >= 0 ? rm::season::Amount(v.season->bounty) + " BOUNTY" : std::string("BOUNTY");
@@ -7215,6 +7534,18 @@ void DrawIntermissionPanel(const View& v, int seat) {
     if (v.shop) {
         DrawShop(c, layout, v, motion, now, seat);  // the main menu SHOP's shelf: its own footer
         DrawMessageStrip(c, layout);
+        c.draw->PopClipRect();
+        return;
+    }
+    if (v.runShop) {
+        // The run's shop's shelves; a refine's reveal over them after its buy, its footer over both.
+        DrawRunShop(c, layout, v, motion, now, seat);
+        DrawStopRevealOver(c, layout, v, seat, now, false);
+        DrawRefineReveal(c, layout, v, seat, now);
+        Rect footer = layout.footer;
+        footer.right -= kPanelSlant * 1.25f;
+        DrawMessageStrip(c, layout);
+        c.Prompts(RunShopPrompts(v, selected), footer, layout.detailSize * 0.85f, kMuted);
         c.draw->PopClipRect();
         return;
     }

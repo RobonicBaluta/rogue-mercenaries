@@ -7,6 +7,8 @@
 #include "../adapters/re5/src/season_menus.h"
 #include "../adapters/re5/src/shop_layout.h"
 #include "../adapters/re5/src/shop_shelf.h"
+#include "../adapters/re5/src/run_shop.h"
+#include "../adapters/re5/src/run_shop_layout.h"
 
 // The main menu SHOP as a shelf (the user's Shop Rework answers, 2026-12-12, desk shop-rework): its tabs and counts, its filters,
 // the order the user picked ("what you can afford, cheapest first; then too dear; then owned"), the PERKS tab's sections
@@ -395,4 +397,265 @@ TEST_CASE("The season's rows carry their kind for the SHOP's filters", "[shop][s
     REQUIRE(parts.items.size() == 1);
     REQUIRE(parts.kinds.size() == 1);
     CHECK(parts.kinds[0].empty());
+}
+
+// ---- the run's shop between arenas as shelves (the user's Refine shop answers, 2026-12-25, run_shop.h, run_shop_layout.h):
+// three shelves in a fixed order, a square's top line, name, notes and LOW, and the D-pad between the shelves and the bar.
+
+namespace {
+
+runshop::Offer RunOffer(const std::string& kind, std::int64_t price, const std::string& rarity = "common") {
+    runshop::Offer o;
+    o.kind = kind;
+    o.rarity = rarity;
+    o.price = price;
+    return o;
+}
+
+}  // namespace
+
+TEST_CASE("The run's shop: UPGRADES, GUNS, SUPPLIES in that order, each shelf as the run lists it", "[shop][runshop]") {
+    // As a run lists them: the heal, an upgrade, a gun, ammo, a refine, the token, the skill.
+    const std::vector<runshop::Offer> offers{RunOffer("heal", 1000), RunOffer("upgrade", 2500), RunOffer("weapon", 4000, "rare"),
+                                             RunOffer("item", 600),  RunOffer("refine", 6000, "epic"), RunOffer("reroll", 2000),
+                                             RunOffer("skill", 3000, "rare")};
+    CHECK(runshop::Order(offers) == std::vector<int>{1, 4, 6, 2, 0, 3, 5});
+    CHECK(runshop::ShelfNames() == std::vector<std::string>{"UPGRADES", "GUNS", "SUPPLIES"});
+    CHECK(runshop::ShelfOf("perk") == runshop::Shelf::Upgrades);
+    CHECK(runshop::ShelfOf("supplies") == runshop::Shelf::Supplies);
+}
+
+TEST_CASE("A run shop square's top line and name: what it is, then what it is for", "[shop][runshop]") {
+    const std::string dot = runshop::kDot;
+    CHECK(runshop::KindLine(RunOffer("upgrade", 1, "rare")) == "UPGRADE");
+    CHECK(runshop::KindLine(RunOffer("refine", 1, "epic")) == "REFINE" + dot + "EPIC");
+    CHECK(runshop::KindLine(RunOffer("weapon", 1, "rare")) == "GUN" + dot + "RARE");
+    CHECK(runshop::KindLine(RunOffer("weapon", 1, "common")) == "GUN");  // a Common gun's tier says nothing
+    CHECK(runshop::KindLine(RunOffer("skill", 1, "rare")) == "SKILL");
+    CHECK(runshop::KindLine(RunOffer("heal", 1)) == "HEALING");
+    CHECK(runshop::KindLine(RunOffer("reroll", 1)) == "TOKEN");
+    runshop::Offer ammo = RunOffer("item", 1);
+    ammo.icon = "ammo";
+    CHECK(runshop::KindLine(ammo) == "AMMO");
+    ammo.icon = "grenade";
+    CHECK(runshop::KindLine(ammo) == "GRENADE");
+    ammo.icon = "herb";
+    CHECK(runshop::KindLine(ammo) == "HEALING");
+    // Its name without the kind the top line already says, nor the level its foot says.
+    CHECK(runshop::SquareName("upgrade", "Upgrade SIG 556 to Lv 3", "rare") == "SIG 556");
+    CHECK(runshop::SquareName("skill", "Quick Shot to Lv 2", "rare") == "QUICK SHOT");
+    CHECK(runshop::SquareName("refine", "Refine VZ61", "epic") == "VZ61");
+    CHECK(runshop::SquareName("weapon", "M93R (rare)", "rare") == "M93R");
+    CHECK(runshop::SquareName("reroll", "Reward reroll", "common") == "REROLL TOKEN");
+    CHECK(runshop::SquareName("heal", "Heal 50%", "common") == "HEAL 50%");
+    CHECK(runshop::SquareName("item", "Handgun Ammo x30", "common") == "HANDGUN AMMO X30");
+    // A refine's change: its tier now and after.
+    CHECK(runshop::TierChange("rare", "epic") == "RARE > EPIC");
+    CHECK(runshop::TierChange("", "epic").empty());
+}
+
+TEST_CASE("A run shop square says what is short, the tokens held, LOW for ammo a gun carried needs, BOUGHT", "[shop][runshop]") {
+    std::vector<runshop::Offer> offers;
+    runshop::Offer upgrade = RunOffer("upgrade", 2500, "rare");
+    upgrade.change = "LV 2 > 3";
+    upgrade.gun = "W1";
+    offers.push_back(upgrade);
+    offers.push_back(RunOffer("weapon", 9000, "epic"));  // too dear
+    runshop::Offer ammo = RunOffer("item", 600);
+    ammo.icon = "ammo";
+    ammo.ammo = 0x0201;
+    ammo.quantity = 30;
+    offers.push_back(ammo);
+    runshop::Offer token = RunOffer("reroll", 2000);
+    offers.push_back(token);
+    runshop::Offer bought = RunOffer("heal", 1000);
+    bought.bought = true;
+    offers.push_back(bought);
+    runshop::Offer free = RunOffer("item", 0);
+    offers.push_back(free);
+    runshop::Offer restricted = RunOffer("weapon", 100, "rare");
+    restricted.restricted = true;
+    offers.push_back(restricted);
+    // A handgun with 10 rounds of a 15-round magazine, a second handgun's rounds not counted, a shotgun full.
+    std::vector<runshop::Carried> carried{{"W1", 0x0201, 10, 15}, {"W2", 0x0203, 12, 6}};
+    const auto order = runshop::Order(offers);
+    const auto squares = runshop::Squares(offers, order, 5000, carried, 1, 2);
+    REQUIRE(squares.size() == offers.size());
+    // By shelf: upgrade, the two guns, then the ammo, the token, the heal, the free item.
+    const auto& up = squares[0];
+    CHECK(up.kind == "UPGRADE");
+    CHECK(up.change == "LV 2 > 3");
+    CHECK(up.guns == std::vector<std::string>{"W1"});
+    CHECK(up.gunChange == "LV 2 > 3");
+    CHECK(up.price == rm::NairaText(2500));
+    CHECK(up.afford);
+    CHECK(up.note.empty());
+    const auto& dear = squares[1];
+    CHECK_FALSE(dear.afford);
+    CHECK(dear.noteShort);
+    CHECK(dear.note == "SHORT " + rm::NairaText(4000));
+    const auto& cannot = squares[2];
+    CHECK(cannot.note == "CAN'T USE");
+    CHECK_FALSE(cannot.afford);
+    const auto& rounds = squares[3];
+    CHECK(rounds.kind == "AMMO");
+    CHECK(rounds.low);  // 10 of a 15-round magazine
+    CHECK(rounds.guns == std::vector<std::string>{"W1"});
+    CHECK(rounds.gunChange == "+30 RDS");
+    const auto& tok = squares[4];
+    CHECK(tok.note == "YOU HAVE 1 OF 2");
+    CHECK_FALSE(tok.noteShort);
+    const auto& heal = squares[5];
+    CHECK(heal.bought);
+    CHECK(heal.price.empty());
+    CHECK(heal.afford);
+    CHECK(squares[6].price == "FREE");
+    for (const auto& sq : squares) CHECK(sq.shelf == (sq.kind == "UPGRADE" ? 0 : sq.kind.rfind("GUN", 0) == 0 ? 1 : 2));
+    // LOW only when every gun carried that takes it is under a magazine, and its count is known.
+    carried.push_back({"W3", 0x0201, 40, 15});
+    CHECK_FALSE(runshop::Low(ammo, carried));
+    CHECK_FALSE(runshop::Low(ammo, {{"W1", 0x0201, -1, 15}}));
+    CHECK_FALSE(runshop::Low(ammo, {{"W2", 0x0203, 1, 6}}));
+    CHECK(runshop::Low(ammo, {{"W1", 0x0201, 0, 15}}));
+    ammo.bought = true;
+    CHECK_FALSE(runshop::Low(ammo, {{"W1", 0x0201, 0, 15}}));
+}
+
+TEST_CASE("The run shop's shelves five across, the D-pad over them and onto the bar, LB and RB shelf to shelf", "[shop][runshop][layout]") {
+    using D = runshoplayout::Direction;
+    // UPGRADES 6 (two lines), GUNS 1, SUPPLIES 2.
+    const std::vector<int> shelves{0, 0, 0, 0, 0, 0, 1, 2, 2};
+    const auto lines = runshoplayout::Arrange(shelves);
+    REQUIRE(lines.size() == 4);
+    CHECK((lines[0].shelf == 0 && lines[0].first == 0 && lines[0].count == 5 && lines[0].head));
+    CHECK((lines[1].shelf == 0 && lines[1].first == 5 && lines[1].count == 1 && !lines[1].head));
+    CHECK((lines[2].shelf == 1 && lines[2].first == 6 && lines[2].head));
+    CHECK((lines[3].shelf == 2 && lines[3].first == 7 && lines[3].count == 2 && lines[3].head));
+    // RESTOCK, ORGANIZE, LEAVE SHOP after the 9 squares.
+    const int items = 12, leave = 2;
+    CHECK(runshoplayout::Step(shelves, items, leave, 4, D::Right) == 5);  // on to the next line
+    CHECK(runshoplayout::Step(shelves, items, leave, 1, D::Down) == 5);   // the line below's only square
+    CHECK(runshoplayout::Step(shelves, items, leave, 5, D::Up) == 0);
+    CHECK(runshoplayout::Step(shelves, items, leave, 6, D::Down) == 7);
+    CHECK(runshoplayout::Step(shelves, items, leave, 0, D::Up) == 0);
+    // Down from the last line: the bar's button nearest the column; along the bar; up to the last line.
+    CHECK(runshoplayout::Step(shelves, items, leave, 7, D::Down) == 9);   // RESTOCK under the first column
+    CHECK(runshoplayout::Step(shelves, items, leave, 9, D::Right) == 10);
+    CHECK(runshoplayout::Step(shelves, items, leave, 11, D::Right) == 11);
+    CHECK(runshoplayout::Step(shelves, items, leave, 9, D::Left) == 9);
+    CHECK(runshoplayout::Step(shelves, items, leave, 11, D::Down) == 11);
+    CHECK(runshoplayout::Step(shelves, items, leave, 9, D::Up) == 7);
+    CHECK(runshoplayout::Step(shelves, items, leave, 11, D::Up) == 8);   // the last line's nearest square
+    // A full last line: its last column is over LEAVE SHOP.
+    const std::vector<int> full{0, 0, 0, 0, 0, 2, 2, 2, 2, 2};
+    CHECK(runshoplayout::Step(full, 13, 2, 9, D::Down) == 12);
+    CHECK(runshoplayout::Step(full, 13, 2, 5, D::Down) == 10);
+    CHECK(runshoplayout::Step(full, 13, 2, 12, D::Up) == 9);  // LEAVE SHOP sits under the last column
+    // LB / RB: the next shelf's first line, the column kept where it has one; round; from the bar to the first or last.
+    CHECK(runshoplayout::JumpShelf(shelves, items, 1, true) == 6);
+    CHECK(runshoplayout::JumpShelf(shelves, items, 6, true) == 7);
+    CHECK(runshoplayout::JumpShelf(shelves, items, 8, true) == 1);
+    CHECK(runshoplayout::JumpShelf(shelves, items, 1, false) == 8);
+    CHECK(runshoplayout::JumpShelf(shelves, items, 5, true) == 6);  // a shelf's second line is the shelf
+    CHECK(runshoplayout::JumpShelf(shelves, items, 10, true) == 0);
+    CHECK(runshoplayout::JumpShelf(shelves, items, 10, false) == 7);
+    CHECK(runshoplayout::JumpShelf({2, 2}, 4, 1, true) == 1);  // one shelf: nowhere to go
+    // The bar: LEAVE SHOP the widest, at the right; the shares fill it.
+    const auto three = runshoplayout::BarShares(3, 2);
+    REQUIRE(three.size() == 3);
+    CHECK(three[0].first == Catch::Approx(0.0));
+    CHECK(three[2].second == Catch::Approx(1.0));
+    CHECK(three[2].second - three[2].first == Catch::Approx(0.38).margin(0.001));
+    CHECK(three[0].second - three[0].first > three[1].second - three[1].first);  // RESTOCK with its price
+    const auto four = runshoplayout::BarShares(4, 3);
+    CHECK(four[3].second - four[3].first == Catch::Approx(0.30).margin(0.001));
+    CHECK(runshoplayout::BarShares(1, 0) == std::vector<std::pair<float, float>>{{0.0f, 1.0f}});
+}
+
+TEST_CASE("The run shop's boxes: a typical shop on one screen, a long one scrolls, split screen's names beside", "[shop][runshop][layout]") {
+    nativemenu::RunShop shop;
+    shop.shelves = runshop::ShelfNames();
+    shop.guns.resize(3);
+    shop.skill = "QUICK SHOT";
+    shop.tokens = 1;
+    shop.tokenMax = 2;
+    // A shop as the logs have them: an upgrade, a refine, the skill; a gun; the heal, the token, three items.
+    for (const int shelf : {0, 0, 0, 1, 2, 2, 2, 2, 2}) {
+        nativemenu::RunShop::Square sq;
+        sq.shelf = shelf;
+        shop.squares.push_back(sq);
+    }
+    shop.leave = 2;
+    const int items = static_cast<int>(shop.squares.size()) + 3;
+    for (const bool split : {false, true}) {
+        for (const int text : {0, 2}) {
+            CAPTURE(split, text);
+            const auto base = intermissionlayout::Make(split, text, false, 3, true);
+            const auto s = runshoplayout::Make(base, text, split, shop, items);
+            CHECK(s.squares == 9);
+            CHECK(s.lines.size() == 3);
+            // Every line shows at once: nothing to scroll.
+            for (int l = 0; l < static_cast<int>(s.lines.size()); ++l) CHECK(s.LineShown(l, 0));
+            CHECK(runshoplayout::FirstLine(0, 8, s) == 0);
+            // The strip above the shelves, its slots inside it (three guns, the skill, the tokens); the bar under them; the
+            // side panel at their right.
+            CHECK(s.strip.bottom <= s.grid.top);
+            REQUIRE(s.slots.size() == 5);
+            for (const auto& slot : s.slots) CHECK((slot.left >= s.strip.left - 0.5f && slot.right <= s.strip.right + 0.5f));
+            CHECK(s.grid.bottom <= s.bar.top);
+            CHECK(s.grid.right < s.side.left);
+            REQUIRE(s.buttons.size() == 3);
+            CHECK(s.buttons[2].right == Catch::Approx(s.bar.right));
+            const auto last = s.Square(8, 0);
+            CHECK(last.bottom <= s.grid.bottom + 0.5f);
+            CHECK(last.right <= s.grid.right + 0.5f);
+            // Split screen: the shelves' names in a column at their left; full screen above them, beside them at the largest text.
+            if (split) CHECK(s.Labels());
+            if (!split && text == 0) CHECK_FALSE(s.Labels());
+            // The pointer: a square, then a button.
+            CHECK(runshoplayout::ItemAt(s, 0, (last.left + last.right) * 0.5f, (last.top + last.bottom) * 0.5f) == 8);
+            const auto b = s.buttons[1];
+            CHECK(runshoplayout::ItemAt(s, 0, (b.left + b.right) * 0.5f, (b.top + b.bottom) * 0.5f) == 10);
+        }
+    }
+    // Thirty squares: the lines scroll so the cursor's shows, and no further than the last line needs.
+    for (int i = 0; i < 21; ++i) {
+        nativemenu::RunShop::Square sq;
+        sq.shelf = 2;
+        shop.squares.push_back(sq);
+    }
+    const int many = static_cast<int>(shop.squares.size()) + 3;
+    const auto s = runshoplayout::Make(intermissionlayout::Make(false, 0, false, 3, true), 0, false, shop, many);
+    const int lastSquare = s.squares - 1;
+    const int first = runshoplayout::FirstLine(0, lastSquare, s);
+    CHECK(first > 0);
+    CHECK(s.LineShown(s.lineOf[static_cast<std::size_t>(lastSquare)], first));
+    CHECK(runshoplayout::FirstLine(first, 0, s) == 0);
+    CHECK(runshoplayout::FirstLine(99, lastSquare + 1, s) == first);  // the bar's cursor: as far as the last line needs
+}
+
+// B leaves the shop at once (the user's answers, 2026-12-25), but a B in the first moment a shop is on screen stays: opened,
+// come back to from ORGANIZE, MUSIC or the game's item box, or the next player's shop on one screen in turns (the second read
+// of the build: a Back tapped twice on the way out of another screen left the shop unseen).
+TEST_CASE("The run shop's B waits a moment after a shop comes on screen, whoever's it is", "[shop][runshop]") {
+    runshoplayout::BackGuard guard;
+    CHECK_FALSE(guard.Holds(0.0));
+    guard.Built(false, "CHRIS", 1.0);  // the rewards
+    CHECK_FALSE(guard.Holds(1.1));
+    guard.Built(true, "CHRIS", 2.0);  // the shop opens
+    CHECK(guard.Holds(2.0));
+    CHECK(guard.Holds(2.3));
+    CHECK_FALSE(guard.Holds(2.36));
+    guard.Built(true, "CHRIS", 3.0);  // a buy rebuilds it: not a new shop
+    CHECK_FALSE(guard.Holds(3.1));
+    guard.Built(false, "CHRIS", 4.0);  // MUSIC (or ORGANIZE, the item box) over it
+    CHECK_FALSE(guard.Holds(4.1));
+    guard.Built(true, "CHRIS", 5.0);  // back on the shop
+    CHECK(guard.Holds(5.2));
+    CHECK_FALSE(guard.Holds(5.4));
+    guard.Built(true, "P1  CHRIS", 6.0);  // one screen in turns: player 1's shop
+    CHECK(guard.Holds(6.1));
+    guard.Built(true, "P2  SHEVA", 7.0);  // player 1 left: player 2's comes on the same screen
+    CHECK(guard.Holds(7.1));
+    CHECK_FALSE(guard.Holds(7.5));
 }

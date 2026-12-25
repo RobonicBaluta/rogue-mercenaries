@@ -10,6 +10,7 @@
 #include "music_layout.h"
 #include "perk_layout.h"
 #include "run_map_layout.h"
+#include "run_shop_layout.h"
 #include "shop_layout.h"
 #include <utility>
 
@@ -64,6 +65,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.browse = screen.browse;
     view.season = screen.season;
     view.shop = screen.shop;
+    view.runShop = screen.runShop;
     view.steamLink = screen.steamLink;
     view.achievements = screen.achievements;
     view.perks = screen.perks;
@@ -108,6 +110,9 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     } else if (view.shop) {
         // The SHOP's shelf: `offset` is the first line of squares shown.
         offset = shoplayout::FirstLine(offset, cursor, shoplayout::Make(layout, view.textSize, compact, *view.shop));
+    } else if (view.runShop) {
+        // The run's shop's shelves: `offset` is the first line of squares shown.
+        offset = runshoplayout::FirstLine(offset, cursor, runshoplayout::Make(layout, view.textSize, compact, *view.runShop, view.totalItems));
     } else if (view.music) {
         // The MUSIC screen's covers: `offset` is the first row shown.
         offset = musiclayout::FirstRow(offset, cursor, musiclayout::Make(layout, view.textSize, view.totalItems, compact));
@@ -164,7 +169,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
         if (screen.doors) row.help = item.help;
         view.rows.push_back(std::move(row));
     };
-    if (view.portraits || view.music || view.splitPick || view.shop || view.achievements || view.perks) {
+    if (view.portraits || view.music || view.splitPick || view.shop || view.runShop || view.achievements || view.perks) {
         for (int i = 0; i < view.totalItems; ++i) add(i);  // every tile; the drawer shows the rows from firstListed
         return view;
     }
@@ -378,6 +383,14 @@ inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
         }
         return nullptr;
     }
+    if (view.runShop) {
+        const auto s = runshoplayout::Make(layout, view.textSize, view.compact, *view.runShop, view.totalItems);
+        const int at = runshoplayout::ItemAt(s, view.firstListed, x, y);
+        for (const ViewRow& row : view.rows) {
+            if (row.index == at) return &row;
+        }
+        return nullptr;
+    }
     if (view.music) {
         const auto shelf = musiclayout::Make(layout, view.textSize, view.totalItems, view.compact);
         for (const ViewRow& row : view.rows) {
@@ -431,7 +444,7 @@ inline std::string MotionKey(const View& view) {
 // A click on a value row's arrows (value_rows.h): -1 the left one, +1 the right one, 0 elsewhere (the row's A).
 inline int ValueStepAt(const View& view, float x, float y) {
     const auto* row = MenuRowAt(view, x, y);
-    if (!row || !row->stepper || row->value.empty() || row->cell || view.portraits || view.music || view.shop || view.board ||
+    if (!row || !row->stepper || row->value.empty() || row->cell || view.portraits || view.music || view.shop || view.runShop || view.board ||
         view.nameKeys || view.welcome || !view.lobby.cards.empty() || !view.map.layers.empty() || view.doors)
         return 0;
     auto layout = intermissionlayout::Make(view.compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());

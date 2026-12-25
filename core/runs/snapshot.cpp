@@ -276,7 +276,7 @@ RunSnapshot RunController::Snapshot(double now) const {
             case ShopOfferKind::RerollToken:
                 v.id = "reroll";
                 v.title = "Reward reroll";
-                v.detail = "A token to draw three other rewards after an arena (not this shop: NEW STOCK does that)";
+                v.detail = "A token to draw three other rewards after an arena (not this shop: RESTOCK does that)";
                 break;
             case ShopOfferKind::WeaponUpgrade: {
                 v.id = o.target_instance_id;

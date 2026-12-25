@@ -574,7 +574,7 @@ BUILDS = {
     },
     'leon_jacket': {
         'name': 'Best Customer', 'icon': 'credits',
-        'summary': '200 Naira to start. Every shop has a half-price refine and a free NEW STOCK. Better rarities. Naira x0.8.',
+        'summary': '200 Naira to start. Every shop has a half-price refine and a free RESTOCK. Better rarities. Naira x0.8.',
         'refine_every_shop': True, 'refine_price_mult': 0.5, 'free_shop_rerolls': 1, 'rarity_shift': 0.3, 'supplies_mult': 0.8,
     # The better starts (the user, 2026-11-30, the Character Workshop's picks).
         'starting_supplies': 200,
@@ -587,7 +587,7 @@ BUILDS = {
     'ada_agent': {
         'name': 'Intel Network', 'icon': 'radio',
         # The Px4, held her way (the bundle's uWp1f: the game's Px4, with new hand movements for it).
-        'summary': 'Her own Px4. Every shop has a free NEW STOCK and better rarities. Handgun damage x1.25. Naira x0.85.',
+        'summary': 'Her own Px4. Every shop has a free RESTOCK and better rarities. Handgun damage x1.25. Naira x0.85.',
         'starting_weapon': 'px4', 'free_shop_rerolls': 1, 'rarity_shift': 0.2, 'category_damage': {'handgun': 0.25},
         'supplies_mult': 0.85, 'pistol_in_hand': True,
     },

@@ -1809,6 +1809,7 @@ void DriveOnlineStage(double now) {
             g_onlineStageUiHost.ViewModel().SetUpgradeLines(OnlineUpgradeSections);  // an upgrade's lines, now -> after
             g_onlineStageUiHost.ViewModel().SetNewMaps([](int key) { return g && g->run && g->run->MapIsNew(key); });  // the vote's NEW tags
             g_onlineStageUiHost.ViewModel().SetHealth(LocalHealth);  // this PC's health in the shop (the QoL Ideas workshop)
+            g_onlineStageUiHost.ViewModel().SetShopGuns(OnlineShopGuns);  // the shop's strip: this PC's guns and rounds (Refine shop)
             g_onlineStageUiHost.ViewModel().SetShort([] { voiceout::Say(rm::voices::Moment::Broke); });  // the Merchant: "you're short"
             // AGAIN TOGETHER at the run's end (the Online view's q-again): not after a day's run, which is one try.
             g_onlineStageUiHost.ViewModel().SetAgainOffered(OnlineDailyHere(wave.isHost).empty());

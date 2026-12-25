@@ -86,6 +86,9 @@ int StepPortraits(const MenuButtons& buttons, int cursor, int count, int textSiz
 int StepMusic(const MenuButtons& buttons, int cursor, int count);
 /// The main menu's SHOP shelf: the D-pad four ways over its squares and the strip above them (shop_layout.h).
 int StepShop(const MenuButtons& buttons, int cursor, const nativemenu::ShopShelf& shelf, int textSize);
+/// The run's shop's shelves (run_shop_layout.h): the D-pad over the squares and onto the bar of buttons under them; `items` the
+/// screen's.
+int StepRunShop(const MenuButtons& buttons, int cursor, const nativemenu::RunShop& shop, int items);
 /// ACHIEVEMENTS' tiles (achievements_layout.h): four ways inside the cursor's tab.
 int StepAchievements(const MenuButtons& buttons, int cursor, const nativemenu::Screen& screen, int textSize);
 /// ONLINE CO-OP's doors (doors_layout.h): the D-pad along a line of doors and between them.
@@ -206,6 +209,7 @@ struct View {
     std::shared_ptr<const nativemenu::Browse> browse;     // Browse Hosts (none: not it)
     std::shared_ptr<const nativemenu::SeasonShop> season;        // the SHOP's SEASON and WARDROBE tabs (none: no season)
     std::shared_ptr<const nativemenu::ShopShelf> shop;           // the main menu's SHOP as a shelf (none: not it)
+    std::shared_ptr<const nativemenu::RunShop> runShop;          // the run's shop between arenas as shelves (none: not it)
     std::shared_ptr<const nativemenu::SteamLinkCard> steamLink;  // MOD SETTINGS' STEAM LINK (none: not it)
     // ACHIEVEMENTS' tiles and cards, by item (nativemenu::Screen's; none: not it): every item a row, firstListed the first
     // row of the cursor's tab shown (achievements_layout.h).

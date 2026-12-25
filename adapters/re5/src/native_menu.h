@@ -802,6 +802,49 @@ struct ShopShelf {
     std::string empty;            // the words of a tab or filter with nothing in it
 };
 
+// The run's shop between arenas as shelves (the user's Refine shop answers, 2026-12-25,
+// https://claude.ai/artifact/MfGeA7arCKLo9W8FPx9JLj; run_shop.h, run_shop_layout.h): no tabs, three labelled shelves five
+// across (UPGRADES, GUNS, SUPPLIES); across the top the guns the player carries, their skill and their reroll tokens; under the
+// shelves a bar of flat buttons (RESTOCK, ORGANIZE, GIVE online, LEAVE SHOP). The screen's first `squares.size()` items are
+// the offers' squares in shelf order; the items after them are the bar's buttons.
+struct RunShop {
+    // A gun the player carries, in the strip.
+    struct Gun {
+        std::string key;            // what an offer names it by (Square::gun): solo its instance id, online its item
+        std::string name;           // "SIG 556"
+        std::uint32_t gameItem = 0;  // its picture
+        std::string namedGun;
+        std::uint32_t rarity = 0;   // its edge's colour (0xRRGGBB; 0 Common: none)
+        int level = 0;              // "LV 2" (0: not known)
+        int rounds = -1;            // the rounds held for it, in it and in the grid (-1: not known)
+        bool low = false;           // under one magazine: its rounds in red
+        bool stored = false;        // in storage, not in the grid
+    };
+    struct Square {
+        int shelf = 0;              // its shelf (RunShop::shelves)
+        std::string kind;           // its top line: "UPGRADE", "REFINE · EPIC", "GUN · EPIC", "AMMO", "HEALING", "TOKEN"
+        std::string name;           // its name ("SIG 556"; "" the item's label)
+        std::string note;           // at the top line's right: "SHORT ₦2,100", "YOU HAVE 1 OF 2" ("" none)
+        bool noteShort = false;     // ...in red (what is short)
+        std::uint32_t rarity = 0;   // the stripe down its left edge (0xRRGGBB; 0 none)
+        std::string change;         // in green at its foot: "LV 2 > 3", "RARE > EPIC" ("" none)
+        std::string price;          // its chip: "₦4,500" ("" bought)
+        bool afford = true;         // else dimmed, the price red
+        bool bought = false;        // BOUGHT stamped across it, dimmed, in its place
+        bool low = false;           // ammo for a gun carried under one magazine: LOW in its corner
+        std::vector<std::string> guns;  // the strip's guns it is for (Gun::key): an upgrade's, ammo's every gun that takes it
+        std::string gunChange;      // what it does to them, lit in the strip: "LV 2 > 3", "+12 RDS"
+    };
+    std::vector<std::string> shelves;  // the shelves' names by index: "UPGRADES", "GUNS", "SUPPLIES"
+    std::vector<Gun> guns;
+    std::string skill;                 // the skill's name ("" none), and its level: "LV 1"
+    std::string skillLevel;
+    std::string skillIcon;
+    int tokens = -1, tokenMax = 0;     // reroll tokens held and the most (-1: not shown)
+    std::vector<Square> squares;       // by item, in order
+    int leave = -1;                    // the bar's button that leaves (its item: squares.size() + leave), drawn green with B
+};
+
 // PERKS (the user's answers on the Easier perk picking workshop, 2026-12-13, https://claude.ai/artifact/RJw6yKg6kReHuAURcRSrYR;
 // perk_picker.h): the character played's three slots and the skin's build, or one slot's perks, as cards down the left, each
 // its badge, its name, what it does in a line and a tag at its right (WEARING, a price, "4 TO CHOOSE"); the cursor's at the
@@ -948,6 +991,7 @@ struct Screen {
     std::shared_ptr<const Browse> browse;     // Browse Hosts' list, its search and its joining card (none: not it)
     std::shared_ptr<const SeasonShop> season;        // the SHOP's SEASON and WARDROBE tabs (none: no season)
     std::shared_ptr<const ShopShelf> shop;           // the main menu's SHOP as a shelf (none: not it)
+    std::shared_ptr<const RunShop> runShop;          // the run's shop between arenas as shelves (none: not it)
     std::shared_ptr<const SteamLinkCard> steamLink;  // MOD SETTINGS' STEAM LINK (none: not it)
     std::shared_ptr<const std::vector<AchievementCard>> achievements;  // ACHIEVEMENTS' tiles and cards, by item (none: not it)
     std::shared_ptr<const PerkPicker> perks;  // PERKS' slots or a slot's perks as cards, by item (none: not it)

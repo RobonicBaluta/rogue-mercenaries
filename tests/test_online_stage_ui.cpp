@@ -487,19 +487,24 @@ TEST_CASE("Online intermission preserves a choice through retransmissions and sh
     auto screen = ui.Build(nativemenu::ScreenId::MatchResults);
     CHECK(screen.header == "SHOP   SHARED");
     CHECK(screen.money == 125);  // beside the title, with its sign (2026-11-29)
-    CHECK(screen.gridColumns == 4);
-    CHECK(screen.grid == 4);
+    // The Refine shop answers (2026-12-25): solo's shelves, the squares then the bar's buttons; no grid of tiles.
+    CHECK(screen.grid == 0);
+    REQUIRE(screen.runShop);
+    REQUIRE(screen.runShop->squares.size() == 1);
+    CHECK(screen.runShop->squares[0].kind == "AMMO");
+    CHECK(screen.runShop->leave == 2);  // RESTOCK, ORGANIZE, LEAVE SHOP
     CHECK(screen.owner == view.owner);
     CHECK(screen.panel == nativemenu::Panel::Shop);
     CHECK(screen.items[0].icon == "ammo");
     CHECK(screen.items[0].key == "offer/item/handgun_ammo");
     CHECK(screen.items[0].detail == std::string(rm::kNairaSign) + "40");
     CHECK(screen.items[0].price == 40);
-    CHECK(screen.items[0].category == "AMMO");
-    CHECK(screen.items[1].button == "X");  // NEW STOCK
+    CHECK(screen.items[0].category == "SUPPLIES");
+    CHECK(screen.items[1].button == "X");  // RESTOCK
+    CHECK(screen.items[1].label == "RESTOCK");
     CHECK(screen.items[2].button == "Y");  // ORGANIZE
     REQUIRE(screen.items.size() == 4);
-    CHECK(screen.items[2].label == "ORGANIZE INVENTORY");
+    CHECK(screen.items[2].label == "ORGANIZE");
     CHECK(screen.items.back().label == "LEAVE SHOP");
     SECTION("an unseen stock revision cannot take the click meant for the previous item") {
         ++view.revision;
@@ -1451,4 +1456,83 @@ TEST_CASE("An online refine reward draws solo's lines and its REFINED card once 
     const auto note = ui.TakeRefineNote();
     REQUIRE(note);
     CHECK(note->find("the card for M92F") != std::string::npos);
+}
+
+// The Refine shop answers (2026-12-25) online: solo's shelves and bar (run_shop.h), GIVE among the buttons, B leaves (the ready
+// for the vote), but not the B tapped again right after closing ORGANIZE (the screen's BackGuard, as solo's).
+TEST_CASE("The online shop as solo's shelves: squares by shelf, the buttons, B leaves but not right after ORGANIZE",
+          "[online][online_stage_ui]") {
+    namespace oi = rmre5::online_intermission;
+    Model ui;
+    OpenShop(ui);
+    REQUIRE(ui.SetOffers(10, 1, 30, Offers(), 3));
+    REQUIRE(ui.Decide(nativemenu::ScreenId::MatchRewards, 0).outcome == nativemenu::Outcome::Refresh);
+    REQUIRE(ui.ResolveReward(10, 1, 30, 0, true));
+    oi::View view;
+    view.epoch = 10; view.revision = 1; view.phase = oi::Phase::Shop; view.supplies = 5000;
+    view.count = 6; view.owner = "P2 - Sheva";
+    view.ownWallets = true;  // GIVE comes with each player's own Naira
+    view.rows[0] = {oi::Kind::BuyHeal, 0, true, "Heal 50%", "Saves the heal until you are alive and injured.", "", 1000};
+    view.rows[1] = {oi::Kind::Purchase, 3, true, "M92F", "", "m92f", 900, 0x0102, 1};
+    view.rows[2] = {oi::Kind::Upgrade, 4, true, "Upgrade M92F to Lv 3", "Stronger.", "", 1500, 0x0102, 0};
+    view.rows[3] = {oi::Kind::Reroll, 0, true, "NEW STOCK", "Replace your current offers.", "", 1500};
+    view.rows[4] = {oi::Kind::Give, 0, true, "GIVE YOUR PARTNER", "Your Naira to theirs.", "", 500};
+    view.rows[5] = {oi::Kind::LeaveShop, 0, true, "LEAVE SHOP", "Ready to vote for the next route."};
+    REQUIRE(ui.ShowIntermission(10, 1, view));
+    const auto screen = ui.Build(nativemenu::ScreenId::MatchShop);
+    // UPGRADES, GUNS, SUPPLIES; then RESTOCK, ORGANIZE, GIVE, LEAVE SHOP.
+    REQUIRE(screen.items.size() == 7);
+    CHECK(screen.items[0].key == "offer/upgrade/4");
+    CHECK(screen.items[1].key == "offer/weapon/m92f");
+    CHECK(screen.items[2].key == "offer/heal/heal");
+    CHECK(screen.items[3].key == "shop:restock");
+    CHECK(screen.items[3].label == "RESTOCK");
+    CHECK(screen.items[4].key == "shop:organize");
+    CHECK(screen.items[5].key == "shop:give");
+    CHECK(screen.items[6].key == "shop:leave");
+    REQUIRE(screen.runShop);
+    REQUIRE(screen.runShop->squares.size() == 3);
+    CHECK(screen.runShop->leave == 3);
+    CHECK(screen.runShop->squares[0].kind == "UPGRADE");
+    CHECK(screen.runShop->squares[0].name == "M92F");
+    CHECK(screen.runShop->squares[0].change == "LV 2 > 3");
+    CHECK(screen.runShop->squares[0].guns == std::vector<std::string>{std::to_string(0x0102)});
+    CHECK(screen.runShop->squares[1].shelf == 1);
+    CHECK(screen.runShop->squares[2].kind == "HEALING");
+    SECTION("a square sends its own row") {
+        REQUIRE(ui.Decide(nativemenu::ScreenId::MatchShop, 0).outcome == nativemenu::Outcome::Refresh);
+        REQUIRE(ui.PendingIntermissionAction());
+        CHECK(ui.PendingIntermissionAction()->kind == oi::Kind::Upgrade);
+        CHECK(ui.PendingIntermissionAction()->choice == 4);
+    }
+    SECTION("GIVE is among the buttons") {
+        REQUIRE(ui.Decide(nativemenu::ScreenId::MatchShop, 5).outcome == nativemenu::Outcome::Refresh);
+        REQUIRE(ui.PendingIntermissionAction());
+        CHECK(ui.PendingIntermissionAction()->kind == oi::Kind::Give);
+    }
+    SECTION("B leaves: the ready for the vote") {
+        REQUIRE(ui.Decide(nativemenu::ScreenId::MatchShop, -1).outcome == nativemenu::Outcome::Refresh);
+        REQUIRE(ui.PendingIntermissionAction());
+        CHECK(ui.PendingIntermissionAction()->kind == oi::Kind::LeaveShop);
+    }
+    SECTION("the B that closes ORGANIZE does not leave the shop too") {
+        // The screens as match_ui builds them, each into its BackGuard: the shop, ORGANIZE over it, the shop again.
+        runshoplayout::BackGuard guard;
+        guard.Built(screen.runShop != nullptr, screen.owner, 10.0);
+        REQUIRE(ui.Decide(nativemenu::ScreenId::MatchShop, 4).outcome == nativemenu::Outcome::Refresh);  // ORGANIZE
+        const auto organizer = ui.Build(nativemenu::ScreenId::MatchShop);
+        CHECK_FALSE(organizer.runShop);
+        guard.Built(organizer.runShop != nullptr, organizer.owner, 11.0);
+        CHECK_FALSE(guard.Holds(11.1));  // B on ORGANIZE closes it
+        REQUIRE(ui.Decide(nativemenu::ScreenId::MatchShop, -1).outcome == nativemenu::Outcome::Refresh);  // closed
+        CHECK_FALSE(ui.PendingIntermissionAction());  // only ORGANIZE closed
+        const auto back = ui.Build(nativemenu::ScreenId::MatchShop);
+        REQUIRE(back.runShop);
+        guard.Built(back.runShop != nullptr, back.owner, 12.0);
+        CHECK(guard.Holds(12.2));  // a second tap stays: the screen keeps it from the model
+        CHECK_FALSE(guard.Holds(12.4));
+        // The host's refresh (a new revision of the same shop) is not a shop coming on screen.
+        guard.Built(ui.Build(nativemenu::ScreenId::MatchShop).runShop != nullptr, back.owner, 12.5);
+        CHECK_FALSE(guard.Holds(12.6));
+    }
 }

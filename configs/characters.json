@@ -1136,7 +1136,7 @@
           "build": {
             "name": "Best Customer",
             "icon": "credits",
-            "summary": "200 Naira to start. Every shop has a half-price refine and a free NEW STOCK. Better rarities. Naira x0.8.",
+            "summary": "200 Naira to start. Every shop has a half-price refine and a free RESTOCK. Better rarities. Naira x0.8.",
             "refine_every_shop": true,
             "refine_price_mult": 0.5,
             "free_shop_rerolls": 1,
@@ -1203,7 +1203,7 @@
           "build": {
             "name": "Intel Network",
             "icon": "radio",
-            "summary": "Her own Px4. Every shop has a free NEW STOCK and better rarities. Handgun damage x1.25. Naira x0.85.",
+            "summary": "Her own Px4. Every shop has a free RESTOCK and better rarities. Handgun damage x1.25. Naira x0.85.",
             "starting_weapon": "px4",
             "free_shop_rerolls": 1,
             "rarity_shift": 0.2,

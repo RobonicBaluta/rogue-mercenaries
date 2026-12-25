@@ -14,6 +14,7 @@
 // Native matchui supplies keyboard, controller and mouse navigation and latches.
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
@@ -43,6 +44,7 @@
 #include "online_run_screens.h"
 #include "online_stand_in.h"
 #include "run_end.h"
+#include "run_shop.h"
 
 namespace rmre5::online_stage_ui {
 
@@ -93,6 +95,20 @@ public:
     void SetHealth(Health health) {
         std::lock_guard lock(mutex_);
         health_ = std::move(health);
+    }
+    // This PC's player's guns for the shop's strip (run_shop.h; the Refine shop answers, 2026-12-25): each in its grid, the
+    // rounds held for it and its magazine. None set (the tests): no guns across the top.
+    struct ShopGun {
+        std::uint16_t item = 0;  // its record's item
+        std::string name;
+        std::uint32_t ammo = 0;  // the rounds it takes (0 none)
+        int rounds = -1;         // loaded and in the grid (-1: not counted)
+        int magazine = 0;        // full (0: none)
+    };
+    using ShopGuns = std::function<std::vector<ShopGun>()>;
+    void SetShopGuns(ShopGuns guns) {
+        std::lock_guard lock(mutex_);
+        shopGuns_ = std::move(guns);
     }
     // A shop row pressed that the team's Naira cannot pay (the Merchant's "you're short", voice_out.h); none set (the tests):
     // nothing said.
@@ -902,6 +918,17 @@ public:
             declinedPurchase_.reset();
             return {Outcome::Refresh};
         }
+        // B in the shop: LEAVE SHOP, ready for the vote (the Refine shop answers, 2026-12-25: "B leaves at once"; a B right after
+        // the shop came on screen stays, match_ui's runshoplayout::BackGuard).
+        if (index < 0 && phase_ == Phase::Done && intermissionEnabled_ && intermissionView_ &&
+            intermissionView_->phase == online_intermission::Phase::Shop) {
+            const auto& view = *intermissionView_;
+            const auto items = ShopItems(view);
+            const auto leave = std::find_if(items.begin(), items.end(), [&view](int row) {
+                return row >= 0 && view.rows[static_cast<std::size_t>(row)].kind == online_intermission::Kind::LeaveShop;
+            });
+            if (leave != items.end()) index = static_cast<int>(leave - items.begin());
+        }
         if (index < 0) return {Outcome::Stay};  // no unconfirmed reward cancellation
         if (phase_ == Phase::Results && index == 0) {
             pending_ = Action{ActionKind::ResultsReady, epoch_, resultsId_, 0, ownerSlot_, 0xFF};
@@ -920,12 +947,14 @@ public:
             // A network update can land between drawing the menu and confirming a row.
             if (view.revision != displayedIntermissionRevision_) return {Outcome::Refresh};
             if (view.phase == online_intermission::Phase::Shop) {
-                const int organize = OrganizeIndex(view);
-                if (index == organize) {
+                // The items as BuildShop lays them out: the squares by shelf, then the buttons (ShopItems).
+                const auto items = ShopItems(view);
+                if (index >= static_cast<int>(items.size())) return {Outcome::Denied};
+                if (items[static_cast<std::size_t>(index)] == kOrganizeItem) {
                     organizer_.open = true;
                     return {Outcome::Refresh};
                 }
-                if (index > organize) --index;
+                index = items[static_cast<std::size_t>(index)];
             }
             if (online_intermission::EndsSession(view.phase)) {
                 const bool again = index == 1 && againOffered_ && view.phase == online_intermission::Phase::Finished;
@@ -966,10 +995,88 @@ private:
                 return i;
         return -1;
     }
-    static int OrganizeIndex(const online_intermission::View& view) {
-        for (int i = 0; i < view.count; ++i)
-            if (view.rows[i].kind == online_intermission::Kind::LeaveShop) return i;
-        return view.count;
+    // The shop's items in the order shown (the Refine shop answers, 2026-12-25): the offers' squares by shelf (UPGRADES, GUNS,
+    // SUPPLIES; runshop::Order), then the bar's buttons: RESTOCK, ORGANIZE (kOrganizeItem, this PC's own), GIVE, any other row,
+    // LEAVE SHOP. Each a row of the view. An element's choice (a gun refined to Epic) keeps the rows' own order.
+    static constexpr int kOrganizeItem = -1;
+    static bool OnShelf(online_intermission::Kind k) {
+        using online_intermission::Kind;
+        return k == Kind::Purchase || k == Kind::BuyHeal || k == Kind::BuyRewardToken || k == Kind::Upgrade;
+    }
+    // A shelf row's kind as solo's offers name it (run_shop.h).
+    static std::string OfferKind(const online_intermission::Row& row) {
+        using online_intermission::Kind;
+        if (row.kind == Kind::BuyHeal) return "heal";
+        if (row.kind == Kind::BuyRewardToken) return "reroll";
+        if (row.kind == Kind::Upgrade) {
+            if (online_intermission::IsSkillUpgrade(row.catalogId)) return "skill";
+            std::string name, level;
+            return intermission::SplitUpgradeTitle(row.title, name, level) ? "upgrade" : "refine";
+        }
+        return online_intermission::GunItem(row.gameItem) ? "weapon" : "item";
+    }
+    static std::vector<int> ShopItems(const online_intermission::View& view) {
+        using online_intermission::Kind;
+        std::vector<int> out;
+        const int n = std::min<int>(view.count, static_cast<int>(view.rows.size()));
+        if (n > 0 && view.rows[0].kind == Kind::ChooseElement) {
+            for (int i = 0; i < n; ++i) out.push_back(i);
+            return out;
+        }
+        std::vector<runshop::Offer> offers;
+        std::vector<int> rows;
+        for (int i = 0; i < n; ++i) {
+            if (!OnShelf(view.rows[static_cast<std::size_t>(i)].kind)) continue;
+            runshop::Offer o;
+            o.kind = OfferKind(view.rows[static_cast<std::size_t>(i)]);
+            offers.push_back(std::move(o));
+            rows.push_back(i);
+        }
+        for (const int k : runshop::Order(offers)) out.push_back(rows[static_cast<std::size_t>(k)]);
+        const auto add = [&](auto&& wanted) {
+            for (int i = 0; i < n; ++i)
+                if (wanted(view.rows[static_cast<std::size_t>(i)].kind)) out.push_back(i);
+        };
+        add([](Kind k) { return k == Kind::Reroll; });
+        out.push_back(kOrganizeItem);
+        add([](Kind k) { return k == Kind::Give; });
+        add([](Kind k) { return !OnShelf(k) && k != Kind::Reroll && k != Kind::Give && k != Kind::LeaveShop; });
+        add([](Kind k) { return k == Kind::LeaveShop; });
+        return out;
+    }
+    static std::string RarityWord(std::uint8_t index) {
+        return index < rm::kRarityCount ? std::string(rm::RarityName(rm::kAllRarities[index])) : std::string();
+    }
+    // A shelf row as the shelves take it (run_shop.h): its kind and name, the change it makes, the gun it is for, the ammo it is.
+    runshop::Offer ShelfOffer(const online_intermission::Row& row, const std::string& icon) const {
+        using online_intermission::Kind;
+        runshop::Offer o;
+        o.kind = OfferKind(row);
+        o.icon = icon;
+        o.rarity = row.rarity ? RarityWord(static_cast<std::uint8_t>(row.rarity - 1u)) : row.gun.known ? RarityWord(row.gun.rarity) : std::string();
+        o.rarityArgb = RowColour(row);
+        const bool gun = o.kind == "weapon";
+        o.name = runshop::SquareName(o.kind, row.title + (row.kind == Kind::Purchase && !gun && row.quantity > 1 ? " x" + std::to_string(row.quantity) : std::string()),
+                                     o.rarity);
+        o.price = static_cast<std::int64_t>(row.price);
+        o.bought = row.purchased;
+        o.restricted = row.detail.rfind("Your build cannot", 0) == 0;
+        if (std::string name, level; (o.kind == "upgrade" || o.kind == "skill") && intermission::SplitUpgradeTitle(row.title, name, level))
+            o.change = level;
+        if (o.kind == "refine") {
+            // One tier up: from the gun as it was offered to the refined one.
+            const online_traits::Gun held = OfferedHeld(row);
+            const int to = row.refined.known ? row.refined.rarity : row.rarity ? row.rarity - 1 : -1;
+            const int from = held.known ? held.rarity : to - 1;
+            if (to > 0 && from >= 0 && from != to)
+                o.change = runshop::TierChange(RarityWord(static_cast<std::uint8_t>(from)), RarityWord(static_cast<std::uint8_t>(to)));
+        }
+        if ((o.kind == "upgrade" || o.kind == "refine") && row.gameItem) o.gun = std::to_string(row.gameItem);
+        if (o.kind == "item" && row.gameItem >= 0x0201 && row.gameItem <= 0x0210) {  // ammo (mod.cpp IsAmmoItem)
+            o.ammo = row.gameItem;
+            o.quantity = row.quantity;
+        }
+        return o;
     }
 
     void BuildShop(nativemenu::Screen& screen, const online_intermission::View& view) const {
@@ -1007,24 +1114,78 @@ private:
             screen.empty_help = view.status;
             return;
         }
-        const int organize = OrganizeIndex(view);
-        for (int i = 0; i <= view.count; ++i) {
-            if (i == organize) {
-                nativemenu::Item item{"ORGANIZE INVENTORY", "Move, combine or sell your items, keep them in your storage or share them through the team box.",
+        // The Refine shop answers (2026-12-25): solo's shelves, strip and bar of buttons (run_shop.h); GIVE joins the buttons and
+        // LEAVE SHOP is still the ready for the vote.
+        const std::vector<int> order = ShopItems(view);
+        auto shelf = std::make_shared<nativemenu::RunShop>();
+        shelf->shelves = runshop::ShelfNames();
+        std::vector<runshop::Carried> carried;
+        if (shopGuns_) {
+            for (const ShopGun& own : shopGuns_()) {
+                if (shelf->guns.size() >= 5) break;
+                nativemenu::RunShop::Gun gun;
+                gun.key = std::to_string(own.item);
+                gun.name = own.name;
+                gun.gameItem = own.item;
+                gun.rounds = own.rounds;
+                gun.low = own.rounds >= 0 && own.magazine > 0 && own.rounds < own.magazine;
+                gun.level = 1;  // its run level: one more than the SHOP steps the host counts for it
+                for (std::size_t k = 0; k < view.gunStepCount && k < view.gunSteps.size(); ++k)
+                    if (view.gunSteps[k].gun == (own.item & 0xFF)) gun.level = 1 + view.gunSteps[k].steps;
+                for (std::size_t k = 0; k < view.gunTierCount && k < view.gunTiers.size(); ++k)
+                    if (view.gunTiers[k].gun == (own.item & 0xFF) && !view.gunTiers[k].kept)
+                        gun.rarity = intermission::RarityColour(RarityWord(view.gunTiers[k].rarity)) & 0x00FFFFFFu;
+                carried.push_back({gun.key, own.ammo, own.rounds, own.magazine});
+                shelf->guns.push_back(std::move(gun));
+            }
+        }
+        // The reroll tokens as the rewards counted them (one more for the shop's bought); not known without rewards this time.
+        if (offerCount_ > 0 && content_) {
+            int tokens = static_cast<int>(rerollTokens_);
+            for (int i = 0; i < view.count; ++i)
+                if (view.rows[i].kind == Kind::BuyRewardToken && view.rows[i].purchased) ++tokens;
+            shelf->tokenMax = content_->economy().run.max_reroll_tokens;
+            shelf->tokens = std::min(tokens, shelf->tokenMax);
+        }
+        std::vector<runshop::Offer> offers;
+        std::vector<int> identity;
+        for (const int i : order) {
+            if (i < 0 || !OnShelf(view.rows[static_cast<std::size_t>(i)].kind)) continue;
+            const auto& row = view.rows[static_cast<std::size_t>(i)];
+            const std::string icon = row.kind == Kind::Purchase ? (EquipmentIcon(row.gameItem)[0] ? std::string(EquipmentIcon(row.gameItem)) : std::string(CategoryIcon(row.gameItem)))
+                                                                : std::string();
+            offers.push_back(ShelfOffer(row, icon));
+            identity.push_back(static_cast<int>(identity.size()));
+            // The character's skill, when its upgrade is offered: its name and level (the strip's skill slot).
+            if (offers.back().kind == "skill" && shelf->skill.empty()) {
+                if (std::string name, level; intermission::SplitUpgradeTitle(row.title, name, level)) {
+                    const auto to = row.title.rfind(" to Lv ");
+                    const int after = to != std::string::npos ? std::atoi(row.title.c_str() + to + 7) : 0;
+                    shelf->skill = runshop::Upper(name);
+                    shelf->skillLevel = "LV " + std::to_string(row.purchased ? after : after - 1);
+                    shelf->skillIcon = intermission::OfferIcon(content_.get(), "skill", std::string(online_intermission::SkillIconOf(row.catalogId)));
+                }
+            }
+        }
+        shelf->squares = runshop::Squares(offers, identity, static_cast<std::int64_t>(view.supplies), carried, shelf->tokens, shelf->tokenMax);
+        for (const int i : order) {
+            if (i == kOrganizeItem) {
+                nativemenu::Item item{"ORGANIZE", "Move, combine or sell your items, keep them in your storage or share them through the team box.",
                                       intermissionPending_.has_value()};
                 if (view.ownCount) item.detail = std::to_string(view.ownCount) + " IN STORAGE";
                 item.key = "shop:organize";
                 item.icon = "box";
                 item.button = "Y";
                 screen.items.push_back(std::move(item));
+                continue;
             }
-            if (i == view.count) break;
-            const auto& row = view.rows[i];
+            const auto& row = view.rows[static_cast<std::size_t>(i)];
             nativemenu::Item item{row.title, row.detail, !row.enabled || intermissionPending_.has_value()};
             if (row.kind == Kind::Purchase || row.kind == Kind::BuyRewardToken || row.kind == Kind::BuyHeal) {
                 if (row.kind != Kind::Purchase) {
                     item.key = row.kind == Kind::BuyHeal ? "offer/heal/heal" : "offer/reroll/reroll";
                     item.icon = row.kind == Kind::BuyHeal ? "heal" : "badge";
+                    if (row.kind == Kind::BuyRewardToken) item.label = "REROLL TOKEN";  // its own name (the Refine shop answers)
                 } else if ((row.gameItem >> 8) == 1 && !online_inventory::ShopConsumable(row.gameItem)) {
                     // M11b B5: a gun (Shop B's GUNS tab), its own icon where the content has one.
                     item.key = "offer/weapon/" + (row.catalogId.empty() ? std::to_string(row.gameItem) : row.catalogId);
@@ -1048,9 +1209,7 @@ private:
                 item.detail = row.purchased ? "BOUGHT" : rm::NairaText(row.price);
                 item.price = row.purchased ? -1 : row.price;
                 item.color = RowColour(row);  // its tier's colour, as solo's (2026-12-20)
-                const bool gun = row.kind == Kind::Purchase && (row.gameItem >> 8) == 1 && !online_inventory::ShopConsumable(row.gameItem);
-                item.category = intermission::ShopCategory(row.kind == Kind::BuyHeal ? "heal" : row.kind == Kind::BuyRewardToken ? "reroll" :
-                                                           gun ? "weapon" : "item", item.icon);
+                item.category = runshop::ShelfNames()[static_cast<std::size_t>(runshop::ShelfOf(OfferKind(row)))];
                 if (!row.purchased && row.price > view.supplies)
                     item.help += "\nShort by " + rm::NairaText(row.price - view.supplies) + ".";
                 if (row.kind == Kind::BuyHeal && !row.purchased && screen.health >= 0.0f)
@@ -1064,7 +1223,7 @@ private:
                 if (skill) item.icon = intermission::OfferIcon(content_.get(), "skill", std::string(online_intermission::SkillIconOf(row.catalogId)));
                 item.color = RowColour(row);
                 item.gameItem = row.gameItem;  // its gun's picture, the star in its corner (the Shop Upgrade workshop)
-                item.category = "UPGRADES";
+                item.category = runshop::ShelfNames()[static_cast<std::size_t>(runshop::Shelf::Upgrades)];
                 for (char& c : item.label) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
                 if (std::string name, level; intermission::SplitUpgradeTitle(row.title, name, level)) {
                     for (char& c : name) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
@@ -1094,6 +1253,7 @@ private:
                     item.help += "\nShort by " + rm::NairaText(row.price - view.supplies) + ".";
             } else if (row.kind == Kind::Reroll) {
                 item.key = "shop:restock";
+                item.label = "RESTOCK";  // the host's NEW STOCK, kept apart from the reroll token (the Refine shop answers)
                 item.icon = "supplies";
                 item.button = "X";
                 item.detail = row.price ? rm::NairaText(row.price) : "FREE";
@@ -1122,9 +1282,10 @@ private:
             screen.items.push_back(std::move(item));
         }
         screen.empty_help = view.status;
-        // The tiles, four to a row (Shop B, 2026-11-29).
-        screen.gridColumns = 4;
-        screen.grid = std::min<int>(static_cast<int>(screen.items.size()), 12);
+        // LEAVE SHOP, the bar's green button at its right (B's too).
+        for (std::size_t k = shelf->squares.size(); k < screen.items.size(); ++k)
+            if (screen.items[k].key == "shop:leave") shelf->leave = static_cast<int>(k - shelf->squares.size());
+        screen.runShop = std::move(shelf);
     }
 
     void BuildIntermission(nativemenu::Screen& screen) {
@@ -1370,6 +1531,7 @@ private:
     std::shared_ptr<const rm::Content> content_;
     UpgradeLines upgradeLines_;
     Health health_;
+    ShopGuns shopGuns_;
     Short short_;
     NewMaps newMaps_;
     std::string owner_, objective_;

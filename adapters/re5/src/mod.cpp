@@ -93,6 +93,7 @@
 #include "meta_menus.h"
 #include "perk_picker.h"
 #include "shop_shelf.h"
+#include "run_shop.h"
 #include "gun_stock.h"
 #include "gun_stock_read.h"
 #include "loot_reel.h"
@@ -8197,6 +8198,171 @@ void ShowShopHealth(nativemenu::Screen& screen, const rm::RunController& run) {
     screen.healthMax = own.max;
 }
 
+// ---- the run's shop as shelves (run_shop.h; the user's Refine shop answers, 2026-12-25) --------------------------------
+std::uint32_t AmmoItemForGun(std::uint32_t id);  // below
+bool IsAmmoItem(std::uint32_t id);               // below
+
+// The guns in `player`'s grid in cell order (the knife left out), each with the rounds held for it, loaded and in the grid's
+// ammo (-1: a gun that never runs out or takes no ammo), and its full magazine (0: none). `online`: an online run's player,
+// whose gun that never runs out is its named one (OnlineNamedInfinite), not the solo run's (InfiniteForRecord).
+struct GridGun {
+    std::uintptr_t slot = 0;
+    std::uint32_t id = 0;    // its record's item (SlotItemId)
+    std::uint32_t ammo = 0;  // the rounds it takes (0 none)
+    int rounds = -1;
+    int magazine = 0;
+};
+std::vector<GridGun> GridGunsOf(std::uintptr_t player, bool online) {
+    std::vector<std::pair<int, GridGun>> guns;
+    std::map<std::uint32_t, int> ammo;  // the grid's rounds by item
+    if (engine::Caps().inventory && player) {
+        const auto inv = player + re5::off::kPlayerInventory;
+        for (int i = 0; i < re5::off::kInventorySlots; ++i) {
+            const auto slot = inv + re5::off::kInventoryFirstSlot + i * re5::off::kInventorySlotSize;
+            if (ReadOr<std::uint8_t>(slot + re5::off::kSlotValid, 0) != 1) continue;
+            const int cell = ReadOr<std::int32_t>(slot + kSlotCell, -1);
+            if (cell < 0 || cell >= kGridCells) continue;
+            const std::uint32_t id = SlotItemId(slot);
+            const int count = ReadOr<std::int32_t>(slot + re5::off::kSlotCount, 0);
+            if (IsAmmoItem(id)) {
+                ammo[id] += std::max(0, count);
+            } else if ((id >> 8) == 1 && id != re5::addr::kItemKnife && WeaponForItem(id) != nullptr) {
+                GridGun gun;
+                gun.slot = slot;
+                gun.id = id;
+                // The launcher's record is one item per round type loaded (AmmoItemForGun reads the raw one).
+                gun.ammo = AmmoItemForGun(ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0));
+                gun.rounds = std::max(0, count);  // loaded, the grid's added below
+                const int magazine = ReadOr<std::int32_t>(slot + re5::off::kSlotMax, 0);
+                gun.magazine = magazine > 1 ? magazine : 0;
+                const bool infinite = (ReadOr<std::uint8_t>(slot + re5::off::kSlotLevelCapacity, 0) & re5::off::kSlotInfiniteBit) != 0 ||
+                                      (online ? OnlineNamedInfinite(id) : InfiniteForRecord(slot));
+                if (gun.ammo == 0 || infinite) gun.rounds = -1;
+                guns.emplace_back(cell, gun);
+            }
+        }
+    }
+    std::sort(guns.begin(), guns.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<GridGun> out;
+    for (auto& [cell, gun] : guns) {
+        if (gun.rounds >= 0) {
+            const auto it = ammo.find(gun.ammo);
+            if (it != ammo.end()) gun.rounds += it->second;
+        }
+        out.push_back(gun);
+    }
+    return out;
+}
+
+// What the shopping player carries (split screen: the seat whose turn it is), for the strip across the shop's top and its LOW
+// rule: each gun in their grid in cell order with its level, its rarity and the rounds they hold for it, then the run's guns
+// not in the grid as STORED; five at most.
+struct ShopCarry {
+    std::vector<nativemenu::RunShop::Gun> guns;
+    std::vector<runshop::Carried> carried;
+};
+ShopCarry ShopGunsCarried(const rm::RunController& run, const rm::RunSnapshot& s) {
+    constexpr std::size_t kMost = 5;
+    ShopCarry out;
+    const std::uintptr_t player = run.SeatCount() <= 1 ? engine::LocalPlayer() : engine::HumanPlayerInSlot(run.ActiveSeat());
+    const auto viewOf = [&s](const std::string& instance) -> const rm::WeaponView* {
+        for (const rm::WeaponView& w : s.weapons) {
+            if (w.instance_id == instance) return &w;
+        }
+        return nullptr;
+    };
+    const auto fill = [](nativemenu::RunShop::Gun& gun, const rm::WeaponView& w) {
+        gun.key = w.instance_id;
+        gun.name = Upper(Plain(w.name));
+        gun.namedGun = w.named_id;
+        gun.rarity = RarityColour(w.rarity) & 0x00FFFFFFu;
+        gun.level = w.level;
+    };
+    std::vector<std::string> shown;
+    for (const GridGun& h : GridGunsOf(player, false)) {
+        if (out.guns.size() >= kMost) break;
+        nativemenu::RunShop::Gun gun;
+        const rm::WeaponInstance* own = RecordGunOf(run.state(), player, h.slot);
+        if (const rm::WeaponView* w = own != nullptr ? viewOf(own->instance_id) : nullptr) {
+            fill(gun, *w);
+            shown.push_back(w->instance_id);
+        } else {
+            char key[16];
+            std::snprintf(key, sizeof key, "item/%04X", h.id);
+            gun.key = key;
+            gun.name = Upper(Plain(GridItemName(h.id)));
+        }
+        gun.gameItem = h.id;
+        gun.rounds = h.rounds;
+        gun.low = h.rounds >= 0 && h.magazine > 0 && h.rounds < h.magazine;
+        out.carried.push_back({gun.key, h.ammo, h.rounds, h.magazine});
+        out.guns.push_back(std::move(gun));
+    }
+    for (const rm::WeaponView& w : s.weapons) {
+        if (out.guns.size() >= kMost) break;
+        if (std::find(shown.begin(), shown.end(), w.instance_id) != shown.end()) continue;
+        nativemenu::RunShop::Gun gun;
+        fill(gun, w);
+        if (const rm::WeaponBaseDef* base = g->content->FindWeapon(w.base_id); base != nullptr && base->game_item > 0)
+            gun.gameItem = static_cast<std::uint32_t>(base->game_item);
+        gun.stored = true;
+        out.guns.push_back(std::move(gun));
+    }
+    return out;
+}
+
+// A shop offer as the shelves take it (run_shop.h): its kind, its change, the gun it is for, the ammo it is.
+runshop::Offer ShopShelfOffer(const rm::OfferView& o) {
+    runshop::Offer r;
+    r.kind = o.kind;
+    r.name = runshop::SquareName(o.kind, Plain(o.title), o.rarity);
+    r.icon = intermission::OfferIcon(g->content.get(), o.kind, o.id);
+    r.rarity = o.rarity;
+    r.rarityArgb = RarityColour(o.rarity);
+    r.price = o.price;
+    r.bought = o.purchased;
+    r.restricted = o.restricted;
+    if (std::string name, level; (o.kind == "upgrade" || o.kind == "skill") && intermission::SplitUpgradeTitle(Plain(o.title), name, level))
+        r.change = level;  // "LV 2 > 3"
+    if (o.kind == "refine") {
+        // One tier up: from the gun as it is (as it was, once bought) to the refined one.
+        const rm::Rarity to = o.weapon.rarity;
+        const rm::Rarity from = o.held && !o.purchased ? o.held->rarity
+                                : to > rm::Rarity::Common ? static_cast<rm::Rarity>(static_cast<int>(to) - 1)
+                                                          : to;
+        if (from != to) r.change = runshop::TierChange(std::string(rm::RarityName(from)), std::string(rm::RarityName(to)));
+    }
+    if (o.kind == "upgrade" || o.kind == "refine") r.gun = o.id;  // its gun's instance
+    if (o.kind == "item" && o.game_item > 0 && IsAmmoItem(static_cast<std::uint32_t>(o.game_item))) {
+        r.ammo = static_cast<std::uint32_t>(o.game_item);
+        r.quantity = o.quantity;
+    }
+    return r;
+}
+std::vector<runshop::Offer> ShopShelfOffers(const rm::RunSnapshot& s) {
+    std::vector<runshop::Offer> out;
+    for (const rm::OfferView& o : s.shop_offers) out.push_back(ShopShelfOffer(o));
+    return out;
+}
+
+// The online shop's strip (online_stage_ui::Model::SetShopGuns): this PC's player's guns in its grid, their rounds.
+std::vector<online_stage_ui::Model::ShopGun> OnlineShopGuns() {
+    std::vector<online_stage_ui::Model::ShopGun> out;
+    for (const GridGun& h : GridGunsOf(engine::LocalPlayer(), true)) {
+        online_stage_ui::Model::ShopGun gun;
+        // Its game item as the host keys its steps, tiers and upgrade rows (weapons.json's: the grenade launcher's record
+        // 0x010C is game item 0x0125).
+        const rm::WeaponBaseDef* base = WeaponForItem(h.id);
+        gun.item = static_cast<std::uint16_t>(base != nullptr && base->game_item > 0 ? base->game_item : h.id);
+        gun.name = Upper(Plain(GridItemName(h.id)));
+        gun.ammo = h.ammo;
+        gun.rounds = h.rounds;
+        gun.magazine = h.magazine;
+        out.push_back(std::move(gun));
+    }
+    return out;
+}
+
 // The shop's heal at full health would all be lost (the user's note, the QoL Ideas workshop: "Can't heal when you are full
 // health"): refused, said, logged. Every way to buy it asks (the menu, the overlay's window); online, online_stage_ui.h.
 bool RefuseHealAtFull(const rm::RunController& run, const rm::OfferView& offer) {
@@ -11905,15 +12071,33 @@ private:
                 ShowShopHealth(screen, run);  // the QoL Ideas workshop: the health bar beside the Naira
                 LogOffersOnce("shop", s.shop_offers);
                 const bool gridFull = GridFull();
-                for (const auto& o : s.shop_offers) {
+                // The Refine shop answers (2026-12-25): three shelves (UPGRADES, GUNS, SUPPLIES) with every offer on one screen,
+                // what the player carries across the top, then RESTOCK, ORGANIZE and LEAVE SHOP as a bar of buttons under them.
+                auto shelf = std::make_shared<nativemenu::RunShop>();
+                const ShopCarry carry = ShopGunsCarried(run, s);
+                const std::vector<runshop::Offer> shelfOffers = ShopShelfOffers(s);
+                const std::vector<int> order = runshop::Order(shelfOffers);
+                shelf->shelves = runshop::ShelfNames();
+                shelf->guns = carry.guns;
+                if (const int slot = run.state().character.build.skill_slot; slot >= 0 && slot < rm::kSpecialSlots) {
+                    const rm::SkinSpecial& sp = run.state().character.build.Special(slot);
+                    shelf->skill = Upper(Plain(sp.name));
+                    shelf->skillLevel = "LV " + std::to_string(run.state().specials[static_cast<std::size_t>(slot)].level + 1);
+                    shelf->skillIcon = intermission::OfferIcon(g->content.get(), "skill", sp.icon.empty() ? std::string("star") : sp.icon);
+                }
+                shelf->tokens = s.reroll_tokens;
+                shelf->tokenMax = g->content->economy().run.max_reroll_tokens;
+                shelf->squares = runshop::Squares(shelfOffers, order, s.supplies, carry.carried, shelf->tokens, shelf->tokenMax);
+                for (const int at : order) {
+                    const rm::OfferView& o = s.shop_offers[static_cast<std::size_t>(at)];
                     Item item;
                     item.key = "offer/" + o.kind + "/" + o.id;
                     item.icon = intermission::OfferIcon(g->content.get(), o.kind, o.id);
                     item.gameItem = intermission::OfferGameItem(g->content.get(), o.kind, o.id);
                     if (o.kind == "weapon") item.namedGun = o.named_id;  // its own picture while its mod is found
-                    item.label = Upper(Plain(o.title));
-                    // Shop B (2026-11-29): a tile per offer under its category, an upgrade's levels on their own line.
-                    item.category = intermission::ShopCategory(o.kind, item.icon);
+                    item.label = o.kind == "reroll" ? std::string("REROLL TOKEN") : Upper(Plain(o.title));
+                    // Its shelf (the panel's help pages on LT/RT, LB/RB going shelf to shelf).
+                    item.category = runshop::ShelfNames()[static_cast<std::size_t>(runshop::ShelfOf(o.kind))];
                     if (std::string name, level;
                         (o.kind == "upgrade" || o.kind == "skill") && intermission::SplitUpgradeTitle(Plain(o.title), name, level)) {
                         item.label = Upper(name);
@@ -11954,11 +12138,11 @@ private:
                     screen.items.push_back(std::move(item));
                 }
                 if (s.restock_price >= 0) {
-                    // NEW STOCK: every offer drawn again (a weapon upgrade among them); the skin
-                    // build's free ones first, then for supplies, dearer each time.
+                    // RESTOCK (was NEW STOCK; the user's answers: kept apart from the reroll token): every offer drawn again
+                    // (a weapon upgrade among them); the skin build's free ones first, then for supplies, dearer each time.
                     Item reroll;
                     reroll.key = "restock";
-                    reroll.label = "NEW STOCK";
+                    reroll.label = "RESTOCK";
                     reroll.detail = s.restock_price ? rm::NairaText(s.restock_price) : "FREE";
                     if (s.restock_price == 0) {
                         reroll.help = "Replaces the offers above, a weapon upgrade among them.\n" +
@@ -11973,7 +12157,7 @@ private:
                 }
                 Item organize;
                 organize.key = "organize";
-                organize.label = "ORGANIZE INVENTORY";
+                organize.label = "ORGANIZE";
                 organize.icon = "box";
                 organize.button = "Y";
                 organize.help = "Move items in your grid, access storage or sell for Naira.";
@@ -11988,10 +12172,9 @@ private:
                 leave.label = "LEAVE SHOP";
                 leave.icon = "flag";
                 leave.help = "On to the next route. Back on the map brings you here again.";
+                shelf->leave = static_cast<int>(screen.items.size() - shelf->squares.size());
                 screen.items.push_back(std::move(leave));
-                // The tiles, four to a row (Shop B); past twelve the rest are listed beside them.
-                screen.gridColumns = 4;
-                screen.grid = std::min<int>(static_cast<int>(screen.items.size()), 12);
+                screen.runShop = std::move(shelf);
             }); break;
             case ScreenId::MatchOrganize: OwnFrame([&] {
                 screen.panel = nativemenu::Panel::Inventory;
@@ -13368,16 +13551,19 @@ private:
             case ScreenId::MatchShop: {
                 const rm::RunSnapshot s = run.Snapshot(Now());
                 const int offers = static_cast<int>(s.shop_offers.size());
-                if (index >= 0 && index < offers) {
-                    if (RefuseHealAtFull(run, s.shop_offers[static_cast<std::size_t>(index)])) {
+                // The squares stand by shelf (runshop::Order, as the screen was built): the item's offer is order[index].
+                const std::vector<int> order = runshop::Order(ShopShelfOffers(s));
+                if (index >= 0 && index < offers && index < static_cast<int>(order.size())) {
+                    const int at = order[static_cast<std::size_t>(index)];
+                    if (RefuseHealAtFull(run, s.shop_offers[static_cast<std::size_t>(at)])) {
                         d.outcome = Outcome::Denied;
                         break;
                     }
-                    const rm::Status st = run.Purchase(static_cast<std::size_t>(index));
+                    const rm::Status st = run.Purchase(static_cast<std::size_t>(at));
                     Report(st, "purchase");
                     if (!st.ok()) g->toasts.Push(st.message);
                     if (st.ok()) {
-                        const rm::OfferView& o = s.shop_offers[static_cast<std::size_t>(index)];
+                        const rm::OfferView& o = s.shop_offers[static_cast<std::size_t>(at)];
                         RM_LOGI("shop: bought %s %s (%s) for %lld", o.kind.c_str(), o.title.c_str(), o.rarity.c_str(),
                                 static_cast<long long>(o.price));
                         if (o.kind == "refine") QueueRefineReveal(run, {o});  // its card over the shop (or its element)
@@ -13394,7 +13580,7 @@ private:
                     break;
                 }
                 const int rerollRow = s.restock_price >= 0 ? 1 : 0;
-                if (rerollRow && index == offers) {  // NEW STOCK
+                if (rerollRow && index == offers) {  // RESTOCK
                     const rm::Status st = run.RerollShop();
                     Report(st, "reroll shop");
                     if (st.ok()) RM_LOGI("shop: new stock (%lld supplies)", static_cast<long long>(s.restock_price));
@@ -13402,16 +13588,17 @@ private:
                     d.outcome = st.ok() ? Outcome::Refresh : Outcome::Denied;
                     break;
                 }
-                if (index == offers + rerollRow) {  // ORGANIZE INVENTORY
+                if (index == offers + rerollRow) {  // ORGANIZE
                     StashGunsSeen();
                     g->organizePick = -1;
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::MatchOrganize;
                     break;
                 }
-                // Leaving makes this seat ready for a vote. Require the explicit row so a
-                // second Back while exiting inventory cannot finish the player's shop.
-                if (index != offers + rerollRow + 1) { d.outcome = Outcome::Denied; break; }
+                // Leaving: LEAVE SHOP, or B (the user's answers, 2026-12-25: "B leaves at once"; a B right after the shop came
+                // on screen stays, match_ui's runshoplayout::BackGuard).
+                if (index >= 0 && index != offers + rerollRow + 1) { d.outcome = Outcome::Denied; break; }
+                if (index < 0) RM_LOGI("shop: left with B");
                 const rm::Status st = run.LeaveShop();
                 Report(st, "leave shop");
                 if (!st.ok()) { d.outcome = Outcome::Denied; break; }

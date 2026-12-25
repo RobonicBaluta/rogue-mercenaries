@@ -150,6 +150,7 @@ struct Host {
     unsigned lastKeys = 0; // the keyboard's R, F, Q and E last frame (the same shortcuts)
     holdpress::State hold; // a row chosen by holding A (SELL), while it is held
     std::string aimedKey;  // the row the pointer was moved onto (holdpress::Aim): a click sells at once only there
+    runshoplayout::BackGuard shopBack;  // the run's shop's B waits a moment after the shop comes on screen
 
     Focus& CurrentFocus() { return stack.back().panels[static_cast<std::size_t>(screen.panel)]; }
 };
@@ -221,6 +222,7 @@ void Rebuild(int h) {
     g_showing[h] = static_cast<int>(id);
     const int seat = HostSeat(h);
     host.screen = !model ? Screen{} : seat >= 0 ? model->BuildFor(id, seat) : model->Build(id);
+    host.shopBack.Built(host.screen.runShop != nullptr, host.screen.owner, HoldClock());
     Focus& level = host.CurrentFocus();
     level.cursor = intermissionnav::RestoreCursor(host.screen, level.cursor, level.selectedKey);
     host.focusReplaced |= intermissionnav::FocusReplaced(host.screen, level.cursor, level.selectedKey);
@@ -434,6 +436,7 @@ void PublishView(int h, Host& host, int keyboardSeat) {
         for (ViewRow& row : view.rows) row.held = holdpress::Progress(host.hold, row.index, row.hold, now);
     }
     if (view.panel == Panel::Inventory) view.backAction = "Back";
+    else if (view.runShop) view.backAction = "Leave shop";  // B leaves the run's shop (the Refine shop answers, 2026-12-25)
     else if (view.panel == Panel::Shop && !g_ownedModel.load()) view.backAction = "Leave shop";
     if (!host.screen.backWord.empty()) view.backAction = host.screen.backWord;  // the run map's "Shop" (2026-12-22)
     view.musicButton = g_musicModel.load() != nullptr && !host.stack.empty() && host.stack.back().id != ScreenId::Music &&
@@ -641,7 +644,10 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
                 }
                 if (!carried && (host.screen.music || id == ScreenId::Jukebox)) press = want;
             } else if (pressed & 0x0300u) {
-                const int to = intermissionnav::CategoryJump(host.screen, level->cursor, (pressed & 0x0200u) != 0);
+                // The run's shop: from shelf to shelf (run_shop_layout.h); the other screens: from tab to tab.
+                const int to = host.screen.runShop
+                                   ? runshoplayout::JumpShelf(runshoplayout::ShelvesOf(*host.screen.runShop), n, level->cursor, (pressed & 0x0200u) != 0)
+                                   : intermissionnav::CategoryJump(host.screen, level->cursor, (pressed & 0x0200u) != 0);
                 if (to >= 0 && to != level->cursor) {
                     MoveCursorTo(self, host, *level, to);
                     nativemenu::Sound(nativemenu::SoundKind::Move, self);
@@ -719,6 +725,10 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
         host.latch = true;
         const Item& item = host.screen.items[static_cast<std::size_t>(level->cursor)];
         holdpress::Update(host.hold, level->cursor, item.key, item.hold, true, true, HoldClock());
+    } else if (cancel && !decide && !host.latch && host.screen.runShop && host.shopBack.Holds(HoldClock())) {
+        // The run's shop just came on screen: this B stays (runshoplayout::BackGuard; B leaves it otherwise).
+        host.latch = true;
+        RM_LOGI("match ui: B right after the shop came on screen: stays in the shop");
     } else if ((decide || cancel) && !host.latch && ModelFor(id)) {
         host.latch = true;
         const int index = decide ? level->cursor : -1;
@@ -749,6 +759,9 @@ bool FrameHost(std::uintptr_t self, int h, int mouseSeat, bool overlayReady) {
         if (overlayReady && host.screen.music) {
             // The MUSIC screen's covers: four ways.
             after = StepMusic(g_dual ? MenuButtons{buttons.trigger, buttons.repeat} : PrimaryMenuButtons(), before, n);
+        } else if (overlayReady && host.screen.runShop) {
+            // The run's shop: over its shelves and onto the bar of buttons under them.
+            after = StepRunShop(g_dual ? MenuButtons{buttons.trigger, buttons.repeat} : PrimaryMenuButtons(), before, *host.screen.runShop, n);
         } else if (grid && engine::Caps().seatMenuInput) {
             const int cells = std::min(n, host.screen.grid);
             const bool tabs = std::any_of(host.screen.items.begin(), host.screen.items.end(), [](const auto& item) { return !item.category.empty(); });
@@ -1084,6 +1097,19 @@ int StepShop(const MenuButtons& buttons, int cursor, const nativemenu::ShopShelf
     using intermissionnav::Direction;
     const auto s = shoplayout::Make(intermissionlayout::Make(false, textSize, false), textSize, false, shelf);
     return shoplayout::Step(s, cursor, left ? Direction::Left : right ? Direction::Right : up ? Direction::Up : Direction::Down);
+}
+
+int StepRunShop(const MenuButtons& buttons, int cursor, const nativemenu::RunShop& shop, int items) {
+    const auto mask = [](std::uintptr_t a) { return ReadOr<std::uint32_t>(a, 0); };
+    const std::uint32_t bits = buttons.trigger | buttons.repeat;
+    const bool up = (bits & mask(re5::addr::kMenuMaskUp)) != 0;
+    const bool down = (bits & mask(re5::addr::kMenuMaskDown)) != 0;
+    const bool left = (bits & mask(re5::addr::kMenuMaskLeft)) != 0;
+    const bool right = (bits & mask(re5::addr::kMenuMaskRight)) != 0;
+    if (!up && !down && !left && !right) return cursor;
+    using intermissionnav::Direction;
+    return runshoplayout::Step(runshoplayout::ShelvesOf(shop), items, shop.leave, cursor,
+                               left ? Direction::Left : right ? Direction::Right : up ? Direction::Up : Direction::Down);
 }
 
 int StepAchievements(const MenuButtons& buttons, int cursor, const nativemenu::Screen& screen, int textSize) {
