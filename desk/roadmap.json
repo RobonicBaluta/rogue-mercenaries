@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T02:28:08+01:00",
+ "updated": "2026-12-25T10:21:31+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -28376,9 +28376,48 @@
    "commits": [
     "5b8a3a0d"
    ]
+  },
+  {
+   "id": "drone-flight-modes-and-a-drone-you-can-s",
+   "title": "Drone flight modes and a drone you can see",
+   "ask": "I want it to be funny, so in settings add the drone settings, for it to be \"flat\", \"stabilized\" or however the term is and \"sport\", or free or whatever, that works like a real drone would, you know the FPV drone way of working, but of course since people either play with mouse and keyboard or normal controller, the throttle on controller base position should be 0 so it doesn't annoy anyone trying to play around with it, also can it be a physical thing? if I give you a model can you make it for RE5 and add it?",
+   "source": "You, 2026-12-25: \"I want it to be funny, so in settings add the drone settings ... that works like a real drone would, you know the FPV drone way of working ... also can it be a physical thing? if I give you a model can you make it for RE5 and add it?\"",
+   "area": "online",
+   "priority": "next",
+   "rank": 132,
+   "stage": "workshop",
+   "created": "2026-12-25T10:16:00+01:00",
+   "updated": "2026-12-25T10:21:31+01:00",
+   "history": [
+    {
+     "at": "2026-12-25T10:16:00+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-25T10:21:31+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "13 questions: which flight modes (steady / self-levelling / full FPV), their names, switching in the air, the pad (RT throttle or Mode 2) and keyboard throttle, throttle at 0 (hover or fall), crashes, the FPV lens, fun extras; the drone's body: who sees it, does it touch the fight, the model (stand-in now or yours), its sound"
+    }
+   ],
+   "progress": "13 questions: which flight modes (steady / self-levelling / full FPV), their names, switching in the air, the pad (RT throttle or Mode 2) and keyboard throttle, throttle at 0 (hover or fall), crashes, the FPV lens, fun extras; the drone's body: who sees it, does it touch the fight, the model (stand-in now or yours), its sound",
+   "workshop": {
+    "url": "https://claude.ai/artifact/A1yJB66cDyzwditafdXnno",
+    "title": "Drone flight modes"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/A1yJB66cDyzwditafdXnno",
+   "title": "Drone flight modes",
+   "date": "2026-12-25",
+   "state": "open",
+   "about": "13 questions: which flight modes (steady / self-levelling / full FPV), their names, switching in the air, the pad (RT throttle or Mode 2) and keyboard throttle, throttle at 0 (hover or fall), crashes, the FPV lens, fun extras; the drone's body: who sees it, does it touch the fight, the model (stand-in now or yours), its sound"
+  },
   {
    "url": "https://claude.ai/artifact/6nfPgj38P1dpLfbMhnbTUn",
    "title": "Online leaderboards",
