@@ -39,6 +39,25 @@ dv::KeyNames DroneKeyNames() {
     return k;
 }
 
+// The flight modes' keys too (DRONE MODE, FLIP, HORN, and RE5's move keys as tip and turn: "WS", "AD").
+df::KeyNames DroneFlyKeyNames() {
+    using rm::keybinds::Bind;
+    const rm::keybinds::Keys keys = KeysOf(g->settings);
+    const auto name = [&](Bind b) { return KeyName(keys.key[static_cast<std::size_t>(b)]); };
+    const auto pair = [](int a, int b, const char* other) {
+        const std::string x = KeyName(a), y = KeyName(b);
+        return x.size() == 1 && y.size() == 1 ? x + y : std::string(other);
+    };
+    df::KeyNames k;
+    k.base = DroneKeyNames();
+    k.mode = name(Bind::DroneMode);
+    k.flip = name(Bind::DroneFlip);
+    k.horn = name(Bind::DroneHorn);
+    k.tip = pair(g_drone.moveKeys[0], g_drone.moveKeys[1], "MOVE KEYS");
+    k.turn = pair(g_drone.moveKeys[2], g_drone.moveKeys[3], "TURN KEYS");
+    return k;
+}
+
 // The bottom left: WATCHING <NAME>, the enemies left (or the boss's share), their health.
 void DrawDroneCard(const HudCanvas& c, float px) {
     ImDrawList* list = c.list;
@@ -82,7 +101,9 @@ void DrawDroneCard(const HudCanvas& c, float px) {
 // The bottom right: the buttons, in rows of four from the bottom up, over the health ring and what shares its corner.
 void DrawDroneHints(const HudCanvas& c, float px) {
     const bool pad = g_drone.padAt >= g_drone.keysAt;
-    const std::vector<dv::Hint> hints = dv::Hints(g_drone.view.mode(), pad, DroneKeyNames(), g_drone.partner != 0);
+    const std::vector<dv::Hint> hints = g_drone.view.mode() == dv::Mode::Drone
+                                            ? df::Hints(g_fly.flight, pad, DronePadLayout(), DroneFlyKeyNames(), g_drone.partner != 0)
+                                            : dv::Hints(g_drone.view.mode(), pad, DroneKeyNames(), g_drone.partner != 0);
     if (hints.empty()) return;
     ImDrawList* list = c.list;
     const float smallPx = arenatags::kTagSmall * px, padX = arenatags::kTagPadX * px, padY = arenatags::kTagPadY * px;
@@ -120,6 +141,87 @@ void DrawDroneHints(const HudCanvas& c, float px) {
     }
 }
 
+// A line in a slab at the middle of the screen across, its top at `top` (pixels); its height back.
+float DroneCentredSlab(const HudCanvas& c, float px, float top, const std::string& text, ImU32 colour, ImU32 frame, float size = 1.0f) {
+    ImDrawList* list = c.list;
+    const float textPx = arenatags::kTagTitle * px * size, padX = arenatags::kTagPadX * px, padY = arenatags::kTagPadY * px;
+    const float slant = arenatags::kTagSlant * px;
+    ImFont* font = arenalook::Display(textPx);
+    const float w = arenalook::Width(font, textPx, text.c_str()) + 2.0f * padX + slant, h = textPx + 2.0f * padY;
+    const float cx = ImGui::GetIO().DisplaySize.x * 0.5f;
+    const arenatags::Box box{cx - w * 0.5f, top, cx + w * 0.5f, top + h};
+    arenalook::Slab(list, box, arenalook::kPanel, slant);
+    arenalook::SlabFrame(list, box, frame, slant, std::max(1.0f, 1.5f * px));
+    arenalook::CentredIn(list, font, textPx, box, colour, text.c_str());
+    (void)c;
+    return h;
+}
+
+// The FPV screen (the workshop's "osd": "Speed, height, a throttle bar and the mode in the corners, the way FPV goggles show
+// them. It replaces DRONE 12 M UP in the FPV modes"): the mode at the top left, the throttle bar on the left, a small cross
+// in the middle, the speed and height at the bottom; CRASHED and BACK UP IN 2; what the throttle wants.
+void DrawDroneOsd(const HudCanvas& c, float px, double now) {
+    ImDrawList* list = c.list;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const df::Fpv& s = g_fly.fpv;
+    const float inset = 0.05f * std::min(display.x, display.y);
+    const ImU32 paper = IM_COL32(251, 238, 221, 220);
+    const float smallPx = arenatags::kTagSmall * px, titlePx = arenatags::kTagTitle * px;
+    ImFont* body = arenalook::Body(smallPx);
+    ImFont* title = arenalook::Display(titlePx);
+    // The mode, top left.
+    const char* mode = df::FlightName(g_fly.flight);
+    list->AddText(title, titlePx, ImVec2(inset + 2.0f, inset + 2.0f), IM_COL32(0, 0, 0, 170), mode);
+    list->AddText(title, titlePx, ImVec2(inset, inset), arenalook::kGold, mode);
+    // The throttle bar, left middle, filling up from the bottom.
+    const float barW = 12.0f * px, barH = 0.32f * display.y, left = inset, bottom = display.y * 0.5f + barH * 0.5f;
+    const float share = std::clamp(s.throttle, 0.0f, 1.0f);
+    list->AddRectFilled(ImVec2(left, bottom - barH), ImVec2(left + barW, bottom), IM_COL32(28, 18, 11, 170));
+    list->AddRectFilled(ImVec2(left, bottom - barH * share), ImVec2(left + barW, bottom), arenalook::kGold);
+    list->AddRect(ImVec2(left, bottom - barH), ImVec2(left + barW, bottom), paper, 0.0f, 0, std::max(1.0f, 1.2f * px));
+    if (g_fly.flight == df::Flight::Acro) {  // a third hovers: its mark
+        const float y = bottom - barH / 3.0f;
+        list->AddLine(ImVec2(left - 4.0f * px, y), ImVec2(left + barW + 4.0f * px, y), paper, std::max(1.0f, 1.2f * px));
+    }
+    char thr[24];
+    std::snprintf(thr, sizeof(thr), "THR %d%%", static_cast<int>(std::lround(share * 100.0f)));
+    list->AddText(body, smallPx, ImVec2(left, bottom + 6.0f * px), paper, thr);
+    // A small cross in the middle.
+    const float cx = display.x * 0.5f, cy = display.y * 0.5f, arm = 9.0f * px, thick = std::max(1.0f, 1.5f * px);
+    list->AddLine(ImVec2(cx - arm, cy), ImVec2(cx - arm * 0.35f, cy), paper, thick);
+    list->AddLine(ImVec2(cx + arm * 0.35f, cy), ImVec2(cx + arm, cy), paper, thick);
+    list->AddLine(ImVec2(cx, cy - arm), ImVec2(cx, cy - arm * 0.35f), paper, thick);
+    // The speed and the height, bottom middle.
+    char tag[64];
+    const float kmh = dv::Length(s.v) * 0.036f;
+    if (s.floorSeen) std::snprintf(tag, sizeof(tag), "%.0f KM/H   %.1f M", kmh, std::max(0.0f, s.at[1] - s.floorY) / 100.0f);
+    else std::snprintf(tag, sizeof(tag), "%.0f KM/H", kmh);
+    const float padX = arenatags::kTagPadX * px, padY = arenatags::kTagPadY * px, slant = arenatags::kTagSlant * px;
+    const float w = arenalook::Width(body, smallPx, tag) + 2.0f * padX + slant, h = smallPx + 2.0f * padY;
+    const float tagBottom = c.oy + (720.0f - 30.0f) * c.base;
+    const arenatags::Box box{cx - w * 0.5f, tagBottom - h, cx + w * 0.5f, tagBottom};
+    arenalook::Slab(list, box, arenalook::kPanel, slant);
+    arenalook::SlabFrame(list, box, paper, slant, std::max(1.0f, 1.2f * px));
+    arenalook::CentredIn(list, body, smallPx, box, arenalook::kPaper, tag);
+    // What the moment says, a little under the middle.
+    const float sayTop = display.y * 0.62f;
+    if (s.phase == df::Phase::Crashed) {
+        const double left2 = df::CrashLeft(s, now);  // 2 s once it is down (still falling: 2)
+        const float h1 = DroneCentredSlab(c, px, display.y * 0.40f, "CRASHED", kDronePingRed, kDronePingRed, 1.6f);
+        char back[32];
+        std::snprintf(back, sizeof(back), "BACK UP IN %d", static_cast<int>(std::ceil(left2)));
+        DroneCentredSlab(c, px, display.y * 0.40f + h1 + 6.0f * px, back, arenalook::kPaper, paper);
+        return;
+    }
+    const bool pad = g_drone.padAt >= g_drone.keysAt;
+    const std::string throttleButton = pad ? (DronePadLayout() == df::PadLayout::Radio ? "LS UP" : "RT") : DroneKeyNames().up;
+    if (!s.released && g_fly.sticks.throttle >= df::kReleaseThrottle) {
+        DroneCentredSlab(c, px, sayTop, "LET GO OF THE THROTTLE: IT STARTS AT 0", arenalook::kPaper, arenalook::kGold, 0.8f);
+    } else if (s.phase == df::Phase::Waiting) {
+        DroneCentredSlab(c, px, sayTop, throttleButton + ": THE THROTTLE TO TAKE OFF", arenalook::kPaper, arenalook::kGold, 0.8f);
+    }
+}
+
 // The drone's frame: its four corners and DRONE   12 M UP at the bottom middle.
 void DrawDroneFrame(const HudCanvas& c, float px) {
     ImDrawList* list = c.list;
@@ -149,6 +251,21 @@ void DrawDroneFrame(const HudCanvas& c, float px) {
 
 }  // namespace
 
+// The drone's notes at the top middle on both PCs: the horn's BZZZT! and the stats' line at the clear.
+void DrawDroneNotes(double now) {
+    const bool horn = now - g_fly.partnerHornAt < kDroneHornShown || now - g_fly.hornAt < kDroneHornShown;
+    const bool stats = !g_fly.statsLines.empty() && now - g_fly.statsAt < kDroneStatsShown;
+    if (!horn && !stats) return;
+    HudCanvas c;
+    if (!HudCanvasNow(c)) return;
+    const float px = arenalook::DisplayScale() * arenatags::TextScale(HudTextSize());
+    float top = c.oy + 120.0f * c.base;
+    if (horn) top += DroneCentredSlab(c, px, top, "BZZZT!", arenalook::kGold, arenalook::kGold, 1.3f) + 8.0f * px;
+    if (stats) {
+        for (const std::string& line : g_fly.statsLines) top += DroneCentredSlab(c, px, top, line, arenalook::kPaper, arenalook::kGold, 0.8f) + 6.0f * px;
+    }
+}
+
 // Each frame with the run mutex (DrawUnguarded): the downed player's strip and marks; the partner's ping on the standing PC.
 void DrawDroneView(double now) {
     if (!g->match.inMatch || !OnlineArenaOwnsMatch() || matchui::IsOpen() || matchui::PauseMenuOpen() || mapeditor::Open()) return;
@@ -156,6 +273,7 @@ void DrawDroneView(double now) {
     const std::uint64_t epoch = g_onlineStageStartup ? g_onlineStageStartup->epoch : 0;
     const bool heard = !on && epoch && g_drone.heardEpoch == epoch && dv::PingShown(g_drone.heardAt, now);
     const bool mine = on && dv::PingShown(g_drone.sentAt, now);
+    if (epoch && g_fly.epoch == epoch) DrawDroneNotes(now);
     if (!on && !heard) return;
     const auto views = engine::ReadCameraViews();
     const ImVec2 display = ImGui::GetIO().DisplaySize;
@@ -181,7 +299,8 @@ void DrawDroneView(double now) {
     HudCanvas c;
     if (!HudCanvasNow(c)) return;
     const float px = arenalook::DisplayScale() * arenatags::TextScale(HudTextSize());
-    if (g_drone.view.mode() == dv::Mode::Drone) DrawDroneFrame(c, px);
+    if (g_drone.view.mode() == dv::Mode::Drone && df::IsFpv(g_fly.flight)) DrawDroneOsd(c, px, now);
+    else if (g_drone.view.mode() == dv::Mode::Drone) DrawDroneFrame(c, px);
     DrawDroneCard(c, px);
     DrawDroneHints(c, px);
 }

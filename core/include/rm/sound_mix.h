@@ -27,6 +27,8 @@ struct Levels {
     int menu = kLevelMax;      // MENU SOUNDS
     int style = 8;             // STYLE VOICE: Wesker's calls in Style Run (8 is the 0.85 they always had)
     int cues = 7;              // CUES: the mod's four short sounds
+    int drone = 7;             // DRONE: the drone's whine and horn online (the Drone flight modes workshop's note: "and a setting
+                               // in audio to make it lower")
     bool operator==(const Levels&) const = default;
 };
 
@@ -47,6 +49,8 @@ double VoiceGain(int level, int master);
 double StyleGain(const Levels& l);
 /// A cue: CUES on the same curve, times MASTER.
 double CueGain(const Levels& l);
+/// The drone's sounds (its whine, its horn, a crash): DRONE on the same curve, times MASTER.
+double DroneGain(const Levels& l);
 
 /// The music while the Merchant or the announcer speaks (the workshop's quick pick: "the music drops to half and comes back
 /// after"), and how long it takes to go there and back.
@@ -65,7 +69,7 @@ struct Field {
     std::string_view key;
     int Levels::*level;
 };
-inline constexpr std::array<Field, 8> kFields = {{
+inline constexpr std::array<Field, 9> kFields = {{
     {"sound_master", &Levels::master},
     {"sound_music", &Levels::music},
     {"sound_effects", &Levels::effects},
@@ -74,6 +78,7 @@ inline constexpr std::array<Field, 8> kFields = {{
     {"sound_menu", &Levels::menu},
     {"sound_style", &Levels::style},
     {"sound_cues", &Levels::cues},
+    {"sound_drone", &Levels::drone},
 }};
 
 }  // namespace rm::soundmix

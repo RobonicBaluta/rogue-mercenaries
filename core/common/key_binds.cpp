@@ -28,6 +28,9 @@ constexpr std::array<Info, kBindCount> kInfo = {{
     {"drone_up", "DRONE UP", 0x39, ""},           // Space (RT)
     {"drone_down", "DRONE DOWN", 0x1D, ""},       // the left Ctrl (LT)
     {"drone_fast", "DRONE FASTER", 0x2A, ""},     // the left Shift (LB)
+    {"drone_mode", "DRONE MODE", 0x13, ""},       // R (the D-pad): LEVEL, ANGLE, ACRO
+    {"drone_flip", "DRONE FLIP", 0x10, ""},       // Q (B), ACRO
+    {"drone_horn", "DRONE HORN", 0x23, ""},       // H (X)
 }};
 
 constexpr std::size_t At(Bind b) { return static_cast<std::size_t>(b); }
@@ -53,7 +56,7 @@ bool PadFixed(Bind b) { return b == Bind::Taunt || b == Bind::Scope || b == Bind
 
 bool IsForm(Bind b) { return b >= Bind::Form1 && b <= Bind::Form4; }
 
-bool IsDrone(Bind b) { return b >= Bind::DroneSwitch && b <= Bind::DroneFast; }
+bool IsDrone(Bind b) { return b >= Bind::DroneSwitch && b <= Bind::DroneHorn; }
 
 bool SameMoment(Bind a, Bind b) {
     if (a == b) return false;

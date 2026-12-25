@@ -38,6 +38,10 @@ std::uintptr_t LastCamera();
 /// engine::Caps().sceneCamera (InstallSceneCamera).
 bool InstallSceneCamera();
 void SetSceneCamera(std::uintptr_t camera, const float eye[3], const float target[3]);
+/// As SetSceneCamera, with the picture's own up (`up`: a drone's roll, desk drone-flight-modes-and-a-drone-you-can-s) and
+/// its vertical field of view (`fov` degrees, written to the camera's +0x24 before each view; 0 keeps the game's). The game's
+/// own field of view is given back when the scene camera is cleared or set without one.
+void SetSceneCameraTurned(std::uintptr_t camera, const float eye[3], const float target[3], const float up[3], float fov);
 void ClearSceneCamera();
 /// The scene camera's views built since it was set (0 while none: the hook is not reached).
 int SceneCameraViews();

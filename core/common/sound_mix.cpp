@@ -27,6 +27,8 @@ double StyleGain(const Levels& l) { return VoiceGain(l.style, l.master); }
 
 double CueGain(const Levels& l) { return VoiceGain(l.cues, l.master); }
 
+double DroneGain(const Levels& l) { return VoiceGain(l.drone, l.master); }
+
 float StepDip(float dip, bool speaking, double dt) {
     const float target = speaking ? kDip : 1.0f;
     const float step = static_cast<float>(std::max(0.0, dt) / kDipSeconds) * (1.0f - kDip);

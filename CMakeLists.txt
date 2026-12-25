@@ -448,6 +448,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_stuck.cpp
         tests/test_online_supply.cpp
         tests/test_drone_view.cpp
+        tests/test_drone_flight.cpp
         tests/test_online_named.cpp
         tests/test_online_steam_word.cpp
         tests/test_match_check.cpp

@@ -171,6 +171,11 @@ Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\guns') -Filter '*.png' 
 # The mod's own pictures of the maps the game's pictures don't show (map_pictures.json "file").
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\map_pictures') -Filter '*.jpg' -File |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\map_pictures') }
+# The mod's own models (scripts\drone_model: the partner's drone online, drone_flight.h kArchiveFile).
+New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\models') | Out-Null
+Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\models') -Filter '*.arc' -File |
+    ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\models') }
+if (-not (Test-Path -LiteralPath (Join-Path $modFiles 'configs\models\rmDrone.arc'))) { throw 'configs\models\rmDrone.arc is missing (scripts\drone_model\build.py)' }
 # The mod's own animation edits (rm/motion_edits.h; roadmap a-loader-for-your-animation-edits): only the bytes changed
 # (configs\motions\<edit>\*.rmedit, and its edit.json), never a whole motion list, a game file.
 $motionsRoot = Join-Path $repoRoot 'configs\motions'

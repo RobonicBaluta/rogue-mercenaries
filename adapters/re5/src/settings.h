@@ -193,7 +193,12 @@ struct Settings {
     int scopeKey = 0x2C;
     // The camera's keys while down online (desk drone-view, rm/key_binds.h DroneSwitch ... DroneFast): SWITCH CAMERA F, PING E,
     // DRONE UP Space, DRONE DOWN the left Ctrl, DRONE FASTER the left Shift; MOD SETTINGS > KEYS only (menu_settings.json).
-    std::array<int, rm::keybinds::kDroneCount> droneKeys = {0x21, 0x12, 0x39, 0x1D, 0x2A};
+    // The flight modes' three (desk drone-flight-modes-and-a-drone-you-can-s): DRONE MODE R, DRONE FLIP Q, DRONE HORN H.
+    std::array<int, rm::keybinds::kDroneCount> droneKeys = {0x21, 0x12, 0x39, 0x1D, 0x2A, 0x13, 0x10, 0x23};
+    // MOD SETTINGS > KEYS' DRONE FLIGHT (the mode the drone starts in: 0 LEVEL, 1 ANGLE, 2 ACRO; drone_flight.h) and DRONE PAD
+    // (0 TRIGGER, 1 RADIO): menu_settings.json "drone_flight", "drone_pad".
+    int droneFlight = 0;
+    int dronePad = 0;
     // The elements' looks (2026-11-11): an effect list started on each enemy an element's proc
     // reaches, by proc kind ("burn", "ignite_around", "poison", "poison_cloud", "freeze", "shock",
     // "arc", "explode", "shatter"; "<kind>_evolved" for an evolved element's own), played only when

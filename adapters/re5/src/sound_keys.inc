@@ -36,6 +36,9 @@ const std::vector<SoundRowInfo>& SoundRowInfos() {
         {st::kStyleVoice, "STYLE VOICE", "Wesker's calls in Style Run, D to S.", "shades", &L::style, -1, ""},
         {st::kCues, "CUES", "Short sounds: your skill is ready, the arena's last\nenemy, an hourglass shows up, a curse lands.", "bolt",
          &L::cues, -1, ""},
+        // The drone's (desk drone-flight-modes-and-a-drone-you-can-s; the user's note: "and a setting in audio to make it lower").
+        {st::kDroneSound, "DRONE", "Online, while you're down: your drone's whine and horn;\nyour partner's drone when it flies near you.", "radio",
+         &L::drone, -1, ""},
     };
     return rows;
 }
@@ -158,13 +161,14 @@ void DriveSoundMix(double now, bool force = false) {
     }
     if (!m.told) {
         m.told = true;
-        RM_LOGI("sound: master %d, music %d, effects %d, voices %d, ambience %d, menus %d, style %d, cues %d (the game's kinds: %s)",
-                l.master, l.music, l.effects, l.voices, l.ambience, l.menu, l.style, l.cues,
+        RM_LOGI("sound: master %d, music %d, effects %d, voices %d, ambience %d, menus %d, style %d, cues %d, drone %d (the game's kinds: %s)",
+                l.master, l.music, l.effects, l.voices, l.ambience, l.menu, l.style, l.cues, l.drone,
                 engine::Caps().soundKinds ? "known" : "not this copy's");
     }
     musicplayer::SetMix(rm::soundmix::SongMix(l, m.dip, front));
     voiceout::SetMix(rm::soundmix::Share(l.master), rm::soundmix::CueGain(l), front);
     stylevoice::SetMix(rm::soundmix::StyleGain(l), 0.85 * rm::soundmix::GameScale(l.voices, l.master), front);
+    droneaudio::SetMix(rm::soundmix::DroneGain(l), front);
 }
 
 // A SOUND row's sample after a step (the workshop's quick pick "a sample on each step"): EFFECTS a shot, CHARACTER VOICES
@@ -179,6 +183,10 @@ void SoundSample(const SoundRowInfo& r) {
     }
     if (r.level == &rm::soundmix::Levels::cues) {
         voiceout::PlayCue(rm::soundmix::Cue::SkillReady);
+        return;
+    }
+    if (r.level == &rm::soundmix::Levels::drone) {
+        droneaudio::Sample();  // the whine up and down
         return;
     }
     if (*r.sample == '\0') return;
@@ -242,6 +250,9 @@ std::string PadName(rm::keybinds::Bind b, const std::string& button) {
     if (b == Bind::DroneUp) return "RT";
     if (b == Bind::DroneDown) return "LT";
     if (b == Bind::DroneFast) return "LB";
+    if (b == Bind::DroneMode) return "D-PAD";  // the flight modes' (drone_flight_drive.inc)
+    if (b == Bind::DroneFlip) return "B";
+    if (b == Bind::DroneHorn) return "X";
     if (button.empty()) return "ITS OWN";  // adapter.json's own combo (not LB + one)
     return "LB + " + (button == "RS" ? std::string("R3") : button == "LS" ? std::string("L3") : button);
 }
@@ -447,6 +458,38 @@ void AnswerKeyClash(int answer, double now) {
     }
 }
 
+// The KEYS tab's DRONE FLIGHT and DRONE PAD (desk drone-flight-modes-and-a-drone-you-can-s; drone_flight.h): the mode the drone
+// starts in and the controller's layout in ANGLE and ACRO, above the drone's keys. In a frame of its own (MOD SETTINGS' build is
+// near the game thread's stack budget, scripts/stack_frames.py).
+__declspec(noinline) void AddDroneRows(nativemenu::Screen& screen) {
+    namespace df = rmre5::dronefly;
+    const int flight = std::clamp(g->settings.droneFlight, 0, df::kFlights - 1);
+    const int layout = std::clamp(g->settings.dronePad, 0, df::kLayouts - 1);
+    static const char* const kFlightHelp[] = {
+        "LEVEL flies level, as a camera: as the drone always did.",
+        "ANGLE: tilt to fly, it levels itself; throttle 0 holds its height.",
+        "ACRO: full FPV, flips and rolls; throttle 0 falls, a third hovers.",
+    };
+    static const char* const kPadHelp[] = {
+        "TRIGGER: RT the throttle, the left stick tilts, the right turns.",
+        "RADIO (Mode 2): left stick up the throttle, its sides turn.",
+    };
+    const std::vector<std::string> flights = {"LEVEL", "ANGLE", "ACRO"}, layouts = {"TRIGGER", "RADIO"};
+    nativemenu::Item mode{"DRONE FLIGHT", "Online, while you're down: the drone's mode as it starts (D-pad, R).\n" + std::string(kFlightHelp[flight]),
+                          false, 0, "crosshair"};
+    mode.key = settingstabs::kDroneFlight;
+    mode.value = flights[static_cast<std::size_t>(flight)];
+    mode.stepper = true;
+    mode.help += "\n" + valuerows::Choices(flights);
+    screen.items.push_back(std::move(mode));
+    nativemenu::Item pad{"DRONE PAD", "The controller in ANGLE and ACRO (LEVEL flies as it did).\n" + std::string(kPadHelp[layout]), false, 0, "key"};
+    pad.key = settingstabs::kDronePad;
+    pad.value = layouts[static_cast<std::size_t>(layout)];
+    pad.stepper = true;
+    pad.help += "\n" + valuerows::Choices(layouts);
+    screen.items.push_back(std::move(pad));
+}
+
 // The KEYS tab's rows: each key and combo, SHARED where the form's attack takes a bag key, "!" where a game key is kept.
 void AddKeyRows(nativemenu::Screen& screen) {
     using namespace rm::keybinds;
@@ -475,9 +518,12 @@ void AddKeyRows(nativemenu::Screen& screen) {
             case Bind::RunCard: what = "The RUN card in an arena, the Rogue menu at the game's menus."; break;
             case Bind::DroneSwitch: what = "Online, while you're down: behind your partner or the drone."; break;
             case Bind::DronePing: what = "Online, while you're down: marks what's in the middle (a left click too)."; break;
-            case Bind::DroneUp: what = "Online, while you're down: the drone climbs."; break;
-            case Bind::DroneDown: what = "Online, while you're down: the drone sinks."; break;
-            case Bind::DroneFast: what = "Online, while you're down: the drone flies faster while held."; break;
+            case Bind::DroneUp: what = "Online, while you're down: the drone climbs (ANGLE, ACRO: the throttle)."; break;
+            case Bind::DroneDown: what = "Online, while you're down: the drone sinks (ACRO: it brakes)."; break;
+            case Bind::DroneFast: what = "Online, while you're down: the drone flies faster while held (LEVEL)."; break;
+            case Bind::DroneMode: what = "Online, while you're down: the drone's next mode, LEVEL, ANGLE, ACRO."; break;
+            case Bind::DroneFlip: what = "Online, while you're down: in ACRO, a flip the way it leans."; break;
+            case Bind::DroneHorn: what = "Online, while you're down: the drone's horn on your partner's PC."; break;
             default: what = "The Uroboros form's attack " + std::to_string(i - static_cast<int>(Bind::Form1) + 1) + " (the bag's cell otherwise)."; break;
         }
         nativemenu::Item item{std::string(Name(b)), "", false, 0, "key"};
@@ -506,7 +552,7 @@ void AddKeyRows(nativemenu::Screen& screen) {
         }
         screen.items.push_back(std::move(item));
     }
-    nativemenu::Item reset{"RESET KEYS", "Every key and combo back to how the mod came:\nQ X C V, 1 to 4, T, Z, F7, F, E, Space, Ctrl, Shift; LB + RB, R3, L3, B and A X B Y.\nIt asks first.",
+    nativemenu::Item reset{"RESET KEYS", "Every key and combo back to how the mod came:\nQ X C V, 1 to 4, T, Z, F7, F, E, Space, Ctrl, Shift, R, Q, H; LB + RB, R3, L3, B and A X B Y.\nIt asks first.",
                            false, 0, "key"};
     reset.key = settingstabs::kResetKeys;
     screen.items.push_back(std::move(reset));

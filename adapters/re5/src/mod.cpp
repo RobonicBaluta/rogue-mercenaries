@@ -146,6 +146,8 @@
 #include "menu_mouse.h"
 #include "menu_probe.h"
 #include "net_probe.h"
+#include "drone_audio.h"
+#include "drone_flight.h"
 #include "drone_view.h"
 #include "online_sessions.h"
 #include "steam_word.h"
@@ -4330,6 +4332,19 @@ bool BesideArchiveFor(const std::string& namedId, const rm::WeaponBaseDef& base,
     return true;
 }
 
+// The drone's archive in the mod's folder (desk drone-flight-modes-and-a-drone-you-can-s; dronefly::kArchiveFile): looked for once.
+bool DroneArchiveShipped() {
+    static const bool there = [] {
+        std::error_code ec;
+        const std::filesystem::path file = g->paths.modDir / rmre5::dronefly::kArchiveFile;
+        const bool found = std::filesystem::is_regular_file(file, ec);
+        RM_LOGI("drone flight: %s %s", rm::PathText(file).c_str(),
+                found ? "found: it goes with the online arenas' loads (the partner's drone)" : "is missing: the partner's drone is not drawn");
+        return found;
+    }();
+    return there;
+}
+
 void UpdateModRedirects() {
     if (g_devRedirects) return;
     const std::filesystem::path effects = effectspack::Ready(rm::fx::kEffectsArchive);  // the mod's own effects (effects_pack.h)
@@ -4557,6 +4572,12 @@ void UpdateModRedirects() {
         redirects.push_back({fileredirect::NormaliseTail(std::wstring(pluginmods::kMotionTail)),
                              (std::filesystem::path(g_emMotionRoot) / L"nativePC_MT" / L"pawn" / L"pl").wstring()});
         key += "|em";
+    }
+    // The drone's body (desk drone-flight-modes-and-a-drone-you-can-s): the mod's own archive, read with the online arenas' loads.
+    if (DroneArchiveShipped()) {
+        const std::string tail = std::string("Image\\Archive\\") + rmre5::dronefly::kArchive + ".arc";
+        redirects.push_back({fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end())), (g->paths.modDir / rmre5::dronefly::kArchiveFile).wstring()});
+        key += "|drone";
     }
     if (key == g_modRedirectSkin) return;
     g_modRedirectSkin = key;
@@ -9356,6 +9377,13 @@ private:
         } else if (key == st::kHitShake) {
             g->settings.hitShake = !g->settings.hitShake;
             RM_LOGI("hit shake: %s (MOD SETTINGS)", g->settings.hitShake ? "on" : "off");
+        } else if (key == st::kDroneFlight) {
+            // DRONE FLIGHT (desk drone-flight-modes-and-a-drone-you-can-s): LEVEL, ANGLE, ACRO, the mode the drone starts in.
+            g->settings.droneFlight = valuerows::Step(std::clamp(g->settings.droneFlight, 0, 2), step, 3);
+            RM_LOGI("drone flight: DRONE FLIGHT %s (MOD SETTINGS)", rmre5::dronefly::FlightName(rmre5::dronefly::FlightFromIndex(g->settings.droneFlight)));
+        } else if (key == st::kDronePad) {
+            g->settings.dronePad = valuerows::Step(std::clamp(g->settings.dronePad, 0, 1), step, 2);
+            RM_LOGI("drone flight: DRONE PAD %s (MOD SETTINGS)", rmre5::dronefly::LayoutName(rmre5::dronefly::LayoutFromIndex(g->settings.dronePad)));
         } else if (key == st::kHourglass) {
             g->settings.hourglassSigns = valuerows::Step(hgsigns::Clamp(g->settings.hourglassSigns), step, 3);
             RM_LOGI("hourglass signs: %s (MOD SETTINGS)", hgsigns::Key(g->settings.hourglassSigns));
@@ -10801,6 +10829,7 @@ private:
                 // The SOUND tab's own rows and the KEYS tab (the Sound and keys workshop, 2026-12-22; sound_keys.inc).
                 for (const SoundRowInfo& r : SoundRowInfos()) screen.items.push_back(SoundLevelRow(r));
                 add(st::kResetSound, Item{"RESET SOUND", "Every SOUND row back to how the mod came.\nIt asks first.", false, 0, "radio"});
+                AddDroneRows(screen);  // DRONE FLIGHT and DRONE PAD (desk drone-flight-modes-and-a-drone-you-can-s)
                 AddKeyRows(screen);
                 // The fight's HUD (the Custom UI workshop, 2026-12-20: "a HUD row: ROGUE or RE5", "a HUD SIZE row of its own").
                 // Without our ring (the game's code is not the known one) the game's own shows, and the row says so.
@@ -23579,6 +23608,9 @@ void UpdatePreloads() {
         extras.enemyArchives.push_back(world::kHourglassArchive);
         if (onlineLoads) RM_LOGI("resources: online campaign area %d has no hourglasses of its own: their model goes with the next loads", hourglassStage);
     }
+    // The downed player's drone the partner sees (desk drone-flight-modes-and-a-drone-you-can-s): its small archive with every
+    // online arena, on both PCs.
+    if (onlineLoads && DroneArchiveShipped()) extras.enemyArchives.push_back(rmre5::dronefly::kArchive);
     for (const std::string& archive : besideArchives) extras.enemyArchives.push_back(archive);
     if (!besideArchives.empty()) RM_LOGI("resources: %zu unique(s) beside their base guns load their own archives", besideArchives.size());
     for (const std::string& archive : finishArchives) extras.enemyArchives.push_back(archive);

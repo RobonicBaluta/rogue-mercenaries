@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 
+#include "drone_flight.h"
 #include "drone_view.h"
 #include "online_identity.h"
 #include "online_arena_codec.h"
@@ -169,6 +170,13 @@ std::optional<online_supply::Message> LatestSupply(std::uint64_t epoch);
 // newest for a second; the partner's newest of this arena, peeked on the game thread (its sequence tells a new one).
 bool SendDronePing(const droneview::Ping& ping);
 std::optional<droneview::Ping> LatestDronePing(std::uint64_t epoch);
+
+// The downed player's drone (desk drone-flight-modes-and-a-drone-you-can-s; drone_flight.h, "RMD2"), bound as the pings are:
+// the flying PC sends where it is about 15 times a second, but only while RE5's queue to the partner is nearly empty (it is a
+// look; the fight's messages come first); the partner's newest of this arena, peeked on the game thread with how many seconds
+// ago it came.
+bool SendDronePose(const dronefly::Pose& pose);
+std::optional<dronefly::Pose> LatestDronePose(std::uint64_t epoch, double* age = nullptr);
 
 // An arena that does not start (desk online-3, 2026-12-20; online_stuck.h, "RMQ1"), bound to the two games' handshake and not
 // to an arena: the host's word for the guest, the guest's answer for the host; the partner's newest of this match.

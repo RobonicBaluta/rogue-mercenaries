@@ -13,6 +13,8 @@
 // and the notice "<NAME> PINGED". DrawDroneView draws the strip (WATCHING <NAME>, the enemies left and their health at the
 // bottom left, the buttons at the bottom right, the drone's frame) and the marks (drone_view_draw.inc). Every step logs a line
 // beginning "drone view:". Included inside the file's unnamed namespace, after OnlinePartnerUnit.
+// Its flight modes (LEVEL, ANGLE, ACRO), the drone's body on the partner's PC, its sounds and stats: drone_flight_drive.inc
+// (desk drone-flight-modes-and-a-drone-you-can-s, 2026-12-25).
 namespace dv = rmre5::droneview;
 
 struct DroneViewState {
@@ -152,6 +154,8 @@ void DroneBoxFor(const dv::Vec3& around, std::uintptr_t partner) {
     g_drone.boxFrom += " and " + std::to_string(players.size()) + " player" + (players.size() == 1 ? "" : "s");
 }
 
+#include "drone_flight_drive.inc"  // the flight modes, the drone's body and sounds (desk drone-flight-modes-and-a-drone-you-can-s)
+
 // This tick's input: the pad's (this PC's pad) and the keyboard's and mouse's together; nothing while a screen, a card asking
 // for A or the pause has them (the mouse's movement is taken all the same, so none is kept for later), and a button still held
 // as it closes is no press (Input::blocked).
@@ -164,6 +168,8 @@ dv::Input DroneInput(double now) {
         in.blocked = true;
         g_drone.mouseSince = -1.0;  // the mouse's second (the log's) begins again after
         g_drone.mouseX = g_drone.mouseY = 0;
+        g_fly.in = {};
+        g_fly.in.blocked = true;
         return in;
     }
     using rm::keybinds::Bind;
@@ -183,9 +189,10 @@ dv::Input DroneInput(double now) {
     const float ky = (RawKeyDown(mk[0]) ? 1.0f : 0.0f) + (RawKeyDown(mk[1]) ? -1.0f : 0.0f);  // W ahead, S back
     const float kc = (key(Bind::DroneUp) ? 1.0f : 0.0f) - (key(Bind::DroneDown) ? 1.0f : 0.0f);
     const bool kFast = key(Bind::DroneFast), kSwitch = key(Bind::DroneSwitch), kPing = key(Bind::DronePing) || RawKeyDown(0x100);
-    if (kx != 0.0f || ky != 0.0f || kc != 0.0f || kFast || kSwitch || kPing || mx != 0 || my != 0) g_drone.keysAt = now;
-    float px = 0.0f, py = 0.0f, rx = 0.0f, ry = 0.0f, pc = 0.0f;
-    bool pFast = false, pSwitch = false, pPing = false;
+    const bool kMode = key(Bind::DroneMode), kFlip = key(Bind::DroneFlip), kHorn = key(Bind::DroneHorn);
+    if (kx != 0.0f || ky != 0.0f || kc != 0.0f || kFast || kSwitch || kPing || kMode || kFlip || kHorn || mx != 0 || my != 0) g_drone.keysAt = now;
+    float px = 0.0f, py = 0.0f, rx = 0.0f, ry = 0.0f, pc = 0.0f, rt = 0.0f, lt = 0.0f;
+    bool pFast = false, pSwitch = false, pPing = false, pFlip = false, pHorn = false, pNext = false, pPrev = false;
     const int user = PrimaryPadUser();
     if (user >= 0 && XInputConnected(user)) {
         short lx = 0, ly = 0, sx = 0, sy = 0;
@@ -197,11 +204,17 @@ dv::Input DroneInput(double now) {
             rx = dv::StickAxis(sx, dv::kRightStickDead);
             ry = dv::StickAxis(sy, dv::kRightStickDead);
         }
-        pc = dv::TriggerAxis(RawXInputRightTriggerOf(user)) - dv::TriggerAxis(RawXInputLeftTriggerOf(user));
+        rt = dv::TriggerAxis(RawXInputRightTriggerOf(user));
+        lt = dv::TriggerAxis(RawXInputLeftTriggerOf(user));
+        pc = rt - lt;
         const unsigned short b = RawXInputButtonsOf(user);
         pFast = (b & 0x0100) != 0;    // LB
         pSwitch = (b & 0x8000) != 0;  // Y
         pPing = (b & 0x1000) != 0;    // A
+        pFlip = (b & 0x2000) != 0;    // B: ACRO's flip
+        pHorn = (b & 0x4000) != 0;    // X: the horn
+        pNext = (b & 0x0001) != 0;    // the D-pad up: the next flight mode
+        pPrev = (b & 0x0002) != 0;    // ... down: the one before
         if (px != 0.0f || py != 0.0f || rx != 0.0f || ry != 0.0f || pc != 0.0f || (b & 0xF3FF) != 0) g_drone.padAt = now;
     }
     if (mx != 0 || my != 0) {
@@ -230,6 +243,20 @@ dv::Input DroneInput(double now) {
     in.fast = kFast || pFast;
     in.switchDown = kSwitch || pSwitch;
     in.pingDown = kPing || pPing;
+    // The flight modes' (drone_flight_drive.inc): the pad's axes apart, the keys as they are.
+    df::FlyInput& fly = g_fly.in;
+    fly = {};
+    fly.pad = {px, py, rx, ry, rt, lt};
+    fly.throttleKey = key(Bind::DroneUp);
+    fly.downKey = key(Bind::DroneDown);
+    fly.tipKeys = ky;
+    fly.turnKeys = kx;
+    fly.mouseRight = static_cast<float>(mx);
+    fly.mouseDown = static_cast<float>(my);
+    fly.flipDown = kFlip || pFlip;
+    fly.hornDown = kHorn || pHorn;
+    fly.nextDown = kMode || pNext;
+    fly.prevDown = pPrev;
     return in;
 }
 
@@ -238,7 +265,8 @@ void EndDroneView(const char* why, double now) {
     // The picture is built level (areacams::SetSceneCamera's up); the up the game's camera kept would have turned it this far
     // (Discord "Spectator Camera Has Withdrawals now", 2026-12-25).
     const float roll = g_drone.scene ? std::max(g_drone.gameRoll, areacams::SceneCameraGameRoll()) : 0.0f;
-    if (g_drone.scene) areacams::ClearSceneCamera();
+    if (g_drone.scene) areacams::ClearSceneCamera();  // the game's own lens back too
+    DroneFlightOff(true);
     if (g_drone.since >= 0.0) {
         RM_LOGI("drone view: off after %.1f s (%s)%s", now - g_drone.since, why,
                 g_drone.scene ? Fmt("; the picture kept level (the game's camera's up would have tilted it up to %.0f degrees)", roll).c_str() : "");
@@ -372,10 +400,16 @@ void DriveDroneView(double now) {
                        (wave.displayPhase == 1 || wave.displayPhase == 2);
     if (!arena) {
         if (DroneViewOn()) EndDroneView(g->match.inMatch ? "the online arena ended" : "the match ended", now);
+        DroneFlightArenaOver(g->match.inMatch ? "the online arena ended" : "the match ended");
         return;
     }
     const std::uint64_t epoch = g_onlineStageStartup->epoch;
     HearDronePing(epoch, now);
+    // The flight's arena: the partner's drone here, this PC's drone's poses to them, the stats at the clear.
+    if (g_fly.epoch != epoch) NewDroneArena(epoch);
+    DriveDroneBody(epoch, wave.isHost, now);
+    SendDronePoses(epoch, wave.isHost, now);
+    DriveDroneStats(now);
     if (g_drone.heardUnit && dv::PingShown(g_drone.heardAt, now)) FollowDroneMark(g_drone.heardUnit, g_drone.heardMark);
 
     bool down = (wave.downSeats & (wave.isHost ? 1u : 2u)) != 0;
@@ -417,7 +451,10 @@ void DriveDroneView(double now) {
             g_drone.target = {at[0], at[1], at[2] + 300.0f};
         }
         DroneBoxFor(g_drone.eye, partner);
-        if (g_drone.view.mode() == dv::Mode::Drone) g_drone.drone.Start(g_drone.eye, g_drone.target);
+        if (g_drone.view.mode() == dv::Mode::Drone) {
+            g_drone.drone.Start(g_drone.eye, g_drone.target);
+            DroneFlightStart(g_drone.eye, g_drone.target, now);
+        }
         RM_LOGI("drone view: on (%s; the partner's player %08X), the drone's box x %.0f..%.0f z %.0f..%.0f from %s; %s",
                 dv::ModeName(g_drone.view.mode()), static_cast<unsigned>(partner), g_drone.box.minX, g_drone.box.maxX, g_drone.box.minZ,
                 g_drone.box.maxZ, g_drone.boxFrom.c_str(),
@@ -428,12 +465,18 @@ void DriveDroneView(double now) {
             // as the view began: the drone would start outside it and jump to its edge).
             DroneBoxFor(g_drone.eye, partner);
             g_drone.drone.Start(g_drone.eye, g_drone.target);
+            DroneFlightStart(g_drone.eye, g_drone.target, now);
             g_drone.walled = g_drone.held = false;
         } else {
             g_drone.chase = {};  // behind them again, as they face now
+            DroneFlightOff(false);
         }
         RM_LOGI("drone view: %s%s", dv::ModeName(g_drone.view.mode()), partner ? "" : " (the partner's player is not on this PC)");
     }
+
+    // The drone's own buttons (the mode round, the horn) before it moves: the mode may change this tick.
+    const bool droneFlip = g_drone.view.mode() == dv::Mode::Drone && DroneFlightButtons(now);
+    const bool fpv = g_drone.view.mode() == dv::Mode::Drone && df::IsFpv(g_fly.flight);
 
     // The camera this tick.
     if (g_drone.view.mode() == dv::Mode::Chase && partner) {
@@ -450,6 +493,9 @@ void DriveDroneView(double now) {
             g_drone.eye = eye;
             g_drone.target = target;
         }
+    } else if (fpv) {
+        // ANGLE and ACRO (drone_flight_drive.inc); held still while a screen or the pause has the buttons.
+        if (!in.blocked) DriveFpv(droneFlip, dt, now, wave.isHost);
     } else if (g_drone.view.mode() == dv::Mode::Drone) {
         g_drone.drone.Turn(in, dt);
         const dv::Vec3 want = g_drone.drone.Wanted(in, dt);
@@ -485,6 +531,7 @@ void DriveDroneView(double now) {
         g_drone.floorY = r.floorY;
         g_drone.eye = g_drone.drone.at;
         g_drone.target = g_drone.drone.Target();
+        DroneLevelMoved(from, dt);
     }
     if (engine::Caps().sceneCamera) {
         if (!g_drone.camera || now - g_drone.cameraCheckedAt >= 1.0) {
@@ -501,7 +548,12 @@ void DriveDroneView(double now) {
         if (g_drone.camera) {
             // Kept before the call: a camera changed starts the scene camera's count again.
             g_drone.gameRoll = std::max(g_drone.gameRoll, areacams::SceneCameraGameRoll());
-            areacams::SetSceneCamera(g_drone.camera, g_drone.eye.data(), g_drone.target.data());
+            if (g_drone.view.mode() == dv::Mode::Drone && df::IsFpv(g_fly.flight)) {
+                // The FPV camera: its roll, and a wide lens once the flight set one.
+                areacams::SetSceneCameraTurned(g_drone.camera, g_drone.eye.data(), g_drone.target.data(), g_fly.up.data(), g_fly.fov);
+            } else {
+                areacams::SetSceneCamera(g_drone.camera, g_drone.eye.data(), g_drone.target.data());
+            }
             g_drone.scene = true;
             if (!g_drone.toldViews && now - g_drone.since >= 1.0) {
                 g_drone.toldViews = true;
@@ -518,4 +570,9 @@ void DriveDroneView(double now) {
         (void)netprobe::SendDronePing(g_drone.sent);  // again, for a second (the partner keeps the newest once)
     }
     if (g_drone.sentUnit && dv::PingShown(g_drone.sentAt, now)) FollowDroneMark(g_drone.sentUnit, g_drone.sentMark);
+    // Its whine in the pilot's ears (none while a screen or the pause is up: it fades out by itself).
+    if (g_drone.view.mode() == dv::Mode::Drone && !in.blocked) {
+        const bool crashed = df::IsFpv(g_fly.flight) && g_fly.fpv.phase == df::Phase::Crashed;
+        droneaudio::Motor(0, crashed ? 0.0f : kDroneOwnWhine, DroneWhineThrottle());
+    }
 }

@@ -105,6 +105,22 @@ float g_sceneEye[3] = {}, g_sceneTarget[3] = {}, g_sceneUp[3] = {0.0f, 1.0f, 0.0
 std::atomic<int> g_sceneViews{0};
 float g_sceneGameRoll = 0.0f;  // the most the camera's own up would have turned the picture since it was set (the log's)
 float g_sceneUpWritten[3] = {};  // the up the hook wrote last: still there, the controller has not written since
+// The field of view the hook writes (SetSceneCameraTurned; 0: the game's own), the one it wrote last and the camera's own before
+// it (given back after, GiveFovBackLocked).
+float g_sceneFov = 0.0f;
+float g_sceneFovWritten = 0.0f;
+float g_sceneFovGame = 0.0f;
+std::uintptr_t g_sceneFovCamera = 0;
+
+// The camera's own field of view back, when the slot still holds the one this hook wrote (g_sceneMutex held).
+void GiveFovBackLocked() {
+    if (g_sceneFovCamera != 0 && g_sceneFovGame > 1.0f && g_sceneFovGame < 179.0f &&
+        ReadOr<float>(g_sceneFovCamera + re5::off::kCameraFov, 0.0f) == g_sceneFovWritten) {
+        SafeWrite(g_sceneFovCamera + re5::off::kCameraFov, &g_sceneFovGame, sizeof(g_sceneFovGame));
+    }
+    g_sceneFovCamera = 0;
+    g_sceneFovWritten = g_sceneFovGame = 0.0f;
+}
 
 // The shake (Shake): its camera, strength and span on the performance counter's clock.
 std::uintptr_t g_shakeCamera = 0;
@@ -143,6 +159,17 @@ void* __fastcall ViewDetour(std::uintptr_t camera, void* edx, void* out) {
             SafeWrite(camera + re5::off::kCameraUp, g_sceneUp, sizeof(g_sceneUp));
             std::memcpy(g_sceneUpWritten, g_sceneUp, sizeof(g_sceneUp));
             SafeWrite(camera + 0x50, g_sceneTarget, sizeof(g_sceneTarget));
+            if (g_sceneFov > 0.0f) {
+                // The camera's own kept from before the first write (or a new one the game wrote since), given back after.
+                const float own = ReadOr<float>(camera + re5::off::kCameraFov, 0.0f);
+                if (g_sceneFovCamera != camera || own != g_sceneFovWritten) {
+                    if (g_sceneFovCamera != camera) GiveFovBackLocked();
+                    g_sceneFovCamera = camera;
+                    g_sceneFovGame = own;
+                }
+                SafeWrite(camera + re5::off::kCameraFov, &g_sceneFov, sizeof(g_sceneFov));
+                g_sceneFovWritten = g_sceneFov;
+            }
             g_sceneViews.fetch_add(1, std::memory_order_relaxed);
         }
         if (g_shakeCamera != 0 && camera == g_shakeCamera) {
@@ -238,11 +265,39 @@ void SetSceneCamera(std::uintptr_t camera, const float eye[3], const float targe
         g_sceneTarget[k] = target[k];
     }
     rm::screenfx::LevelUp(g_sceneEye, g_sceneTarget, g_sceneUp);  // (0, 1, 0) straight up or down
+    if (g_sceneFov > 0.0f) {
+        g_sceneFov = 0.0f;
+        GiveFovBackLocked();
+    }
+}
+
+void SetSceneCameraTurned(std::uintptr_t camera, const float eye[3], const float target[3], const float up[3], float fov) {
+    std::lock_guard lock(g_sceneMutex);
+    if (g_sceneCamera != camera) {
+        g_sceneViews = 0;
+        g_sceneGameRoll = 0.0f;
+    }
+    g_sceneCamera = camera;
+    for (int k = 0; k < 3; ++k) {
+        g_sceneEye[k] = eye[k];
+        g_sceneTarget[k] = target[k];
+    }
+    const float n = std::sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+    if (n > 1.0e-3f && std::isfinite(n)) {
+        for (int k = 0; k < 3; ++k) g_sceneUp[k] = up[k] / n;
+    } else {
+        rm::screenfx::LevelUp(g_sceneEye, g_sceneTarget, g_sceneUp);
+    }
+    const bool wanted = fov > 1.0f && fov < 179.0f;
+    if (!wanted && g_sceneFov > 0.0f) GiveFovBackLocked();
+    g_sceneFov = wanted ? fov : 0.0f;
 }
 
 void ClearSceneCamera() {
     std::lock_guard lock(g_sceneMutex);
     g_sceneCamera = 0;
+    g_sceneFov = 0.0f;
+    GiveFovBackLocked();
 }
 
 int SceneCameraViews() { return g_sceneViews.load(std::memory_order_relaxed); }

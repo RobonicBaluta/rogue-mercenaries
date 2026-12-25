@@ -46,6 +46,7 @@ inline constexpr const char* kAmbience = "set/sound-ambience";
 inline constexpr const char* kMenuSounds = "set/sound-menu";
 inline constexpr const char* kStyleVoice = "set/sound-style";
 inline constexpr const char* kCues = "set/sound-cues";
+inline constexpr const char* kDroneSound = "set/sound-drone";  // DRONE (desk drone-flight-modes-and-a-drone-you-can-s)
 inline constexpr const char* kResetSound = "set/sound-reset";
 // The KEYS tab: one row per key ("key/" + rm::keybinds::Id), RESET KEYS last.
 inline constexpr const char* kKeySkill = "key/skill";
@@ -65,6 +66,13 @@ inline constexpr const char* kKeyDronePing = "key/drone_ping";
 inline constexpr const char* kKeyDroneUp = "key/drone_up";
 inline constexpr const char* kKeyDroneDown = "key/drone_down";
 inline constexpr const char* kKeyDroneFast = "key/drone_fast";
+inline constexpr const char* kKeyDroneMode = "key/drone_mode";
+inline constexpr const char* kKeyDroneFlip = "key/drone_flip";
+inline constexpr const char* kKeyDroneHorn = "key/drone_horn";
+// The drone's flight (desk drone-flight-modes-and-a-drone-you-can-s): DRONE FLIGHT, the mode it starts in, and DRONE PAD, the
+// controller's layout in ANGLE and ACRO; above the drone's keys.
+inline constexpr const char* kDroneFlight = "set/drone-flight";
+inline constexpr const char* kDronePad = "set/drone-pad";
 inline constexpr const char* kResetKeys = "key/reset";
 inline constexpr std::string_view kKeyPrefix = "key/";
 inline constexpr const char* kBoards = "set/boards";
@@ -89,11 +97,14 @@ inline constexpr Place kPlaces[] = {
     {kKeySkill, kKeysTab},    {kKeySecond, kKeysTab},    {kKeyThird, kKeysTab},    {kKeyFourth, kKeysTab},
     {kKeyForm1, kKeysTab},    {kKeyForm2, kKeysTab},     {kKeyForm3, kKeysTab},    {kKeyForm4, kKeysTab},
     {kKeyTaunt, kKeysTab},    {kKeyScope, kKeysTab},     {kKeyRunCard, kKeysTab},
+    {kDroneFlight, kKeysTab}, {kDronePad, kKeysTab},
     {kKeyDroneSwitch, kKeysTab}, {kKeyDronePing, kKeysTab}, {kKeyDroneUp, kKeysTab}, {kKeyDroneDown, kKeysTab},
-    {kKeyDroneFast, kKeysTab}, {kResetKeys, kKeysTab},
+    {kKeyDroneFast, kKeysTab}, {kKeyDroneMode, kKeysTab}, {kKeyDroneFlip, kKeysTab}, {kKeyDroneHorn, kKeysTab},
+    {kResetKeys, kKeysTab},
     {kMaster, kSoundTab},     {kMusic, kSoundTab},       {kMusicVolume, kSoundTab}, {kEffects, kSoundTab},
     {kVoices, kSoundTab},     {kAmbience, kSoundTab},    {kMenuSounds, kSoundTab}, {kMerchant, kSoundTab},
-    {kAnnouncer, kSoundTab},  {kStyleVoice, kSoundTab},  {kCues, kSoundTab},       {kResetSound, kSoundTab},
+    {kAnnouncer, kSoundTab},  {kStyleVoice, kSoundTab},  {kCues, kSoundTab},       {kDroneSound, kSoundTab},
+    {kResetSound, kSoundTab},
     {kName, kOnlineTab},      {kBoards, kOnlineTab},     {kLobbies, kOnlineTab},   {kSeasonTag, kOnlineTab}, {kSteamLink, kOnlineTab},
     {kMovement, kModsTab},    {kQol, kModsTab},          {kBingo, kModsTab},       {kEnemyMods, kModsTab},
     {kFanMaps, kModsTab},

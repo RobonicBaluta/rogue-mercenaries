@@ -23,11 +23,13 @@ namespace rm::keybinds {
 // the camera's while this player is down online: SWITCH CAMERA F (Y), PING E (A; a left click too), DRONE UP Space (RT),
 // DRONE DOWN Ctrl (LT), DRONE FASTER Shift (LB). Nothing else is wanted then: they meet only each other and RUN CARD, and of
 // the game's own keys only its four move keys (the drone flies with them; the rest do nothing for a player who is down).
+// The drone's flight modes (desk drone-flight-modes-and-a-drone-you-can-s, 2026-12-25) add three: DRONE MODE R (the D-pad),
+// DRONE FLIP Q (B), DRONE HORN H (X).
 enum class Bind { Skill, Second, Third, Fourth, Form1, Form2, Form3, Form4, Taunt, Scope, RunCard,
-                  DroneSwitch, DronePing, DroneUp, DroneDown, DroneFast };
-inline constexpr int kBindCount = 16;
+                  DroneSwitch, DronePing, DroneUp, DroneDown, DroneFast, DroneMode, DroneFlip, DroneHorn };
+inline constexpr int kBindCount = 19;
 inline constexpr int kFormCount = 4;
-inline constexpr int kDroneCount = 5;
+inline constexpr int kDroneCount = 8;
 
 inline constexpr int kMouseMiddle = 0x102;
 inline constexpr int kMouse4 = 0x103;
@@ -42,11 +44,11 @@ std::optional<Bind> FromId(std::string_view id);
 /// The row's name on the KEYS tab ("SKILL", "FORM ATTACK 1", "RUN CARD").
 std::string_view Name(Bind b);
 /// The binds whose pad buttons are the game's or fixed (TAUNT's L3 + R3, SNIPER SCOPE's R3, RUN CARD's START, the down
-/// camera's Y, A, RT, LT and LB).
+/// camera's Y, A, RT, LT, LB, the D-pad, B and X).
 bool PadFixed(Bind b);
 /// The form's four attacks.
 bool IsForm(Bind b);
-/// The camera's while down online (DroneSwitch ... DroneFast).
+/// The camera's while down online (DroneSwitch ... DroneHorn).
 bool IsDrone(Bind b);
 
 /// Two of the mod's keys can be wanted at the same moment: all of them, but a build's FOURTH SPECIAL and the Uroboros form's
@@ -64,7 +66,7 @@ struct Keys {
     std::array<std::string, kBindCount> pad{};  // the button with LB ("" for a fixed pad)
     bool operator==(const Keys&) const = default;
 };
-/// As the mod came: Q X C V, 1 2 3 4, T Z F7, F E Space Ctrl Shift; LB + RB, RS, LS, B and A X B Y.
+/// As the mod came: Q X C V, 1 2 3 4, T Z F7, F E Space Ctrl Shift R Q H; LB + RB, RS, LS, B and A X B Y.
 Keys Defaults();
 
 /// One of the game's keyboard (or mouse) keys: its code, what it does ("RELOAD"), and whether it is one of the bag's cells

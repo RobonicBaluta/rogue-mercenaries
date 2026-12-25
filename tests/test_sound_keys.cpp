@@ -30,6 +30,8 @@ TEST_CASE("sound: at the top step every sound is as loud as before, OFF is silen
     quiet.master = 5;
     CHECK(sm::StyleGain(quiet) == Catch::Approx(sm::StyleGain(top) * 0.5));
     CHECK(sm::CueGain(quiet) == Catch::Approx(sm::CueGain(top) * 0.5));
+    CHECK(sm::DroneGain(top) == rm::voices::VolumeGain(7));  // DRONE comes at 7, as CUES
+    CHECK(sm::DroneGain(quiet) == Catch::Approx(sm::DroneGain(top) * 0.5));
     CHECK(sm::VoiceGain(7, 5) == Catch::Approx(rm::voices::VolumeGain(7) * 0.5));
     quiet.master = 0;
     CHECK(sm::SongMix(quiet, 1.0f, true) == 0.0f);
@@ -66,7 +68,8 @@ TEST_CASE("sound: the music dips to half while a voice speaks and comes back aft
 }
 
 TEST_CASE("sound: the rows' saved names, the cues' files", "[sound]") {
-    CHECK(sm::kFields.size() == 8);
+    CHECK(sm::kFields.size() == 9);
+    CHECK(sm::kFields[8].key == "sound_drone");
     CHECK(sm::kFields[0].key == "sound_master");
     sm::Levels l;
     l.*(sm::kFields[6].level) = 3;
@@ -200,6 +203,11 @@ TEST_CASE("keys: the camera's while down online meet only each other and RUN CAR
     CHECK(k.key[static_cast<int>(kb::Bind::DroneUp)] == 0x39);      // Space
     CHECK(k.key[static_cast<int>(kb::Bind::DroneDown)] == 0x1D);    // Ctrl
     CHECK(k.key[static_cast<int>(kb::Bind::DroneFast)] == 0x2A);    // Shift
+    CHECK(k.key[static_cast<int>(kb::Bind::DroneMode)] == 0x13);    // R
+    CHECK(k.key[static_cast<int>(kb::Bind::DroneFlip)] == 0x10);    // Q (SKILL's too: never wanted together)
+    CHECK(k.key[static_cast<int>(kb::Bind::DroneHorn)] == 0x23);    // H
+    CHECK(kb::FromId("drone_mode") == kb::Bind::DroneMode);
+    CHECK(kb::FromId("drone_horn") == kb::Bind::DroneHorn);
     for (int i = static_cast<int>(kb::Bind::DroneSwitch); i < kb::kBindCount; ++i) {
         const auto b = static_cast<kb::Bind>(i);
         CHECK(kb::IsDrone(b));
@@ -210,7 +218,7 @@ TEST_CASE("keys: the camera's while down online meet only each other and RUN CAR
     // RE5's ACTION on F and its run on Shift: never asked, never a "!" (the game's keys do nothing while down).
     const std::vector<kb::GameKey> game = {{0x21, "ACTION", false}, {0x2A, "RUN", false}, {0x12, "ITEM MENU", false}};
     CHECK(kb::CheckKey(k, kb::Bind::DronePing, 0x2A, game).kind == kb::Clash::Mod);  // DRONE FASTER has Shift: the mod's swap
-    CHECK(kb::CheckKey(k, kb::Bind::DroneSwitch, 0x13, {{0x13, "RELOAD", false}}).kind == kb::Clash::None);
+    CHECK(kb::CheckKey(k, kb::Bind::DroneSwitch, 0x26, {{0x26, "RELOAD", false}}).kind == kb::Clash::None);
     CHECK(kb::GameClashes(k, game).empty());
     // But RE5's move keys fly the drone: PING on W asks first, and DRONE UP kept on W is a "!".
     const std::vector<kb::GameKey> moves = {{0x11, "MOVE FORWARD", false, true}, {0x1E, "TURN LEFT", false, true}, {0x21, "ACTION", false}};

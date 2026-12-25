@@ -31,6 +31,21 @@ void MergeLooks(const nlohmann::json& json, const char* key, std::map<std::strin
 
 Settings LoadAdapterSettings(const Paths& paths, std::string* error);
 
+// DRONE FLIGHT's and DRONE PAD's saved names (drone_flight.h FlightKey, LayoutKey); another: as it was.
+constexpr const char* kDroneFlightKeys[] = {"level", "angle", "acro"};
+constexpr const char* kDronePadKeys[] = {"trigger", "radio"};
+template <std::size_t N>
+int IndexOfKey(const char* const (&keys)[N], const std::string& key, int fallback) {
+    for (std::size_t i = 0; i < N; ++i) {
+        if (key == keys[i]) return static_cast<int>(i);
+    }
+    return fallback;
+}
+int DroneFlightFromKey(const std::string& key, int fallback) { return IndexOfKey(kDroneFlightKeys, key, fallback); }
+int DronePadFromKey(const std::string& key, int fallback) { return IndexOfKey(kDronePadKeys, key, fallback); }
+const char* DroneFlightKey(int i) { return kDroneFlightKeys[std::clamp(i, 0, 2)]; }
+const char* DronePadKey(int i) { return kDronePadKeys[std::clamp(i, 0, 1)]; }
+
 }  // namespace
 
 Settings LoadSettings(const Paths& paths, std::string* error) {
@@ -82,6 +97,9 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                 if (const std::string o = json.value("online_logs", std::string("ask")); o == "always" || o == "off")
                     settings.onlineLogs = o;  // MOD SETTINGS' ONLINE LOGS (P1 "ask", public builds); anything else: ask
                 settings.hitShake = json.value("hit_shake", settings.hitShake);     // MOD SETTINGS' HIT SHAKE
+                // MOD SETTINGS > KEYS' DRONE FLIGHT and DRONE PAD; not there (a file from 0.4.0 or before): LEVEL, TRIGGER.
+                settings.droneFlight = DroneFlightFromKey(json.value("drone_flight", std::string()), settings.droneFlight);
+                settings.dronePad = DronePadFromKey(json.value("drone_pad", std::string()), settings.dronePad);
                 // The voices (rm/voices.h): the SHOP's VOICES picks and MOD SETTINGS' VOICES volumes.
                 settings.voiceMerchant = json.value("voice_merchant", settings.voiceMerchant);
                 settings.voiceAnnouncer = json.value("voice_announcer", settings.voiceAnnouncer);
@@ -184,6 +202,8 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
         {"discord_lobbies", settings.discordLobbies},  // MOD SETTINGS' DISCORD LOBBIES (F1 "post")
         {"online_logs", settings.onlineLogs},  // MOD SETTINGS' ONLINE LOGS (P1 "ask", public builds)
         {"hit_shake", settings.hitShake},    // MOD SETTINGS' HIT SHAKE (his Uroboros form's big hits)
+        {"drone_flight", DroneFlightKey(settings.droneFlight)},  // MOD SETTINGS > KEYS' DRONE FLIGHT
+        {"drone_pad", DronePadKey(settings.dronePad)},           // and DRONE PAD
         {"hourglass_signs", hgsigns::Key(settings.hourglassSigns)},  // MOD SETTINGS' HOURGLASS SIGNS
         {"guns_go_to", guncells::Key(settings.gunsGoTo)},  // MOD SETTINGS' GUNS GO TO
         {"voice_merchant", settings.voiceMerchant},      // the SHOP's VOICES tab (rm/voices.h)
