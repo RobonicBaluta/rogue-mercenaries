@@ -540,6 +540,19 @@ struct LobbyTile {
     std::vector<LobbyChoice> choices;  // its list (an editable tile's; none: A changes nothing)
     int nowChoice = 0;                 // the list's choice that is its value now (the list opens on it)
 };
+// The lobby's countdown on the whole screen (the Countdown workshop, answered 2026-12-25: "C · The whole screen"; its decisions
+// are lobby_countdown.h's): the lobby darkens and the count fills the middle, over everything else, while `shown`.
+struct LobbyCount {
+    bool shown = false;
+    bool go = false;       // GO: drawn green
+    bool stopped = false;  // COUNT STOPPED: drawn in the warning red
+    std::string top;       // over the number: "STARTING IN", "BOTH READY", "STARTING THE ARENA"
+    std::string big;       // "5" (the count's face), "GO", "LOADING", "WAITING", "COUNT STOPPED"
+    std::string line;      // under it: the start's wait, "GRINDIN UNREADIED"
+    float age = 10.0f;     // seconds since `big` appeared (its pop)
+    float left = -1.0f;    // the bar: the share of the count still to run (0..1; < 0 no bar)
+    bool hint = false;     // Y UNREADY TO STOP under it
+};
 struct Lobby {
     std::string title;               // "FIRST ARENA   PUBLIC ASSEMBLY"
     int stage = -1;                  // the arena's picture
@@ -554,6 +567,7 @@ struct Lobby {
     int dropCursor = -1;             // the open list's highlighted choice
     int dropFirst = -1;              // its first row shown (lobbylayout::DropFirst)
     std::vector<LobbyHint> hints;    // the line's prompts, at its right
+    LobbyCount count;                // the countdown over the whole lobby (lobby_countdown.h)
 };
 
 // Browse Hosts as the workshop drew it (the user's answers, 2026-12-10, https://claude.ai/artifact/YEEgK7j9SRGRuGwFMLBrdk):

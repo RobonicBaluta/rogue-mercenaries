@@ -278,6 +278,15 @@ struct Canvas {
     }
     // A screen's button ("X", "RB", "A") as its player sees it now: the pad's glyph or the keyboard's key (the mouse's
     // Click for A). Its width; 0 for none. `right`: `left` is the button's right edge.
+    // The width Button would draw `name` at (0: none), without drawing it.
+    float ButtonWidth(const View& v, const std::string& name, float size) const {
+        if (v.input == prompts::Input::Pad) {
+            const prompts::Glyph g = prompts::ButtonGlyph(name, v.confirmIsB);
+            return g == prompts::Glyph::None ? 0.0f : glyphs::Width(g, size);
+        }
+        const std::string cap = prompts::KeyCap(name, v.input, v.confirmKey, v.backKey);
+        return cap.empty() ? 0.0f : glyphs::KeyWidth(cap, size * scale) / scale;
+    }
     float Button(const View& v, const std::string& name, float left, float top, float size, bool right = false) const {
         if (v.input == prompts::Input::Pad) {
             const prompts::Glyph g = prompts::ButtonGlyph(name, v.confirmIsB);
@@ -2053,6 +2062,108 @@ void DrawLobbyDrop(const Canvas& c, const Layout& panel, const View& v, const lo
     }
 }
 
+// The lobby's countdown on the whole screen (the Countdown workshop, answered 2026-12-25: "C · The whole screen", "A · Each
+// number pops, the bar runs down"; lobby_countdown.h decides what shows): the lobby darkens, STARTING IN over a huge number
+// that lands big and settles each second, both players' names under it, the bar draining over the whole count and how to stop
+// it (Y UNREADY TO STOP); then GO, STARTING THE ARENA, or COUNT STOPPED and who stopped it. Grows with MENU TEXT.
+void DrawLobbyCount(const Canvas& c, const Layout& panel, const View& v) {
+    const nativemenu::LobbyCount& n = v.lobby.count;
+    if (!n.shown) return;
+    constexpr ImU32 kStop = IM_COL32(226, 65, 44, 255);  // the warning red (kRust)
+    const float grow = panel.detailSize / 20.0f, mid = 640.0f;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    c.draw->PushClipRectFullScreen();
+    c.draw->AddRectFilled({0.0f, 0.0f}, display, IM_COL32(12, 7, 3, 214));
+    // A hazard band across the top and the bottom of the block (Kijuju Heat's stripes), red while stopped; edge to edge on a
+    // screen wider (or taller) than the menus' 16:9.
+    const ImU32 band = Fade(n.stopped ? kStop : kGold, 0.55f);
+    const float edgeL = -c.x / c.scale, edgeR = (display.x - c.x) / c.scale;
+    c.Stripes({edgeL, 118.0f, edgeR, 124.0f}, band);
+    c.Stripes({edgeL, 640.0f, edgeR, 646.0f}, band);
+    // Over the number.
+    const float topSize = 44.0f * grow;
+    if (!n.top.empty()) {
+        ImFont* font = c.Display(topSize);
+        const float w = font->CalcTextSizeA(topSize, FLT_MAX, 0, n.top.c_str()).x;
+        c.draw->AddText(font, topSize * c.scale, c.At(mid - w * 0.5f, 196.0f - topSize), kDust, n.top.c_str());
+    }
+    // The number (or GO, LOADING, COUNT STOPPED): its own large face for the digits and GO, the titles' for the words.
+    const bool digits = !n.big.empty() && n.big.find_first_not_of("0123456789") == std::string::npos;
+    const bool go = n.go;
+    float bigSize = digits ? 300.0f : go ? 230.0f : n.stopped ? 104.0f : 120.0f;
+    bigSize *= 0.9f + 0.1f * grow;
+    const float bigMid = digits || go ? 352.0f : 344.0f;
+    if (!n.big.empty()) {
+        ImFont* font = (digits || go) && overlay::CountFont() ? overlay::CountFont() : c.Display(bigSize);
+        float w = font->CalcTextSizeA(bigSize, FLT_MAX, 0, n.big.c_str()).x;
+        float size = bigSize;
+        if (w > 1180.0f) {  // a long word at the biggest MENU TEXT: fit the screen
+            size *= 1180.0f / w;
+            w = 1180.0f;
+        }
+        const ImU32 colour = n.stopped ? kStop : go ? kGreen : digits ? kGold : kPaper;
+        // Anton's capitals fill about 0.74 of the size from the top's line: centre that on bigMid.
+        const float top = bigMid - size * 0.5f - size * 0.06f;
+        const ImVec2 at = c.At(mid, bigMid);
+        const int start = c.draw->VtxBuffer.Size;
+        // A dark copy under it, a little lower, so the number stands off the lobby behind.
+        c.draw->AddText(font, size * c.scale, c.At(mid - w * 0.5f + 6.0f, top + 8.0f), IM_COL32(0, 0, 0, 150), n.big.c_str());
+        c.draw->AddText(font, size * c.scale, c.At(mid - w * 0.5f, top), colour, n.big.c_str());
+        // The pop: lands 1.45 times as big and settles in 0.32 s (easing out, a touch past 1), fading in over its first 0.1 s.
+        const float t = std::max(n.age, 0.0f);
+        float s = 1.0f, alpha = 1.0f;
+        if (t < 0.32f) {
+            const float k = t / 0.32f, u = k - 1.0f;
+            s = 1.0f + 0.45f * (1.0f - (1.0f + 2.70158f * u * u * u + 1.70158f * u * u));
+            alpha = std::clamp(t / 0.1f, 0.0f, 1.0f);
+        }
+        if (s != 1.0f || alpha < 1.0f) TransformVertices(c.draw, start, at, s, s, 0.0f, 0.0f, 0.0f, alpha);
+    }
+    // Under the number: both players' names, the stop's who or the start's wait (closer under a word than under a number).
+    float y = digits || go ? 488.0f : std::min(488.0f, bigMid + bigSize * 0.5f + 40.0f);
+    const float lineSize = 30.0f * grow;
+    if (!n.line.empty()) {
+        c.Centred(n.line, {0.0f, y, 1280.0f, y + lineSize + 6.0f}, lineSize, n.stopped ? kPaper : kMuted);
+        y += lineSize + 18.0f;
+    } else if (v.lobby.cards.size() == 2 && !n.stopped) {
+        const auto name = [](const nativemenu::LobbyCard& card) {
+            std::string out = card.name.empty() ? (card.mine ? std::string("YOU") : std::string("PARTNER")) : card.name;
+            for (char& ch : out) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+            return out;
+        };
+        const std::string a = name(v.lobby.cards[0]), b = name(v.lobby.cards[1]);
+        const float gap = 22.0f, plus = c.Width("+", lineSize), wa = c.Width(a, lineSize), wb = c.Width(b, lineSize);
+        float x = mid - (wa + gap * 2.0f + plus + wb) * 0.5f;
+        const Rect row{0.0f, y, 1280.0f, y + lineSize + 6.0f};
+        c.Line(a, {x, row.top, x + wa + 1.0f, row.bottom}, lineSize, kPaper);
+        x += wa + gap;
+        c.Line("+", {x, row.top, x + plus + 1.0f, row.bottom}, lineSize, kGold);
+        x += plus + gap;
+        c.Line(b, {x, row.top, x + wb + 1.0f, row.bottom}, lineSize, kPaper);
+        y += lineSize + 18.0f;
+    }
+    // The bar: the whole count's length, draining to the left.
+    if (n.left >= 0.0f) {
+        const float half = 300.0f, h = 12.0f;
+        const Rect track{mid - half, y, mid + half, y + h};
+        c.Slab(track, IM_COL32(58, 38, 22, 255), kChipSlant);
+        const float k = std::clamp(n.left, 0.0f, 1.0f);
+        if (k > 0.0f) c.Slab({track.left, track.top, track.left + std::max(track.Width() * k, kChipSlant * 2.0f), track.bottom}, kGold, kChipSlant);
+        y += h + 16.0f;
+    }
+    // How to stop it: Y UNREADY TO STOP (the pad's glyph, or the key the player uses).
+    if (n.hint) {
+        const float size = 22.0f * grow, button = size * 1.25f;
+        const std::string words = "UNREADY TO STOP";
+        const float ww = c.Width(words, size), bw = c.ButtonWidth(v, "Y", button);
+        const float left = mid - (bw + (bw > 0.0f ? 10.0f : 0.0f) + ww) * 0.5f;
+        const float drawn = c.Button(v, "Y", left, y, button);
+        const float wordsLeft = left + (drawn > 0.0f ? drawn + 10.0f : 0.0f);
+        c.Line(words, {wordsLeft, y, wordsLeft + ww + 1.0f, y + button}, size, kMuted);
+    }
+    c.draw->PopClipRect();
+}
+
 void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
     const auto actions = LobbyActions(v);
     const bool strip = !v.lobby.strip.empty();
@@ -2114,6 +2225,7 @@ void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
     }
     c.Line(v.lobby.note, {l.note.left + 8.0f, l.note.top, l.note.right, l.note.bottom}, small, kMuted, true);
     if (strip) DrawLobbyDrop(c, panel, v, l);
+    DrawLobbyCount(c, panel, v);
 }
 
 // ONLINE CO-OP's doors (the Online view's pick "doors", 2026-12-24; doors_layout.h): the saved run's banner (A, and Y's

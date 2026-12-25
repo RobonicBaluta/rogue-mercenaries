@@ -184,6 +184,7 @@
 #include "online_lobby_gate.h"
 #include "online_lobby_role.h"
 #include "online_lobby_run.h"
+#include "lobby_countdown.h"
 #include "lobby_nav.h"
 #include "online_save_mark.h"
 #include "online_saved_board.h"
@@ -46544,6 +46545,69 @@ void DecorateRogueLobby(nativemenu::Screen& screen, int cursor) {
     for (auto& h : listing) lobby.hints.push_back(std::move(h));
 }
 
+// The lobby's countdown on the whole screen (the Countdown workshop, answered 2026-12-25; lobby_countdown.h decides it): each
+// frame of the Rogue lobby, both roles. The host follows its own count (g_lobbyCountdownSince), the guest its host's lobby
+// value; the menus' tick on 5..1 and their confirm at GO on both PCs; COUNT STOPPED and who for two seconds. Drawn over the
+// lobby itself (`shown`: its top screen is the lobby), the corner note then without the count's own words.
+rmre5::lobbycount::Watch g_lobbyCount;
+std::string g_lobbyCountPartner;  // the partner's name as last known (a partner who left has none any more)
+
+void StepLobbyCount(nativemenu::Screen& screen, bool shown, std::uintptr_t menu) {
+    namespace lc = rmre5::lobbycount;
+    const bool host = autopilot::OnlineEntryIsHost();
+    lc::Facts f;
+    f.now = Now();
+    f.host = host;
+    f.hostSince = g_lobbyCountdownSince;
+    f.published = online_sessions::HostLobbyCountdown();
+    f.ready = autopilot::RogueLobbyReady();
+    f.partner = host ? autopilot::RogueLobbyPartnerState() : -2;
+    f.seconds = lobbyrun::kCountdownSeconds;
+    if (std::string name = online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), ""); !name.empty())
+        g_lobbyCountPartner = std::move(name);
+    const lc::Phase was = g_lobbyCount.phase;
+    const int wasShown = g_lobbyCount.shown;
+    const lc::Step step = lc::Advance(g_lobbyCount, f);
+    if (step.sound == lc::Sound::Tick) nativemenu::Sound(nativemenu::SoundKind::Move, menu);
+    else if (step.sound == lc::Sound::Go) nativemenu::Sound(nativemenu::SoundKind::Decide, menu);
+    if (step.phaseChanged || (g_lobbyCount.phase == lc::Phase::Counting && g_lobbyCount.shown != wasShown && wasShown == 0)) {
+        const lc::Watch& w = g_lobbyCount;
+        if (w.phase == lc::Phase::Stopped)
+            RM_LOGI("online lobby: the count's screen: COUNT STOPPED (%s; %s)", w.who == lc::Who::You ? "this player unreadied" :
+                                                                               w.partnerLeft ? "the partner left" : "the partner unreadied",
+                    host ? "the host's own count" : "the host's lobby value");
+        else
+            RM_LOGI("online lobby: the count's screen: %s -> %s%s (%s, lobby value %d)", lc::Name(was), lc::Name(w.phase),
+                    w.phase == lc::Phase::Counting ? (" from " + std::to_string(w.shown)).c_str() : "",
+                    host ? "the host's own count" : "the guest follows its host", f.published);
+    }
+    if (!shown || screen.lobby.cards.empty()) return;
+    // What the host's start still waits on once the count is over (the lobby note's words); the guest sees LOADING.
+    std::string wait;
+    if (host && g_lobbyCount.phase == lc::Phase::Starting) {
+        if (OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Refused) wait = "Refused: your partner has no Rogue Mercenaries";
+        else if (OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Checking) wait = "Checking your partner's Rogue Mercenaries";
+        else if (OnlineLobbySeatHold() == online_costume::Hold::Own) wait = "Putting your character on your seat";
+        else if (OnlineLobbySeatHold() != online_costume::Hold::None) wait = "Waiting for your partner's character";
+    }
+    const lc::Look look = lc::View(g_lobbyCount, f.now, f.seconds, g_lobbyCountPartner, wait);
+    if (look.kind == lc::Phase::None) return;
+    nativemenu::LobbyCount& count = screen.lobby.count;
+    count.shown = true;
+    count.go = look.kind == lc::Phase::Go;
+    count.stopped = look.kind == lc::Phase::Stopped;
+    count.top = look.top;
+    count.big = look.big;
+    count.line = look.line;
+    count.age = look.age;
+    count.left = look.left;
+    count.hint = look.hint;
+    // The corner keeps other messages; the count's own words are on the screen now.
+    const std::string& note = screen.lobby.note;
+    if (note.rfind("Both ready: STARTING IN", 0) == 0 || note == "Starting the arena" || note == "Waiting for your partner" || note == wait)
+        screen.lobby.note.clear();
+}
+
 void DriveRogueLobby(std::uintptr_t menu) {
     using nativemenu::Outcome;
     using nativemenu::ScreenId;
@@ -46565,6 +46629,8 @@ void DriveRogueLobby(std::uintptr_t menu) {
             g_lobbyNav = {};
             g_lobbyRemoveAskAt = -1.0e9;
             g_lobbyRemoveAskOf = 0;
+            rmre5::lobbycount::Reset(g_lobbyCount);
+            g_lobbyCountPartner.clear();
             RM_LOGI("online lobby: the Rogue lobby is up (host %d)", autopilot::OnlineEntryIsHost() ? 1 : 0);
             onlinetry::Note(autopilot::OnlineEntryIsHost() ? "the lobby up (hosting)" : "in the host's lobby");
         }
@@ -46997,6 +47063,7 @@ void DriveRogueLobby(std::uintptr_t menu) {
                                    .first;
     }
     if (grid) DecorateRogueLobby(screen, level.cursor);
+    StepLobbyCount(screen, level.id == ScreenId::OnlineLobby, menu);
     std::lock_guard lock(g_rogueLobby.mutex);
     if (g_rogueLobby.stack.empty()) return;
     g_rogueLobby.stack.back().cursor = level.cursor;

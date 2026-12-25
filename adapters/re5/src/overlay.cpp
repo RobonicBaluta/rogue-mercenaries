@@ -47,6 +47,7 @@ ImFont* g_largeMenuFont = nullptr;
 ImFont* g_glyphFont = nullptr;  // the Xbox buttons' letters (ui_glyphs)
 ImFont* g_displayFont = nullptr;       // titles and big numbers (Anton)
 ImFont* g_largeDisplayFont = nullptr;
+ImFont* g_countFont = nullptr;         // the lobby's countdown number (Anton's digits, G and O, very large)
 std::filesystem::path g_fontDir;       // configs\fonts: the mod's own faces
 bool g_resetting = false;
 std::atomic<bool> g_surfaceReady{false};
@@ -281,6 +282,12 @@ bool Initialize(IDirect3DDevice9* device) {
             mergeNaira(48.0f, {"arial.ttf", "segoeui.ttf", "times.ttf"});
             g_largeDisplayFont = io.Fonts->AddFontFromFileTTF(path.c_str(), 112.0f);
             if (g_largeDisplayFont) mergeNaira(112.0f, {"arial.ttf", "segoeui.ttf", "times.ttf"});
+            // The Countdown workshop (2026-12-25, "C · The whole screen"): the lobby's number fills the middle of the screen, too
+            // large for the 112 px face to stay sharp; its digits (and GO's letters) alone, baked once more at 256 px.
+            static const ImWchar kCountRange[] = {'0', '9', 'G', 'G', 'O', 'O', 0};
+            ImFontConfig count;
+            count.OversampleH = count.OversampleV = 1;
+            g_countFont = io.Fonts->AddFontFromFileTTF(path.c_str(), 256.0f, &count, kCountRange);
             displayTypeface = face;
             break;
         }
@@ -324,6 +331,8 @@ bool Initialize(IDirect3DDevice9* device) {
             displayTypeface, glyphTypeface,
             nairaMenu ? nairaMenu : "none", nairaDefault ? nairaDefault : "none",
             nairaDrawn ? (", drawn by the mod for " + std::to_string(nairaDrawn) + " font(s) without it").c_str() : "");
+    RM_LOGI("overlay: the font atlas is %dx%d (the countdown's number %s)", io.Fonts->TexWidth, io.Fonts->TexHeight,
+            g_countFont ? "baked at 256 px" : "drawn with the titles' face");
     ImGui::StyleColorsDark();
     ImGuiStyle& style = ImGui::GetStyle();
     style.WindowRounding = 4.0f;
@@ -372,6 +381,7 @@ ImFont* DisplayFont(float physicalSize) {
     if (!g_displayFont) return MenuFont(physicalSize);
     return physicalSize >= 64.0f && g_largeDisplayFont ? g_largeDisplayFont : g_displayFont;
 }
+ImFont* CountFont() { return g_countFont; }
 void SetFontDirectory(const std::filesystem::path& dir) { g_fontDir = dir; }
 ImFont* MenuFont(float physicalSize) {
     return physicalSize >= 48.0f && g_largeMenuFont ? g_largeMenuFont : g_menuFont;
