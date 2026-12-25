@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <mutex>
 
 #include "engine.h"
@@ -20,6 +21,7 @@
 #include "memory.h"
 #include "re5_layout.h"
 #include "late_hooks.h"
+#include "rm/screen_fx.h"
 
 namespace rmre5::areacams {
 namespace {
@@ -99,8 +101,10 @@ using ViewFn = void*(__fastcall*)(std::uintptr_t camera, void* edx, void* out);
 ViewFn g_origView = nullptr;
 std::mutex g_sceneMutex;
 std::uintptr_t g_sceneCamera = 0;
-float g_sceneEye[3] = {}, g_sceneTarget[3] = {};
+float g_sceneEye[3] = {}, g_sceneTarget[3] = {}, g_sceneUp[3] = {0.0f, 1.0f, 0.0f};
 std::atomic<int> g_sceneViews{0};
+float g_sceneGameRoll = 0.0f;  // the most the camera's own up would have turned the picture since it was set (the log's)
+float g_sceneUpWritten[3] = {};  // the up the hook wrote last: still there, the controller has not written since
 
 // The shake (Shake): its camera, strength and span on the performance counter's clock.
 std::uintptr_t g_shakeCamera = 0;
@@ -124,7 +128,20 @@ void* __fastcall ViewDetour(std::uintptr_t camera, void* edx, void* out) {
     {
         std::lock_guard lock(g_sceneMutex);
         if (g_sceneCamera != 0 && camera == g_sceneCamera) {
+            // The up too: the one the camera's controller kept (the player camera copies its own +0x650 there each frame,
+            // 0x008428B1) is square to the game's own view, and with the scene's eye and target it turned the picture about
+            // its middle, one way or the other as the two directions parted (the drone view, 2026-12-25, Discord "Spectator
+            // Camera Has Withdrawals now"). How far it would have, for the log; not while the slot still holds the up this
+            // hook wrote (for the scene's last direction: its own turn is no tilt of the game's).
+            float gameUp[3];
+            for (int k = 0; k < 3; ++k) gameUp[k] = ReadOr<float>(camera + re5::off::kCameraUp + static_cast<std::size_t>(k) * 4, 0.0f);
+            if (std::memcmp(gameUp, g_sceneUpWritten, sizeof(gameUp)) != 0) {
+                const float roll = std::fabs(rm::screenfx::RollDegrees(g_sceneEye, g_sceneTarget, gameUp));
+                if (roll > g_sceneGameRoll) g_sceneGameRoll = roll;
+            }
             SafeWrite(camera + 0x30, g_sceneEye, sizeof(g_sceneEye));
+            SafeWrite(camera + re5::off::kCameraUp, g_sceneUp, sizeof(g_sceneUp));
+            std::memcpy(g_sceneUpWritten, g_sceneUp, sizeof(g_sceneUp));
             SafeWrite(camera + 0x50, g_sceneTarget, sizeof(g_sceneTarget));
             g_sceneViews.fetch_add(1, std::memory_order_relaxed);
         }
@@ -211,12 +228,16 @@ bool InstallSceneCamera() {
 
 void SetSceneCamera(std::uintptr_t camera, const float eye[3], const float target[3]) {
     std::lock_guard lock(g_sceneMutex);
-    if (g_sceneCamera != camera) g_sceneViews = 0;
+    if (g_sceneCamera != camera) {
+        g_sceneViews = 0;
+        g_sceneGameRoll = 0.0f;
+    }
     g_sceneCamera = camera;
     for (int k = 0; k < 3; ++k) {
         g_sceneEye[k] = eye[k];
         g_sceneTarget[k] = target[k];
     }
+    rm::screenfx::LevelUp(g_sceneEye, g_sceneTarget, g_sceneUp);  // (0, 1, 0) straight up or down
 }
 
 void ClearSceneCamera() {
@@ -225,6 +246,11 @@ void ClearSceneCamera() {
 }
 
 int SceneCameraViews() { return g_sceneViews.load(std::memory_order_relaxed); }
+
+float SceneCameraGameRoll() {
+    std::lock_guard lock(g_sceneMutex);
+    return g_sceneGameRoll;
+}
 
 void Shake(std::uintptr_t camera, float strength, double seconds) {
     if (camera == 0 || !(strength > 0.0f) || !(seconds > 0.0)) return;

@@ -17,6 +17,15 @@ using Mat4 = std::array<float, 16>;  // row major; a point is a row: [x y z 1] *
 
 /// The game's view matrix: eye, target and up as its cameras keep them.
 Mat4 LookAtRH(const float eye[3], const float target[3], const float up[3]);
+/// The up of a camera with no roll looking from `eye` to `target`: the world's up made square to the view, as the game's own
+/// cameras keep theirs (one looking 21 degrees down keeps up 0.17 0.93 0.31; the arcs: lines, 2026-12-18). A view's up must be
+/// its own: one kept for another direction turns the picture about its middle by up to as much as that camera looked down, one
+/// way or the other as the two directions part (2026-12-25, Discord "Spectator Camera Has Withdrawals now"). False, with
+/// (0, 1, 0), for a view with no direction or straight up or down.
+bool LevelUp(const float eye[3], const float target[3], float up[3]);
+/// How far the picture of the view from `eye` to `target` built with `up` (LookAtRH) is turned about its middle against a
+/// level one (LevelUp's), in degrees, -180..180; its sign says which way. 0 when there is no picture to measure.
+float RollDegrees(const float eye[3], const float target[3], const float up[3]);
 /// The game's projection: the vertical field of view in degrees (as the camera keeps it), the aspect.
 Mat4 PerspectiveFovRH(float fovDegrees, float aspect, float nearPlane, float farPlane);
 Mat4 Multiply(const Mat4& a, const Mat4& b);

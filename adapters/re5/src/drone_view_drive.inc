@@ -27,6 +27,7 @@ struct DroneViewState {
     bool scene = false;           // the scene camera is set
     double since = -1.0, lastTick = -1.0;
     bool toldViews = false;       // the view hook's first second logged
+    float gameRoll = 0.0f;        // the most the game's camera's own up would have turned the picture, in degrees (the log's)
     dv::Vec3 eye{}, target{};     // the camera this tick
     bool floorSeen = false;
     float floorY = 0.0f;          // the floor under the drone
@@ -234,8 +235,14 @@ dv::Input DroneInput(double now) {
 
 // Off: the game's camera back, the state of the arena kept only for the pings heard.
 void EndDroneView(const char* why, double now) {
+    // The picture is built level (areacams::SetSceneCamera's up); the up the game's camera kept would have turned it this far
+    // (Discord "Spectator Camera Has Withdrawals now", 2026-12-25).
+    const float roll = g_drone.scene ? std::max(g_drone.gameRoll, areacams::SceneCameraGameRoll()) : 0.0f;
     if (g_drone.scene) areacams::ClearSceneCamera();
-    if (g_drone.since >= 0.0) RM_LOGI("drone view: off after %.1f s (%s)", now - g_drone.since, why);
+    if (g_drone.since >= 0.0) {
+        RM_LOGI("drone view: off after %.1f s (%s)%s", now - g_drone.since, why,
+                g_drone.scene ? Fmt("; the picture kept level (the game's camera's up would have tilted it up to %.0f degrees)", roll).c_str() : "");
+    }
     const auto heardEpoch = g_drone.heardEpoch;
     const auto heardSequence = g_drone.heardSequence;
     const auto heardAt = g_drone.heardAt;
@@ -492,11 +499,14 @@ void DriveDroneView(double now) {
             }
         }
         if (g_drone.camera) {
+            // Kept before the call: a camera changed starts the scene camera's count again.
+            g_drone.gameRoll = std::max(g_drone.gameRoll, areacams::SceneCameraGameRoll());
             areacams::SetSceneCamera(g_drone.camera, g_drone.eye.data(), g_drone.target.data());
             g_drone.scene = true;
             if (!g_drone.toldViews && now - g_drone.since >= 1.0) {
                 g_drone.toldViews = true;
-                RM_LOGI("drone view: the camera's view built %d times in its first second", areacams::SceneCameraViews());
+                RM_LOGI("drone view: the camera's view built %d times in its first second, level (the game's camera's up would have "
+                        "tilted it %.0f degrees)", areacams::SceneCameraViews(), areacams::SceneCameraGameRoll());
             }
         }
     }

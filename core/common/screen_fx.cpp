@@ -54,6 +54,39 @@ Mat4 LookAtRH(const float eye[3], const float target[3], const float up[3]) {
     return m;
 }
 
+bool LevelUp(const float eye[3], const float target[3], float up[3]) {
+    up[0] = 0.0f;
+    up[1] = 1.0f;
+    up[2] = 0.0f;
+    float f[3] = {target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]};
+    const float length = std::sqrt(Dot(f, f));
+    if (!(length > 1.0e-3f)) return false;  // no direction (or not a number)
+    for (float& v : f) v /= length;
+    const float level = std::sqrt(f[0] * f[0] + f[2] * f[2]);  // the view's level part: the cosine of its pitch
+    if (!(level > 1.0e-4f)) return false;                     // straight up or down: no level
+    // (0, 1, 0) less its part along the view, (-f.y f.x, 1 - f.y^2, -f.y f.z), made a unit (its length is `level`).
+    up[0] = -f[1] * f[0] / level;
+    up[1] = level;
+    up[2] = -f[1] * f[2] / level;
+    return true;
+}
+
+float RollDegrees(const float eye[3], const float target[3], const float up[3]) {
+    float level[3];
+    if (!LevelUp(eye, target, level)) return 0.0f;
+    float f[3] = {target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]};
+    Normalise(f);
+    // The picture's side as the view makes it (cross(up, forward)), with each up.
+    float a[3], b[3];
+    Cross(level, f, a);
+    Cross(up, f, b);
+    if (!(Dot(b, b) > 1.0e-12f)) return 0.0f;  // an up along the view (or none): no picture
+    float c[3];
+    Cross(a, b, c);
+    const float degrees = std::atan2(Dot(c, f), Dot(a, b)) * 57.29578f;
+    return std::isfinite(degrees) ? degrees : 0.0f;
+}
+
 Mat4 PerspectiveFovRH(float fovDegrees, float aspect, float nearPlane, float farPlane) {
     Mat4 m{};
     const float yScale = 1.0f / std::tan(fovDegrees * 0.017453292f * 0.5f);

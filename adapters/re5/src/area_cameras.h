@@ -31,14 +31,19 @@ std::uintptr_t LastCamera();
 
 /// The scene camera (a transformation's, 2026-11-24: "with a camera while everyone else is not moving so you get to
 /// see the transformation"): while it is set, the view of the camera `camera` (a uCamera, engine::ReadCameraView's)
-/// is built from `eye` and `target`, written to its +0x30 and +0x50 just before its view function (0x00835C20, the
-/// uCameraBase +0x34 slot) builds the view, whatever its controller wrote; ClearSceneCamera gives it back. Any
-/// thread. Needs engine::Caps().sceneCamera (InstallSceneCamera).
+/// is built from `eye` and `target` and the up of a camera with no roll looking that way (rm::screenfx::LevelUp),
+/// written to its +0x30, +0x50 and +0x40 just before its view function (0x00835C20, the uCameraBase +0x34 slot) builds
+/// the view, whatever its controller wrote (until 2026-12-25 the controller's up stayed, and the picture turned about
+/// its middle: Discord "Spectator Camera Has Withdrawals now"); ClearSceneCamera gives it back. Any thread. Needs
+/// engine::Caps().sceneCamera (InstallSceneCamera).
 bool InstallSceneCamera();
 void SetSceneCamera(std::uintptr_t camera, const float eye[3], const float target[3]);
 void ClearSceneCamera();
 /// The scene camera's views built since it was set (0 while none: the hook is not reached).
 int SceneCameraViews();
+/// The most the up the camera's controller kept would have turned the scene camera's picture since it was set, in
+/// degrees (0 while none: what the scene camera's own up keeps level; the log's).
+float SceneCameraGameRoll();
 /// A shake of the view (the Uroboros Wesker Oomph workshop, 2026-12-10, "shake and flash": the camera shakes on his big
 /// hits, harder the more they reach): for `seconds` (up to 1) the camera `camera`'s eye and target move together by up to
 /// `strength` engine units (up to 60), fading out, and are put back once each view is built. A weaker shake does not cut a

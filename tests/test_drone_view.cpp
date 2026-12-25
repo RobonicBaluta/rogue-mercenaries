@@ -8,6 +8,7 @@
 #include <catch_amalgamated.hpp>
 
 #include "../adapters/re5/src/drone_view.h"
+#include "rm/screen_fx.h"
 
 namespace dv = rmre5::droneview;
 using Catch::Approx;
@@ -407,6 +408,67 @@ TEST_CASE("drone view: the mouse turns the camera at a gaming mouse's pace", "[d
     c.Step(0.0f, dv::Input{}, 1.0 / 60.0, 0.0);
     c.Step(0.0f, in, 1.0 / 60.0, 0.1);
     CHECK(std::fabs(c.yawOffset) * 180.0f / dv::kPi == Approx(degrees));
+}
+
+// The picture stays level (2026-12-25, Discord "Spectator Camera Has Withdrawals now", MrPatriot: "it tilts weirdly, rotating
+// one way and the other depending on positioning"). The view was built with the up the game's camera kept, square to that
+// camera's own view: kept for the drone's or the chase camera's, it turned the picture about its middle by up to as much as the
+// game's camera looked down, one way or the other as the two directions parted. The scene camera now writes the up of its own
+// view (rm::screenfx::LevelUp, areacams::SetSceneCamera).
+TEST_CASE("drone view: the picture stays level whichever way the camera looks", "[drone-view]") {
+    namespace fx = rm::screenfx;
+    // The game's own cameras keep the up square to their view, as their arcs: lines logged it (2026-12-23, 2026-12-18).
+    const float flatEye[3] = {8089.0f, 277.0f, -7231.0f}, flatTarget[3] = {7920.0f, 256.0f, -6951.0f};
+    float up[3] = {};
+    REQUIRE(fx::LevelUp(flatEye, flatTarget, up));
+    CHECK(up[0] == Approx(-0.03f).margin(0.01f));
+    CHECK(up[1] == Approx(1.00f).margin(0.01f));
+    CHECK(up[2] == Approx(0.05f).margin(0.01f));
+    const float eye[3] = {-948.0f, 288.0f, -3060.0f}, gameTarget[3] = {-872.0f, 228.0f, -2921.0f};  // 21 degrees down
+    REQUIRE(fx::LevelUp(eye, gameTarget, up));
+    CHECK(up[0] == Approx(0.17f).margin(0.01f));
+    CHECK(up[1] == Approx(0.93f).margin(0.01f));
+    CHECK(up[2] == Approx(0.31f).margin(0.01f));
+    const float gameUp[3] = {0.17f, 0.93f, 0.31f};
+    CHECK(fx::RollDegrees(eye, gameTarget, gameUp) == Approx(0.0f).margin(1.0f));  // level for its own view
+    const float gameYaw = std::atan2(76.0f, 139.0f);
+    const auto lookAt = [&](float yaw, float pitch, float out[3]) {
+        const Vec3 a = dv::Ahead(yaw, pitch);
+        for (std::size_t k = 0; k < 3; ++k) out[k] = eye[k] + 500.0f * a[k];
+    };
+    // That up kept for a camera looking level a quarter turn to the left or the right of it tilts the picture 21 degrees, one way
+    // and the other: what the drone and the chase camera did.
+    float left[3], right[3];
+    lookAt(gameYaw + dv::kPi / 2.0f, 0.0f, left);
+    lookAt(gameYaw - dv::kPi / 2.0f, 0.0f, right);
+    const float rollLeft = fx::RollDegrees(eye, left, gameUp), rollRight = fx::RollDegrees(eye, right, gameUp);
+    CHECK(std::fabs(rollLeft) == Approx(20.7f).margin(1.5f));
+    CHECK(std::fabs(rollRight) == Approx(20.7f).margin(1.5f));
+    CHECK(rollLeft * rollRight < 0.0f);
+    // Each view's own up keeps every way the drone can look level: square to the view (as the game keeps its own), and the
+    // picture the one the world's straight up gives, its side with no height.
+    for (int turn = 0; turn < 12; ++turn) {
+        for (const float pitch : {dv::kDronePitchMin, -0.5f, 0.0f, 0.5f, dv::kDronePitchMax}) {
+            float target[3], mine[3];
+            lookAt(static_cast<float>(turn) * dv::kPi / 6.0f, pitch, target);
+            REQUIRE(fx::LevelUp(eye, target, mine));
+            const Vec3 ahead = dv::Ahead(static_cast<float>(turn) * dv::kPi / 6.0f, pitch);
+            CHECK(mine[0] * ahead[0] + mine[1] * ahead[1] + mine[2] * ahead[2] == Approx(0.0f).margin(1.0e-5f));
+            CHECK(std::sqrt(mine[0] * mine[0] + mine[1] * mine[1] + mine[2] * mine[2]) == Approx(1.0f).margin(1.0e-5f));
+            CHECK(mine[1] > 0.0f);
+            const fx::Mat4 view = fx::LookAtRH(eye, target, mine);
+            CHECK(view[4] == Approx(0.0f).margin(1.0e-5f));  // the side axis's height
+            const float straight[3] = {0.0f, 1.0f, 0.0f};
+            const fx::Mat4 level = fx::LookAtRH(eye, target, straight);
+            for (std::size_t i = 0; i < 16; ++i) CHECK(view[i] == Approx(level[i]).margin(1.0e-3f));
+        }
+    }
+    // Straight down has no level: (0, 1, 0), and nothing to measure.
+    const float below[3] = {eye[0], eye[1] - 500.0f, eye[2]};
+    CHECK_FALSE(fx::LevelUp(eye, below, up));
+    CHECK(up[1] == 1.0f);
+    CHECK(fx::RollDegrees(eye, below, gameUp) == 0.0f);
+    CHECK_FALSE(fx::LevelUp(eye, eye, up));
 }
 
 TEST_CASE("drone view: a ping takes the enemy nearest the screen's middle that the camera sees", "[drone-view]") {
