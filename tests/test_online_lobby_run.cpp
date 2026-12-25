@@ -299,3 +299,36 @@ TEST_CASE("ONLINE CO-OP's doors: the banner, three big doors, two small, the tes
     CHECK(dl::Step(three, 3, 1, 0) == 4);
     CHECK(dl::Step(three, 4, 0, -1) == 1);
 }
+
+TEST_CASE("A host's row name is told by its shape only: bytes, those outside printable ASCII, whole UTF-8 or not",
+          "[online][online_lobby]") {
+    using online_lobby::NameShape;
+    using online_lobby::ShapeOf;
+    // Plain ASCII: nothing outside.
+    CHECK(ShapeOf("Doro") == NameShape{4, 0, true});
+    CHECK(ShapeOf("") == NameShape{0, 0, true});
+    // Four Hebrew letters: all outside, whole UTF-8.
+    CHECK(ShapeOf("\xD7\x9E\xD7\x99\xD7\xA7\xD7\x99") == NameShape{8, 8, true});
+    // Mixed, with a three-byte and a four-byte character.
+    CHECK(ShapeOf("A\xE2\x98\x85" "B\xF0\x9F\x98\x80") == NameShape{9, 7, true});
+    // Cut in the middle of a character (a fixed-size row), a stray continuation byte, a Latin-1 byte, an overlong lead.
+    CHECK(ShapeOf("ab\xD7") == NameShape{3, 1, false});
+    CHECK(ShapeOf("a\x80" "b") == NameShape{3, 1, false});
+    CHECK(ShapeOf("caf\xE9") == NameShape{4, 1, false});
+    CHECK(ShapeOf("\xC0\xAF") == NameShape{2, 2, false});
+    // A lead followed by ASCII instead of its continuation.
+    CHECK(ShapeOf("\xD7" "a") == NameShape{2, 1, false});
+    // A control character counts as outside but is still valid UTF-8.
+    CHECK(ShapeOf("a\tb") == NameShape{3, 1, true});
+    // The second byte's narrower ranges (RFC 3629): the first and last characters of each are whole...
+    CHECK(ShapeOf("\xE0\xA0\x80") == NameShape{3, 3, true});      // U+0800
+    CHECK(ShapeOf("\xED\x9F\xBF") == NameShape{3, 3, true});      // U+D7FF
+    CHECK(ShapeOf("\xF0\x90\x80\x80") == NameShape{4, 4, true});  // U+10000
+    CHECK(ShapeOf("\xF4\x8F\xBF\xBF") == NameShape{4, 4, true});  // U+10FFFF
+    // ...and past them not: an overlong three-byte form, an emoji as two UTF-16 halves (CESU-8), an overlong four-byte
+    // form, past U+10FFFF.
+    CHECK(ShapeOf("\xE0\x80\x80") == NameShape{3, 3, false});
+    CHECK(ShapeOf("\xED\xA0\xBD\xED\xB8\x80") == NameShape{6, 6, false});
+    CHECK(ShapeOf("\xF0\x8F\xBF\xBF") == NameShape{4, 4, false});
+    CHECK(ShapeOf("\xF4\x90\x80\x80") == NameShape{4, 4, false});
+}

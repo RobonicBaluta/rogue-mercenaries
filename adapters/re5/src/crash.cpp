@@ -2,6 +2,7 @@
 #include "hook_create.h"
 
 #include <windows.h>
+#include <tlhelp32.h>
 
 #include <MinHook.h>
 
@@ -9,6 +10,7 @@
 #include <intrin.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <iterator>
 #include <cstdint>
@@ -245,16 +247,255 @@ LONG WINAPI Unhandled(EXCEPTION_POINTERS* info) {
     return g_previousFilter ? g_previousFilter(info) : EXCEPTION_CONTINUE_SEARCH;
 }
 
+// ---- Every thread at a hang (Discord "Froze after rejoining in co-op", 2026-12-25) ----------------------------------------
+// Where the main thread is need not be where the game is stuck: both of that report's hangs sampled it in the message pump,
+// RE5's Steam P2P loop and the packer's code, never at one place, while no frame came (a frame waits for RE5's job threads,
+// where the menus run: the lobby's first update never came). So at a hang every thread's CPU time is read twice, half a second
+// apart: the ones that used the CPU in between are going round, the rest wait. Each one logged says where it started, where
+// it is, and the game's and this mod's code on its stack.
+// Only a thread going round is suspended while it is read (six at most, one at a time, nothing allocated, locked or logged
+// meanwhile: it might hold the heap's or the log's lock), never the crash dump writer, and none once a crash dump has
+// begun. A waiting one is read as it waits, unsuspended: a thread that suspends others (MinHook's freeze, a dump writer)
+// suspended by us at the moment it suspends us would leave both stopped for good. Modules are named from their export
+// directories (no loader lock).
+constexpr int kCensusMost = 192;  // threads counted at most
+constexpr int kCodeMost = 12;     // code addresses kept from each stack
+struct ThreadRead {
+    DWORD id = 0;
+    unsigned long long cpu = 0;      // kernel and user time, 100 ns units
+    unsigned long long created = 0;  // when it began (FILETIME)
+    bool timed = false;              // cpu and created were read
+    bool read = false;               // its registers and stack were read
+    std::uint32_t start = 0;         // where it began (its start address; 0: not known)
+    std::uint32_t eip = 0;
+    std::uint32_t esp = 0;
+    std::array<std::uint32_t, kCodeMost> game{};  // the game's code addresses on its stack, nearest first
+    std::array<std::uint32_t, kCodeMost> mod{};   // this DLL's, as offsets from its base
+    int games = 0;
+    int mods = 0;
+};
+std::array<ThreadRead, kCensusMost> g_censusBefore;  // the watchdog thread's only
+std::array<ThreadRead, kCensusMost> g_censusAfter;
+std::uint32_t g_censusStack[2048];  // one thread's stack at a time (8 KB from its stack pointer)
+
+// ntdll's NtQueryInformationThread (found when the watchdog starts), for a thread's start address (class 9,
+// ThreadQuerySetWin32StartAddress).
+using QueryThreadFn = LONG(NTAPI*)(HANDLE, int, void*, ULONG, ULONG*);
+QueryThreadFn g_queryThread = nullptr;
+
+unsigned long long Ticks(const FILETIME& t) { return (static_cast<unsigned long long>(t.dwHighDateTime) << 32) | t.dwLowDateTime; }
+
+// This DLL's code: its executable sections (its data and strings left out: a pointer to them on a stack is no frame).
+struct CodeRange {
+    std::uintptr_t begin = 0;
+    std::uintptr_t end = 0;
+    bool Has(std::uintptr_t v) const { return v >= begin && v < end; }
+};
+CodeRange ModCode() {
+    const auto base = reinterpret_cast<std::uintptr_t>(&__ImageBase);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + static_cast<std::uintptr_t>(__ImageBase.e_lfanew));
+    const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
+    CodeRange range;
+    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section) {
+        if ((section->Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0) continue;
+        const std::uintptr_t begin = base + section->VirtualAddress;
+        const std::uintptr_t end = begin + section->Misc.VirtualSize;
+        if (range.begin == 0 || begin < range.begin) range.begin = begin;
+        if (end > range.end) range.end = end;
+    }
+    return range;
+}
+
+// One thread's start address, registers and stack, then the code addresses on that stack. `hold`: suspended while its
+// registers and stack are copied (a thread going round); else read as it waits.
+void ReadThread(DWORD id, bool hold, const CodeRange& mod, ThreadRead& out) {
+    HANDLE thread = OpenThread(THREAD_QUERY_INFORMATION | THREAD_GET_CONTEXT | (hold ? THREAD_SUSPEND_RESUME : 0), FALSE, id);
+    if (!thread) return;
+    if (g_queryThread) {
+        void* start = nullptr;
+        if (g_queryThread(thread, 9, &start, sizeof(start), nullptr) >= 0)
+            out.start = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(start));
+    }
+    CONTEXT context{};
+    context.ContextFlags = CONTEXT_CONTROL;
+    std::size_t bytes = 0;
+    const bool held = hold && SuspendThread(thread) != static_cast<DWORD>(-1);
+    const bool got = (held || !hold) && GetThreadContext(thread, &context) != FALSE;
+    if (got) {
+        // Up to the end of the stack pointer's region (the stack's base), 8 KB at most.
+        MEMORY_BASIC_INFORMATION region{};
+        std::uintptr_t end = context.Esp;
+        if (VirtualQuery(reinterpret_cast<const void*>(context.Esp), &region, sizeof(region)) != 0 && region.State == MEM_COMMIT &&
+            (region.Protect & (PAGE_GUARD | PAGE_NOACCESS)) == 0)
+            end = reinterpret_cast<std::uintptr_t>(region.BaseAddress) + region.RegionSize;
+        bytes = std::min<std::size_t>(end > context.Esp ? end - context.Esp : 0, sizeof(g_censusStack)) & ~std::size_t{3};
+        if (bytes != 0 && !SafeCopy(g_censusStack, context.Esp, bytes)) bytes = 0;
+    }
+    if (held) ResumeThread(thread);
+    CloseHandle(thread);
+    if (!got) return;
+    out.read = true;
+    out.eip = context.Eip;
+    out.esp = context.Esp;
+    const auto dll = reinterpret_cast<std::uintptr_t>(&__ImageBase);
+    for (std::size_t i = 0; i < bytes / 4; ++i) {
+        const std::uint32_t v = g_censusStack[i];
+        if (v >= 0x00401000 && v < 0x00F4A000 && out.games < kCodeMost) out.game[static_cast<std::size_t>(out.games++)] = v;
+        else if (mod.Has(v) && out.mods < kCodeMost) out.mod[static_cast<std::size_t>(out.mods++)] = static_cast<std::uint32_t>(v - dll);
+    }
+}
+
+// Every thread of this process but the caller, and its CPU time so far.
+int CensusThreads(std::array<ThreadRead, kCensusMost>& out) {
+    const DWORD self = GetCurrentThreadId();
+    const DWORD process = GetCurrentProcessId();
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return 0;
+    THREADENTRY32 entry{};
+    entry.dwSize = sizeof(entry);
+    int count = 0;
+    for (BOOL more = Thread32First(snapshot, &entry); more && count < kCensusMost; more = Thread32Next(snapshot, &entry)) {
+        if (entry.th32OwnerProcessID != process || entry.th32ThreadID == self) continue;
+        ThreadRead& t = out[static_cast<std::size_t>(count)];
+        t = ThreadRead{};
+        t.id = entry.th32ThreadID;
+        if (HANDLE thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, t.id)) {
+            FILETIME created{}, exited{}, kernel{}, user{};
+            if (GetThreadTimes(thread, &created, &exited, &kernel, &user)) {
+                t.cpu = Ticks(kernel) + Ticks(user);
+                t.created = Ticks(created);
+                t.timed = true;
+            }
+            CloseHandle(thread);
+        }
+        ++count;
+    }
+    CloseHandle(snapshot);
+    return count;
+}
+
+// "re5dx9.exe+0x5C1B6D", "mod+0x1234", "steamclient.dll+0x2F00": the module an address is in, by its export directory's name.
+std::string CodeAt(std::uintptr_t address) {
+    char buf[96];
+    MEMORY_BASIC_INFORMATION region{};
+    if (VirtualQuery(reinterpret_cast<const void*>(address), &region, sizeof(region)) == 0 || region.Type != MEM_IMAGE) {
+        std::snprintf(buf, sizeof(buf), "%08X", static_cast<unsigned>(address));
+        return buf;
+    }
+    const auto base = reinterpret_cast<std::uintptr_t>(region.AllocationBase);
+    char name[48] = {};
+    if (base == reinterpret_cast<std::uintptr_t>(&__ImageBase)) {
+        std::snprintf(name, sizeof(name), "mod");
+    } else if (base == 0x00400000) {
+        std::snprintf(name, sizeof(name), "re5dx9.exe");
+    } else {
+        std::int32_t lfanew = 0;
+        std::uint16_t magic = 0;
+        std::uint32_t exports = 0, nameAt = 0;
+        if (SafeRead(base + 0x3C, lfanew) && lfanew > 0 && lfanew < 0x1000 && SafeRead(base + lfanew + 0x18, magic) && magic == 0x10B &&
+            SafeRead(base + lfanew + 0x78, exports) && exports != 0 && SafeRead(base + exports + 0x0C, nameAt) && nameAt != 0) {
+            for (std::size_t i = 0; i + 1 < sizeof(name); ++i) {
+                char c = 0;
+                if (!SafeRead(base + nameAt + i, c) || c < 0x20 || c > 0x7E) break;
+                name[i] = c;
+            }
+        }
+        if (!name[0]) std::snprintf(name, sizeof(name), "%08X", static_cast<unsigned>(base));
+    }
+    std::snprintf(buf, sizeof(buf), "%s+0x%X", name, static_cast<unsigned>(address - base));
+    return buf;
+}
+
+// The census after the first sample (`firstAt`, FILETIME): the threads that used the CPU since then (going round), else the
+// ones not begun in this mod with its code on their stacks (waiting in a detour: a deadlock), the game's thread first; a few
+// lines at most. A thread's use is known only against its first reading, or when it began after it.
+void LogThreadCensus(int beforeCount, int afterCount, DWORD elapsedMs, unsigned long long firstAt, DWORD gameThread) {
+    struct Seen {
+        int index;
+        unsigned long long used;  // 100 ns units
+    };
+    std::vector<Seen> busy, waiting;
+    busy.reserve(static_cast<std::size_t>(afterCount));
+    waiting.reserve(static_cast<std::size_t>(afterCount));
+    for (int i = 0; i < afterCount; ++i) {
+        const ThreadRead& t = g_censusAfter[static_cast<std::size_t>(i)];
+        bool known = false;
+        unsigned long long was = 0;
+        for (int j = 0; j < beforeCount; ++j) {
+            const ThreadRead& b = g_censusBefore[static_cast<std::size_t>(j)];
+            if (b.id != t.id) continue;
+            known = b.timed;
+            was = b.cpu;
+            break;
+        }
+        if (!known && t.timed && t.created >= firstAt) known = true;  // begun since: all its time is in the span
+        const unsigned long long used = known && t.timed && t.cpu > was ? t.cpu - was : 0;
+        if (used * 4 >= static_cast<unsigned long long>(elapsedMs) * 10000ULL) busy.push_back({i, used});  // a quarter of the time
+        else waiting.push_back({i, used});
+    }
+    std::sort(busy.begin(), busy.end(), [](const Seen& a, const Seen& b) { return a.used > b.used; });
+    RM_LOGW("hang watchdog: %d threads; %zu used the CPU for a quarter or more of the %lu ms after the first sample%s", afterCount,
+            busy.size(), elapsedMs,
+            busy.empty() ? " (all waiting: the ones with this mod's code on their stacks follow, its own threads left out)"
+                         : " (going round: they follow)");
+    const CodeRange mod = ModCode();
+    const auto describe = [&](const Seen& seen) {
+        const ThreadRead& t = g_censusAfter[static_cast<std::size_t>(seen.index)];
+        const std::string from = t.start != 0 ? CodeAt(t.start) : std::string("?");
+        if (!t.read) {
+            RM_LOGW("hang watchdog: thread t%05lu (from %s) used %llu ms (not read)", t.id, from.c_str(), seen.used / 10000ULL);
+            return;
+        }
+        std::string game, code;
+        char buf[16];
+        for (int k = 0; k < t.games; ++k) {
+            std::snprintf(buf, sizeof(buf), " %08X", t.game[static_cast<std::size_t>(k)]);
+            game += buf;
+        }
+        for (int k = 0; k < t.mods; ++k) {
+            std::snprintf(buf, sizeof(buf), " +0x%X", t.mod[static_cast<std::size_t>(k)]);
+            code += buf;
+        }
+        RM_LOGW("hang watchdog: thread t%05lu (from %s) used %llu ms; at %s (esp %08X); game code:%s; mod code:%s", t.id,
+                from.c_str(), seen.used / 10000ULL, CodeAt(t.eip).c_str(), t.esp, game.empty() ? " none" : game.c_str(),
+                code.empty() ? " none" : code.c_str());
+    };
+    if (!busy.empty()) {
+        for (std::size_t k = 0; k < busy.size() && k < 6; ++k) {
+            ThreadRead& t = g_censusAfter[static_cast<std::size_t>(busy[k].index)];
+            ReadThread(t.id, t.id != g_writerThread, mod, t);
+            describe(busy[k]);
+        }
+        return;
+    }
+    // All waiting: each read as it waits; the game's thread first.
+    std::stable_partition(waiting.begin(), waiting.end(),
+                          [&](const Seen& s) { return g_censusAfter[static_cast<std::size_t>(s.index)].id == gameThread; });
+    int told = 0;
+    for (const Seen& seen : waiting) {
+        if (told >= 8) break;
+        ThreadRead& t = g_censusAfter[static_cast<std::size_t>(seen.index)];
+        ReadThread(t.id, false, mod, t);
+        if (!t.read || t.mods == 0 || mod.Has(t.start)) continue;
+        describe(seen);
+        ++told;
+    }
+}
+
 // The game's main thread stopped presenting frames. Up to six samples of where it is (instruction pointer and the game
 // code addresses on its stack), read while the thread is briefly suspended and logged after it runs again (it might hold
 // the log's lock). For everyone since 2026-12-09 (the Smaller Improvements page: "a player's hang leaves no trace"), log
 // only: a player's after 10 s with three samples (a long load or a minimised game stays quiet), a developer's after 4 s.
+// With the first sample every thread's CPU time is noted, with the second the ones going round are read (LogThreadCensus).
 DWORD WINAPI HangWatchdog(LPVOID developer) {
     const DWORD after = developer ? 4000 : 10000;
     const int most = developer ? 6 : 3;
     unsigned long long lastPresents = 0;
     DWORD lastChange = GetTickCount();
     int samples = 0;
+    int censusBefore = 0;      // threads noted with the first sample (their CPU time)
+    DWORD censusBeforeAt = 0;
+    unsigned long long censusBeforeTime = 0;  // FILETIME
     for (;;) {
         Sleep(500);
         const HookStatus& status = Status();
@@ -268,6 +509,17 @@ DWORD WINAPI HangWatchdog(LPVOID developer) {
         const DWORD stalled = GetTickCount() - lastChange;
         if (lastPresents == 0 || stalled < after || samples >= most || !status.gameThreadId) continue;
         ++samples;
+        if (samples == 1) {
+            FILETIME now{};
+            GetSystemTimeAsFileTime(&now);
+            censusBeforeTime = Ticks(now);
+            censusBefore = g_dumps.load() == 0 ? CensusThreads(g_censusBefore) : 0;  // none once a crash dump began
+            censusBeforeAt = GetTickCount();
+        } else if (samples == 2 && censusBefore > 0 && g_dumps.load() == 0) {
+            const int censusAfter = CensusThreads(g_censusAfter);
+            LogThreadCensus(censusBefore, censusAfter, std::max<DWORD>(1, GetTickCount() - censusBeforeAt), censusBeforeTime,
+                            status.gameThreadId);
+        }
         HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, status.gameThreadId);
         if (!thread) continue;
         CONTEXT context{};
@@ -444,6 +696,8 @@ bool InstallFatalErrorHook() {
 }
 
 void StartHangWatchdog(bool developer) {
+    if (HMODULE ntdll = GetModuleHandleW(L"ntdll.dll"))
+        g_queryThread = reinterpret_cast<QueryThreadFn>(GetProcAddress(ntdll, "NtQueryInformationThread"));
     if (HANDLE thread = CreateThread(nullptr, 0, &HangWatchdog, developer ? reinterpret_cast<LPVOID>(1) : nullptr, 0, nullptr)) {
         CloseHandle(thread);
         RM_LOGI("hang watchdog started (log only, %s)", developer ? "developer: 4 s" : "10 s");

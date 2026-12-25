@@ -15,6 +15,7 @@
 #include <MinHook.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -1118,6 +1119,17 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
         const int chosen = ReadOr<int>(self + re5::off::kMenuCursor, 0);
         if (chosen >= 0 && chosen < online_lobby::kMaxRows && listKnown) g_joiningRow = shown.rows[static_cast<std::size_t>(chosen)];
         RM_LOGI("online lobby: %s selected filtered row %d", g_onlineQuick.exchange(false) ? "Quick Join" : "Browse", chosen + 1);
+        // Discord "Froze after rejoining in co-op" (2026-12-25): both joins that froze were to a host whose name is not plain
+        // ASCII, the only such joins in every log. The row's name as RE5 holds it, by its shape (online_lobby::ShapeOf).
+        if (chosen >= 0 && chosen < online_lobby::kMaxRows) {
+            std::array<char, 32> raw{};
+            const auto row = self + 0x1A0 + 0x30 * static_cast<std::uintptr_t>(chosen);
+            if (SafeCopy(raw.data(), row, raw.size())) {
+                const auto shape = online_lobby::ShapeOf(std::string(raw.begin(), std::find(raw.begin(), raw.end(), '\0')));
+                RM_LOGI("online lobby: the chosen host's name in RE5's row: %d bytes, %d of them outside printable ASCII%s", shape.bytes,
+                        shape.outside, shape.outside == 0 ? "" : shape.utf8 ? " (whole UTF-8 characters)" : " (not whole UTF-8: cut or another code)");
+            }
+        }
     }
     if (state <= 3 && before <= 3 && state != 3) {
         // A new search: the cursor goes to the best connection again, Quick Join picks again.

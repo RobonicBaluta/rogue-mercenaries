@@ -85,6 +85,54 @@ struct Row {
     }
 };
 
+// A host's name as the logs may tell it (Discord "Froze after rejoining in co-op", 2026-12-25: the two joins that froze were the
+// only ones in every log to a host whose Steam name was not plain ASCII; `listed ""` said no more): its length, how many of
+// its bytes are not printable ASCII, and whether those make whole UTF-8 characters. The name itself stays out of the logs.
+struct NameShape {
+    int bytes = 0;
+    int outside = 0;    // bytes not printable ASCII (0x20..0x7E)
+    bool utf8 = true;   // every byte outside ASCII belongs to a complete UTF-8 character
+    bool operator==(const NameShape&) const = default;
+};
+
+inline NameShape ShapeOf(const std::string& text) {
+    NameShape shape;
+    shape.bytes = static_cast<int>(text.size());
+    int continuation = 0;  // continuation bytes still owed by the character begun
+    unsigned char low = 0x80, high = 0xBF;  // the next one's range: narrower after E0, ED, F0 and F4 (RFC 3629)
+    for (const char ch : text) {
+        const auto c = static_cast<unsigned char>(ch);
+        if (c < 0x20 || c > 0x7E) ++shape.outside;
+        if (continuation > 0) {
+            const bool fits = c >= low && c <= high;
+            low = 0x80;
+            high = 0xBF;
+            if (fits) {
+                --continuation;
+                continue;
+            }
+            shape.utf8 = false;
+            continuation = 0;
+        }
+        if (c < 0x80) continue;
+        if (c >= 0xC2 && c <= 0xDF) {
+            continuation = 1;
+        } else if (c >= 0xE0 && c <= 0xEF) {
+            continuation = 2;
+            if (c == 0xE0) low = 0xA0;   // shorter forms are overlong
+            if (c == 0xED) high = 0x9F;  // D800..DFFF are UTF-16's surrogate halves (an emoji converted unit by unit)
+        } else if (c >= 0xF0 && c <= 0xF4) {
+            continuation = 3;
+            if (c == 0xF0) low = 0x90;   // overlong
+            if (c == 0xF4) high = 0x8F;  // past U+10FFFF
+        } else {
+            shape.utf8 = false;  // a stray continuation byte, or no UTF-8 lead (C0, C1, F5..FF)
+        }
+    }
+    if (continuation > 0) shape.utf8 = false;  // cut short at the end (a fixed-size row)
+    return shape;
+}
+
 // The Rogue version a build value names (online_handshake_codec.h LobbyCompatibilityTag: the version's bytes in hex, then
 // '-'); empty when it is not one.
 inline std::string TagVersion(const std::string& tag) {
