@@ -533,6 +533,15 @@ public:
     [[nodiscard]] int pending() const { return static_cast<int>(pending_.size()); }
     /// A boss with a story spot that waits for the player to come near (as of the last Tick).
     [[nodiscard]] bool WaitingForPlayer() const { return boss_waiting_; }
+    /// A big one (a champion, a break-in, a big add) held back in the last Tick while the adapter is still learning the map's
+    /// ground points and knows none yet (SetGroundPoints): a spawn on its way, not one that failed. The check gives up within
+    /// a minute; a boss at a map point alone in its arena (a champion fight's champion: nothing comes in his place) waits
+    /// kGroundWaitAlone at most (MrPatriot's "Coop Champion is a Coward", 2026-12-25: on the Ship Deck the check reached no
+    /// point, and the online host ended the run after 30 s without an enemy).
+    [[nodiscard]] bool WaitingForGround() const { return ground_held_; }
+    /// Seconds from the arena's first tick a boss at a map point alone in its arena waits for the ground check, then comes
+    /// from the map's points as before the check (the maps where it works reach their first point in 4-16 s, the logs of 2026-12-24).
+    static constexpr double kGroundWaitAlone = 20.0;
     [[nodiscard]] int remaining() const { return budget_ - dead_; }
     [[nodiscard]] bool complete() const { return dead_ >= budget_; }
     [[nodiscard]] const MapDef& map() const { return map_; }
@@ -618,6 +627,7 @@ private:
     std::vector<std::array<double, 3>> hourglasses_;
     std::vector<std::array<double, 3>> ground_points_;  // SetGroundPoints
     bool ground_checking_ = false;
+    bool ground_held_ = false;  // a big one held back for the ground check in the last Tick (WaitingForGround)
     StringSet unavailable_;  // classes the adapter cannot create on this stage
     StringMap<int> class_requested_;  // class -> spawns asked for and not given back this arena (max_per_arena)
     bool break_in_done_ = false;      // ArenaThreat::break_in asked for, or dropped

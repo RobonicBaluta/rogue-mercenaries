@@ -108,6 +108,7 @@ struct OnlineStageCombat {
     EliteHealth hunter;
     bool contractLostTold = false;
     bool bossWaitTold = false;  // the boss waits for a player to come near (Uroboros Mkono)
+    bool groundWaitTold = false;  // a big one waits for the map's ground check (Director::WaitingForGround)
     int contractToldAt = 0;
 
     // M11b A3 (2026-11-29): stuck and last enemies as offline (RescueStuckEnemies, lone_enemy.h). One standing still far from
@@ -924,14 +925,27 @@ struct OnlineStageCombat {
             }
             lastActivity = now;
         }
+        // Nor is a big one held back while the map's ground points are still being learnt (Director::WaitingForGround): the
+        // check gives up within a minute, a champion alone in his arena waits 20 s at most (MrPatriot's "Coop Champion is a
+        // Coward", 2026-12-25: the Ship Deck's champion was held, and these 30 s ended the run before he could come).
+        if (const auto* rc = session->controller(); rc != nullptr && rc->director() != nullptr && rc->director()->WaitingForGround()) {
+            if (!groundWaitTold) {
+                groundWaitTold = true;
+                RM_LOGI("online combat: host: a big one waits for the map's ground check (no point known yet; %.0f s at most when "
+                        "alone in the arena)", rm::Director::kGroundWaitAlone);
+            }
+            lastActivity = now;
+        }
         if (!tracker->size() && now - lastActivity > 30.0) { Stop(startup, "The director could not spawn an enemy."); return; }
-        // Where a dog can walk from (ground_reach.h), as offline's director: from the arena's first moment, the grace too.
+        // Where a dog can walk from (ground_reach.h), as offline's director: from the arena's first moment, the grace too. The
+        // map's key is the online one (CurrentMapKey() is -1 online: every map was "map -1" in the logs, and maps.json's boss
+        // maps were checked too, unlike solo).
         if (const rm::RunController* rc = session->controller(); rc != nullptr && rc->director() != nullptr) {
             std::vector<std::array<double, 3>> standing;
             for (const auto& spot : spots) standing.push_back(spot.pos);
             static std::vector<std::array<double, 3>> groundPoints;
             bool groundChecking = false;
-            TickGroundReach(now, CurrentMapKey(), rc->director()->map(), standing, now - startedAt < rmre5::ground::kRootSeconds, groundPoints,
+            TickGroundReach(now, startup.stage, rc->director()->map(), standing, now - startedAt < rmre5::ground::kRootSeconds, groundPoints,
                             groundChecking);
             session->GroundPoints(groundPoints, groundChecking);
         }

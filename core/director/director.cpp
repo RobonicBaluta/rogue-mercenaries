@@ -443,8 +443,15 @@ int Director::PickPointFor(const std::vector<PlayerSpot>& players, std::size_t w
     const std::optional<std::array<double, 3>> player =
         who < players.size() ? std::optional<std::array<double, 3>>(players[who].pos) : std::nullopt;
     // A big one while the adapter is still learning the map's ground points and knows none: no point yet (a special gives its
-    // place to another, a break-in, a champion or a big add waits; the check gives up within a minute).
-    if (big && GroundOnly() && ground_points_.empty()) return -1;
+    // place to another, a break-in, a champion or a big add waits; the check gives up within a minute). A boss at a map point
+    // alone in its arena (a champion fight's champion: nothing comes in his place) kGroundWaitAlone at most, then as before
+    // the check (MrPatriot's "Coop Champion is a Coward", 2026-12-25: the Ship Deck's check never reached a point; the
+    // champion stood a minute away and the online host ended the run after 30 s without an enemy). Not a special or a
+    // break-in: those come only in arenas without a boss, where an empty arena between refills is no reason to give in.
+    if (big && GroundOnly() && ground_points_.empty() && !(map_.boss && alive() + pending() == 0 && Elapsed() >= kGroundWaitAlone)) {
+        ground_held_ = true;
+        return -1;
+    }
     // A big or ground-bound one with the map's special points (without them, the ground points): one of those (the
     // preferred first), else as any other. A ground point too close to a player is not taken (they are few and near the
     // players while the adapter is still learning them); the map's own marks as before.
@@ -489,6 +496,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
     std::vector<SpawnRequest> out;
     last_now_ = now;
     if (first_tick_ < 0.0) first_tick_ = now;
+    ground_held_ = false;  // PickPointFor says again
     // A boss at his story spot waits until any player comes near.
     boss_waiting_ = players.empty() ? BossWaits(now, std::nullopt)
                                     : std::all_of(players.begin(), players.end(), [&](const PlayerSpot& p) { return BossWaits(now, p.pos); });

@@ -1549,6 +1549,61 @@ TEST_CASE("the adapter's ground points: dogs come only from them, another enemy 
     CHECK(dogsSeen == 10);
 }
 
+// MrPatriot's report "Coop Champion is a Coward" (2026-12-25): on the Ship Deck (no special points) the ground check reached
+// no point, so the champion fight's champion, a big one with nothing to come in his place, was held for the check's whole
+// minute; the online host's 30 s without an enemy ended the run first.
+TEST_CASE("a champion alone in his arena waits for the ground check 20 s at most; a big add beside the boss waits on", "[director]") {
+    MapDef map = TestMap(4);
+    map.points = {{0, 0, 2000}, {2000, 0, 0}, {-2000, 0, 0}, {0, 0, -2000}};
+    map.roster = {MapEnemy{"uEm10", {}, {}, 1, 1.0}};
+    map.boss = MapBoss{"uEm22", "Chainsaw Majini", 7000};  // a champion fight: its champion at a map point
+    const std::optional<std::array<double, 3>> player = std::array<double, 3>{0.0, 0.0, 0.0};
+    // Still checking, no point known: held (the host is told so), then he comes after kGroundWaitAlone.
+    Director d(map, 1, 1, 7);
+    d.SetGroundPoints({}, true);
+    double came = -1.0;
+    for (double now = 100.0; now < 200.0 && came < 0.0; now += 0.5) {
+        const auto out = d.Tick(now, player);
+        if (out.empty()) {
+            CHECK(d.WaitingForGround());
+            continue;
+        }
+        REQUIRE(out.size() == 1);
+        CHECK(out[0].boss);
+        came = now - 100.0;
+    }
+    CHECK(came >= Director::kGroundWaitAlone);
+    CHECK(came < Director::kGroundWaitAlone + 1.0);
+    CHECK_FALSE(d.WaitingForGround());
+    // A ground point known: at once, from it, nothing held.
+    Director e(map, 1, 1, 7);
+    e.SetGroundPoints({{0, 0, -2000}}, true);
+    const auto at = e.Tick(100.0, player);
+    REQUIRE(at.size() == 1);
+    CHECK(at[0].pos[2] == -2000.0);
+    CHECK_FALSE(e.WaitingForGround());
+    // Not alone: a boss at its story spot standing, his big add queued while the check knows no point. It waits on past
+    // 20 s (the boss is there to fight), and comes once the check gives up (nothing handed over: as before).
+    MapDef story = map;
+    story.boss = MapBoss{"uEm40", "Beast", 5000};
+    story.boss->spawn = std::array<double, 3>{0.0, 0.0, 1500.0};
+    Director f(story, 1, 1, 7);
+    f.SetGroundPoints({}, true);
+    const auto boss = f.Tick(100.0, player);
+    REQUIRE(boss.size() == 1);
+    f.Spawned(boss[0].ticket, "boss");
+    f.AddWave({Director::AddSpec{MapEnemy{"uEm22"}, 5000}}, 100.0);
+    for (double now = 100.5; now < 160.0; now += 0.5) {
+        CHECK(f.Tick(now, player).empty());
+        CHECK(f.WaitingForGround());
+    }
+    f.SetGroundPoints({}, false);
+    const auto add = f.Tick(160.5, player);
+    REQUIRE(add.size() == 1);
+    CHECK(add[0].add);
+    CHECK_FALSE(f.WaitingForGround());
+}
+
 TEST_CASE("a stuck dog on a map checked on foot moves only to a ground point, or stays", "[director]") {
     MapDef map = TestMap(4);
     map.points = {{0, 0, 2000}, {2000, 0, 0}, {-2000, 0, 0}, {0, 0, -2000}};
