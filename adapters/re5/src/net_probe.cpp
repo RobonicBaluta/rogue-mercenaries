@@ -57,7 +57,7 @@ constexpr std::uint16_t kStuckProtocol = online_stuck::kProtocol;  // an arena t
 constexpr std::uint16_t kDroneProtocol = droneview::kProtocol;  // the downed player's pings (drone_view.h, 2026-12-23)
 static_assert(droneview::kProtocol == 26 && droneview::kPacketSize == 52, "Update the native drone ping check as well");
 constexpr std::uint16_t kDronePoseProtocol = dronefly::kProtocol;  // the downed player's drone (drone_flight.h, 2026-12-25)
-static_assert(dronefly::kProtocol == 27 && dronefly::kPacketSize == 80, "Update the native drone pose check as well");
+static_assert(dronefly::kProtocol == 27 && dronefly::kPacketSize == 92, "Update the native drone pose check as well");
 // The drone's poses go only while RE5's queue to the partner holds less than this (they are a look, many a second).
 constexpr std::uint32_t kDronePoseQueueMost = 1024;
 // "Still here", each second while a Rogue pair shares RE5's session (steam_word.cpp, 2026-12-23): between arenas the two games
@@ -1128,9 +1128,9 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         jne forward_to_game
         jmp consume_probe
     check_drone_pose_size:
-        cmp dword ptr [esp + 4], 80
+        cmp dword ptr [esp + 4], 92
         jne forward_to_game
-        cmp dword ptr [edi + 4], 32444D52h  // "RMD2": the downed player's drone (2026-12-25)
+        cmp dword ptr [edi + 4], 33444D52h  // "RMD3": the downed player's drone (2026-12-25; RMD2's 80 bytes before its blast)
         jne forward_to_game
         jmp consume_probe
     check_intermission_size:

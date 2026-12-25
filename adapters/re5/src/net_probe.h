@@ -171,7 +171,7 @@ std::optional<online_supply::Message> LatestSupply(std::uint64_t epoch);
 bool SendDronePing(const droneview::Ping& ping);
 std::optional<droneview::Ping> LatestDronePing(std::uint64_t epoch);
 
-// The downed player's drone (desk drone-flight-modes-and-a-drone-you-can-s; drone_flight.h, "RMD2"), bound as the pings are:
+// The downed player's drone (desk drone-flight-modes-and-a-drone-you-can-s; drone_flight.h, "RMD3"), bound as the pings are:
 // the flying PC sends where it is about 15 times a second, but only while RE5's queue to the partner is nearly empty (it is a
 // look; the fight's messages come first); the partner's newest of this arena, peeked on the game thread with how many seconds
 // ago it came.

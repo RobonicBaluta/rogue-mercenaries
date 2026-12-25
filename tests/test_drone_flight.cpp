@@ -514,6 +514,67 @@ TEST_CASE("drone flight: the stats, the line at the clear, the bump's pick and i
     CHECK(df::BumpTarget({150.0f, 120.0f, 0.0f}, feet) == -1);
     CHECK_FALSE(df::BumpReady(5.0, 14.0));
     CHECK(df::BumpReady(5.0, 15.0));
+    st.blasts = 1;
+    CHECK(df::StatsLine(st) == "DRONE: 5 M FLOWN   TOP 58 KM/H   3 CRASHES   1 BLAST");
+    st.blasts = 2;
+    CHECK(df::StatsLine(st) == "DRONE: 5 M FLOWN   TOP 58 KM/H   3 CRASHES   2 BLASTS");
+    CHECK(df::Stats{0.0f, 0.0f, 0, 1}.Any());
+}
+
+TEST_CASE("drone flight: the blast is charged at the start and every 30 s after, only in ANGLE and ACRO, 4 m round", "[drone-flight]") {
+    const double never = -100.0;  // the arena's start: no blast yet
+    CHECK(df::BlastReady(Flight::Angle, never, 0.0));
+    CHECK(df::BlastReady(Flight::Acro, never, 0.0));
+    CHECK_FALSE(df::BlastReady(Flight::Level, never, 0.0));  // "only when you are using the angle or acro"
+    CHECK_FALSE(df::BlastReady(Flight::Acro, 10.0, 39.9));
+    CHECK(df::BlastReady(Flight::Acro, 10.0, 40.0));         // "once every 30 seconds"
+    CHECK(df::BlastLeft(10.0, 17.0) == Approx(23.0));
+    CHECK(df::BlastLeft(10.0, 45.0) == 0.0);
+    // Its reach: 4 m from the impact to each enemy's middle (90 cm over its feet).
+    const std::vector<Vec3> feet{{0.0f, 0.0f, 0.0f}, {380.0f, 90.0f, 0.0f}, {0.0f, 0.0f, 420.0f}, {NAN, 0.0f, 0.0f}, {-200.0f, -300.0f, 0.0f}};
+    const std::vector<int> reach = df::BlastTargets({0.0f, 90.0f, 0.0f}, feet);
+    CHECK(reach == std::vector<int>{0, 1, 4});  // 3.9 m: in; 4.2 m and the one with no place: not; 3 m below, 2 m aside: in
+    CHECK(df::BlastTargets({0.0f, 90.0f, 0.0f}, {{-200.0f, -300.0f, 0.0f}}) == std::vector<int>{0});
+    // A crash with no enemy in reach keeps the charge (wall crashes don't waste it); charged, one in reach: it blows up.
+    CHECK_FALSE(df::BlastsAt(Flight::Acro, never, 0.0, {2000.0f, 90.0f, 0.0f}, feet));
+    CHECK(df::BlastsAt(Flight::Acro, never, 0.0, {50.0f, 50.0f, 0.0f}, feet));
+    CHECK_FALSE(df::BlastsAt(Flight::Acro, 0.0, 29.0, {50.0f, 50.0f, 0.0f}, feet));
+    CHECK_FALSE(df::BlastsAt(Flight::Level, never, 0.0, {50.0f, 50.0f, 0.0f}, feet));
+    CHECK_FALSE(df::BlastsAt(Flight::Angle, never, 0.0, {50.0f, 50.0f, 0.0f}, {}));
+    // It kills a normal Majini (1000 health) outright.
+    CHECK(df::kBlastDamage >= 1000);
+}
+
+TEST_CASE("drone flight: into an enemy charged it blows up (a boss too), else the bump (never a boss), each on its own clock", "[drone-flight]") {
+    const std::vector<Vec3> feet{{0.0f, 0.0f, 0.0f}, {1000.0f, 0.0f, 0.0f}};
+    const std::vector<char> bossFirst{1, 0}, none{0, 0};
+    const Vec3 atFirst{20.0f, 120.0f, 0.0f}, atSecond{1020.0f, 120.0f, 0.0f}, nowhere{500.0f, 120.0f, 0.0f};
+    // Charged: the blast, on a boss as on anyone.
+    df::ContactPick p = df::PickContact(Flight::Acro, -100.0, -100.0, 0.0, atFirst, feet, bossFirst, true);
+    CHECK(p.kind == df::Contact::Blast);
+    CHECK(p.target == 0);
+    // Not charged (or LEVEL, or the guest's BOMB OFF): the bump, and not on the boss.
+    p = df::PickContact(Flight::Acro, 0.0, -100.0, 10.0, atSecond, feet, bossFirst, true);
+    CHECK(p.kind == df::Contact::Bump);
+    CHECK(p.target == 1);
+    CHECK(df::PickContact(Flight::Acro, 0.0, -100.0, 10.0, atFirst, feet, bossFirst, true).kind == df::Contact::None);
+    CHECK(df::PickContact(Flight::Angle, -100.0, -100.0, 0.0, atFirst, feet, bossFirst, false).kind == df::Contact::None);
+    p = df::PickContact(Flight::Angle, -100.0, -100.0, 0.0, atFirst, feet, none, false);
+    CHECK(p.kind == df::Contact::Bump);
+    CHECK(p.target == 0);
+    // The bump's 10 s; nobody there: nothing.
+    CHECK(df::PickContact(Flight::Acro, 0.0, 5.0, 10.0, atSecond, feet, none, true).kind == df::Contact::None);
+    CHECK(df::PickContact(Flight::Acro, -100.0, -100.0, 0.0, nowhere, feet, none, true).kind == df::Contact::None);
+}
+
+TEST_CASE("drone flight: the partner's PC shows a blast heard within 3 s, not one held back longer", "[drone-flight]") {
+    CHECK(df::BlastTenths(-100.0, 0.0) == 255);   // none yet
+    CHECK(df::BlastTenths(10.0, 10.04) == 0);
+    CHECK(df::BlastTenths(10.0, 12.5) == 25);
+    CHECK(df::BlastTenths(10.0, 600.0) == 255);
+    CHECK(df::BlastFresh(df::BlastTenths(10.0, 12.9)));
+    CHECK_FALSE(df::BlastFresh(df::BlastTenths(10.0, 13.2)));
+    CHECK_FALSE(df::BlastFresh(255));
 }
 
 TEST_CASE("drone flight: the buttons the strip shows for each mode and layout", "[drone-flight]") {
@@ -560,10 +621,17 @@ TEST_CASE("drone flight: the drone's message crosses whole, only the partner's d
     p.crashes = 3;
     p.bumps = 2;
     p.bumpAt = {10.0f, 120.0f, -5.0f};
+    p.blasts = 4;
+    p.blastTenths = 7;
+    p.blastAt = {-77.0f, 15.5f, 3210.0f};
     df::Packet packet{};
+    static_assert(df::kPacketSize == 92);
     REQUIRE(df::Encode(kGuest, p, packet));
     CHECK(packet[4] == 'R');
-    CHECK(packet[7] == '2');
+    CHECK(packet[7] == '3');
+    CHECK(packet[65] == 4);
+    CHECK(packet[66] == 7);
+    CHECK(packet[67] == 0);
     CHECK(packet[2] == df::kProtocol);
     df::Pose got;
     REQUIRE(df::Decode(kHost, packet, got));
@@ -597,8 +665,12 @@ TEST_CASE("drone flight: the drone's message crosses whole, only the partner's d
     CHECK(in.latest.epoch == 22);
     // The stats travel.
     df::Pose s;
-    df::PutStats(s, df::Stats{412.4f, 57.6f, 3});
-    CHECK(df::StatsOf(s) == df::Stats{412.0f, 58.0f, 3});
+    df::PutStats(s, df::Stats{412.4f, 57.6f, 3, 2});
+    CHECK(df::StatsOf(s) == df::Stats{412.0f, 58.0f, 3, 2});
+    // A blast's place that is no place: not sent.
+    other = p;
+    other.blastAt[1] = INFINITY;
+    CHECK_FALSE(df::Encode(kGuest, other, packet));
 }
 
 TEST_CASE("drone flight: the partner's PC catches the drone up smoothly and hears it within 15 m", "[drone-flight]") {
@@ -731,6 +803,17 @@ TEST_CASE("drone flight: its whine is higher and louder with the throttle, the h
     std::vector<std::int16_t> horn(static_cast<std::size_t>(ds::kRate * ds::kHornSeconds));
     synth.Render(horn.data(), static_cast<int>(horn.size()));
     CHECK(Energy(horn) > 1.0e6);
+    synth.Render(out.data(), 2000);
+    CHECK(Energy({out.begin(), out.begin() + 2000}) == 0.0);
+    CHECK(synth.Silent());
+    // The blast's boom: loud at once, still heard a second on, then silence after 1.6 s.
+    synth.Boom(1.0f);
+    CHECK_FALSE(synth.Silent());
+    std::vector<std::int16_t> boom(static_cast<std::size_t>(ds::kRate * ds::kBoomSeconds));
+    synth.Render(boom.data(), static_cast<int>(boom.size()));
+    const std::size_t tenth = static_cast<std::size_t>(ds::kRate / 10);
+    CHECK(Energy({boom.begin(), boom.begin() + static_cast<std::ptrdiff_t>(tenth)}) > Energy(horn) * 0.1);
+    CHECK(Energy({boom.begin() + static_cast<std::ptrdiff_t>(ds::kRate), boom.begin() + static_cast<std::ptrdiff_t>(ds::kRate + tenth)}) > 0.0);
     synth.Render(out.data(), 2000);
     CHECK(Energy({out.begin(), out.begin() + 2000}) == 0.0);
     CHECK(synth.Silent());

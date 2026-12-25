@@ -159,7 +159,8 @@ float DroneCentredSlab(const HudCanvas& c, float px, float top, const std::strin
 
 // The FPV screen (the workshop's "osd": "Speed, height, a throttle bar and the mode in the corners, the way FPV goggles show
 // them. It replaces DRONE 12 M UP in the FPV modes"): the mode at the top left, the throttle bar on the left, a small cross
-// in the middle, the speed and height at the bottom; CRASHED and BACK UP IN 2; what the throttle wants.
+// in the middle, the speed and height at the bottom; CRASHED (BOOM after a blast) and BACK UP IN 2; what the throttle wants;
+// the blast's charge at the top right (BOMB READY, or BOMB 23 counting down: desk drone-explodes-on-impact-every-30-s).
 void DrawDroneOsd(const HudCanvas& c, float px, double now) {
     ImDrawList* list = c.list;
     const ImVec2 display = ImGui::GetIO().DisplaySize;
@@ -173,6 +174,18 @@ void DrawDroneOsd(const HudCanvas& c, float px, double now) {
     const char* mode = df::FlightName(g_fly.flight);
     list->AddText(title, titlePx, ImVec2(inset + 2.0f, inset + 2.0f), IM_COL32(0, 0, 0, 170), mode);
     list->AddText(title, titlePx, ImVec2(inset, inset), arenalook::kGold, mode);
+    // The blast's charge, top right.
+    {
+        char bomb[24];
+        const bool ready = df::BlastReady(g_fly.flight, g_fly.lastBlast, now);
+        if (ready && g_fly.blastOff) std::snprintf(bomb, sizeof(bomb), "BOMB OFF");  // a guest whose hits have no way to the host
+        else if (ready) std::snprintf(bomb, sizeof(bomb), "BOMB READY");
+        else std::snprintf(bomb, sizeof(bomb), "BOMB %d", static_cast<int>(std::ceil(df::BlastLeft(g_fly.lastBlast, now))));
+        const float bw = arenalook::Width(title, titlePx, bomb);
+        const ImVec2 at(display.x - inset - bw, inset);
+        list->AddText(title, titlePx, ImVec2(at.x + 2.0f, at.y + 2.0f), IM_COL32(0, 0, 0, 170), bomb);
+        list->AddText(title, titlePx, at, ready && !g_fly.blastOff ? kDronePingRed : paper, bomb);
+    }
     // The throttle bar, left middle, filling up from the bottom.
     const float barW = 12.0f * px, barH = 0.32f * display.y, left = inset, bottom = display.y * 0.5f + barH * 0.5f;
     const float share = std::clamp(s.throttle, 0.0f, 1.0f);
@@ -207,7 +220,7 @@ void DrawDroneOsd(const HudCanvas& c, float px, double now) {
     const float sayTop = display.y * 0.62f;
     if (s.phase == df::Phase::Crashed) {
         const double left2 = df::CrashLeft(s, now);  // 2 s once it is down (still falling: 2)
-        const float h1 = DroneCentredSlab(c, px, display.y * 0.40f, "CRASHED", kDronePingRed, kDronePingRed, 1.6f);
+        const float h1 = DroneCentredSlab(c, px, display.y * 0.40f, g_fly.blastCrash ? "BOOM" : "CRASHED", kDronePingRed, kDronePingRed, 1.6f);
         char back[32];
         std::snprintf(back, sizeof(back), "BACK UP IN %d", static_cast<int>(std::ceil(left2)));
         DroneCentredSlab(c, px, display.y * 0.40f + h1 + 6.0f * px, back, arenalook::kPaper, paper);

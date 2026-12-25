@@ -19,6 +19,7 @@ inline constexpr float kIdleHz = 120.0f;       // the propellers' note at thrott
 inline constexpr float kFullHz = 450.0f;       // ... and at full
 inline constexpr double kHornSeconds = 0.6;
 inline constexpr double kCrashSeconds = 0.6;
+inline constexpr double kBoomSeconds = 1.6;    // the blast's (desk drone-explodes-on-impact-every-30-s)
 
 inline float MotorHz(float throttle) { return kIdleHz + (kFullHz - kIdleHz) * std::clamp(throttle, 0.0f, 1.0f); }
 
@@ -37,12 +38,17 @@ struct Synth {
         crashAt_ = clock_;
         crashLoud_ = std::clamp(l, 0.0f, 1.0f);
     }
+    /// The blast's boom from now: a deep thump and a roar that dies away.
+    void Boom(float l) {
+        boomAt_ = clock_;
+        boomLoud_ = std::clamp(l, 0.0f, 1.0f);
+    }
     /// Nothing heard now nor about to be: the stream may close.
     [[nodiscard]] bool Silent() const {
         for (int m = 0; m < kMotors; ++m) {
             if (loud[static_cast<std::size_t>(m)] > 0.0f || level_[static_cast<std::size_t>(m)] > 1.0e-4f) return false;
         }
-        return clock_ - hornAt_ > kHornSeconds && clock_ - crashAt_ > kCrashSeconds;
+        return clock_ - hornAt_ > kHornSeconds && clock_ - crashAt_ > kCrashSeconds && clock_ - boomAt_ > kBoomSeconds;
     }
     [[nodiscard]] double Clock() const { return clock_; }
 
@@ -97,6 +103,16 @@ struct Synth {
                 s += crashLoud_ * (crashLp_ * std::exp(-t / 0.12f) * 0.9f * rattle +
                                    std::sin(2.0f * 3.14159265f * 65.0f * t) * std::exp(-t / 0.15f) * 0.6f);
             }
+            const double tb = clock_ - boomAt_;
+            if (tb >= 0.0 && tb < kBoomSeconds && boomLoud_ > 0.0f) {
+                // A boom: a crack of bright noise, a roar of dark noise that dies over a second, a thump sliding down from 70 Hz.
+                const float t = static_cast<float>(tb);
+                const float crack = Noise();
+                boomLp_ += (crack - boomLp_) * 0.06f;
+                const float thump = std::sin(2.0f * 3.14159265f * (70.0f * t - 12.0f * t * t)) * std::exp(-t / 0.35f);
+                const float fade = std::min(1.0f, static_cast<float>(kBoomSeconds - tb) / 0.2f);
+                s += boomLoud_ * fade * (crack * std::exp(-t / 0.03f) * 0.9f + boomLp_ * std::exp(-t / 0.45f) * 2.6f + thump * 0.9f);
+            }
             s *= 0.6f * g;
             s = std::clamp(s, -1.0f, 1.0f);
             out[i] = static_cast<std::int16_t>(std::lround(s * 32000.0f));
@@ -111,11 +127,11 @@ private:
         return static_cast<float>(static_cast<std::int32_t>(noise_)) / 2147483648.0f;
     }
     double clock_ = 0.0;
-    double hornAt_ = -100.0, crashAt_ = -100.0;
-    float hornLoud_ = 0.0f, crashLoud_ = 0.0f;
+    double hornAt_ = -100.0, crashAt_ = -100.0, boomAt_ = -100.0;
+    float hornLoud_ = 0.0f, crashLoud_ = 0.0f, boomLoud_ = 0.0f;
     std::array<float, kMotors> level_{}, pitch_{}, lp_{}, wash_{};
     std::array<std::array<float, 4>, kMotors> phase_{{{0.0f, 0.25f, 0.5f, 0.75f}, {0.1f, 0.35f, 0.6f, 0.85f}, {0.2f, 0.45f, 0.7f, 0.95f}}};
-    float crashLp_ = 0.0f;
+    float crashLp_ = 0.0f, boomLp_ = 0.0f;
     std::uint32_t noise_ = 0x2545F491u;
 };
 

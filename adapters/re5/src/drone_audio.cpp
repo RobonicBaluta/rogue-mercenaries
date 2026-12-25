@@ -34,8 +34,8 @@ struct MotorShared {
 std::array<MotorShared, 2> g_motors;
 std::atomic<float> g_gain{0.0f};
 std::atomic<bool> g_front{true};
-std::atomic<int> g_horns{0}, g_crashes{0};
-std::atomic<float> g_hornLoud{0.0f}, g_crashLoud{0.0f};
+std::atomic<int> g_horns{0}, g_crashes{0}, g_booms{0};
+std::atomic<float> g_hornLoud{0.0f}, g_crashLoud{0.0f}, g_boomLoud{0.0f};
 std::atomic<unsigned long long> g_sampleFrom{0};
 std::atomic<bool> g_started{false};
 
@@ -85,7 +85,7 @@ bool Open(Stream& s) {
 void Worker() {
     Stream stream;
     ds::Synth synth;
-    int horns = g_horns.load(), crashes = g_crashes.load();
+    int horns = 0, crashes = 0, booms = 0;  // from 0: the horn, crash or boom that started this thread plays too (it runs for good)
     unsigned long long quietSince = 0;
     bool toldNoDevice = false;
     for (;;) {
@@ -111,6 +111,10 @@ void Worker() {
             if (const int c = g_crashes.load(); c != crashes) {
                 crashes = c;
                 if (front) synth.Crash(g_crashLoud.load());
+            }
+            if (const int b = g_booms.load(); b != booms) {
+                booms = b;
+                if (front) synth.Boom(g_boomLoud.load());
             }
             const bool silent = synth.Silent() || synth.gain <= 0.0f;
             if (stream.out == nullptr) {
@@ -190,6 +194,13 @@ void Crash(float loud) {
     if (!(loud > 0.0f)) return;
     g_crashLoud = std::min(loud, 1.0f);
     ++g_crashes;
+    EnsureStarted();
+}
+
+void Boom(float loud) {
+    if (!(loud > 0.0f)) return;
+    g_boomLoud = std::min(loud, 1.0f);
+    ++g_booms;
     EnsureStarted();
 }
 

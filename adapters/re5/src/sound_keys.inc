@@ -480,6 +480,7 @@ __declspec(noinline) void AddDroneRows(nativemenu::Screen& screen) {
     mode.key = settingstabs::kDroneFlight;
     mode.value = flights[static_cast<std::size_t>(flight)];
     mode.stepper = true;
+    if (flight > 0) mode.help += "\nA crash or a flight into enemies blows up, once every 30 s.";
     mode.help += "\n" + valuerows::Choices(flights);
     screen.items.push_back(std::move(mode));
     nativemenu::Item pad{"DRONE PAD", "The controller in ANGLE and ACRO (LEVEL flies as it did).\n" + std::string(kPadHelp[layout]), false, 0, "key"};

@@ -14,6 +14,8 @@ void Motor(int which, float loud, float throttle);
 void Horn(float loud);
 /// A crash's clatter at `loud`.
 void Crash(float loud);
+/// The blast's boom at `loud`.
+void Boom(float loud);
 /// SOUND's DRONE row's sample after a step: the whine rising and falling for a second and a half.
 void Sample();
 

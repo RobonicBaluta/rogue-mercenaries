@@ -3,10 +3,12 @@
 // DroneBoxFor.
 //   The pilot's PC (this PC's player down, the drone camera on): LEVEL (the drone view as it was), ANGLE and ACRO
 //   (dronefly::Step), the mode round (D-pad up and down, DRONE MODE), the FPV camera (its roll, a wide lens through
-//   areacams::SetSceneCameraTurned), crashes, the flip, the horn, the bump into an enemy, its whine, the stats, and its
-//   pose to the partner's PC about 15 times a second ("RMD2", netprobe::SendDronePose).
+//   areacams::SetSceneCameraTurned), crashes, the flip, the horn, the bump into an enemy, the blast (ANGLE and ACRO, once
+//   every 30 s: desk drone-explodes-on-impact-every-30-s), its whine, the stats, and its
+//   pose to the partner's PC about 15 times a second ("RMD3", netprobe::SendDronePose).
 //   The partner's PC: the drone's body (rmDrone.arc's model as a prop on the downed player's body), smoothed between the
-//   poses; its whine by how near it is, its horn, its crashes; on the host, the enemy it flew into flinches.
+//   poses; its whine by how near it is, its horn, its crashes, its blasts' explosions (their hits are the pilot's PC's, the
+//   guest's through the host as its specials' are); on the host, the enemy it flew into flinches.
 //   Both: the stats' line at the clear.
 // Every step logs a line beginning "drone flight:".
 namespace df = rmre5::dronefly;
@@ -41,7 +43,13 @@ struct DroneFlyState {
     bool levelSeen = false;
     int crashesTold = 0, slidesTold = 0, flipsTold = 0, hornsTold = 0, earlyHornTold = 0;
     bool slid = false;
+    bool blastCrash = false;      // the crash now is a blast's: the screen says BOOM
+    bool blastOff = false;        // a guest whose specials have no way to the host: no blast (its hits would go nowhere)
+    bool blastOffTold = false;
     // ---- the arena's (kept while the view goes off and on: its stats at the clear) ----
+    double lastBlast = -100.0;    // the blast's charge: ready dronefly::kBlastEvery after the last (charged at the arena's start)
+    dv::Vec3 blastAt{};           // the last blast's place (the pose's)
+    int posesSent = 0, posesHeld = 0;  // this arena's poses (the log's: how much the drone adds to RE5's queue)
     std::uint64_t epoch = 0;
     df::Stats stats;
     std::uint32_t sequence = 0;  // the poses'
@@ -59,7 +67,9 @@ struct DroneFlyState {
     double bodyTickAt = -1.0;
     bool heardAny = false;
     std::uint32_t heardSequence = 0;
-    std::uint8_t heardHorns = 0, heardBumps = 0, heardCrashes = 0;
+    std::uint8_t heardHorns = 0, heardBumps = 0, heardCrashes = 0, heardBlasts = 0;
+    int posesHeard = 0;
+    double heardAt = -1.0, longestGap = 0.0;  // the partner's poses: the longest wait between two while it flew (the log's)
     bool heardFlying = false;
     df::Flight heardFlight = df::Flight::Level;
     df::Stats partnerStats;
@@ -88,8 +98,18 @@ void DropDroneBody(const char* why) {
     g_fly.shown = {};
 }
 
-// The arena over (or a new one): the body away, the references let go.
+// The arena over (or a new one): the body away, the references let go; the arena's poses told once.
 void DroneFlightArenaOver(const char* why) {
+    if (g_fly.posesSent + g_fly.posesHeld > 0) {
+        RM_LOGI("drone flight: this arena's poses: %d sent, %d held back (RE5's queue to the partner over 1 KB, or no session) (%s)",
+                g_fly.posesSent, g_fly.posesHeld, why);
+    }
+    if (g_fly.posesHeard > 0) {
+        RM_LOGI("drone flight: the partner's poses heard this arena: %d, the longest wait between two while it flew %.2f s (%s)",
+                g_fly.posesHeard, g_fly.longestGap, why);
+    }
+    g_fly.posesSent = g_fly.posesHeld = g_fly.posesHeard = 0;
+    g_fly.longestGap = 0.0;
     DropDroneBody(why);
     if (g_fly.model) engine::ReleaseResource(g_fly.model);
     if (g_fly.archive) engine::ReleaseResource(g_fly.archive);
@@ -175,6 +195,17 @@ void PlaceDroneBody(double now) {
     for (int k = 0; k < 4; ++k) SafeStore<float>(g_fly.body + re5::off::kUnitRotation + k * 4, q[k]);
 }
 
+// The partner's drone blew up: the hand grenade's look where it says and the boom (at least half loud: "you hear it"); its
+// hits are its own PC's (a guest's reach the host as its specials' do).
+void PartnerDroneBlast(const df::Pose& pose, const float here[3], double now) {
+    const float place[3] = {pose.blastAt[0], pose.blastAt[1] - realblast::kLift, pose.blastAt[2]};
+    const bool shown = RealBlast(place, 0, "the partner's drone blast", now);
+    const float heard = std::max(df::HeardAt(dv::Length(dv::Sub(pose.blastAt, {here[0], here[1], here[2]}))), 0.5f);
+    droneaudio::Boom(heard);
+    RM_LOGI("drone flight: the partner's drone blew up (blast %u) at (%.0f %.0f %.0f): %s here, the boom %.0f%% loud (its hits are its PC's)",
+            pose.blasts, pose.blastAt[0], pose.blastAt[1], pose.blastAt[2], shown ? "its explosion" : "no explosion", heard * 100.0f);
+}
+
 // The enemy the partner's drone flew into, on the host: the one within 2 m of where it says (bosses ignore it).
 void HostDroneBump(const df::Pose& pose, double now) {
     std::vector<dv::Vec3> feet;
@@ -217,7 +248,15 @@ void DriveDroneBody(std::uint64_t epoch, bool host, double now) {
             }
             if (pose->crashes != g_fly.heardCrashes && heard > 0.0f) droneaudio::Crash(heard);
             if (pose->bumps != g_fly.heardBumps && host) HostDroneBump(*pose, now);
+            if (pose->blasts != g_fly.heardBlasts && df::BlastFresh(pose->blastTenths)) PartnerDroneBlast(*pose, here, now);
+            else if (pose->blasts != g_fly.heardBlasts) {
+                RM_LOGI("drone flight: the partner's drone blast %u heard %.1f s late (its poses held back): not shown", pose->blasts,
+                        pose->blastTenths / 10.0);
+            }
+            if (pose->flying && g_fly.heardFlying && g_fly.heardAt >= 0.0) g_fly.longestGap = std::max(g_fly.longestGap, now - g_fly.heardAt);
         }
+        ++g_fly.posesHeard;
+        g_fly.heardAt = now;
         if (!g_fly.heardAny || pose->flying != g_fly.heardFlying || pose->flight != g_fly.heardFlight) {
             RM_LOGI("drone flight: the partner's drone %s (%s), at (%.0f %.0f %.0f)", pose->flying ? "flies" : "is put away",
                     df::FlightName(pose->flight), pose->at[0], pose->at[1], pose->at[2]);
@@ -227,6 +266,7 @@ void DriveDroneBody(std::uint64_t epoch, bool host, double now) {
         g_fly.heardHorns = pose->horns;
         g_fly.heardBumps = pose->bumps;
         g_fly.heardCrashes = pose->crashes;
+        g_fly.heardBlasts = pose->blasts;
         g_fly.heardFlying = pose->flying;
         g_fly.heardFlight = pose->flight;
         g_fly.partnerStats = df::StatsOf(*pose);
@@ -260,6 +300,7 @@ void DroneFlightStart(const dv::Vec3& eye, const dv::Vec3& target, double now) {
     g_fly.buttons.Hold();
     g_fly.levelSeen = false;
     g_fly.slid = false;
+    g_fly.blastCrash = false;
     engine::CameraView view;
     if (engine::ReadCameraView(view)) {
         g_fly.gameFov = view.fov;
@@ -325,27 +366,88 @@ bool DroneFlightButtons(double now) {
     return p.flip;
 }
 
-// Flying fast into an enemy (not a boss): it flinches (the host's say) and the drone crashes; not again for 10 s.
-void DroneBump(double now, bool host) {
-    std::vector<dv::Vec3> feet;
-    std::vector<std::uintptr_t> units;
+// The arena's enemies alive here: each one's feet, unit and whether it is a boss.
+void DroneEnemies(std::vector<dv::Vec3>& feet, std::vector<std::uintptr_t>& units, std::vector<char>& bosses) {
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
-        if (e.hp <= 0 || !e.object || IsArenaBoss(e.object)) continue;
+        if (e.hp <= 0 || !e.object) continue;
         const dv::Vec3 at = DroneUnitAt(e.object);
         if (!dv::Finite(at)) continue;
         feet.push_back(at);
         units.push_back(e.object);
+        bosses.push_back(IsArenaBoss(e.object) ? 1 : 0);
     }
-    const int i = df::BumpTarget(g_fly.fpv.at, feet);
-    if (i < 0) return;
+}
+
+// Whether the blast can hit: the host's are its own; a guest's go to the host as its specials' hits do (WithSpecialsRun's side),
+// and a guest with no way there has no blast (the screen says BOMB OFF).
+bool DroneBlastCanHit(bool host) {
+    if (host) return true;
+    bool can = false;
+    WithSpecialsRun([&] { can = g_specialsSide == SpecialsSide::OnlineGuest; });
+    if (!can && !g_fly.blastOffTold) {
+        g_fly.blastOffTold = true;
+        RM_LOGW("drone flight: no blast on this guest: its specials have no way to the host (their hits would go nowhere)");
+    }
+    return can;
+}
+
+// The blast (desk drone-explodes-on-impact-every-30-s): at `at`, each enemy in reach takes dronefly::kBlastDamage as this PC's
+// player's hit (WithSpecialsRun: the host's own; a guest's go to the host as its specials' hits do; DroneBlastCanHit first), the
+// hand grenade's look and the boom here; the partner's PC shows it from the pose (blasts, blastAt, blastTenths), sent at once.
+// The caller crashes the drone.
+void DroneBlast(const dv::Vec3& at, const std::vector<dv::Vec3>& feet, const std::vector<std::uintptr_t>& units,
+                const std::vector<char>& bosses, double now, const std::string& how) {
+    g_fly.lastBlast = now;
+    g_fly.blastAt = at;
+    g_fly.blastCrash = true;
+    ++g_fly.stats.blasts;
+    g_fly.sentAt = -100.0;  // the next tick's pose carries it (before the view can end)
+    const float place[3] = {at[0], at[1] - realblast::kLift, at[2]};
+    const bool shown = RealBlast(place, 0, "the drone's blast", now);
+    droneaudio::Boom(1.0f);
+    const std::vector<int> reach = df::BlastTargets(at, feet);
+    std::string results;
+    const online_specials::Move before = g_specialsMove;
+    WithSpecialsRun([&] {
+        g_specialsMove = online_specials::Move::Other;
+        for (const int i : reach) {
+            const std::size_t k = static_cast<std::size_t>(i);
+            results += " " + engine::ClassName(units[k]) + " " +
+                       StrikeEnemy(units[k], df::kBlastDamage, bosses[k] ? -1 : re5::off::kEm10DmgFlyoff, now);
+        }
+    });
+    g_specialsMove = before;
+    RM_LOGI("drone flight: blast %d (%s) at (%.0f %.0f %.0f): %s, %d each within %.0f m:%s; charged again in %.0f s", g_fly.stats.blasts,
+            how.c_str(), at[0], at[1], at[2], shown ? "its explosion" : "no explosion", df::kBlastDamage, df::kBlastRadius / 100.0f,
+            results.empty() ? " nobody in reach" : results.c_str(), df::kBlastEvery);
+}
+
+// A flight into an enemy faster than a run: with the blast charged it blows up there (a boss too); else the bump (not a boss:
+// it flies through them), once every dronefly::kBumpEvery (dronefly::PickContact).
+void DroneContact(double now, bool host) {
+    std::vector<dv::Vec3> feet;
+    std::vector<std::uintptr_t> units;
+    std::vector<char> bosses;
+    DroneEnemies(feet, units, bosses);
     const float kmh = dv::Length(g_fly.fpv.v) * 0.036f;
-    const std::uintptr_t unit = units[static_cast<std::size_t>(i)];
+    const df::ContactPick pick = df::PickContact(g_fly.flight, g_fly.lastBlast, g_fly.lastBump, now, g_fly.fpv.at, feet, bosses, !g_fly.blastOff);
+    if (pick.kind == df::Contact::None) return;
+    const std::size_t k = static_cast<std::size_t>(pick.target);
+    const std::uintptr_t unit = units[k];
+    const dv::Vec3 at = g_fly.fpv.at;  // where it met them
     df::Bumped(g_fly.fpv, now);
-    g_fly.lastBump = now;
-    ++g_fly.bumps;
-    g_fly.bumpAt = feet[static_cast<std::size_t>(i)];
     ++g_fly.stats.crashes;
     droneaudio::Crash(0.8f);
+    if (pick.kind == df::Contact::Blast) {
+        char how[96];
+        std::snprintf(how, sizeof(how), "flew into %s at %.0f km/h", engine::ClassName(unit).c_str(), kmh);
+        DroneBlast(at, feet, units, bosses, now, how);
+        return;
+    }
+    g_fly.blastCrash = false;
+    g_fly.lastBump = now;
+    ++g_fly.bumps;
+    g_fly.bumpAt = feet[k];
     const bool flinched = host && React(unit, Reaction::Yoroke, now, true);
     RM_LOGI("drone flight: bump %u: flew into %s at %.0f km/h: %s; the drone crashed (%d crashes)", g_fly.bumps, engine::ClassName(unit).c_str(), kmh,
             host ? (flinched ? "it flinches" : "it could not flinch now (busy)") : "the host makes it flinch", g_fly.stats.crashes);
@@ -360,23 +462,41 @@ void DriveFpv(bool flip, double dt, double now, bool host) {
     const dv::Vec3 from = s.at;
     const df::Phase before = s.phase;
     const float speedBefore = dv::Length(s.v);
+    const bool charged = df::BlastReady(g_fly.flight, g_fly.lastBlast, now);
+    g_fly.blastOff = charged && !DroneBlastCanHit(host);
     const df::StepResult r = df::Step(s, g_fly.flight, sticks, dt, now, g_drone.box, DroneCollide());
     if (sticks.flip && s.flipLeft > 0.0f && g_fly.flipsTold++ < 10) RM_LOGI("drone flight: a flip (%s)", s.flipAxis[0] != 0.0f ? "over its nose" : "a roll");
     if (before == df::Phase::Waiting && s.phase == df::Phase::Flying) RM_LOGI("drone flight: ACRO took off (throttle %.0f%%)", s.throttle * 100.0f);
     if (before == df::Phase::Crashed && s.phase != df::Phase::Crashed) {
-        RM_LOGI("drone flight: up again after its crash at (%.0f %.0f %.0f), the throttle at 0%s", s.at[0], s.at[1], s.at[2],
-                s.phase == df::Phase::Waiting ? " (ACRO waits for it)" : "");
+        RM_LOGI("drone flight: up again after its %s at (%.0f %.0f %.0f), the throttle at 0%s", g_fly.blastCrash ? "blast" : "crash", s.at[0],
+                s.at[1], s.at[2], s.phase == df::Phase::Waiting ? " (ACRO waits for it)" : "");
+        g_fly.blastCrash = false;
     }
     if (r.crashed) {
         ++g_fly.stats.crashes;
+        g_fly.blastCrash = false;
         droneaudio::Crash(0.8f);
+        const bool floor = r.hit[1] <= s.floorY + 20.0f && s.floorSeen;
         if (g_fly.crashesTold++ < 20) {
             RM_LOGI("drone flight: crash %d: %s at %.0f km/h at (%.0f %.0f %.0f), %.1f m over the floor", g_fly.stats.crashes,
-                    r.hit[1] <= s.floorY + 20.0f && s.floorSeen ? "onto the floor" : "into a wall", r.impact * 0.036f, r.hit[0], r.hit[1], r.hit[2],
+                    floor ? "onto the floor" : "into a wall", r.impact * 0.036f, r.hit[0], r.hit[1], r.hit[2],
                     s.floorSeen ? (s.at[1] - s.floorY) / 100.0f : -1.0f);
         }
-    } else if (s.phase == df::Phase::Flying && speedBefore > df::kCrashSpeed && df::BumpReady(g_fly.lastBump, now)) {
-        DroneBump(now, host);
+        // Charged and an enemy in reach: the crash blows it up where it met the wall or the floor.
+        if (charged && !g_fly.blastOff) {
+            std::vector<dv::Vec3> feet;
+            std::vector<std::uintptr_t> units;
+            std::vector<char> bosses;
+            DroneEnemies(feet, units, bosses);
+            if (df::BlastsAt(g_fly.flight, g_fly.lastBlast, now, r.hit, feet)) {
+                char how[64];
+                std::snprintf(how, sizeof(how), "a crash %s at %.0f km/h", floor ? "onto the floor" : "into a wall", r.impact * 0.036f);
+                DroneBlast(r.hit, feet, units, bosses, now, how);
+            }
+        }
+    } else if (s.phase == df::Phase::Flying && speedBefore > df::kCrashSpeed &&
+               (df::BumpReady(g_fly.lastBump, now) || (charged && !g_fly.blastOff))) {
+        DroneContact(now, host);
     }
     const bool slid = r.wall && !r.crashed;
     if (slid && !g_fly.slid && g_fly.slidesTold++ < 6) {
@@ -432,7 +552,7 @@ float DroneWhineThrottle() {
 }
 
 // The pose as it is now (the drone camera on).
-df::Pose DronePoseNow(std::uint64_t epoch, bool host) {
+df::Pose DronePoseNow(std::uint64_t epoch, bool host, double now) {
     df::Pose p;
     p.epoch = epoch;
     p.fromHost = host;
@@ -453,6 +573,8 @@ df::Pose DronePoseNow(std::uint64_t epoch, bool host) {
     df::PutStats(p, g_fly.stats);
     p.bumps = g_fly.bumps;
     p.bumpAt = g_fly.bumpAt;
+    p.blastAt = g_fly.blastAt;  // its count with the stats (PutStats)
+    p.blastTenths = df::BlastTenths(g_fly.lastBlast, now);
     return p;
 }
 
@@ -464,10 +586,14 @@ void SendDronePoses(std::uint64_t epoch, bool host, double now) {
     else if (g_fly.offLeft <= 0 || !g_fly.last.sequence) return;
     if (now - g_fly.sentAt < df::kSendEvery) return;
     g_fly.sentAt = now;
-    df::Pose p = flying ? DronePoseNow(epoch, host) : g_fly.last;
+    df::Pose p = flying ? DronePoseNow(epoch, host, now) : g_fly.last;
     if (!flying) {
         p.flying = false;
         --g_fly.offLeft;
+        // The stats and the last blast as they are now (a blast the tick before the view ended still reaches the partner).
+        df::PutStats(p, g_fly.stats);
+        p.blastAt = g_fly.blastAt;
+        p.blastTenths = df::BlastTenths(g_fly.lastBlast, now);
     }
     p.epoch = epoch;
     p.fromHost = host;
@@ -475,6 +601,7 @@ void SendDronePoses(std::uint64_t epoch, bool host, double now) {
     if (!df::Valid(p)) return;
     g_fly.last = p;
     const bool sent = netprobe::SendDronePose(p);
+    ++(sent ? g_fly.posesSent : g_fly.posesHeld);
     if (sent && g_fly.sendsTold < 2) {
         ++g_fly.sendsTold;
         RM_LOGI("drone flight: its pose %u sent to the partner's PC (%s, %s)", p.sequence, df::FlightName(p.flight), p.flying ? "flying" : "put away");

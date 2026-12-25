@@ -35,7 +35,7 @@
 //
 // Here: the modes, the pads' layouts, the FPV flight (attitude, thrust, drag, walls and floors through droneview::Collide,
 // crashes, the flip, the brake), its camera, the stats, the bump's pick, the hints, and the drone's message to the partner
-// ("RMD2", protocol 27: where it is and how it lies, its throttle, horn, stats and bumps), with the partner's smoothing. No
+// ("RMD3", protocol 27: where it is and how it lies, its throttle, horn, stats, bumps and blasts), with the partner's smoothing. No
 // engine: drone_view_drive.inc drives it.
 #include <algorithm>
 #include <array>
@@ -112,6 +112,14 @@ inline constexpr float kCrashSpeed = 15.0f / 0.036f;  // "faster than a walk, ab
 inline constexpr double kCrashShown = 2.0;            // "after 2 s it lifts off from where it landed": 2 s on the floor
 inline constexpr double kCrashLongest = 6.0;          // up again this long after the crash, whether or not it reached a floor
 inline constexpr double kBumpEvery = 10.0;            // "You can't do it again for 10 s"
+// The blast (desk drone-explodes-on-impact-every-30-s; the user, 2026-12-25: "what about once every 30 seconds that the drone
+// can explode on impact? only when you are using on the angle or acro"): ANGLE and ACRO only, charged as the arena's drone
+// first flies, then kBlastEvery after each; a crash or a flight into an enemy with the charge ready and an enemy in reach.
+inline constexpr double kBlastEvery = 30.0;
+inline constexpr float kBlastRadius = 400.0f;         // its reach from the impact to an enemy's middle: 4 m
+inline constexpr float kBlastMiddle = 90.0f;          // an enemy's middle over its feet
+inline constexpr int kBlastDamage = 1000;             // a Majini's whole health (Barry's Demolition Charge: 1500 within 5 m)
+inline constexpr int kBlastFreshTenths = 30;          // the partner's PC shows a blast heard within 3 s of it (one held back longer: not)
 inline constexpr float kBumpAcross = 55.0f;           // an enemy's body: this far across from its middle ...
 inline constexpr float kBumpLow = 20.0f, kBumpHigh = 190.0f;  // ... from just over its feet to over its head
 inline constexpr float kRestHeight = 8.0f;            // on the floor, its middle this high
@@ -709,6 +717,7 @@ struct Stats {
     float metres = 0.0f;
     float topKmh = 0.0f;
     int crashes = 0;
+    int blasts = 0;
     /// A tick's move (a jump of more than 30 m, a new start, is no flight).
     void Moved(const Vec3& from, const Vec3& to) {
         const float d = dv::Length(dv::Sub(to, from));
@@ -717,15 +726,16 @@ struct Stats {
     void Speed(float cmPerSecond) {
         if (std::isfinite(cmPerSecond)) topKmh = std::max(topKmh, std::min(cmPerSecond * 0.036f, 250.0f));
     }
-    [[nodiscard]] bool Any() const { return metres >= 1.0f || crashes > 0; }
+    [[nodiscard]] bool Any() const { return metres >= 1.0f || crashes > 0 || blasts > 0; }
     bool operator==(const Stats&) const = default;
 };
-/// "DRONE: 412 M FLOWN   TOP 58 KM/H   3 CRASHES"
+/// "DRONE: 412 M FLOWN   TOP 58 KM/H   3 CRASHES" (and "   2 BLASTS" when it blew up)
 inline std::string StatsLine(const Stats& s) {
     const int m = static_cast<int>(std::lround(std::max(0.0f, s.metres)));
     const int top = static_cast<int>(std::lround(std::max(0.0f, s.topKmh)));
     const std::string crashes = s.crashes == 0 ? "NO CRASHES" : s.crashes == 1 ? "1 CRASH" : std::to_string(s.crashes) + " CRASHES";
-    return "DRONE: " + std::to_string(m) + " M FLOWN   TOP " + std::to_string(top) + " KM/H   " + crashes;
+    const std::string blasts = s.blasts <= 0 ? "" : s.blasts == 1 ? "   1 BLAST" : "   " + std::to_string(s.blasts) + " BLASTS";
+    return "DRONE: " + std::to_string(m) + " M FLOWN   TOP " + std::to_string(top) + " KM/H   " + crashes + blasts;
 }
 
 /// The enemy the drone flies into (`feet` each one's feet): within kBumpAcross across, between kBumpLow and kBumpHigh over its
@@ -747,6 +757,59 @@ inline int BumpTarget(const Vec3& at, const std::vector<Vec3>& feet) {
     return best;
 }
 inline bool BumpReady(double lastBump, double now) { return now - lastBump >= kBumpEvery; }
+
+/// The blast's charge: ready kBlastEvery after the last (`lastBlast` -100 before the arena's first: ready), and only in
+/// ANGLE and ACRO.
+inline bool BlastReady(Flight f, double lastBlast, double now) { return IsFpv(f) && now - lastBlast >= kBlastEvery; }
+/// Seconds until it is charged again (0: ready).
+inline double BlastLeft(double lastBlast, double now) { return std::max(0.0, kBlastEvery - (now - lastBlast)); }
+/// The enemies a blast at `at` reaches (`feet` each one's feet): their middles within kBlastRadius.
+inline std::vector<int> BlastTargets(const Vec3& at, const std::vector<Vec3>& feet) {
+    std::vector<int> out;
+    for (int i = 0; i < static_cast<int>(feet.size()); ++i) {
+        const Vec3& f = feet[static_cast<std::size_t>(i)];
+        const Vec3 middle{f[0], f[1] + kBlastMiddle, f[2]};
+        if (dv::Finite(f) && dv::Length(dv::Sub(middle, at)) <= kBlastRadius) out.push_back(i);
+    }
+    return out;
+}
+/// An impact at `at` (a crash, or a flight into an enemy) blows it up: the charge ready and an enemy in reach (a crash with
+/// nobody near keeps the charge).
+inline bool BlastsAt(Flight f, double lastBlast, double now, const Vec3& at, const std::vector<Vec3>& feet) {
+    return BlastReady(f, lastBlast, now) && !BlastTargets(at, feet).empty();
+}
+/// The last blast's age as it travels: tenths of a second, 255 at most (and before the first).
+inline std::uint8_t BlastTenths(double lastBlast, double now) {
+    const double t = (now - lastBlast) * 10.0;
+    return static_cast<std::uint8_t>(std::isfinite(t) ? std::clamp(std::lround(t), 0L, 255L) : 255L);
+}
+/// A blast the partner's PC hears of now: shown if it is fresh (a pose held back in RE5's queue can bring it late).
+inline bool BlastFresh(std::uint8_t tenths) { return tenths <= kBlastFreshTenths; }
+
+/// A flight into an enemy faster than a run (`feet` each one's, `bosses` 1 for a boss): charged (and `blastOn`), it blows up
+/// on any of them, a boss too; else the bump, not on a boss (it flies through them), once every kBumpEvery.
+enum class Contact { None, Blast, Bump };
+struct ContactPick {
+    Contact kind = Contact::None;
+    int target = -1;  // into `feet`
+};
+inline ContactPick PickContact(Flight f, double lastBlast, double lastBump, double now, const Vec3& at, const std::vector<Vec3>& feet,
+                               const std::vector<char>& bosses, bool blastOn) {
+    if (blastOn && BlastReady(f, lastBlast, now)) {
+        if (const int i = BumpTarget(at, feet); i >= 0) return {Contact::Blast, i};
+    }
+    if (!BumpReady(lastBump, now)) return {};
+    std::vector<Vec3> notBoss;
+    std::vector<int> which;
+    for (std::size_t k = 0; k < feet.size(); ++k) {
+        if (k < bosses.size() && bosses[k]) continue;
+        notBoss.push_back(feet[k]);
+        which.push_back(static_cast<int>(k));
+    }
+    const int i = BumpTarget(at, notBoss);
+    if (i < 0) return {};
+    return {Contact::Bump, which[static_cast<std::size_t>(i)]};
+}
 
 // ---- the hints -------------------------------------------------------------------------------------------------------------
 /// The keyboard's names for the drone's keys (the KEYS tab's).
@@ -792,7 +855,7 @@ inline std::vector<dv::Hint> Hints(Flight flight, bool pad, PadLayout layout, co
 
 // ---- the message -----------------------------------------------------------------------------------------------------------
 inline constexpr std::uint16_t kProtocol = 27;
-inline constexpr std::size_t kPacketSize = 80;
+inline constexpr std::size_t kPacketSize = 92;  // 80 until the blast (RMD2), 2026-12-25
 using Packet = std::array<std::uint8_t, kPacketSize>;
 using dv::Binding;
 inline constexpr double kSendEvery = 1.0 / 15.0;  // "about 15 times a second"
@@ -819,19 +882,24 @@ struct Pose {
     std::uint8_t crashes = 0;
     std::uint8_t bumps = 0;      // how many enemies it flew into (a new one: the host makes the one at bumpAt flinch)
     Vec3 bumpAt{};
+    std::uint8_t blasts = 0;     // how many times it blew up (a new one: its explosion at blastAt on the partner's PC)
+    std::uint8_t blastTenths = 255;  // the last blast's age (BlastTenths; BlastFresh: shown)
+    Vec3 blastAt{};
     bool operator==(const Pose&) const = default;
 };
 inline bool Valid(const Pose& p) {
     const float n = p.q.x * p.q.x + p.q.y * p.q.y + p.q.z * p.q.z + p.q.w * p.q.w;
-    return p.epoch && p.sequence && static_cast<int>(p.flight) < kFlights && dv::Finite(p.at) && dv::Finite(p.bumpAt) && n > 0.9f && n < 1.1f;
+    return p.epoch && p.sequence && static_cast<int>(p.flight) < kFlights && dv::Finite(p.at) && dv::Finite(p.bumpAt) && dv::Finite(p.blastAt) &&
+           n > 0.9f && n < 1.1f;
 }
 /// The stats as they travel.
 inline void PutStats(Pose& p, const Stats& s) {
     p.metres = static_cast<std::uint16_t>(std::clamp(std::lround(s.metres), 0L, 65535L));
     p.topKmh = static_cast<std::uint8_t>(std::clamp(std::lround(s.topKmh), 0L, 255L));
     p.crashes = static_cast<std::uint8_t>(std::clamp(s.crashes, 0, 255));
+    p.blasts = static_cast<std::uint8_t>(std::clamp(s.blasts, 0, 255));
 }
-inline Stats StatsOf(const Pose& p) { return {static_cast<float>(p.metres), static_cast<float>(p.topKmh), p.crashes}; }
+inline Stats StatsOf(const Pose& p) { return {static_cast<float>(p.metres), static_cast<float>(p.topKmh), p.crashes, p.blasts}; }
 
 namespace detail {
 inline std::int16_t Short(float v) { return static_cast<std::int16_t>(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767.0f)); }
@@ -849,16 +917,17 @@ inline Quat Travelled(const Quat& q) {
             detail::FromShort(detail::Short(q.w))};
 }
 
-/// The wire: 15, the slot, protocol 27, 0, "RMD2", the two challenges, the arena's epoch, the sequence; the direction (1 the
+/// The wire: 15, the slot, protocol 27, 0, "RMD3", the two challenges, the arena's epoch, the sequence; the direction (1 the
 /// host's, 2 the guest's), the flags (1 flying, 2 crashed, 4 waiting; the mode in bits 4-5), the throttle, the horns; the
-/// position; the turn (four shorts); the metres, the top speed, the crashes; the bumps, three zero bytes, the bump's place.
+/// position; the turn (four shorts); the metres, the top speed, the crashes; the bumps, the blasts, the last blast's age, a
+/// zero byte, the bump's place, the last blast's place.
 /// Decode encodes again and compares.
 inline bool Encode(const Binding& b, const Pose& m, Packet& p) {
     using namespace online_inventory;
     if (!online_inventory::Valid(b) || m.epoch != b.epoch || !Valid(m)) return false;
     p.fill(0);
     p[0] = 15; p[1] = b.localSlot; p[2] = static_cast<std::uint8_t>(kProtocol); p[3] = 0;
-    p[4] = 'R'; p[5] = 'M'; p[6] = 'D'; p[7] = '2';
+    p[4] = 'R'; p[5] = 'M'; p[6] = 'D'; p[7] = '3';
     Write64(p.data() + 8, b.localChallenge);
     Write64(p.data() + 16, b.peerChallenge);
     Write64(p.data() + 24, m.epoch);
@@ -874,7 +943,10 @@ inline bool Encode(const Binding& b, const Pose& m, Packet& p) {
     p[62] = m.topKmh;
     p[63] = m.crashes;
     p[64] = m.bumps;
+    p[65] = m.blasts;
+    p[66] = m.blastTenths;
     for (std::size_t i = 0; i < 3; ++i) Write32(p.data() + 68 + i * 4, dv::detail::Bits(m.bumpAt[i]));
+    for (std::size_t i = 0; i < 3; ++i) Write32(p.data() + 80 + i * 4, dv::detail::Bits(m.blastAt[i]));
     return true;
 }
 
@@ -900,7 +972,10 @@ inline bool Decode(const Binding& b, const Packet& p, Pose& out) {
     m.topKmh = p[62];
     m.crashes = p[63];
     m.bumps = p[64];
+    m.blasts = p[65];
+    m.blastTenths = p[66];
     for (std::size_t i = 0; i < 3; ++i) m.bumpAt[i] = dv::detail::Float(Read32(p.data() + 68 + i * 4));
+    for (std::size_t i = 0; i < 3; ++i) m.blastAt[i] = dv::detail::Float(Read32(p.data() + 80 + i * 4));
     Packet expected{};
     const Binding peer{b.peerSlot, b.localSlot, b.peerChallenge, b.localChallenge, b.epoch};
     if (!Encode(peer, m, expected) || p != expected) return false;
