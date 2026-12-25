@@ -40,7 +40,10 @@ void PlanLooks(const Content& content, Rng& rng, RunMap& map, std::size_t from) 
 
 const EconomyConfig::MapLooks::Look* LookOf(const Content& content, const RunMapNode& node) {
     const EconomyConfig::MapLooks& cfg = content.economy().map_looks;
-    if (!cfg.enabled || node.look.empty() || node.stop) return nullptr;
+    if (!cfg.enabled || node.stop) return nullptr;
+    // A map always fought in one look (MapDef::look: Nemesis' Public Assembly at night), whatever the plan says.
+    if (const MapDef* map = content.FindMapByStage(node.map_key); map != nullptr && !map->look.empty()) return cfg.Find(map->look);
+    if (node.look.empty()) return nullptr;
     const auto* look = cfg.Find(node.look);
     return look != nullptr && Fits(*look, node.map_key) ? look : nullptr;
 }

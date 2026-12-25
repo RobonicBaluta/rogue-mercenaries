@@ -155,7 +155,8 @@ TEST_CASE("Online bosses: the bosses made to work online, in the ladder's order,
     const auto& content = *loaded.content;
     // Jill joined the first four (2026-12-10, the order's NEXT); Aheri and the Weskers the last (2026-12-20, the Online: Next
     // Moves workshop's o-bosses): every boss arena online.
-    CHECK(ob::SupportedStages() == std::vector<int>{103, 304, 108, 308, 511, 309, 508, 506});
+    // Nemesis' hidden arena (desk nemesis-as-a-boss, 2026-12-25) with them: online in the same build.
+    CHECK(ob::SupportedStages() == std::vector<int>{103, 304, 108, 308, 511, 309, 508, 506, 128});
     // Every boss arena of maps.json is listed, with its own class; each that stays off says why.
     std::set<int> listed;
     for (const auto& b : ob::kBosses) {

@@ -919,7 +919,9 @@ nativemenu::Decision RunQuestionsPress(int index, const std::string& button) {
 // while the host's bosses are off (TEST BUILD OFF).
 std::vector<online_start_at::Choice> StartAtChoices() {
     if (!g->content) return {online_start_at::Choice{}};
-    return online_start_at::Choices(g->content->economy(), OnlineBossStages());
+    // Nemesis (desk nemesis-as-a-boss) with his mod here: the host's run can open at him.
+    const bool nemesis = g->run->installed_enemy_mods().count(g->content->economy().nemesis.mod) != 0;
+    return online_start_at::Choices(g->content->economy(), OnlineBossStages(), nemesis);
 }
 online_start_at::Choice StartAtNow() {
     return {g->onlineStartAt, g->onlineStartAt > 1 ? g->onlineStartAtBoss : -1, g->onlineStartAt > 1 && g->onlineStartAtNightmare};

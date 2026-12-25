@@ -547,6 +547,11 @@ public:
     /// His Nightmare's test (adapter.json "test_nightmare_gigante"; the Nightmare El Gigante workshop's quick path): El Gigante
     /// is the Nightmare of the first boss arena where he can be (the first length's end), whatever was beaten.
     void SetNightmareGiganteTest(bool on) { nightmare_gigante_test_ = on; }
+    /// Nemesis' test (adapter.json "test_nemesis"; the Nemesis as a boss workshop's quick path): with his mod found he is the
+    /// first boss arena's boss (arena 4, the simple one of a Nightmare offer), whatever was beaten.
+    void SetNemesisTest(bool on) { nemesis_test_ = on; }
+    /// Nemesis' arena now (EconomyConfig::Nemesis): the cemetery's key where the fan map plays, else the other's; -1 none.
+    [[nodiscard]] int NemesisArena() const;
     /// What of it the arena about to begin can make (bingo::kCult, kSisters, kGiant): the adapter's, once their files are in
     /// memory. A planned part that is not ready leaves its arena an ordinary one (El Gigante's: the map's champion instead).
     void SetBingoReady(StringSet parts) { bingo_ready_ = std::move(parts); }
@@ -1878,6 +1883,7 @@ private:
     StringSet bingo_parts_;            // SetProjectBingo
     bool bingo_test_ = false;          // SetProjectBingoTest
     bool nightmare_gigante_test_ = false;  // SetNightmareGiganteTest
+    bool nemesis_test_ = false;            // SetNemesisTest
     StringSet bingo_ready_;            // SetBingoReady
     /// The arena about to begin was marked for a part that is not ready: it is the ordinary one again. The part, or empty.
     std::string GiveBackUnready();
@@ -1905,6 +1911,12 @@ private:
     /// After a seat's reward: what it is still owed (a crate, a Nightmare's perks), else the shop.
     void NextPickOrShop();
     void ReplaceGiant(RunState& run) const;
+    /// Whether `length`'s boss arena may offer Nemesis (EconomyConfig::Nemesis): his mod found, no daily run, his arena here,
+    /// and the length's easy boss beaten (his test: whatever was beaten).
+    [[nodiscard]] bool NemesisOffered(const EconomyConfig::Ladder::Length& length) const;
+    /// A run saved with Nemesis ahead and gone on with without him: his nodes ahead go to his other arena (the cemetery gone, or
+    /// back), or to another boss of their length when his mod is gone.
+    void ReplaceNemesis();
     /// A run gone on with after a fan map of its was taken out of the mods folder: another map at each such node ahead.
     void ReplaceGoneMaps();
     /// Whether a map's name may stand on the online boards: the game's own maps' and the fan maps' the mod names itself. Another fan

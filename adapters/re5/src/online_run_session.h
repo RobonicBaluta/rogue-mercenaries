@@ -262,6 +262,9 @@ public:
     // The enemies of the host's mods folder (2026-12-23, desk new-enemies-online; solo's RunController::SetInstalledEnemyMods):
     // the run plans them as solo's; each PC wears its look when its own folder has it. Before Start or Resume.
     void SetInstalledEnemyMods(rm::StringSet ids) { installedEnemyMods_ = std::move(ids); }
+    // Nemesis' quick test (adapter.json test_nemesis; solo's RunController::SetNemesisTest): START AT arena 4 can be his. Before
+    // Start or Resume.
+    void SetNemesisTest(bool on) { nemesisTest_ = on; }
 
     // A mod enemy's call (the Shrieker's "call_two", rm::RunController::CallReinforcements) on the host's run: how many came,
     // out of the arena's count (online the heartbeat's target stays the opening count).
@@ -343,6 +346,7 @@ public:
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
         candidate->SetStopDropsWork(stopDropsWork_);
         candidate->SetInstalledEnemyMods(installedEnemyMods_);
+        candidate->SetNemesisTest(nemesisTest_);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
             if (context) {
@@ -503,6 +507,7 @@ public:
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
         candidate->SetStopDropsWork(stopDropsWork_);
         candidate->SetInstalledEnemyMods(installedEnemyMods_);
+        candidate->SetNemesisTest(nemesisTest_);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
             if (context) {
@@ -2335,6 +2340,7 @@ private:
     bool elites_ = false;  // SetElites
     bool stopDropsWork_ = true;  // SetStopDropsWork
     rm::StringSet installedEnemyMods_;  // SetInstalledEnemyMods
+    bool nemesisTest_ = false;          // SetNemesisTest
     bool ownWallets_ = false;  // SetOwnWallets
     std::array<std::uint8_t, 2> gifts_{};  // Gifts
     // What the run's "?" stops may field (rm::RunControllerOptions::online_limits, 2026-12-20): the allowlist (with the boss

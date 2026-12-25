@@ -137,8 +137,8 @@ TEST_CASE("achievements.json loads: every tab's achievements, five mastery ones 
     CHECK(career == 16);
     // With the seven Nightmare bosses and all of them (the Boss Alternative workshop, 2026-12-17), and RANDOM's two (Roll the
     // Dice, Wheel of Fortune: the Random Character and Skin workshop, 2026-12-22), and Nightmare El Gigante (the Nightmare El
-    // Gigante workshop, 2026-12-23).
-    CHECK(feats == 27);
+    // Gigante workshop, 2026-12-23), and Nemesis' two (S.T.A.R.S., Nightmare Nemesis: the Nemesis as a boss workshop, 2026-12-25).
+    CHECK(feats == 29);
     CHECK(ladder == 10);
     CHECK(secrets == 11);
     CHECK(mastery == static_cast<int>(chars.size()) * 5);

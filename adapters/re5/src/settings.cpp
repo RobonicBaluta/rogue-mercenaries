@@ -389,6 +389,7 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
         settings.testCharacter = json.value("test_character", settings.testCharacter);
         settings.testProjectBingo = json.value("test_project_bingo", settings.testProjectBingo);
         settings.testNightmareGigante = json.value("test_nightmare_gigante", settings.testNightmareGigante);
+        settings.testNemesis = json.value("test_nemesis", settings.testNemesis);
         settings.infoPanel = json.value("info_panel", settings.infoPanel);
         settings.scopeKey = json.value("scope_key_scancode", settings.scopeKey);
         settings.effectGallery = json.value("effect_gallery", settings.effectGallery);

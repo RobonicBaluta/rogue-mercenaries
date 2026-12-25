@@ -1745,6 +1745,7 @@ void DriveOnlineStage(double now) {
     if (wave.displayPhase == 1 || wave.displayPhase == 2) g_onlineBonus.Tick(startup, fighting, now);
     if (wave.displayPhase == 1 || wave.displayPhase == 2) {
         DriveOnlineSupply(startup, fighting, now);  // the supply crates; the guest hears what its guns cost it
+        DriveOnlineNemesis(startup, fighting, now);  // Nemesis' fight: the host's message, the guest's PC playing it
         ClearOnlineLeftoverDeath(startup, now);  // the arena over too: a kill broken off by the boss's death ends it
         if (wave.displayPhase == 2) HoldOnlineLeftovers(startup.epoch, startup.stage, wave.isHost, now);  // nothing left fights on
         else ReleaseOnlineLeftovers("the next arena started");  // a next arena on this map: the held ones move again

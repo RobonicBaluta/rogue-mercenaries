@@ -187,6 +187,9 @@ struct Settings {
     // His Nightmare's test ("test_nightmare_gigante"; the Nightmare El Gigante workshop's quick path): El Gigante is the
     // Nightmare of the first boss arena (arena 4), two of them, whatever was beaten.
     bool testNightmareGigante = false;
+    // Nemesis' quick test ("test_nemesis"; desk nemesis-as-a-boss): he is arena 4's boss (the first boss arena), whatever was
+    // beaten, with his mod in the mods folder.
+    bool testNemesis = false;
     // The info panel (the user, 2026-11-22: "a small top right panel with cool information with slick
     // icons and stuff from data that we don't see in the organic hud"): adapter.json "info_panel".
     bool infoPanel = true;

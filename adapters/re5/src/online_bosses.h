@@ -38,7 +38,7 @@ struct Boss {
 // finale"): the two Weskers join, their phases run by the host (HostPhases) and their copies kept by the guest's PC
 // (GuestKeepsLastHealth, TransformWatch, the gunfire and form rules on both PCs); Aheri joins with her death refused and her
 // corpse as her fall (CountsAtLastPoint, below).
-inline constexpr std::array<Boss, 8> kBosses{{
+inline constexpr std::array<Boss, 9> kBosses{{
     {103, "uEm40", "Uroboros", true, "its brain released on the host as solo's (WakeUroboros), its grabs let go as solo's"},
     {304, "uEm43", "U-8", true, "its catch-kill turned into a plain attack on the host as solo's (TameBossKills)"},
     {108, "uEm44", "Popokarimu", true, "the game's own fight; no script of the mod's"},
@@ -63,6 +63,12 @@ inline constexpr std::array<Boss, 8> kBosses{{
      "the finale after a beaten Uroboros Wesker (13th with both alternates); his two phases on the host as solo's, their adds "
      "the online director's, Uroboros Mkono among them since 2026-12-22 (BossAdd); counted dead at his last point (his own hits stop there) "
      "and his Shrink started as his fall"},
+    // Nemesis (desk nemesis-as-a-boss, 2026-12-25: "Online in the same build: the host's mod decides"): his hidden arena 128 on
+    // Public Assembly at night (EconomyConfig::Nemesis key), never the cemetery online (fan maps stay offline).
+    {128, "uEm23", "Nemesis",  true,
+     "the Gatling Majini's class in his mod's look (each PC wears it when its own mods folder has it, else the Gatling Majini); "
+     "his acts, knees, rockets and hunt on the host (nemesis_fight.inc), the laser, blasts and supply case on the guest's PC "
+     "from the host's RMN1 message (online_nemesis.h)"},
 }};
 
 inline const Boss* Find(int stage) {

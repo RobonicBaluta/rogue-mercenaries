@@ -74,6 +74,13 @@ inline void RegisterCampaignAreas(const rm::Content& content) {
         SetCampaignName(map.stage, map.name);
         if (map.loads >= 0) SetLoads(map.stage, map.loads);
     }
+    // The hidden arenas (Nemesis' 128 on Public Assembly at night, desk nemesis-as-a-boss): a yard's way, a key of its own that
+    // loads another area's stage, so the host loads that stage for it, solo and online.
+    for (const auto& map : content.hidden_maps()) {
+        if (!IsCampaign(map.stage)) continue;
+        SetCampaignName(map.stage, map.name);
+        if (map.loads >= 0) SetLoads(map.stage, map.loads);
+    }
 }
 
 }  // namespace rmre5::online_maps

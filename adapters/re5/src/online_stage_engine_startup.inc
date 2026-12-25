@@ -267,6 +267,7 @@ struct OnlineExperimentalStartup {
         callbacks.stopDropsWork = engine::Caps().itemDrops;  // the Quartermaster's Bet needs the item maker's hook, as solo's
         callbacks.ownWallets = true;  // each player's own Naira (2026-12-21, M1 "give")
         callbacks.installedEnemyMods = g->run->installed_enemy_mods();  // its mods folder's enemies, as solo's (2026-12-23)
+        callbacks.nemesisTest = g->settings.testNemesis;  // START AT arena 4 can be Nemesis (desk nemesis-as-a-boss)
         callbacks.ascension = ascension;  // the first arena's Ascension level (FirstCoopBudget), as reckoned above
         // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): with Settings::onlineBosses
         // the boss arenas fight the bosses made to work online; the rest stay champion fights (the probe's boss, if on).

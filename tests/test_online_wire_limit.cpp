@@ -16,6 +16,7 @@
 #include "../adapters/re5/src/online_intermission_codec.h"
 #include "../adapters/re5/src/online_inventory_codec.h"
 #include "../adapters/re5/src/online_lobby_gate.h"
+#include "../adapters/re5/src/online_nemesis.h"
 #include "../adapters/re5/src/online_reward_codec.h"
 #include "../adapters/re5/src/online_run_card.h"
 #include "../adapters/re5/src/online_selection_codec.h"
@@ -80,6 +81,7 @@ TEST_CASE("Online messages: each one fits the smallest datagram RE5 builds", "[o
     CHECK(online_wire::Fits(online_specials::kPacketSize));
     CHECK(online_wire::Fits(online_stuck::kPacketSize));
     CHECK(online_wire::Fits(online_supply::kPacketSize));
+    CHECK(online_wire::Fits(online_nemesis::kPacketSize));
     CHECK(online_wire::Fits(rmre5::droneview::kPacketSize));
     CHECK_FALSE(online_wire::Fits(online_reward::kPacketSize));  // the whole reward: only ever in parts
     CHECK(online_wire::Fits(742));

@@ -252,6 +252,7 @@
 #include "arena_look.h"
 #include "bomblets.h"
 #include "real_blasts.h"
+#include "nemesis_fight.h"
 #include "shock_stuns.h"
 #include "element_looks.h"
 #include "ui_glyphs.h"
@@ -20780,6 +20781,10 @@ bool OnlineSupplyBroken(std::uintptr_t unit, double now);
 // PC's break for its supply message, the arena's card.
 bool OnlineFlareCrateBroken(std::uintptr_t unit, double now);
 void OnlineFlareGuestBroke(std::uint64_t epoch);
+// Nemesis (nemesis_fight.inc, below with the Nightmare bosses): his supply case's statue broken (solo's chests and online's), the
+// online arena's tick (the host's message, the guest's PC playing it).
+bool NemesisCaseBroken(std::uintptr_t unit, const float pos[3], double now);
+void DriveOnlineNemesis(OnlineExperimentalStartup& startup, bool active, double now);
 bool OnlineFlareBrokenHere(std::uint64_t epoch);
 std::optional<contract::Card> OnlineFlareCard();
 double OnlineFlareRingIdleSince();                        // the hold's ring: since when nobody stood in it (the host's; -1 none)
@@ -23913,6 +23918,7 @@ void OpenChests(double now) {
         std::uintptr_t opened = 0;
         const bool located = TakeTimeBonusPosition(pos, &opened);
         if (run.phase() != rm::Phase::ArenaActive) break;
+        if (located && NemesisCaseBroken(opened, pos, now)) continue;  // Nemesis' supply case (nemesis_fight.inc)
         if (located && FlareCrateBroken(opened, pos)) continue;  // the Signal Flare's crate: its pick after the reward
         if (located && SupplyCrateBroken(opened, pos, now)) continue;  // the Ammo on Bosses workshop: its take starts
         // M10: the chest is the nearest player's (their items, their gun refined).
@@ -30086,6 +30092,8 @@ struct TraitState {
     std::uint8_t kind = 0;         // ... its class's place in champions.classes plus one (its name there)
     bool nightmare = false;        // a Nightmare boss or its second (nightmare_drive.inc): no Ascension swift, as a boss
     double alone = 1.0;            // ... the one left once the other fell (EconomyConfig::Nightmare::Own::left_speed)
+    bool nemesis = false;          // Nemesis (nemesis_fight.inc): no Ascension swift, as a boss ...
+    double act = 1.0;              // ... his last act's enrage
     double bornAt = 0.0;
     std::array<float, 3> base{}, wrote{-1.0f, -1.0f, -1.0f};  // its motions' speeds (ScaleMotions)
     int lastHp = -1;
@@ -31206,7 +31214,7 @@ void DriveTraits(double now) {
             const auto elite = g_elites.find(unit);
             const bool eliteSwift = elite != g_elites.end() && elite->second.affix == "swift";
             const double mult = t.speed * (t.enraged ? t.enrageSpeed : 1.0) * (t.rule == "mutate_half" && t.ruled ? t.speedAfter : 1.0) *
-                                t.alone * (t.champion || t.nightmare ? 1.0 : swift);
+                                t.alone * t.act * (t.champion || t.nightmare || t.nemesis ? 1.0 : swift);
             if (!eliteSwift && std::fabs(mult - 1.0) > 1e-4 && !FrozenNow(unit, now)) ScaleMotions(unit, t.base, t.wrote, mult);
             if (t.regenPerSecond > 0.0 && !t.remote) {  // a copy's health is the host's
                 if (t.lastHp >= 0 && hp->hp < t.lastHp) t.lastHurt = now;
@@ -31243,6 +31251,7 @@ void DriveTraits(double now) {
 #include "online_new_enemies.inc"  // the new enemies online (2026-12-23, desk new-enemies-online)
 #include "project_bingo_runtime.inc"
 #include "nightmare_drive.inc"  // Nightmare bosses (the Boss Alternative workshop)
+#include "nemesis_fight.inc"  // Nemesis as a boss (desk nemesis-as-a-boss, 2026-12-25)
 
 // The guest's copies of the host's elites (M11b B6, 2026-11-30): each one the heartbeat lists (by its network id) is
 // registered on the enemy that has that id here, its health and armor the host's as last heard; a copy whose unit now
@@ -43135,6 +43144,9 @@ private:
                 }
                 const bool explosive = !byPlayer || launcher;
                 g_bossLastHit = {Now(), explosive, hit.attacker};
+                // Nemesis (nemesis_fight.inc): his armor's share in his armored act; a player's rocket takes him to his next knee. An
+                // explosion's share is the line below's (his map has no explosive_damage: in full), as Jill's: it breaks armor.
+                explosiveShare *= NemesisHitShare(hit.enemy, hit.attacker, byPlayer, onlineBoss, hit.damage, Now());
                 const rm::MapDef* map = onlineBoss ? OnlineBossMap() : CurrentMap();
                 if (explosive && map && map->boss) explosiveShare = map->boss->Tuning("explosive_damage", 1.0);
                 // The boss Jill: an explosion breaks even an armoured attack; a gun's hits after the first in one animation
@@ -43822,6 +43834,7 @@ private:
         { ProfileScope p("tick:DriveBossFall"); DriveBossFall(now);
         ClearDeadBossFlags(now); }
         { ProfileScope p("tick:DriveBossDown"); DriveBossDown(now); DriveAddFalls(now); TameAddDeaths(now); DriveBossTuning(now); DriveBossFlinch(now); }
+        { ProfileScope p("tick:DriveNemesis"); DriveNemesis(now); }
         { ProfileScope p("tick:TameBossKills"); TameBossKills(); }
         { ProfileScope p("tick:ReleaseBossHolds"); ReleaseBossHolds(now); }
         { ProfileScope p("tick:WatchEventCamera"); WatchEventCamera(now); }
@@ -45329,6 +45342,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     g->run->SetTesterCharacters(settings.testCharacter);
     g->run->SetProjectBingoTest(settings.testProjectBingo);
     g->run->SetNightmareGiganteTest(settings.testNightmareGigante);
+    g->run->SetNemesisTest(settings.testNemesis);
     g->run->SetEnvironment(RunEnvironment(paths, settings));
     // The online leaderboards (rm/receipt.h): the version on each record; the unlocked package's never post.
     g->run->SetReceiptContext(rm::ReceiptContext{kModVersion, settings.everythingUnlocked});
@@ -47326,6 +47340,7 @@ void DrawUnguarded() {
     std::lock_guard lock(g->mutex);
     { ProfileScope p("draw:DrawElementArcs"); DrawElementArcs(); }
     { ProfileScope p("draw:DrawFloorRings"); DrawFloorRings(); }
+    { ProfileScope p("draw:DrawNemesisLaser"); DrawNemesisLaser(); }
     { ProfileScope p("draw:DrawHitFlashes"); DrawHitFlashes(); }
     { ProfileScope p("draw:DrawLastEnemyMarkers"); DrawLastEnemyMarkers(); }
     { ProfileScope p("draw:DrawSupplyCrates"); DrawSupplyCrates(); }

@@ -992,6 +992,26 @@ struct EconomyConfig {
         [[nodiscard]] bool IsGiant(int map_key) const { return enabled && giant.key >= 0 && map_key == giant.key; }
     } project_bingo;
 
+    /// Nemesis as a boss (desk nemesis-as-a-boss; the workshop answered 2026-12-25, https://claude.ai/artifact/XozXw3sDXawYUGbiRVD2rR):
+    /// with his mod found in the mods folder (`mod`, an enemy_mods id) he is one of `length`'s hard bosses, from Ascension 0, alone,
+    /// in three acts. His arena: the fan map `fan_map` (a fan_maps.known id) under `fan_key` when it plays here (offline, its maker
+    /// credited), else map `map` under `key` (a campaign area's number, so that it plays online too), always in the look `look`.
+    /// Content::FindMapByStage finds both; no list, rotation or editor shows them (as El Gigante's). `boss`: a maps.json boss
+    /// block, its phases his knees and its tuning his acts (rockets_from, hunt_from, ...: adapters/re5 nemesis_fight.h).
+    struct Nemesis {
+        bool enabled = false;
+        std::string mod;
+        std::string length;
+        int key = -1;
+        int map = -1;
+        std::string arena_name;  // that arena's ("" the map's own): never another map's, online tells maps by their names
+        std::string look;
+        int fan_key = -1;
+        std::string fan_map;
+        MapBoss boss;
+        [[nodiscard]] bool Is(int map_key) const { return enabled && map_key >= 0 && (map_key == key || map_key == fan_key); }
+    } nemesis;
+
     /// Fan-made maps out of mods\Maps (rm/fan_maps.h; the New Maps and Arenas workshop, 2026-12-15): which downloads are known by
     /// name and maker, and how heavy one may be for a game without the 4GB Patch. Any other map found there plays too, under
     /// its own name.

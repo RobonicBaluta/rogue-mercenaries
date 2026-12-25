@@ -559,6 +559,8 @@ bool KnownFeat(std::string_view feat) {
     }
     // "nightmare_boss:<class>": a Nightmare boss beaten (rm/nightmare.h)
     if (feat.substr(0, 15) == "nightmare_boss:") return feat.size() > 15;
+    // "boss_beaten:<class>": that boss beaten, as he is or as a Nightmare (Nemesis', desk nemesis-as-a-boss)
+    if (feat.substr(0, 12) == "boss_beaten:") return feat.size() > 12;
     return In(kFeats, feat);
 }
 
@@ -754,6 +756,7 @@ StringSet ArenaFeats(const ArenaFacts& f) {
     if (f.local_hour == 3) s.insert("night_shift");
     if (f.boss && !f.boss_key.empty() && !f.character.empty()) s.insert("boss_as:" + f.boss_key + ":" + f.character);
     if (f.boss && !f.nightmare_class.empty()) s.insert("nightmare_boss:" + f.nightmare_class);
+    if (f.boss && f.boss_key.rfind("boss:", 0) == 0 && f.boss_key.size() > 5) s.insert("boss_beaten:" + f.boss_key.substr(5));
     return s;
 }
 

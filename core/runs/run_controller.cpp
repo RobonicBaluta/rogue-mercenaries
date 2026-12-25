@@ -835,7 +835,56 @@ std::vector<int> RunController::BossChoices(const EconomyConfig::Ladder::Length&
         const bool first = !eco.ladder.lengths.empty() && eco.ladder.lengths.front().id == length.id;
         if (giant.length == length.id ? choice || bingo_test_ : bingo_test_ && first) out.push_back(giant.key);
     }
+    // Nemesis beside them (desk nemesis-as-a-boss, 2026-12-25: "A hard boss at arena 4", with his mod found).
+    if (NemesisOffered(length)) out.push_back(NemesisArena());
     return out;
+}
+
+int RunController::NemesisArena() const {
+    const auto& nem = content_->economy().nemesis;
+    if (!nem.enabled) return -1;
+    if (nem.fan_key >= 0 && FanMapsPlay() && content_->FindMapByStage(nem.fan_key) != nullptr) return nem.fan_key;
+    return content_->FindMapByStage(nem.key) != nullptr ? nem.key : -1;
+}
+
+bool RunController::NemesisOffered(const EconomyConfig::Ladder::Length& length) const {
+    const auto& nem = content_->economy().nemesis;
+    if (!nem.enabled || nem.length != length.id || installed_enemy_mods_.count(nem.mod) == 0 || !run_.daily_date.empty() || run_.style)
+        return false;
+    return NemesisArena() >= 0 && (nemesis_test_ || Beaten(length.id + ":easy") || Beaten(length.id + ":hard"));
+}
+
+void RunController::ReplaceNemesis() {
+    const EconomyConfig& eco = content_->economy();
+    const auto& nem = eco.nemesis;
+    const auto* length = nem.enabled ? eco.ladder.Find(nem.length) : nullptr;
+    if (length == nullptr) return;
+    const int now = NemesisOffered(*length) || (installed_enemy_mods_.count(nem.mod) != 0 && run_.daily_date.empty()) ? NemesisArena() : -1;
+    auto& layers = run_.run_map.layers;
+    for (std::size_t d = static_cast<std::size_t>(std::max(0, run_.map_layer)); d < layers.size(); ++d) {
+        for (RunMapNode& n : layers[d]) {
+            if (!nem.Is(n.map_key) || n.map_key == now) continue;
+            int instead = now;
+            if (instead < 0) {
+                // As El Gigante's (ReplaceGiant): a boss of his length not on this layer yet, its easy one last.
+                std::vector<int> others = length->hard_bosses;
+                others.push_back(length->easy_boss);
+                instead = others.front();
+                for (auto it = others.rbegin(); it != others.rend(); ++it) {
+                    if (std::none_of(layers[d].begin(), layers[d].end(), [&](const RunMapNode& o) { return o.map_key == *it; })) instead = *it;
+                }
+                n.nightmare.clear();  // his Nightmare's traits are his
+            }
+            const int was = n.map_key;
+            n.map_key = instead;
+            for (RouteChoice& c : run_.route_choices) {
+                if (static_cast<int>(d) == run_.map_layer + 1 && c.map_key == was) c.map_key = instead;
+            }
+            Event e = MakeEvent(EventType::PerkTriggered);
+            e.Add("source", "nemesis").Add("trigger", "arena_replaced").Add("layer", static_cast<int>(d)).Add("map", was).Add("instead", instead);
+            Emit(std::move(e));
+        }
+    }
 }
 
 bool RunController::BingoRuns() const {
@@ -848,8 +897,9 @@ bool RunController::BingoHas(std::string_view part) const { return bingo_parts_.
 int RunController::BossWidth(const RunMapPlan& plan) const {
     const auto& bingo = content_->economy().project_bingo;
     std::size_t most = static_cast<std::size_t>(std::max(1, content_->economy().run_map.width));
+    const auto& nem = content_->economy().nemesis;
     const auto count = [&](const std::vector<int>& keys) {
-        if (std::any_of(keys.begin(), keys.end(), [&](int key) { return bingo.IsGiant(key); })) most = std::max(most, keys.size());
+        if (std::any_of(keys.begin(), keys.end(), [&](int key) { return bingo.IsGiant(key) || nem.Is(key); })) most = std::max(most, keys.size());
     };
     count(plan.bosses);
     for (const auto& [arena, keys] : plan.earlier_bosses) count(keys);
@@ -966,7 +1016,8 @@ const EconomyConfig::Ladder::Length* BossTier(const EconomyConfig& eco, const Ec
                                              int map_key) {
     // El Gigante is one of his length's hard bosses (EconomyConfig::ProjectBingo).
     const auto fights = [&](const EconomyConfig::Ladder::Length& l) {
-        return map_key == l.easy_boss || l.IsHard(map_key) || (eco.project_bingo.IsGiant(map_key) && eco.project_bingo.giant.length == l.id);
+        return map_key == l.easy_boss || l.IsHard(map_key) || (eco.project_bingo.IsGiant(map_key) && eco.project_bingo.giant.length == l.id) ||
+               (eco.nemesis.Is(map_key) && eco.nemesis.length == l.id);  // Nemesis too
     };
     if (const auto* tier = eco.ladder.TierAt(run.id, arena); tier != nullptr && fights(*tier)) return tier;
     return fights(run) ? &run : nullptr;
@@ -1548,6 +1599,7 @@ Result<std::string> RunController::ResumeRun() {
     std::string adapter = redo && !saved.fight_adapter.empty() ? saved.fight_adapter : saved.resume_adapter;
     run_ = std::move(r);
     if (!BingoHas(bingo::kGiant)) ReplaceGiant(run_);
+    ReplaceNemesis();
     // The map it started on, as when it began: an endless run's growth draws the same arenas after a break as without one.
     if (const auto& layers = run_.run_map.layers; !layers.empty() && !layers.front().empty()) first_arena_ = layers.front().front().map_key;
     ReplaceGoneMaps();
@@ -6289,6 +6341,9 @@ std::vector<std::string> RunController::PlannedVariants() const {
 
 const EconomyConfig::EnemyMod* RunController::PlannedModEnemy() const {
     const RunMapNode* node = NodeNow();
+    // Nemesis' arena: his mod is his look (EconomyConfig::Nemesis; his numbers are his fight's, never the mod enemy's).
+    if (const auto& nem = content_->economy().nemesis; node != nullptr && nem.Is(node->map_key))
+        return installed_enemy_mods_.count(nem.mod) != 0 ? content_->economy().FindEnemyMod(nem.mod) : nullptr;
     // Online the host's own mods folder (HostSession::SetInstalledEnemyMods); the partner's PC wears its look if it has it too.
     if (node == nullptr || node->mod_enemy.empty() || installed_enemy_mods_.count(node->mod_enemy) == 0) return nullptr;
     return content_->economy().FindEnemyMod(node->mod_enemy);

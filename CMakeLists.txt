@@ -296,6 +296,7 @@ if(RM_BUILD_TESTS)
         tests/test_map_packs.cpp
         tests/test_map_looks.cpp
         tests/test_night_sky.cpp
+        tests/test_nemesis.cpp
         tests/test_fan_maps.cpp
         tests/test_online_resume.cpp
         tests/test_samurai_edge.cpp
@@ -450,6 +451,7 @@ if(RM_BUILD_TESTS)
         tests/test_lobby_countdown.cpp
         tests/test_online_stuck.cpp
         tests/test_online_supply.cpp
+        tests/test_online_nemesis.cpp
         tests/test_drone_view.cpp
         tests/test_drone_flight.cpp
         tests/test_online_named.cpp

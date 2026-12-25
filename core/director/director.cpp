@@ -679,7 +679,8 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
         last_seat_ = r.seat;
         last_point_ = point;
         ++requested_;
-        if (threat_.mod_classes.count(r.unit_class) != 0) r.mod_enemy = threat_.mod_enemy;  // ArenaThreat::mod_enemy
+        // A boss of that class is his fight's own numbers (Nemesis: EconomyConfig::Nemesis), the mod only his look.
+        if (!r.boss && threat_.mod_classes.count(r.unit_class) != 0) r.mod_enemy = threat_.mod_enemy;  // ArenaThreat::mod_enemy
         out.push_back(std::move(r));
         // The first fill comes at once; refills are spaced out.
         if (requested_ > cap) next_spawn_time_ = now + kSpawnInterval;

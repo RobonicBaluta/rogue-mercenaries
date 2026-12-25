@@ -58,6 +58,8 @@ export const PC: Record<string, Metal[]> = {
   "feat-nm-jill": ["gold"],
   "feat-nm-gigante": ["gold"],
   "feat-nm-wesker": ["gold"],
+  "feat-nemesis": ["gold"],
+  "feat-nm-nemesis": ["gold"],
   "feat-nm-all": ["platinum"],
   "sec-mirror": ["gold"],
   "sec-reunion": ["silver"],

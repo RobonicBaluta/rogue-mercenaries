@@ -522,6 +522,8 @@
                    "cover_every": 3, "finisher_range": 700, "guard_every": 6, "crossfire_every": 20, "crossfire_beat": 1.0, "split_players": 1,
                    "pincer_every": 12, "pincer_distance": 700, "pincer_seconds": 4}}},
       {"boss": "uEm82", "text": "He starts transformed, gets up once more and rages twice as often.", "tuning": {"second_form_at": 1.0, "rage_every": 30}},
+      {"_comment": "Nemesis (economy nemesis; the workshop's nm \"hunted\", 2026-12-25): his rockets and the hunt from the first second, the knees and cases as his plain fight's.",
+       "boss": "uEm23", "text": "Rockets and the hunt from the first second: he never lets you go.", "tuning": {"rockets_from": 0, "hunt_from": 0}},
       {"_comment": "El Gigante (Project Bingo's, project_bingo.giant; the Nightmare El Gigante workshop, desk nightmare-version-of-el-gigante, answered 2026-12-23): a second one walks in once the first's first climb is done (after), with 60% of the health, one mark at half and one climb (tuning shot_share, cut_share), in an ash-grey tint; while a player climbs one, the other stands still. uEm45 is a boss only as El Gigante.",
        "boss": "uEm45", "text": "A second El Gigante walks in after your first climb, and both have to fall. While you climb one, the other waits.",
        "second": {"class": "uEm45", "name": "Second El Gigante", "hp": 0.6, "tint": "ash", "after": "climb", "line": "The ground shakes again.",
@@ -601,6 +603,28 @@
       "kneel_mult": 0.8,
       "retry_mult": 0.5,
       "parasite_hp": 1000
+    }
+  },
+  "nemesis": {
+    "_comment": "Nemesis as a boss (desk nemesis-as-a-boss; the user's answers on the workshop, 2026-12-25, https://claude.ai/artifact/XozXw3sDXawYUGbiRVD2rR): with his mod found in the mods folder (mod: enemy_mods' Nemesis) he is one of length's hard bosses (arena 4's, beside U-8 and Popokarimu once Uroboros is beaten), from Ascension 0, alone, online too; without it nothing changes. His arena: the Raccoon City Cemetery (fan_map, under fan_key) when it plays here, offline; else Public Assembly (Campaign) (map, under key: a campaign area's number, so that it plays online) at night (look). His fight (boss): three acts of hp each, a knee between them (down_action, held still when he has no such action) with a supply case at his feet (ammo for both guns and a herb, a grenade or a flash); act 1 his gatling, armored; act 2 rockets too, his laser on one of you for rocket_aim s first (cover takes the blast); act 3 rockets faster and the hunt (lose him and he comes back behind you), enraged. A player's rocket takes him to his next knee. His Nightmare (nightmare.own uEm23): rockets and the hunt from the first second. Tuning keys: content_loader.cpp kBossTuningKeys; the fight: adapters/re5/src/nemesis_fight.h.",
+    "enabled": true,
+    "mod": "nemesis",
+    "length": "short",
+    "key": 128,
+    "map": 114,
+    "arena_name": "Public Assembly at Night",
+    "look": "night",
+    "fan_key": 93,
+    "fan_map": "fan_raccoon_cemetery",
+    "boss": {
+      "class": "uEm23", "name": "Nemesis", "article": "", "hp": 4000, "music": "s_bgm013",
+      "phases": [
+        {"down_seconds": 4, "hp_fraction": 1.0, "down_action": "cEm10ActDmgGGLeg"},
+        {"down_seconds": 4, "hp_fraction": 1.0, "down_action": "cEm10ActDmgGGLeg"}
+      ],
+      "tuning": {"rockets_from": 1, "rocket_every": [10, 7], "rocket_aim": [2.0, 0.6], "rocket_radius": 350, "rocket_damage": 0.3,
+                 "hunt_from": 2, "hunt_lost_seconds": 6, "hunt_far": 2000, "hunt_behind": [800, 1200], "hunt_every": 15,
+                 "armored_until": 1, "armor_share": 0.6, "enrage_from": 2, "enrage_speed": 1.3, "rocket_knee": 1, "supply_case": 1}
     }
   },
   "flash_grenades": {

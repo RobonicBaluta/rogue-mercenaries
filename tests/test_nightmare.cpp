@@ -826,7 +826,7 @@ TEST_CASE("Nightmares: a length's first boss beaten opens its Nightmare; the pos
     CHECK(two[1].detail.find("Nightmare boss") != std::string::npos);
 }
 
-TEST_CASE("Nightmares: an achievement for each Nightmare boss beaten, one for all eight", "[nightmare][achievements]") {
+TEST_CASE("Nightmares: an achievement for each Nightmare boss beaten, one for eight of them", "[nightmare][achievements]") {
     achievements::ArenaFacts f;
     f.character = "chris";
     f.boss = true;
@@ -861,5 +861,6 @@ TEST_CASE("Nightmares: an achievement for each Nightmare boss beaten, one for al
     REQUIRE(all != nullptr);
     CHECK(all->count == "nightmare_bosses");
     CHECK(all->target == 8);
-    CHECK(all->text == "Beat all eight Nightmare bosses.");
+    // Nine since Nightmare Nemesis (his mod's): eight of them, whichever (desk nemesis-as-a-boss).
+    CHECK(all->text == "Beat eight different Nightmare bosses.");
 }

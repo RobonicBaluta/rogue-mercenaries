@@ -87,6 +87,12 @@ TEST_CASE("every map night falls on has its sky made night from Desperate Escape
         CHECK(std::any_of(night->targets.begin(), night->targets.end(),
                           [&](const ns::Target& t) { return t.fill == ns::Fill::Sky && t.texture.rfind(folder, 0) == 0; }));
     }
+    // Nemesis' arena (desk nemesis-as-a-boss): Public Assembly (Campaign) is always fought at night there, its sky graded.
+    const MapDef* nemesis = content->FindMapByStage(content->economy().nemesis.key);
+    REQUIRE(nemesis != nullptr);
+    CHECK(nemesis->look == "night");
+    const std::string nemesisFolder = "stage\\s" + std::to_string(nemesis->LoadedStage()) + "\\";
+    CHECK(std::any_of(night->targets.begin(), night->targets.end(), [&](const ns::Target& t) { return t.texture.rfind(nemesisFolder, 0) == 0; }));
     for (const ns::Target& t : night->targets) {
         INFO(t.texture);
         CHECK(t.texture == ns::Lower(t.texture));

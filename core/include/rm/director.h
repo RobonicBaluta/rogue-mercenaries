@@ -172,6 +172,12 @@ struct MapDef {
         bool cult = false;    // an RE4 map: Los Iluminados' home (EconomyConfig::ProjectBingo::Cult)
     };
     std::optional<Fan> fan;
+    /// A hidden arena made over a fan map (Nemesis' cemetery, EconomyConfig::Nemesis): that fan map's key, whose files the adapter
+    /// reads for it; -1 none.
+    int fan_of = -1;
+    /// The look it is always fought in (EconomyConfig::MapLooks; Nemesis' Public Assembly at night), whatever the look's own maps
+    /// are: rm::LookOf. Empty: the run's plan's (a boss arena: none).
+    std::string look;
     /// Whether the stage has no Bonus Time hourglasses of its own: the mod puts them in (the Hourglasses everywhere workshop).
     [[nodiscard]] bool NeedsHourglasses() const { return fan ? fan->hourglasses == 0 : LoadedStage() >= 100; }
     /// Whether the other map is another file of the same stage (a fan map and the one it is made over, or two such): the game

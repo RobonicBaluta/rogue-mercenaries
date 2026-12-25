@@ -2750,6 +2750,17 @@ void ParseBossTuning(const Diag& d, const json& tuning, StringMap<std::vector<do
         // 2026-12-23): the share of his health shots take before he kneels, and each climb's (0.5 and 0.5: one mark at half,
         // one climb). Left out: project_bingo.giant's.
         {"shot_share", 1, 0.05, 0.9}, {"cut_share", 1, 0.05, 1.0},
+        // Nemesis (EconomyConfig::Nemesis; adapters/re5 nemesis_fight.h, the Nemesis as a boss workshop, 2026-12-25): his acts by
+        // the knees he has had (0 the first act). Rockets from act rockets_from, one every rocket_every s (that act's, the last
+        // act's), his laser on a player rocket_aim s (aiming, then locked where it points), the blast rocket_radius cm wide taking
+        // rocket_damage of a player's health; the hunt from act hunt_from: out of sight of everyone hunt_lost_seconds or
+        // hunt_far cm from the nearest player, he comes back hunt_behind cm (nearest, farthest) behind one, at most every
+        // hunt_every s; armored until act armored_until (his hits take armor_share); enrage_speed times as fast from act enrage_from; a player's rocket
+        // takes him to his next knee (rocket_knee 1); a supply case at each knee (supply_case 1).
+        {"rockets_from", 1, 0.0, 3.0}, {"rocket_every", 2, 2.0, 60.0}, {"rocket_aim", 2, 0.0, 5.0}, {"rocket_radius", 1, 100.0, 1000.0},
+        {"rocket_damage", 1, 0.0, 1.0}, {"hunt_from", 1, 0.0, 3.0}, {"hunt_lost_seconds", 1, 1.0, 60.0}, {"hunt_far", 1, 500.0, 10000.0},
+        {"hunt_behind", 2, 200.0, 3000.0}, {"hunt_every", 1, 3.0, 120.0}, {"armored_until", 1, 0.0, 3.0}, {"enrage_from", 1, 0.0, 3.0},
+        {"enrage_speed", 1, 1.0, 2.0}, {"rocket_knee", 1, 0.0, 1.0}, {"supply_case", 1, 0.0, 1.0}, {"armor_share", 1, 0.05, 1.0},
     };
     if (!tuning.is_object()) {
         d.Error("field 'tuning' must be an object");
@@ -2780,6 +2791,102 @@ void ParseBossTuning(const Diag& d, const json& tuning, StringMap<std::vector<do
 }
 
 // ---- economy -------------------------------------------------------------------------------
+
+// A boss block (maps.json's "boss"; EconomyConfig::Nemesis' "boss" too).
+void ParseMapBoss(const Diag& bd, const json& boss, MapBoss& b) {
+    CheckKeys(bd, boss, {"class", "name", "article", "hp", "spawn", "facing", "trigger", "trigger_box", "trigger_wait", "phases", "tuning",
+                           "music"});
+    GetString(bd, boss, "class", b.unit_class, true);
+    if (b.unit_class.rfind("uEm", 0) != 0) bd.Error("class must be an enemy class (uEm..)");
+    GetString(bd, boss, "name", b.name, true);
+    GetString(bd, boss, "article", b.article, false);
+    std::int64_t hp = 0;
+    if (GetInt(bd, boss, "hp", hp, false) && (hp < 0 || hp > 32767)) bd.Error("hp must be 0..32767");
+    b.hp = static_cast<int>(hp);
+    // Its story spot (and turn); with "trigger" it appears once the player comes that near.
+    if (const auto sp = boss.find("spawn"); sp != boss.end()) {
+        if (!sp->is_array() || sp->size() != 3 || !(*sp)[0].is_number() || !(*sp)[1].is_number() || !(*sp)[2].is_number()) {
+            bd.Error("field 'spawn' must be [x, y, z]");
+        } else {
+            b.spawn = std::array<double, 3>{(*sp)[0].get<double>(), (*sp)[1].get<double>(), (*sp)[2].get<double>()};
+        }
+    }
+    double facing = 0.0;
+    if (GetNumber(bd, boss, "facing", facing, false)) b.facing = facing;
+    if (GetNumber(bd, boss, "trigger", b.trigger, false) && b.trigger < 0) bd.Error("field 'trigger' must be >= 0");
+    if (GetNumber(bd, boss, "trigger_wait", b.trigger_wait, false) && b.trigger_wait < 0) {
+        bd.Error("field 'trigger_wait' must be >= 0");
+    }
+    // The story's own trigger volume: [min x, min y, min z, max x, max y, max z].
+    if (const auto tb = boss.find("trigger_box"); tb != boss.end()) {
+        const bool numbers = tb->is_array() && tb->size() == 6 &&
+                             std::all_of(tb->begin(), tb->end(), [](const json& v) { return v.is_number(); });
+        if (!numbers || (*tb)[0].get<double>() >= (*tb)[3].get<double>() || (*tb)[1].get<double>() >= (*tb)[4].get<double>() ||
+            (*tb)[2].get<double>() >= (*tb)[5].get<double>()) {
+            bd.Error("field 'trigger_box' must be [min x, min y, min z, max x, max y, max z]");
+        } else {
+            std::array<double, 6> box{};
+            for (std::size_t k = 0; k < 6; ++k) box[k] = (*tb)[k].get<double>();
+            b.trigger_box = box;
+        }
+    }
+    if (!b.spawn && (b.facing || boss.contains("trigger") || boss.contains("trigger_box") || boss.contains("trigger_wait"))) {
+        bd.Error("'facing', 'trigger', 'trigger_box' and 'trigger_wait' need 'spawn'");
+    }
+    // Its arena's track: a stream's file name (letters, digits and '_', as "s_bgm001").
+    if (GetString(bd, boss, "music", b.music, false)) {
+        const bool name = !b.music.empty() && b.music.size() <= 32 &&
+                          std::all_of(b.music.begin(), b.music.end(), [](char c) {
+                              return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+                          });
+        if (!name) bd.Error("field 'music' must be a track's file name (lower-case letters, digits and '_')");
+    }
+    if (const json* tuning = Get(boss, "tuning")) ParseBossTuning(bd, *tuning, b.tuning);
+    // Its deaths before the real one (MapBoss phases).
+    if (const json* phases = Get(boss, "phases")) {
+        if (!phases->is_array() || phases->size() > 5) {
+            bd.Error("field 'phases' must be a list of at most 5");
+        } else {
+            for (std::size_t pi = 0; pi < phases->size(); ++pi) {
+                const json& ph = (*phases)[pi];
+                const Diag pd = bd.Sub(": phases[" + std::to_string(pi) + "]");
+                if (!ph.is_object()) {
+                    pd.Error("must be an object");
+                    continue;
+                }
+                CheckKeys(pd, ph, {"down_seconds", "hp_fraction", "down_action", "rise_action", "adds", "transform", "add_every"});
+                BossPhase phase;
+                GetBool(pd, ph, "transform", phase.transform, false);
+                if (GetNumber(pd, ph, "down_seconds", phase.down_seconds, false)) CheckRange(pd, "down_seconds", phase.down_seconds, 0.0, 60.0);
+                if (GetNumber(pd, ph, "hp_fraction", phase.hp_fraction, false)) CheckRange(pd, "hp_fraction", phase.hp_fraction, 0.01, 1.0);
+                if (GetNumber(pd, ph, "add_every", phase.add_every, false)) CheckRange(pd, "add_every", phase.add_every, 0.0, 30.0);
+                GetString(pd, ph, "down_action", phase.down_action, false);
+                GetString(pd, ph, "rise_action", phase.rise_action, false);
+                if (const json* adds = Get(ph, "adds")) {
+                    if (!adds->is_array()) {
+                        pd.Error("field 'adds' must be a list");
+                    } else {
+                        for (const json& a : *adds) {
+                            BossAdd add;
+                            if (!a.is_object()) {
+                                pd.Error("an add must be an object");
+                                continue;
+                            }
+                            CheckKeys(pd, a, {"class", "count"});
+                            GetString(pd, a, "class", add.unit_class, true);
+                            if (add.unit_class.rfind("uEm", 0) != 0) pd.Error("an add's class must be an enemy class (uEm..)");
+                            std::int64_t count = 1;
+                            if (GetInt(pd, a, "count", count, false)) CheckRange(pd, "count", static_cast<double>(count), 1, 10);
+                            add.count = static_cast<int>(std::clamp<std::int64_t>(count, 1, 10));
+                            phase.adds.push_back(std::move(add));
+                        }
+                    }
+                }
+                b.phases.push_back(std::move(phase));
+            }
+        }
+    }
+}
 
 void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
     CheckKeys(file, doc, {"schema_version", "_comment", "maps"});
@@ -2980,99 +3087,8 @@ void ParseMaps(const Diag& file, const json& doc, std::vector<MapDef>& out) {
             if (!boss->is_object()) {
                 bd.Error("must be an object");
             } else {
-                CheckKeys(bd, *boss, {"class", "name", "article", "hp", "spawn", "facing", "trigger", "trigger_box", "trigger_wait", "phases", "tuning",
-                                       "music"});
                 MapBoss b;
-                GetString(bd, *boss, "class", b.unit_class, true);
-                if (b.unit_class.rfind("uEm", 0) != 0) bd.Error("class must be an enemy class (uEm..)");
-                GetString(bd, *boss, "name", b.name, true);
-                GetString(bd, *boss, "article", b.article, false);
-                std::int64_t hp = 0;
-                if (GetInt(bd, *boss, "hp", hp, false) && (hp < 0 || hp > 32767)) bd.Error("hp must be 0..32767");
-                b.hp = static_cast<int>(hp);
-                // Its story spot (and turn); with "trigger" it appears once the player comes that near.
-                if (const auto sp = boss->find("spawn"); sp != boss->end()) {
-                    if (!sp->is_array() || sp->size() != 3 || !(*sp)[0].is_number() || !(*sp)[1].is_number() || !(*sp)[2].is_number()) {
-                        bd.Error("field 'spawn' must be [x, y, z]");
-                    } else {
-                        b.spawn = std::array<double, 3>{(*sp)[0].get<double>(), (*sp)[1].get<double>(), (*sp)[2].get<double>()};
-                    }
-                }
-                double facing = 0.0;
-                if (GetNumber(bd, *boss, "facing", facing, false)) b.facing = facing;
-                if (GetNumber(bd, *boss, "trigger", b.trigger, false) && b.trigger < 0) bd.Error("field 'trigger' must be >= 0");
-                if (GetNumber(bd, *boss, "trigger_wait", b.trigger_wait, false) && b.trigger_wait < 0) {
-                    bd.Error("field 'trigger_wait' must be >= 0");
-                }
-                // The story's own trigger volume: [min x, min y, min z, max x, max y, max z].
-                if (const auto tb = boss->find("trigger_box"); tb != boss->end()) {
-                    const bool numbers = tb->is_array() && tb->size() == 6 &&
-                                         std::all_of(tb->begin(), tb->end(), [](const json& v) { return v.is_number(); });
-                    if (!numbers || (*tb)[0].get<double>() >= (*tb)[3].get<double>() || (*tb)[1].get<double>() >= (*tb)[4].get<double>() ||
-                        (*tb)[2].get<double>() >= (*tb)[5].get<double>()) {
-                        bd.Error("field 'trigger_box' must be [min x, min y, min z, max x, max y, max z]");
-                    } else {
-                        std::array<double, 6> box{};
-                        for (std::size_t k = 0; k < 6; ++k) box[k] = (*tb)[k].get<double>();
-                        b.trigger_box = box;
-                    }
-                }
-                if (!b.spawn && (b.facing || boss->contains("trigger") || boss->contains("trigger_box") || boss->contains("trigger_wait"))) {
-                    bd.Error("'facing', 'trigger', 'trigger_box' and 'trigger_wait' need 'spawn'");
-                }
-                // Its arena's track: a stream's file name (letters, digits and '_', as "s_bgm001").
-                if (GetString(bd, *boss, "music", b.music, false)) {
-                    const bool name = !b.music.empty() && b.music.size() <= 32 &&
-                                      std::all_of(b.music.begin(), b.music.end(), [](char c) {
-                                          return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
-                                      });
-                    if (!name) bd.Error("field 'music' must be a track's file name (lower-case letters, digits and '_')");
-                }
-                if (const json* tuning = Get(*boss, "tuning")) ParseBossTuning(bd, *tuning, b.tuning);
-                // Its deaths before the real one (MapBoss phases).
-                if (const json* phases = Get(*boss, "phases")) {
-                    if (!phases->is_array() || phases->size() > 5) {
-                        bd.Error("field 'phases' must be a list of at most 5");
-                    } else {
-                        for (std::size_t pi = 0; pi < phases->size(); ++pi) {
-                            const json& ph = (*phases)[pi];
-                            const Diag pd = bd.Sub(": phases[" + std::to_string(pi) + "]");
-                            if (!ph.is_object()) {
-                                pd.Error("must be an object");
-                                continue;
-                            }
-                            CheckKeys(pd, ph, {"down_seconds", "hp_fraction", "down_action", "rise_action", "adds", "transform", "add_every"});
-                            BossPhase phase;
-                            GetBool(pd, ph, "transform", phase.transform, false);
-                            if (GetNumber(pd, ph, "down_seconds", phase.down_seconds, false)) CheckRange(pd, "down_seconds", phase.down_seconds, 0.0, 60.0);
-                            if (GetNumber(pd, ph, "hp_fraction", phase.hp_fraction, false)) CheckRange(pd, "hp_fraction", phase.hp_fraction, 0.01, 1.0);
-                            if (GetNumber(pd, ph, "add_every", phase.add_every, false)) CheckRange(pd, "add_every", phase.add_every, 0.0, 30.0);
-                            GetString(pd, ph, "down_action", phase.down_action, false);
-                            GetString(pd, ph, "rise_action", phase.rise_action, false);
-                            if (const json* adds = Get(ph, "adds")) {
-                                if (!adds->is_array()) {
-                                    pd.Error("field 'adds' must be a list");
-                                } else {
-                                    for (const json& a : *adds) {
-                                        BossAdd add;
-                                        if (!a.is_object()) {
-                                            pd.Error("an add must be an object");
-                                            continue;
-                                        }
-                                        CheckKeys(pd, a, {"class", "count"});
-                                        GetString(pd, a, "class", add.unit_class, true);
-                                        if (add.unit_class.rfind("uEm", 0) != 0) pd.Error("an add's class must be an enemy class (uEm..)");
-                                        std::int64_t count = 1;
-                                        if (GetInt(pd, a, "count", count, false)) CheckRange(pd, "count", static_cast<double>(count), 1, 10);
-                                        add.count = static_cast<int>(std::clamp<std::int64_t>(count, 1, 10));
-                                        phase.adds.push_back(std::move(add));
-                                    }
-                                }
-                            }
-                            b.phases.push_back(std::move(phase));
-                        }
-                    }
-                }
+                ParseMapBoss(bd, *boss, b);
                 map.boss = std::move(b);
             }
         }
@@ -3654,6 +3670,25 @@ void ParseFanMaps(const Diag& d, const json& s, EconomyConfig::FanMaps& fm) {
     }
 }
 
+// Nemesis as a boss (EconomyConfig::Nemesis): his arenas are checked against the maps, the ladder and the enemy mods once all
+// of them are read (Content::LoadFromStrings).
+void ParseNemesis(const Diag& d, const json& s, EconomyConfig::Nemesis& n) {
+    CheckKeys(d, s, {"_comment", "enabled", "mod", "length", "key", "map", "arena_name", "look", "fan_key", "fan_map", "boss"});
+    GetBool(d, s, "enabled", n.enabled, true);
+    GetString(d, s, "mod", n.mod, true);
+    GetString(d, s, "length", n.length, true);
+    GetIntRange(d, s, "key", n.key, true, 0, 799);
+    GetIntRange(d, s, "map", n.map, true, 0, 799);
+    GetString(d, s, "arena_name", n.arena_name, false);
+    GetString(d, s, "look", n.look, false);
+    GetIntRange(d, s, "fan_key", n.fan_key, false, 0, 799);
+    GetString(d, s, "fan_map", n.fan_map, false);
+    if ((n.fan_key >= 0) != !n.fan_map.empty()) d.Error("fan_key and fan_map go together");
+    if (n.fan_key >= 0 && n.fan_key == n.key) d.Error("fan_key must not be key");
+    if (const json* b = Section(d, s, "boss")) ParseMapBoss(d.Sub(".boss"), *b, n.boss);
+    if (n.boss.phases.size() > 3) d.Error(".boss: at most 3 phases (his knees between the acts)");
+}
+
 void ParseNewEnemies(const Diag& d, const json& doc, EconomyConfig& eco) {
     if (const json* s = Get(doc, "plagas"); s != nullptr && Section(d, doc, "plagas") != nullptr) {
         const Diag pd = d.Sub(": plagas");
@@ -3828,6 +3863,9 @@ void ParseNewEnemies(const Diag& d, const json& doc, EconomyConfig& eco) {
     if (Get(doc, "fan_maps") != nullptr) {
         if (const json* s = Section(d, doc, "fan_maps")) ParseFanMaps(d.Sub(": fan_maps"), *s, eco.fan_maps);
     }
+    if (Get(doc, "nemesis") != nullptr) {
+        if (const json* s = Section(d, doc, "nemesis")) ParseNemesis(d.Sub(": nemesis"), *s, eco.nemesis);
+    }
     if (const json* s = Get(doc, "flash_grenades"); s != nullptr && Section(d, doc, "flash_grenades") != nullptr) {
         const Diag fd = d.Sub(": flash_grenades");
         CheckKeys(fd, *s, {"_comment", "item", "from_level", "weight_mult"});
@@ -3844,7 +3882,7 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
                        "credits", "rating", "damage", "shop", "run_map", "chests", "keys", "supply_crates", "enemy_threat",
                        "run_rosters", "ladder", "refine", "coop", "enemy_health", "enemy_damage", "elites", "champions", "break_ins", "anchor_grab", "map_looks",
                        "daily", "style", "ascension", "plagas", "variants", "enemy_mods", "enemy_notes", "flash_grenades", "project_bingo", "nightmare", "fan_maps",
-                       "_comment"});
+                       "nemesis", "_comment"});
     if (Get(doc, "ascension") != nullptr) {
         // Ascension (EconomyConfig::Ascension, rm/ascension.h); its lengths are checked against the ladder later.
         if (const json* s = Section(d, doc, "ascension")) {
@@ -5486,7 +5524,9 @@ private:
             const auto& pb = c.economy_.project_bingo;
             for (const auto& own : nm.own) {
                 const bool giant = pb.giant.key >= 0 && pb.giant.unit_class == own.boss;  // unused while the catalogue is off
-                if (!giant && std::none_of(c.maps_.begin(), c.maps_.end(), [&](const MapDef& m) { return m.boss && m.boss->unit_class == own.boss; }))
+                const auto& nem = c.economy_.nemesis;  // Nemesis' arenas are added below
+                const bool nemesis = nem.enabled && nem.boss.unit_class == own.boss;
+                if (!giant && !nemesis && std::none_of(c.maps_.begin(), c.maps_.end(), [&](const MapDef& m) { return m.boss && m.boss->unit_class == own.boss; }))
                     nd.Error("own " + own.boss + " is no map's boss");
                 travels("crew", own.crew_class);
             }
@@ -5530,6 +5570,52 @@ private:
             for (const std::string& id : pb.cult.friends) {
                 const auto* mod = c.economy_.FindEnemyMod(id);
                 if (mod == nullptr || !mod->heavy) bd.Error("cult.friends " + Q(id) + " is no heavyweight of enemy_mods");
+            }
+        }
+        // Nemesis as a boss: his arenas, copies of a map (and of a fan map when it plays here) under keys of their own.
+        if (const auto& nem = c.economy_.nemesis; nem.enabled) {
+            const Diag nd = eco_d.Sub(": nemesis");
+            const auto* mod = c.economy_.FindEnemyMod(nem.mod);
+            if (mod == nullptr) nd.Error("mod " + Q(nem.mod) + " is no enemy_mods id");
+            else if (std::find(mod->bases.begin(), mod->bases.end(), nem.boss.unit_class) == mod->bases.end())
+                nd.Error("boss.class " + nem.boss.unit_class + " is none of mod " + Q(nem.mod) + "'s bases");
+            if (c.economy_.ladder.Find(nem.length) == nullptr) nd.Error("length " + Q(nem.length) + " is no ladder length");
+            if (!nem.look.empty() && c.economy_.map_looks.Find(nem.look) == nullptr) nd.Error("look " + Q(nem.look) + " is no map_looks id");
+            if (nem.boss.hp <= 0) nd.Error("boss.hp must be > 0");
+            const auto arena = [&](const MapDef& on, int key, const std::string& id) {
+                MapDef map = on;
+                map.id = id;
+                map.loads = on.LoadedStage();
+                map.stage = key;
+                map.rotation = false;
+                map.pack = 0;
+                map.home_of.clear();
+                map.boss = nem.boss;
+                return map;
+            };
+            const MapDef* on = c.FindMapByStage(nem.map);
+            if (c.FindMapByStage(nem.key) != nullptr) nd.Error("key " + std::to_string(nem.key) + " is already a map's");
+            else if (on == nullptr) nd.Error("map references unknown map " + std::to_string(nem.map));
+            else if (on->boss || on->fan) nd.Error("map " + std::to_string(nem.map) + " (" + on->name + ") is a boss's or a fan map");
+            else {
+                MapDef map = arena(*on, nem.key, "nemesis_" + on->id);
+                if (!nem.arena_name.empty()) map.name = nem.arena_name;
+                map.look = nem.look;
+                if (std::any_of(c.maps_.begin(), c.maps_.end(), [&](const MapDef& m) { return m.name == map.name; }))
+                    nd.Error("arena_name " + Q(map.name) + " is another map's");
+                c.hidden_maps_.push_back(std::move(map));
+            }
+            if (nem.fan_key >= 0) {
+                // Only when the fan map is here (AddFanMaps' second load): without it his arena is the other one.
+                const auto fan = std::find_if(c.maps_.begin(), c.maps_.end(), [&](const MapDef& m) { return m.id == nem.fan_map && m.fan; });
+                if (c.FindMapByStage(nem.fan_key) != nullptr) nd.Error("fan_key " + std::to_string(nem.fan_key) + " is already a map's");
+                else if (std::none_of(c.economy_.fan_maps.known.begin(), c.economy_.fan_maps.known.end(), [&](const auto& k) { return k.id == nem.fan_map; }))
+                    nd.Error("fan_map " + Q(nem.fan_map) + " is no fan_maps.known id");
+                else if (fan != c.maps_.end()) {
+                    MapDef map = arena(*fan, nem.fan_key, "nemesis_" + fan->id);
+                    map.fan_of = fan->stage;
+                    c.hidden_maps_.push_back(std::move(map));
+                }
             }
         }
         // The ladder's bosses are boss maps.

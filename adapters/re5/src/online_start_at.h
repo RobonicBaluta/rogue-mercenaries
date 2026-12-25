@@ -43,13 +43,17 @@ inline bool Fits(const rm::EconomyConfig& economy, int arena, int stage, const s
         if (length.arenas != arena) continue;
         if (length.easy_boss == stage) return true;
         if (std::find(length.hard_bosses.begin(), length.hard_bosses.end(), stage) != length.hard_bosses.end()) return true;
+        // Nemesis beside his length's hard bosses (desk nemesis-as-a-boss: "a hard boss at arena 4").
+        if (economy.nemesis.enabled && economy.nemesis.length == length.id && economy.nemesis.key == stage) return true;
     }
     return false;
 }
 
 // The row's values in order: a normal run, then for arena 4, 8 and 12 each length's easy boss and then its hard ones, those
 // an online run fights, each followed by its Nightmare (with the Nightmares on).
-inline std::vector<Choice> Choices(const rm::EconomyConfig& economy, const std::vector<int>& online) {
+// `nemesis`: Nemesis at his arena too (desk nemesis-as-a-boss; his mod in the host's mods folder, so its run can open there: the
+// plan counts the arena's easy boss beaten, PlanProfile).
+inline std::vector<Choice> Choices(const rm::EconomyConfig& economy, const std::vector<int>& online, bool nemesis = false) {
     std::vector<Choice> out{Choice{}};
     for (const int arena : kArenas) {
         if (arena <= 1 || !economy.ladder.enabled) continue;
@@ -57,6 +61,7 @@ inline std::vector<Choice> Choices(const rm::EconomyConfig& economy, const std::
             if (length.arenas != arena) continue;
             std::vector<int> stages{length.easy_boss};
             stages.insert(stages.end(), length.hard_bosses.begin(), length.hard_bosses.end());
+            if (nemesis && economy.nemesis.enabled && economy.nemesis.length == length.id) stages.push_back(economy.nemesis.key);
             for (const int stage : stages) {
                 const Choice c{arena, stage};
                 if (Fits(economy, arena, stage, online) && std::find(out.begin(), out.end(), c) == out.end()) {

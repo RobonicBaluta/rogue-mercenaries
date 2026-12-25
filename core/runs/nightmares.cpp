@@ -34,6 +34,7 @@ std::vector<int> RunController::NightmarePool(const EconomyConfig::Ladder::Lengt
         const bool first = !eco.ladder.lengths.empty() && eco.ladder.lengths.front().id == length.id;
         if (giant.length == length.id || ((bingo_test_ || nightmare_gigante_test_) && first)) out.push_back(giant.key);
     }
+    if (NemesisOffered(length)) out.push_back(NemesisArena());  // Nemesis (EconomyConfig::Nemesis)
     return out;
 }
 
@@ -46,6 +47,8 @@ nightmare::Offer RunController::BossOfferAt(int arena) const {
     // before there were any counts too). El Gigante only once he was beaten as he is (the Nightmare El Gigante workshop,
     // 2026-12-23: "beaten"; on the Boss Alternative workshop he was never one, "wait").
     const std::string giantBeaten = "boss:" + std::string(bingo::kElGigante);
+    // Nemesis too, as El Gigante: his Nightmare once he was beaten as he is.
+    const std::string nemesisBeaten = eco.nemesis.boss.Key();
     // Online, only the bosses made to work there (BossAllowed: RunControllerOptions::boss_stages); a length with none of them
     // has no boss there (an empty offer: a regular arena, its champion fight with champions).
     const auto add = [&](const EconomyConfig::Ladder::Length& length) {
@@ -53,7 +56,8 @@ nightmare::Offer RunController::BossOfferAt(int arena) const {
         for (const int key : NightmarePool(length)) {
             if (In(pool, key) || !BossAllowed(key)) continue;
             pool.push_back(key);
-            if (open && (!eco.project_bingo.IsGiant(key) || Beaten(giantBeaten))) can_be_hard.push_back(key);
+            if (open && (!eco.project_bingo.IsGiant(key) || Beaten(giantBeaten)) && (!eco.nemesis.Is(key) || Beaten(nemesisBeaten)))
+                can_be_hard.push_back(key);
         }
     };
     bool simple_gone = false;
@@ -90,10 +94,18 @@ nightmare::Offer RunController::BossOfferAt(int arena) const {
         std::erase(pool, giant);
         std::erase(can_be_hard, giant);
     }
+    // Nemesis' test (SetNemesisTest): he is the simple one wherever he can be.
+    const int nemesis = NemesisArena();
+    const bool nemesisTest = nemesis_test_ && !test && !every_boss && nemesis >= 0 && In(pool, nemesis);
+    if (nemesisTest) {
+        std::erase(pool, nemesis);
+        std::erase(can_be_hard, nemesis);
+    }
     Rng rng = Rng::Derive(run_.seed, "boss_draw_" + std::to_string(arena));
     nightmare::Offer offer = nightmare::DrawOffer(rng, std::move(pool), can_be_hard, true, simple_gone);
     if (test) offer.simple = giant;
     if (nightmareTest) offer.hard = giant;
+    if (nemesisTest) offer.simple = nemesis;
     return offer;
 }
 

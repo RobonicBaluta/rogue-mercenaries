@@ -351,6 +351,51 @@ ativePC_MT\pawn\pl\pl21\model\pl0f00_33uphair_BM.tex 183`. The mod's archive (28
   - **Pictures** (the menu preview tool, a private copy; the tool's raster.cpp gained CountFont): 5 mid-pop, 3, the guest's 1, GO, LOADING, WAITING with the check's words, COUNT STOPPED with SUPER HOT UNREADIED and GRINDIN LEFT, MENU TEXT small and large, the Deck's 1280x800, 1920x1080 and 2560x1080.
   - **Second read** (a fresh reviewer, the diff alone): fixed the guest's false GO when the host took READY back anywhere in its last 1.35 s (the end rule now 0.5 s, and the guest's clock no longer behind the host's), a quick unready/ready between the host's half-second updates restarting the guest's count twice with two GOs (a 5 is always a new count; late numbers after GO change nothing), a new count hidden behind the guest's COUNT STOPPED until it ran out (a number skipped). Left as it is (known limits, in the TESTING row): a take-back in the host's last half second can still show GO on the guest (then it steps aside after 4 s); RE5's start can reach the guest just before its GO.
   - **Landed** a1f6804c (the gate built and tested it on ae5f1b98 in 1146 s; main moved by hand under the lock, another chat's unsaved mod.cpp and CMakeLists.txt lines kept). **Installed** 2026-12-25 16:27: test DLL `809C751F38B12C2C` (main a1f6804c = 42b59274's code (49558B9B) + this; no configs, no wire change; the gate's build, a copy with its pdb in build/test-a1f6804c) on this PC (backup build/backups/pc-test-49558B9B-20261225-162707), desktop-rjc1qut (C:\Users\Robo\rm-backups\pc-test-49558B9B-20261225-162702) and the Deck (~/rm-backups/pc-test-49558B9B-20261225-162716; its player still online-invulnerable). The desk card is To test with 5 checks.
+- [~] Nemesis as a boss (2026-12-25, desk nemesis-as-a-boss; the workshop Nemesis as a boss, https://claude.ai/artifact/XozXw3sDXawYUGbiRVD2rR, answered the same day; no ideas, no comments).
+  - **The decisions (the user's):**
+    - Where: a hard boss at arena 4, beside U-8 and Popokarimu once Uroboros is beaten, from Ascension 0.
+    - Arena: the Raccoon City Cemetery when that fan map is in mods\Maps, else Public Assembly at night.
+    - The fight: three acts as in RE3 with a supply case at each knee: the gatling armored, then rockets between bursts, then the hunt, enraged and faster.
+    - Rockets: the laser (a red line on a player for 2 s, then the blast where it points; cover takes it).
+    - The case: ammo for both guns carried plus one of green herb / hand grenade / flash.
+    - Alone (no adds); skipped without his mod.
+    - His Nightmare: hunted (rockets and the hunt from the first second).
+    - Music: the albums' boss songs. Online in this build (the host's mod decides; a partner without it sees the Gatling Majini).
+    - Quick picks: both achievements; "S.T.A.R.S..." and the act banners; the champion stays; a player's rocket takes him to his next knee; stalking between arenas later.
+  - **Decided without asking** (on the page, nothing objected):
+    - 12,000 health (3 x 4000); pays as arena 4's other hard bosses; only with his mod found.
+    - The armor goes with the first act.
+    - His knee is his down action, else a 4 s stand, unhurt.
+    - The hunt: out of sight 6 s or 20 m away; back 8-12 m behind, out of view, at most once in 15 s.
+    - Rockets every 10 s in act 2, 7 s in act 3.
+    - Split screen the same; champion and break-in stay; Boss Rush gets him when it is built; a test switch.
+  - **Core:**
+    - EconomyConfig::Nemesis (economy.json `nemesis`: mod, length, key 128 / map 114, arena_name, look night, fan_key 93 / fan_map, his MapBoss with tuning). MapDef `fan_of` and `look`; a hidden map `nemesis_<id>`.
+    - content_loader's tuning keys: rockets_from, rocket_every, rocket_aim, rocket_radius, rocket_damage, hunt_from, hunt_lost_seconds, hunt_far, hunt_behind, hunt_every, armored_until, armor_share, enrage_from, enrage_speed, rocket_knee, supply_case.
+    - RunController NemesisArena / NemesisOffered (his mod installed, no daily or style run, the length's boss beaten or the test) / ReplaceNemesis (a saved run without his mod gets another boss) / SetNemesisTest; BossChoices, NightmarePool, BossOfferAt (his Nightmare once boss:uEm23 is beaten), BossWidth, PlannedModEnemy.
+    - LookOf honours map->look; the director gives a boss no mod enemy in the fill.
+    - Achievements S.T.A.R.S. (boss_beaten:uEm23) and Nightmare Nemesis; Sweet Dreams' text "Beat eight different Nightmare bosses." (nine since his; still 8). achievements_data.ts regenerated; the edge function is not deployed.
+  - **Adapter:**
+    - nemesis_fight.h (pure): Tuning, ActFromLeft, Advance (aim, lock, fire), Landing, BlastShare, HuntDue, BehindPoint, CaseSpot.
+    - nemesis_fight.inc: DriveNemesis on solo and the online host (acts, banners, speed through TraitState `act`, knees with a held stand, the case statue, rockets with CastSegment to the cover, the hunt with WarpUnit to a map point out of every view, the rocket knee); NemesisHitShare in Outgoing (armor 0.6 for guns; explosions full; a rocket noted, never a melee hit); DrawNemesisLaser.
+    - Online:
+      - online_nemesis.h RMN1 (protocol 28, 80 bytes) sent by the host about three times a second and on a change; DriveOnlineNemesis.
+      - The guest draws the line, blasts its own player, drops its own case, grants it through g_onlineChests.Grant.
+      - Hidden maps registered as campaign areas; kBosses has 128; START AT 4 offers him with his mod; FanMapOf through fan_of.
+    - look_skies.json grades s114's sky.
+    - Music s_bgm013 (U-8's), so the albums' turns play.
+  - **Online:** the host decides everything shared; each PC its own player's blast and case; RMN1 bound to the arena's epoch, counters that never return to 0, a stale or repeated message refused; economy.json in the content hash (both PCs on this build). Not shared: his act-3 speed on the guest's copy (as other bosses' Nightmare speeds).
+  - **Second read** (a fresh reviewer, cold, with the diff), fixed:
+    - Online seats were game slots (now the arena binding, 0 host, 1 guest).
+    - The act-3 out-of-sight return never fired (each aim reset the lost clock).
+    - A melee hit with the launcher held counted as a rocket.
+    - A champion fallback could get his fight.
+    - The guest ignored his Nightmare (a flag in RMN1).
+    - The guest's case was lost with no copy of him at the knee.
+    - Old cases were kept across arenas.
+    - Sweet Dreams' "all eight".
+  - **Tests:** test_nemesis (14 cases) and test_online_nemesis (6); test_online_bosses, test_night_sky, test_achievements, test_nightmare updated. Negative controls (source copies): NemesisOffered's mod check, the hidden maps' registration and Landing (5 cases failed); the hunt's busy reset and the wire's Nightmare bit (2 failed); restored, all pass.
+  - **New lines:** every line starts `nemesis:` (TESTING.md's row lists them): met, act N of 3 begins, knee N, his supply case at, opened his supply case, his line settles on player N, his rocket hits cover / landed at, the hunt: ... back N m behind player N, player N's rocket in act N, his fight is over here; online guest: knee N (the host's word), his line on this PC's player, he came back behind ..., online: his case gave.
 - [~] UNRANKED runs: Enhanced Movement and other mods free, never on the boards (2026-12-24, desk offline-unranked-mode-for-mods, TarantulaFudge's suggestion 1585548868374761542: "I would really like to play offline rogue mercenaries with these mods. For me RE is not really that fun without them."; the workshop Unranked runs for mods, https://claude.ai/artifact/48dn1U4LxdUsZrQZyiPFFz, answered the same day: go yes, where length, which online (not my pick), earns pc, show tag; no notes).
   - **The decisions:** RANKING on RUN LENGTH under ASCENSION (RANKED / UNRANKED, left and right, the last pick kept); START RUN, DAILY RUN, STYLE RUN alone or split screen, and online when the host picks it (the lobby says so before anyone joins; each PC frees its own player's mods); Credits, unlocks, STATISTICS and this PC's achievements count, the boards, BOUNTY, server achievements and events do not; UNRANKED under the enemy counter all run and an UNRANKED chip on the end screen. Decided without asking (nothing objected): the name UNRANKED; it frees all of EM and checks nothing; the kind fixed at the start (CONTINUE keeps it); never queued in the outbox; everyone gets it; ranked runs unchanged; MOD SETTINGS' EM line and the once-per-version note point to UNRANKED; the unlocked package and developer mode get the row too (RANKED there still limits); no server change.
   - **Core:** Profile `unranked_pick` ("unranked": true when set), RunController UnrankedPick/SetUnrankedPick; RunState `unranked` from the pick at StartRunWith (every kind), in the run's resume JSON; RunSummary/RunReceipt `unranked` (not in the record's JSON: it is never sent); ReceiptRefusal "unranked" first; DailyRecord `unranked` (DAILY RUN says UNRANKED, NOT SENT where today's place would be, and asks the board nothing); online: RecordOnlineEarnings' `unranked` marks OnlineRunCheckpoint `unranked` (once marked it stays), BankOnlineEarnings carries it, QueueOnlineReceipt refuses it.

@@ -61,6 +61,7 @@ struct OnlineArenaChests {
             const auto found = std::find(statues.begin(), statues.end(), unit);
             if (found == statues.end()) {
                 // The Signal Flare's crate (online_flare_drive.inc), a supply crate's (online_supply_drive.inc), or nothing of ours.
+                if (NemesisCaseBroken(unit, pos, now)) continue;  // Nemesis' supply case (nemesis_fight.inc)
                 if (!OnlineFlareCrateBroken(unit, now)) (void)OnlineSupplyBroken(unit, now);
                 continue;
             }

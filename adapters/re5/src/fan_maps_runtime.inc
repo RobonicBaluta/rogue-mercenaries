@@ -26,6 +26,11 @@ std::filesystem::path FanMapsFolder(const Paths& paths) { return paths.modDir / 
 
 // The fan map with this key on a run's map that plays here, or nullptr.
 const FanMap* FanMapOf(int key) {
+    // A hidden arena made over a fan map (rm::MapDef::fan_of: Nemesis' Raccoon City Cemetery, desk nemesis-as-a-boss) is that
+    // fan map's: its files, its stage.
+    if ((key < rm::fanmaps::kFirstKey || key > rm::fanmaps::kLastKey) && key >= 0 && g->content) {
+        if (const rm::MapDef* hidden = g->content->FindMapByStage(key); hidden != nullptr && hidden->fan_of >= 0) key = hidden->fan_of;
+    }
     if (key < rm::fanmaps::kFirstKey || key > rm::fanmaps::kLastKey) return nullptr;
     for (const FanMap& m : g_fanMaps) {
         if (m.entry.key == key && m.out.empty()) return &m;
