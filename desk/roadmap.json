@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T16:27:29+01:00",
+ "updated": "2026-12-25T18:11:58+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -2378,17 +2378,132 @@
    "area": "publishing",
    "priority": "later",
    "rank": 17,
-   "stage": "asked",
+   "stage": "testing",
    "created": "2026-12-01T12:00:00+01:00",
-   "updated": "2026-12-06T16:00:00+01:00",
-   "progress": "You said on 2026-12-04: \"I don't want to include models yet\". The 18 costume pages come to 880 MB.",
+   "updated": "2026-12-25T18:11:58+01:00",
+   "progress": "Rogue Launcher 1.2: MODS has four tabs (WEAPON PACKS, COSTUMES, ENEMIES, MOVEMENT). GET opens the maker's page at the exact file; the launcher catches the download in Downloads, checks every file against the configs, unpacks it with the game's own ZIP/RAR/7z code, moves it into the mods folder and writes the game's unpack note. GET ALL MISSING (SKIP, STOP), REMOVE, a dot when the maker has a newer file, ENDORSE on READY tiles. Costumes got by hand or through Fluffy show READY. --nexus-test is the build for Nexus's SIGN IN review (the message for you to send is in the launcher guide). The game ",
    "history": [
     {
      "at": "2026-12-06T16:00:00+01:00",
      "by": "claude",
      "stage": "asked",
      "text": "Put on the board from desk/roadmap.md and desk/ideas.md"
+    },
+    {
+     "at": "2026-12-25T15:09:42+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop: add them directly on the launcher to get from nexus, but not from us, since its going to be a very large size"
+    },
+    {
+     "at": "2026-12-25T15:23:29+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "How the launcher gets each costume from its maker's page (catch the browser download, a Nexus sign-in, or catch now and sign-in when Nexus approves), Piers and Sherry from the forum, GET ALL, where costumes sit in the launcher and how they're laid out, the game's MOD screen, enemies and Enhanced Movement too, thanking the makers"
+    },
+    {
+     "at": "2026-12-25T15:39:07+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-25T15:40:05+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Rogue Launcher gets costumes, enemy mods and Enhanced Movement from their makers' pages (catching the browser download), under MODS tabs; the game stays as it is"
+    },
+    {
+     "at": "2026-12-25T15:40:08+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the launcher (engine, UI, MODS tab) and the game's mod unpacking to plan the catch"
+    },
+    {
+     "at": "2026-12-25T15:45:29+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Planning the catch: the costume list comes from the installed version's configs (characters.json, economy.json, a new downloads.json with each page's file id and size), the launcher watches Downloads and unpacks like the game"
+    },
+    {
+     "at": "2026-12-25T16:37:17+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Launcher 1.2 built: MODS has WEAPON PACKS / COSTUMES / ENEMIES / MOVEMENT tabs, costume tiles by character (dashed group for one download), GET opens the exact file, the launcher catches it in Downloads, unpacks and checks it with the game's code; both trees and all tests pass, negative control done; now the second read of the diff"
+    },
+    {
+     "at": "2026-12-25T16:47:43+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "One change from the decided-without-asking list: the costume list (which costumes, their files and sizes, each download's Nexus file or forum link) comes with the installed version's configs (characters.json, economy.json and the new configs/downloads.json), not signed from our server. A new costume needs a new version anyway (the game reads its files from characters.json), so the list travels with it; the server still sends nothing of the mods. Layout: the costumes flow in blocks by character (two or three characters per row), one dashed group per shared download. The Nexus sign-in: Nexus's A"
+    },
+    {
+     "at": "2026-12-25T16:56:48+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read done: six bugs found and fixed (Firefox's empty placeholder ended the catch; a download that won't unpack kept UNPACK forever; Fluffy-installed costumes (nativePC_MT) and other versions didn't show READY; the game could unpack a caught download again when the folder's spelling differed (now compared ignoring case); GET after a manual download waited forever; a reloaded list could crash PAGE AGAIN). The Nexus test build (--nexus-test) is in a second read now; then the gate, the install and the test list"
+    },
+    {
+     "at": "2026-12-25T18:11:58+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Rogue Launcher 1.2: MODS has four tabs (WEAPON PACKS, COSTUMES, ENEMIES, MOVEMENT). GET opens the maker's page at the exact file; the launcher catches the download in Downloads, checks every file against the configs, unpacks it with the game's own ZIP/RAR/7z code, moves it into the mods folder and writes the game's unpack note. GET ALL MISSING (SKIP, STOP), REMOVE, a dot when the maker has a newer file, ENDORSE on READY tiles. Costumes got by hand or through Fluffy show READY. --nexus-test is the build for Nexus's SIGN IN review (the message for you to send is in the launcher guide). The game ",
+     "commit": "f4d13232"
     }
+   ],
+   "workshop": {
+    "url": "https://claude.ai/artifact/JNqHNU4CrvbPKDQhx33U4g",
+    "title": "Costume mods in the launcher"
+   },
+   "waiting": "",
+   "decisions": [
+    "How the files come: catch the browser download now (GET opens the right file's page, the launcher catches it in Downloads, unpacks and checks it); SIGN IN WITH NEXUS comes when Nexus approves the launcher: I write the message and the test build, you send it (fetch = both)",
+    "Piers and Sherry: the same catch from the forum post's MediaFire / Google Drive link (forum = catch)",
+    "GET ALL MISSING walks through every missing download one page after another, with SKIP and STOP (all = queue)",
+    "MODS gets tabs of its own: WEAPON PACKS, COSTUMES, ENEMIES, MOVEMENT; the top bar keeps four tabs (place = subtabs)",
+    "Costumes by character: a row per character, a portrait tile per costume with its size and GET / WAITING / READY; costumes sharing a download sit in a dashed group (tiles = character)",
+    "The game's MOD screen stays as it is (ingame = asis)",
+    "The enemy mods (the ten + Project Bingo) and Enhanced Movement join, the same catch (more = enemies, em)",
+    "Makers' names on every tile open their page; a READY tile offers ENDORSE (opens the page until the Nexus sign-in, then one press) (thanks = endorse)",
+    "The decided-without-asking list stands (no note on it)"
+   ],
+   "links": [
+    "#guides/launcher"
+   ],
+   "checks": [
+    {
+     "text": "Open build\\test-f4d13232\\RogueLauncher.exe (on desktop-rjc1qut C:\\Users\\Robo\\rm-launcher-test\\RogueLauncher.exe), MODS: four tabs WEAPON PACKS / COSTUMES / ENEMIES / MOVEMENT. COSTUMES has a block per character with a portrait tile per costume; downloads that hold several costumes sit in a dashed ONE DOWNLOAD group with their size; costumes you already have say READY with ENDORSE.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "REMOVE a small READY costume (Rebecca Winter, 45 MB; game closed): its tile goes back to GET. Then GET it: its Nexus page opens at that file; press Manual download, then Slow download. A few seconds after the download ends the tile says UNPACKING..., then READY, and the file has left Downloads (it is in mods\\Skins\\<its folder>).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "While a GET waits, save some other .zip into Downloads: the bar names it, says it is not that costume's file and keeps waiting; nothing of it is left in the mods folder.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "ENEMIES (or COSTUMES) GET ALL MISSING: the bar counts 1 OF n and opens each page in turn; SKIP goes to the next, STOP ends it.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In game, wear the costume you got: it plays as before, and adapter.log at that start has no 'mods: unpacking' line for that download (the game took the launcher's unpack).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Optional, only with a Premium Nexus account: RogueLauncher.exe --nexus-test, copy your personal API key, PASTE KEY; GET then downloads straight from Nexus with a bar and STOP (untested here: no Premium key). A free key says so and opens the page.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "f4d13232"
    ]
   },
   {
@@ -28869,6 +28984,13 @@
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/JNqHNU4CrvbPKDQhx33U4g",
+   "title": "Costume mods in the launcher",
+   "date": "2026-12-25",
+   "state": "answered",
+   "about": "How the launcher gets each costume from its maker's page (catch the browser download, a Nexus sign-in, or catch now and sign-in when Nexus approves), Piers and Sherry from the forum, GET ALL, where costumes sit in the launcher and how they're laid out, the game's MOD screen, enemies and Enhanced Movement too, thanking the makers"
+  },
   {
    "url": "https://claude.ai/artifact/VXAZbNqor3oPwoa4rbvLyf",
    "title": "Refine the HUD",
