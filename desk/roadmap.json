@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T18:49:11+01:00",
+ "updated": "2026-12-25T18:50:17+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -21242,9 +21242,9 @@
    "area": "online",
    "priority": "later",
    "rank": 43,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-18T13:05:47+01:00",
-   "updated": "2026-12-25T15:19:51+01:00",
+   "updated": "2026-12-25T18:46:03+01:00",
    "history": [
     {
      "at": "2026-12-18T13:05:47+01:00",
@@ -21263,14 +21263,78 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Eight questions: which parts come online (all, Zealots and Sisters first, or El Gigante only), what happens when the partner's PC can't run it, who climbs El Gigante, what the partner sees during a climb, how the lobby shows it, extras (a BINGO tag in Browse Hosts, a message to Cixon64, a feat for two), which two machines test it, and when to build. Plus eight things decided without asking (same version on both, co-op numbers, the boards)."
+    },
+    {
+     "at": "2026-12-25T15:47:00+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-25T15:47:16+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All of Project Bingo online, only what both PCs run, either player climbs, no extra line while climbing, lobby chips, a BINGO tag and a feat for two, test on desktop-rjc1qut + the Deck, build now"
+    },
+    {
+     "at": "2026-12-25T15:47:22+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the online code Project Bingo has to join: the host's run planning, the partner's readiness list, RE5's enemy message on the guest, V3's shared climb"
+    },
+    {
+     "at": "2026-12-25T15:49:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reverse engineering: Project Bingo's enemies are classes of its own (copies in its DLL), so RE5's enemy message makes a plain Majini, Chainsaw Majini or Savanna giant on the partner's PC; finding where the partner's game makes it, to make Project Bingo's own there"
+    },
+    {
+     "at": "2026-12-25T15:54:47+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Building in a worktree: Project Bingo's runs online (the host plans them as solo, both PCs must hold the same Project Bingo), its enemies made as Project Bingo's own on the partner's PC, El Gigante's shared climb, the lobby chips, BROWSE HOSTS tag and GIANT SLAYERS"
+    },
+    {
+     "at": "2026-12-25T16:42:00+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The game side is built and all tests pass: the host plans cult, sisters and El Gigante online when both PCs have the same Bingo, the guest makes the host's Bingo enemies as Bingo's own, the lobby chips and player lines, BINGO V3 in BROWSE HOSTS, GIANT SLAYERS. Now: the Discord card line and the server's lobby field, then the season deploy for the achievement"
+    },
+    {
+     "at": "2026-12-25T17:21:05+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (all 12 shards, server 141, bot 25), second read taken in (GIANT SLAYERS now by RE5's own player slots, the guest's second El Gigante, a Sister's traits). Landing through the gate now; then the server column and lobbies function, the bot's card tag, the season deploy for GIANT SLAYERS, and the install on both PCs and the Deck (V3 is already on the Deck)"
+    },
+    {
+     "at": "2026-12-25T17:25:57+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Server and bot live: lobbies_bingo migration, lobbies v5 (read back equal), the Discord bot's PROJECT BINGO tag on the VM; season v11 (GIANT SLAYERS) deploying; landing waits for the gate"
+    },
+    {
+     "at": "2026-12-25T18:46:03+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Rebased on main 22735014 (Nemesis, Refine HUD, Refine shop): the gate built and passed every test on 0f1f5860; waiting for another chat's uncommitted edit in main's online_stage_engine_combat.inc (the champion's ground wait) to land, then land and install"
     }
    ],
-   "progress": "Eight questions: which parts come online (all, Zealots and Sisters first, or El Gigante only), what happens when the partner's PC can't run it, who climbs El Gigante, what the partner sees during a climb, how the lobby shows it, extras (a BINGO tag in Browse Hosts, a message to Cixon64, a feat for two), which two machines test it, and when to build. Plus eight things decided without asking (same version on both, co-op numbers, the boards).",
+   "progress": "Rebased on main 22735014 (Nemesis, Refine HUD, Refine shop): the gate built and passed every test on 0f1f5860; waiting for another chat's uncommitted edit in main's online_stage_engine_combat.inc (the champion's ground wait) to land, then land and install",
    "workshop": {
     "url": "https://claude.ai/artifact/P2KyJvVkshUvBDksrEDrPa",
     "title": "Project Bingo online"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "What comes online: all of it at once (Los Iluminados, the Bella Sisters, El Gigante and Nightmare El Gigante), same places and odds as solo",
+    "A partner's PC that can't run it: only what both PCs can run comes; nobody is turned away; the lobby says what's on and why (as the new enemies online)",
+    "Who climbs El Gigante: either player, first come, one at a time (V3's own rule); each Cut drops his bar on both screens",
+    "The partner's screen while one climbs: only what the game shows, no new line (your pick over my line at the top)",
+    "How players know: a PROJECT BINGO V3 chip in the lobby's strip (NOT THIS RUN when one side lacks it) and a PROJECT BINGO line under each player (V3 READY or what's missing)",
+    "Extras: a BINGO V3 tag in BROWSE HOSTS and on the #online-search card; an achievement for two, GIANT SLAYERS (beat El Gigante online with both of you having climbed him; your pick over my 'later'). No message to Cixon64",
+    "Test: desktop-rjc1qut hosts, the Deck joins (V3 copied to the Deck, the 4GB Patch there if missing, re5dx9.exe kept first)",
+    "When: now. The eight decided without asking stand (no note): same version on both, El Gigante needs V3 on both, host plans as solo, co-op boss health x1.6, both screens show solo's tags and banner, a part that can't come leaves the arena plain, Nightmare El Gigante as solo, the ONLINE boards as any online run, MOD SETTINGS says ONLINE READY or why not"
+   ]
   },
   {
    "id": "if-there-s-a-that-doesn-t-get-you-to-any",
@@ -28073,11 +28137,11 @@
    "ask": "what is the next plan, make options and build plans",
    "source": "You, 2026-12-24",
    "area": "gameplay",
-   "priority": "next",
-   "rank": 127,
+   "priority": "idea",
+   "rank": 128,
    "stage": "workshop",
    "created": "2026-12-24T10:59:50+01:00",
-   "updated": "2026-12-24T11:10:30+01:00",
+   "updated": "2026-12-25T15:06:09+01:00",
    "history": [
     {
      "at": "2026-12-24T10:59:50+01:00",
@@ -28096,6 +28160,12 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Plan after 0.3.9p: which of four plans for the two weeks to 6 Jan (test-ship-build, content first, quick wins, the wish first; each drawn day by day), what the next public version leads with (online co-op the whole run, online out of test, NIGHTMARES and ten new arenas, or no public version yet), what to do with the 102 To test cards (sessions for the risky ones, every card, or leave them), and First/Next/Later/Skip with a build plan for 13 cards (public version, To test pile, gun packs, polish batch, Cursed Daily, Boss Rush, the birthday wish, set pieces, online label, map pack 4, more bosses"
+    },
+    {
+     "at": "2026-12-25T15:06:09+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Edited: moved to idea"
     }
    ],
    "progress": "Plan after 0.3.9p: which of four plans for the two weeks to 6 Jan (test-ship-build, content first, quick wins, the wish first; each drawn day by day), what the next public version leads with (online co-op the whole run, online out of test, NIGHTMARES and ten new arenas, or no public version yet), what to do with the 102 To test cards (sessions for the risky ones, every card, or leave them), and First/Next/Later/Skip with a build plan for 13 cards (public version, To test pile, gun packs, polish batch, Cursed Daily, Boss Rush, the birthday wish, set pieces, online label, map pack 4, more bosses",
@@ -29320,6 +29390,50 @@
    ]
   },
   {
+   "id": "better-resupply-on-bosses",
+   "title": "Better Resupply on Bosses",
+   "ask": "MrPatriot's suggestion on Discord #suggestions: \"Better Resupply on Bosses\"\n\nI think we really need to get at least one full stack of ammo. My usual gameplay experience when I don't have any bullets is: I run to resupply -> I get 10 handgun ammo -> I shoot it -> Boss suffers 1%-3% damage -> Repeat at least 35 times. It's kinda boring that way, and even unfair when you have to risk being still in the middle of the action to get it, it's not worth it at all 🙁",
+   "source": "Discord #suggestions: \"Better Resupply on Bosses\" by MrPatriot, 2026-12-25",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 136,
+   "stage": "workshop",
+   "created": "2026-12-25T18:37:28+01:00",
+   "links": [
+    "https://discord.com/channels/1573994989816381571/1586063270165614725"
+   ],
+   "suggestions": [
+    "1586063270165614725"
+   ],
+   "updated": "2026-12-25T18:50:17+01:00",
+   "history": [
+    {
+     "at": "2026-12-25T18:37:28+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-25T18:37:30+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-25T18:50:17+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Five questions on making boss crates worth the trip (MrPatriot's ask; his 25 Dec log: 16 crates in 9 minutes for 43% of Nightmare Jill): how much a crate holds (full stack / a handgun stack's worth for any gun / twice today / sized to the boss), how you take it (instant / 1.5 s moving / as now), where it lands (as now / nearest / away from the boss, on a map of the Monarch Room's 8 chest spots), when it comes (dry / running low / always one standing), which gun (random / in your hands / shared out); quick picks for Sheva's Scavenger, Supply Line in normal arenas, a crate at each boss's start, "
+    }
+   ],
+   "progress": "Five questions on making boss crates worth the trip (MrPatriot's ask; his 25 Dec log: 16 crates in 9 minutes for 43% of Nightmare Jill): how much a crate holds (full stack / a handgun stack's worth for any gun / twice today / sized to the boss), how you take it (instant / 1.5 s moving / as now), where it lands (as now / nearest / away from the boss, on a map of the Monarch Room's 8 chest spots), when it comes (dry / running low / always one standing), which gun (random / in your hands / shared out); quick picks for Sheva's Scavenger, Supply Line in normal arenas, a crate at each boss's start, ",
+   "workshop": {
+    "url": "https://claude.ai/artifact/77NqmqfxHk2GfK2FTcGbEo",
+    "title": "Better Resupply on Bosses"
+   },
+   "waiting": ""
+  },
+  {
    "id": "los-iluminados-as-a-possibility-on-every",
    "title": "Los Iluminados as a possibility on every map?",
    "ask": "MrPatriot's suggestion on Discord #suggestions: \"Los Iluminados as a possibility on every map?\"\n\nIt'd mix things up in a funny way that I'd welcome 😄",
@@ -29366,11 +29480,25 @@
  ],
  "workshops": [
   {
+   "url": "https://claude.ai/artifact/77NqmqfxHk2GfK2FTcGbEo",
+   "title": "Better Resupply on Bosses",
+   "date": "2026-12-25",
+   "state": "open",
+   "about": "Five questions on making boss crates worth the trip (MrPatriot's ask; his 25 Dec log: 16 crates in 9 minutes for 43% of Nightmare Jill): how much a crate holds (full stack / a handgun stack's worth for any gun / twice today / sized to the boss), how you take it (instant / 1.5 s moving / as now), where it lands (as now / nearest / away from the boss, on a map of the Monarch Room's 8 chest spots), when it comes (dry / running low / always one standing), which gun (random / in your hands / shared out); quick picks for Sheva's Scavenger, Supply Line in normal arenas, a crate at each boss's start, thanking MrPatriot"
+  },
+  {
    "url": "https://claude.ai/artifact/NQx2A3e9WmiVB43HPyNAfu",
    "title": "Los Iluminados on every map",
    "date": "2026-12-25",
    "state": "open",
    "about": "Five questions: which maps their arena may take when the RE4 maps are in (coin toss / any / RE4 maps always theirs / as now), how often it comes, Zealots outside their own arena (own only / a squad breaks in / a few among the Majini), its look on a non-RE4 map (as it comes / always night or fog / a red dusk), extras (own line away from home, an achievement, a MOD SETTINGS switch); plus what I decided myself and an ideas box. Found: without the RE4 maps they already come on any map; with them the cult arena moves there more than 8 in 10 (MrPatriot's 0.3.9f cult arenas were RE4 Cabin and Village by Day)."
+  },
+  {
+   "url": "https://claude.ai/artifact/MfGeA7arCKLo9W8FPx9JLj",
+   "title": "Refine the run's shop",
+   "date": "2026-12-25",
+   "state": "answered",
+   "about": "How the offers are grouped instead of five tabs (three shelves, two filtering tabs, one shelf), where RESTOCK, ORGANIZE and LEAVE go so they stop looking like offers (a button bar, the header, the footer), how you leave (hold B, the button only, a tap of B), what you carry at the top (nothing, your guns with skill and tokens, your whole grid), what a square shows (today tidied, kind line + rarity edge + price chip, big picture), the two rerolls (rename and separate, tokens at the top, keep the words); five quick picks and ideas; today's shop shown from the mod's own drawing code; nothing built until answered"
   },
   {
    "url": "https://claude.ai/artifact/JNqHNU4CrvbPKDQhx33U4g",
@@ -29390,14 +29518,14 @@
    "url": "https://claude.ai/artifact/VXAZbNqor3oPwoa4rbvLyf",
    "title": "Refine the HUD",
    "date": "2026-12-25",
-   "state": "open",
+   "state": "answered",
    "about": "The HUD's new finish, 7 questions: how far it goes (my pick: everything on the fight screen), the finish (Kijuju Heat finished / Field kit / Clean / Score attack), the ring's lap (notches every tenth), health's colour (Fine/Caution/Danger), the partner (face and bar), how it moves (subtle), danger on screen (red edges); 5 quick picks and ideas. Live mock-up with Today/Yours and health states; today's real HUD from the mod's own drawing code"
   },
   {
    "url": "https://claude.ai/artifact/P2KyJvVkshUvBDksrEDrPa",
    "title": "Project Bingo online",
    "date": "2026-12-25",
-   "state": "open",
+   "state": "answered",
    "about": "Eight questions: which parts come online (all, Zealots and Sisters first, or El Gigante only), what happens when the partner's PC can't run it, who climbs El Gigante, what the partner sees during a climb, how the lobby shows it, extras (a BINGO tag in Browse Hosts, a message to Cixon64, a feat for two), which two machines test it, and when to build. Plus eight things decided without asking (same version on both, co-op numbers, the boards)."
   },
   {
