@@ -78,6 +78,8 @@ struct Lobby {
     bool listed = true;     // false: FRIENDS ONLY (out of every search, never counted; posted only by LB)
     bool pressed = false;   // the host pressed LB POST ON DISCORD for this lobby: posted whatever DISCORD LOBBIES says
     std::string host;       // the host's Steam id in decimal (sent only with a post: the card's JOIN link)
+    std::string bingo;      // Project Bingo online (2026-12-25, the user's "browse"): the host's version when its run may have
+                            // Bingo's enemies online ("V3", online_bingo::BrowseTag's), "" none: the card's PROJECT BINGO tag
     bool operator==(const Lobby&) const = default;
 };
 
@@ -120,6 +122,7 @@ inline std::string UpBody(const Lobby& l, const std::string& token, bool push = 
     if (l.consent == Consent::Name && !l.name.empty()) j["name"] = l.name;  // the name only with the host's OK to post it
     if (post && PersonId(l.host)) j["host"] = l.host;  // the JOIN link's, only with a post
     if (push && post && PersonId(l.host)) j["push"] = true;
+    if (!l.bingo.empty()) j["bingo"] = l.bingo;
     return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 

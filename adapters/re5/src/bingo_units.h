@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "bingo_memory.h"
 
@@ -41,6 +42,10 @@ bool InMemory(std::string_view part);
 bool WentWithout();
 /// The game may use more than 2 GB (the 4GB Patch).
 bool LargeAddress();
+/// The version running as bingo_versions.h names it ("V3"; "" when the mod does not run, "?" one this mod does not know).
+std::string VersionName();
+/// Where the mod's code is in memory ([begin, end); 0, 0 when it does not run): a unit's initializer of its own lies there.
+std::pair<std::uintptr_t, std::uintptr_t> CodeRange();
 
 /// The class to spawn for a form (rm::bingo's kZealot, kLeader, kSisterA, kSisterB, kElGigante); 0: not there. Its archives
 /// must be in memory (Prepare). The stock class the descriptor is chosen by stays the caller's ("uEm10", "uEm22", "uEm45").
@@ -72,6 +77,7 @@ struct GiantNow {
     bool climbing = false;
     bool cutDone = false;  // this tick ended a climb that cut, or a Cut from the ground
     int cuts = 0;          // so far
+    std::uint8_t riders = 0;  // the players who climbed him so far, a bit by their player index (V3's climb record's rider)
 };
 /// Every tick while he lives.
 GiantNow GiantTick(std::uintptr_t unit);

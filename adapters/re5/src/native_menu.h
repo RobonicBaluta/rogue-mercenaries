@@ -506,6 +506,7 @@ struct LobbyCard {
     std::string listing;    // "LISTED WORLDWIDE", "INVITE ONLY"
     std::shared_ptr<const namelook::Look> look;  // the Season Shop's look on the name (none: plain)
     std::string record;     // the Online view's q-record: "HIGHEST ASC 7   RUNS 31   BEST ARENA 12" (the partner's; empty none)
+    std::string bingo;      // Project Bingo online (the user's "chips", 2026-12-25): "V3 READY", or what is missing (empty: none)
     std::vector<SeatAction> actions;  // the host's empty seat: LB POST ON DISCORD, RB INVITE (better join)
 };
 // One choice in a strip tile's list (Moving in the lobby's "A drop-down of its choices", 2026-12-24): what it says, the line
@@ -583,6 +584,7 @@ struct BrowseHost {
     std::string run;              // "SHORT   4 ARENAS", "ENDLESS" (empty: not said)
     int ascension = 0;
     bool unranked = false;        // the host's runs are UNRANKED (2026-12-24): its chip, before anyone joins
+    std::string bingo;            // "BINGO V3": the host runs Project Bingo online (2026-12-25, desk project-bingo-online)
     int savedArena = 0;           // the saved run's arena it goes on at (0: a new run)
     int ping = -1;
     std::string blocked;          // greyed: "VERSION 0.3.7d   CAN'T JOIN" (empty: it can be joined)

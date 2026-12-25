@@ -90,6 +90,27 @@ test("the bot's list: only lobbies their hosts let it post, a name only with the
   assert.equal(db.rows("lobbies").find((r) => r.lobby === "109775242883467523")!.name, null);  // not posted: no name kept
 });
 
+// Project Bingo online (2026-12-25, the user's "browse"): the host's version on the bot's card.
+test("Project Bingo: the host's version kept for the bot's card; anything else dropped, never refused", async () => {
+  const p = parseUp(up({ bingo: "V3" }));
+  assert.ok(typeof p !== "string");
+  assert.equal(p.bingo, "V3");
+  for (const odd of ["X", "V", "V333", "v3", " V3", 3, null]) {
+    const q = parseUp(up({ bingo: odd }));
+    assert.ok(typeof q !== "string", JSON.stringify(odd));
+    assert.equal(q.bingo, "", JSON.stringify(odd));
+  }
+  const old = parseUp(up());  // an older game says nothing
+  assert.ok(typeof old !== "string");
+  assert.equal(old.bingo, "");
+  const db = new FakeDb({ unique: { lobbies: ["lobby"] } });
+  await lobbiesAction(db, up({ bingo: "V3" }), NOW);
+  await lobbiesAction(db, up({ lobby: lobbyId(5), token: "e".repeat(32) }), NOW + 1000);
+  assert.deepEqual((await botLobbies(db, NOW + 2000)).map((r) => r.bingo), ["V3", ""]);
+  await lobbiesAction(db, up({ bingo: "" }), NOW + 3000);  // the host turned Bingo off: the card loses the tag
+  assert.equal((await botLobbies(db, NOW + 4000))[0].bingo, "");
+});
+
 test("bad bodies are refused before the store", async () => {
   for (const bad of [{ lobby: "12" }, { token: "XYZ" }, { build: "nope" }, { version: "1.0" }, { state: "lost" }, { arena: -1 },
     { arenas: 100 }, { ascension: 1.5 }, { stage: 1000 }]) {

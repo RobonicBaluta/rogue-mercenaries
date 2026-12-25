@@ -9,7 +9,10 @@
 // champion fight as before.
 std::vector<int> OnlineBossStages() {
     if (!g->settings.onlineBosses || !g->settings.campaignArenas || !host::Available() || !g->content) return {};
-    return online_bosses::SupportedStages();
+    std::vector<int> stages = online_bosses::SupportedStages();
+    // Project Bingo online (2026-12-25, desk project-bingo-online): El Gigante's arena when both PCs run his part (V3 on both).
+    if (OnlineBingoGiantShared()) stages.push_back(g->content->economy().project_bingo.giant.key);
+    return stages;
 }
 
 // START AT (test builds, the Online: Next Moves workshop's B1, 2026-12-11): the arena this machine's new online run opens at, 1
@@ -64,7 +67,7 @@ bool OnlineBossClass(const std::string& cls) {
 // stage is its host's).
 const rm::MapDef* OnlineBossMap() {
     const int stage = host::OnlineStageKey();
-    if (!online_bosses::SupportedOnline(stage) || !g->content) return nullptr;
+    if (!(online_bosses::SupportedOnline(stage) || OnlineBingoGiantKey(stage)) || !g->content) return nullptr;
     const rm::MapDef* map = g->content->FindMapByStage(stage);
     return map && map->boss ? map : nullptr;
 }

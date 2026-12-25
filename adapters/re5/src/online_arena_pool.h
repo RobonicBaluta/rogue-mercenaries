@@ -81,6 +81,9 @@ inline void RegisterCampaignAreas(const rm::Content& content) {
         SetCampaignName(map.stage, map.name);
         if (map.loads >= 0) SetLoads(map.stage, map.loads);
     }
+    // The mod's own maps on a campaign stage (2026-12-25: Project Bingo's El Gigante arena), for the online bosses.
+    for (const auto& map : content.hidden_maps())
+        if (!IsCampaign(map.stage) && !IsDuo(map.stage) && map.loads >= 0) (void)RegisterSpecial(map.stage, map.loads, map.name);
 }
 
 }  // namespace rmre5::online_maps

@@ -155,6 +155,10 @@ std::uint64_t PartnerMemberId();            // the host's lobby's other member (
 bool TakeRemovedFromLobby();
 void SetLocalRecord(const std::string& value);
 std::string PartnerRecord();
+// Project Bingo online (desk project-bingo-online): this player's word (online_bingo::Encode) published as member data, and the
+// partner's as last read (nullopt: not read from this lobby's partner yet; "" it runs none, or an older build).
+void SetLocalBingo(const std::string& value);
+std::optional<std::string> PartnerBingo();
 bool SetAgainTogether(std::uint64_t id);
 int HostRunAscension();  // the level this host's lobby publishes (SetHostRunAscension)
 std::uint64_t LobbyAgainTogether();

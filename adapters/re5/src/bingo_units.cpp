@@ -235,8 +235,13 @@ struct Giant {
     bool backRocket = false;     // ... and one of them a rocket's
     bool openWas = false;        // his back open, its parasite out and alive, on the last tick
     bool oddTold = false;        // the log has a drop too big for hits (once a fight)
+    std::uint8_t riders = 0;     // the players who climbed him, by their index (bit per player 0..3; GiantNow::riders)
 };
 std::array<Giant, kGiants> g_giants;
+// The climb's record (Version::activeMount, its _mount_claim: "mount179 claimed actor=%p rider=%u local=%u route=%u"): the
+// rider's player index at +0x12C (0..3), for a climb of this PC's player and of the partner's alike (V3, read statically
+// 2026-12-25: _mount_claim.isra.0 rva 0x1B570 stores its ecx, checked <= 3, there).
+constexpr std::size_t kMountRider = 0x12C;
 // The mod's climb check asked and answered yes while his back is open (ClimbCheckDetour; told as it closes, GiantTick).
 std::array<std::atomic<unsigned>, kGiants> g_climbAsked{}, g_climbAllowed{};
 
@@ -679,6 +684,19 @@ bool WentWithout() { return g_wentWithout; }
 
 bool LargeAddress() { return LimitMb() >= bingomemory::kPatchedLimitMb; }
 
+std::string VersionName() {
+    if (plugin::Now().module == nullptr) return {};
+    const Version* v = Known();
+    return v != nullptr ? std::string(v->name) : std::string("?");
+}
+
+std::pair<std::uintptr_t, std::uintptr_t> CodeRange() {
+    const std::uintptr_t base = Base();
+    if (base == 0) return {0, 0};
+    const std::uint32_t size = ImageSize(base);
+    return {base, size != 0 ? base + size : 0};
+}
+
 std::uintptr_t ClassOf(std::string_view form) {
     for (const Form& f : kForms) {
         if (f.form == form) return g_ready.count(f.part) != 0 ? Ask(f) : 0;
@@ -926,6 +944,7 @@ GiantNow GiantTick(std::uintptr_t unit) {
         RM_LOGI("bingo: El Gigante %08X's fight is over after %d climbs that cut (%s)", static_cast<unsigned>(unit), g.climbs.done,
                 hp && IsGiant(unit) ? "he is dead" : "he is gone");
         now.cuts = g.climbs.done;
+        now.riders = g.riders;
         EndSlot(slot);
         return now;
     }
@@ -1032,9 +1051,12 @@ GiantNow GiantTick(std::uintptr_t unit) {
     g.parasiteWas = left;
     g.counterWas = ReadOr<std::int32_t>(part + kPartCounter, -1);
     g.openWas = open && !ground.kills;
-    if (onBack && !wasClimbing)
-        RM_LOGI("bingo: a climb begins on %08X at %d of %d health (%d done before%s)", static_cast<unsigned>(unit), hp->hp, g.climbs.rules.maxHp,
-                g.climbs.done, g.climbs.last ? ", this one may end him" : "");
+    if (onBack && !wasClimbing) {
+        const auto rider = ReadOr<std::uint32_t>(mount + kMountRider, 0xFFFFFFFFu);
+        if (rider <= 3) g.riders = static_cast<std::uint8_t>(g.riders | (1u << rider));
+        RM_LOGI("bingo: a climb begins on %08X at %d of %d health (%d done before%s), the rider player %u", static_cast<unsigned>(unit), hp->hp,
+                g.climbs.rules.maxHp, g.climbs.done, g.climbs.last ? ", this one may end him" : "", static_cast<unsigned>(rider));
+    }
     if (s.cutDone) {
         g.cut = true;
         RM_LOGI("bingo: Cut %d took %d of his health in %d presses", g.climbs.done, g.climbs.taken, g.climbs.presses);
@@ -1101,6 +1123,7 @@ GiantNow GiantTick(std::uintptr_t unit) {
     now.climbing = g.climbs.climbing;
     now.cutDone = s.cutDone || ground.cutDone;  // a Cut, a climb's or the ground's
     now.cuts = g.climbs.done;
+    now.riders = g.riders;
     return now;
 }
 

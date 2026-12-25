@@ -42,6 +42,6 @@ void LookAtOnlineRoom() {
     // While a travel waits for the new match's arena, the last arena's phase is still shown.
     const bool began = !OnlineMapTravelOn() && g->onlineWave.generation == g->matchGeneration &&
                        (g->onlineWave.displayPhase == 1 || g->onlineWave.displayPhase == 2);
-    for (const std::uintptr_t unit : g_onlineRoomUnits.Look(g->matchGeneration, online_maps::IsCampaign(stage), began, *units))
+    for (const std::uintptr_t unit : g_onlineRoomUnits.Look(g->matchGeneration, online_maps::IsCarried(stage), began, *units))
         RM_LOGI("online room: %s is %s's own: the arena does not wait for it", OnlineUnitText(unit).c_str(), online_maps::Name(stage));
 }

@@ -97,7 +97,11 @@ export interface LobbyUp {
   listed: boolean; // Browse Hosts lists it (false: FRIENDS ONLY, posted only by LB, never counted)
   host: string | null; // the host's Steam id, only with post (the JOIN link's steam://joinlobby/.../<host>)
   push: boolean; // LB POST ON DISCORD pressed now (only with post)
+  bingo: string; // the host's Project Bingo version when its run may have Bingo's enemies online ("V3"; "" none)
 }
+
+// Project Bingo online (2026-12-25, desk project-bingo-online, the user's "browse"): the version the bot's card names.
+const BINGO = /^V[0-9]{1,2}$/;
 
 /** A text kept to printable characters on one line, at most `max` long ("" for anything else). */
 // The control characters and the two line separators, built from their code points: a deploy through the Supabase MCP turns
@@ -133,7 +137,8 @@ export function parseUp(body: Record<string, unknown>): LobbyUp | string {
   const host = post && steamPerson(body.host) ? body.host : null; // the host's id only with a post
   const push = post && body.push === true;
   if (push && !host) return "bad host";
-  return { lobby, token, build, version, test: body.test === true, state, arena, stage, arenas, ascension, wear, post, name, listed, host, push };
+  const bingo = typeof body.bingo === "string" && BINGO.test(body.bingo) ? body.bingo : ""; // an older game says nothing
+  return { lobby, token, build, version, test: body.test === true, state, arena, stage, arenas, ascension, wear, post, name, listed, host, push, bingo };
 }
 
 /** The token's SHA-256, as the row keeps it. */
@@ -181,7 +186,7 @@ export async function lobbyUp(db: Admin, up: LobbyUp, now = Date.now(), client =
   const at = new Date(now).toISOString();
   const fields: Row = {
     build: up.build, version: up.version, test_build: up.test, state: up.state, arena: up.arena, stage: up.stage, arenas: up.arenas,
-    ascension: up.ascension, wear: up.wear, post: up.post, name: up.name, listed: up.listed, host: up.host, seen_at: at,
+    ascension: up.ascension, wear: up.wear, post: up.post, name: up.name, listed: up.listed, host: up.host, bingo: up.bingo, seen_at: at,
   };
   // LB POST ON DISCORD: the card to the newest at most every PUSH_EVERY s; the ping (pingAllowed) once the row is kept.
   let pushed: Record<string, unknown> | null = null;
@@ -285,7 +290,7 @@ export async function clientKey(address: string, secret: string): Promise<string
 export async function botLobbies(db: Admin, now = Date.now()): Promise<Row[]> {
   const rows: Row[] = await q(
     db.from("lobbies")
-      .select("lobby, version, test_build, state, arena, stage, arenas, ascension, wear, name, listed, host, started_at, seen_at, pushed_at, ping_at")
+      .select("lobby, version, test_build, state, arena, stage, arenas, ascension, wear, name, listed, host, bingo, started_at, seen_at, pushed_at, ping_at")
       .eq("post", true).gte("seen_at", since(now, LIVE_SECONDS)).order("started_at", { ascending: true }).limit(50),
   );
   // Whether its JOIN link works (the host's game sent its id: 0.4.0a and older don't), never the id itself.

@@ -77,8 +77,27 @@ struct SpawnSpec {
     // Optional result storage used only by the experimental online test. Sent means the
     // native dispatch returned; it does not confirm delivery or remote enemy creation.
     DynamicAnnouncementResult* dynamicAnnouncementResult = nullptr;
+    // The class id RE5's enemy message (event 6) carries for it in place of its class's own (online_bingo.h NetClass: a mod's
+    // class, which the partner's PC makes through SetAnnouncedClasses); 0: its own. Only with dynamicNetworkPlacement.
+    std::uint32_t networkClass = 0;
+    // The code of the mod whose class it is (unitDti's): its look initializer (the table's slot 0x1BC) may be the mod's own,
+    // called before the announcement as the game's is. {0, 0}: the game's only.
+    std::uintptr_t modCodeBegin = 0, modCodeEnd = 0;
 };
 std::uintptr_t Spawn(const SpawnSpec& spec);
+
+/// The partner's side of SpawnSpec::networkClass (desk project-bingo-online): `resolve` answers an announced class id with the
+/// class to make (0: the game's own lookup goes on); `made` hears each enemy made from one of its answers once RE5's receiver
+/// has set it up (its unit, the id, the message), before the unit's first move. Called on the receiver's thread (the game's).
+struct AnnouncedClasses {
+    std::uintptr_t (*resolve)(std::uint32_t id) = nullptr;
+    void (*made)(std::uintptr_t unit, std::uint32_t id, const std::uint8_t* packet) = nullptr;
+};
+void SetAnnouncedClasses(const AnnouncedClasses& hooks);
+/// The game's class of a unit by its name ("uEm10"; 0: none), as a spawn looks it up.
+std::uintptr_t StockClass(const char* unitClass);
+/// The two calls are ours (Install): the host's mark on the message it sends and the partner's lookup of the class it names.
+bool AnnouncedClassesReady();
 
 /// E1: an enemy of `unitClass` ("uEm10") at `pos` (x, y, z) with descriptor weapon id
 /// `weapon` (-1 = the descriptor's default). Returns the unit or 0.

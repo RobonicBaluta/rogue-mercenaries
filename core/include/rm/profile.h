@@ -122,6 +122,9 @@ struct OnlineArenaEarnings {
     /// NIGHTMARE online (2026-12-23, desk nightmare-online): the boss beaten here (`boss`) was a Nightmare, banked as solo's
     /// RecordBossBeaten keeps one (the length's hard win, nightmare::BeatenKey). Only with `boss`. Set by name.
     bool nightmare = false;
+    /// GIANT SLAYERS (Project Bingo online, 2026-12-25, desk project-bingo-online): both players climbed El Gigante in this
+    /// arena, whose boss (`boss`, his arena) they beat, as the host's clear says it. Only with `boss`. Set by name.
+    bool both_climbed = false;
     [[nodiscard]] static OnlineArenaEarnings Stop() {
         OnlineArenaEarnings a;
         a.stop = true;

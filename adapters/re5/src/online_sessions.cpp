@@ -20,6 +20,7 @@
 #include "lobby_seats.h"
 #include "log.h"
 #include "memory.h"
+#include "online_bingo.h"
 #include "online_daily_two.h"
 #include "online_handshake_codec.h"
 #include "online_invite.h"
@@ -380,6 +381,11 @@ std::atomic<bool> g_removedMe{false};
 // Each player's record (q-record): "highest,runs,best" in their member data (online_lobby_run::RecordValue).
 constexpr char kLobbyRecordKey[] = "RogueMercenariesRecord";
 constexpr std::size_t kRecordLimit = 40;
+// Project Bingo online (2026-12-25, desk project-bingo-online, online_bingo.h): each player's word as member data ("V3:7": its
+// version and the parts it may run online; "" none), the host's also as digits for BROWSE HOSTS' tag (online_bingo::LobbyDigits).
+constexpr char kLobbyBingoKey[] = "RogueMercenariesBingo";
+constexpr char kLobbyBingoHostKey[] = "RogueMercenariesBingoHost";
+constexpr std::size_t kBingoLimit = 12;
 // AGAIN TOGETHER (q-again): the new lobby's id (online_rejoin::AgainId) as one player chose it, the host's in its lobby's data,
 // the guest's in its member data; each PC reads the other's on its way back to ONLINE CO-OP.
 constexpr char kLobbyAgainKey[] = "RogueMercenariesAgain";
@@ -559,6 +565,11 @@ bool g_pingPublished = false;
 std::string g_localRecord;          // this player's record (g_wearMutex; online_lobby_run::RecordValue, "" none)
 std::string g_partnerRecord;        // the other player's as last read (g_wearMutex)
 std::string g_recordPublished = "-";
+std::string g_localBingo;               // this player's Project Bingo word (g_wearMutex; online_bingo::Encode, "" none)
+std::string g_partnerBingo;             // the other player's as last read (g_wearMutex)
+bool g_partnerBingoRead = false;        // ... read at all from this lobby's partner (g_wearMutex)
+std::string g_bingoPublished = "-";
+std::string g_bingoHostPublished = "-";
 void* g_netUtils = nullptr;
 std::atomic<int> g_netState{0};     // 0 not tried, 1 ready, -1 unavailable
 std::string g_localPing;            // this machine's place on the relay network (g_wearMutex; empty: not measured yet)
@@ -763,7 +774,7 @@ std::string ReadLobbyDigits(std::uint64_t lobby, const char* key) {
 
 constexpr const char* kInviteValueKeys[] = {kLobbyMapKey, kLobbyArenasKey, kLobbyContinueKey, kLobbyContinueArenaKey, kLobbyContinueFightKey, kLobbyBossProbeKey,
                                             kLobbyAscensionKey, kLobbyTestBuildKey, kLobbyStartAtKey, kLobbyStartAtNightmareKey, kLobbyDailyKey,
-                                            kLobbyUnrankedKey};
+                                            kLobbyUnrankedKey, kLobbyBingoHostKey};
 
 std::string ReadLobbyTag(std::uint64_t lobby) {
     const auto matchmaking = Matchmaking();
@@ -1532,6 +1543,35 @@ void DriveOnlineView(std::uintptr_t matchmaking, std::uint64_t lobby, int role, 
             RM_LOGI("online view: the partner's record %s", theirs.empty() ? "not published" : theirs.c_str());
         }
     }
+    // Each player's Project Bingo word (desk project-bingo-online), once each change ("" too: it stopped running); the host's
+    // also as its lobby's digits (BROWSE HOSTS' BINGO V3); the other's as last read.
+    std::string bingo;
+    {
+        std::lock_guard lock(g_wearMutex);
+        bingo = g_localBingo;
+    }
+    if (bingo != g_bingoPublished) {
+        setMember(matchmaking, lobby, kLobbyBingoKey, bingo.c_str());
+        g_bingoPublished = bingo;
+        RM_LOGI("online bingo: this player's Project Bingo published (%s)", bingo.empty() ? "none" : bingo.c_str());
+    }
+    if (role == 0 && lobby == g_joinedLobby.load()) {
+        const std::string digits = online_bingo::LobbyDigits(online_bingo::Decode(bingo).value_or(online_bingo::Status{}));
+        if (digits != g_bingoHostPublished && setLobby(matchmaking, lobby, kLobbyBingoHostKey, digits.c_str())) g_bingoHostPublished = digits;
+    }
+    if (!them) {
+        std::lock_guard lock(g_wearMutex);
+        g_partnerBingo.clear();
+        g_partnerBingoRead = false;
+    } else {
+        const std::string theirs = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, them, kLobbyBingoKey)), kBingoLimit);
+        std::lock_guard lock(g_wearMutex);
+        if (theirs != g_partnerBingo || !g_partnerBingoRead) {
+            RM_LOGI("online bingo: the partner's Project Bingo %s", theirs.empty() ? "none (not running, or an older build)" : theirs.c_str());
+            g_partnerBingo = theirs;
+            g_partnerBingoRead = true;
+        }
+    }
 }
 
 void DriveWear(const std::string& localWear, const std::string& localPerks, bool active) {
@@ -1575,6 +1615,10 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_partnerPing = -1;
         g_partnerRecord.clear();
         g_recordPublished = "-";
+        g_partnerBingo.clear();
+        g_partnerBingoRead = false;
+        g_bingoPublished = "-";
+        g_bingoHostPublished = "-";
         g_removedMe = false;
         g_partnerMember = 0;
         g_partnerPerson = 0;
@@ -1589,6 +1633,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_perksPublished = "-";
         g_lookPublished = "-";
         g_recordPublished = "-";
+        g_bingoPublished = "-";
         g_memberPingPublished = false;
         RM_LOGI("online lobby: this guest's pick, perks, look and place go again (Steam's lobby entry landed)");
     }
@@ -1760,6 +1805,16 @@ std::string PartnerRecord() {
     return g_partnerRecord;
 }
 
+void SetLocalBingo(const std::string& value) {
+    std::lock_guard lock(g_wearMutex);
+    g_localBingo = value.size() <= kBingoLimit ? value : std::string();
+}
+
+std::optional<std::string> PartnerBingo() {
+    std::lock_guard lock(g_wearMutex);
+    return g_partnerBingoRead ? std::optional<std::string>(g_partnerBingo) : std::nullopt;
+}
+
 bool SetAgainTogether(std::uint64_t id) {
     const auto lobby = CurrentLobby();
     const auto matchmaking = lobby ? Matchmaking() : 0;
@@ -1836,6 +1891,7 @@ online_lobby::Listing ListingOf(std::uint64_t lobby, const std::string& ours) {
     if (const auto arenas = Digits(ReadLobbyDigits(lobby, kLobbyArenasKey), 2)) listing.arenas = static_cast<int>(*arenas);
     if (const auto level = Digits(ReadLobbyDigits(lobby, kLobbyAscensionKey), 2)) listing.ascension = static_cast<int>(*level);
     if (const auto unranked = Digits(ReadLobbyDigits(lobby, kLobbyUnrankedKey), 1)) listing.unranked = *unranked == 1;
+    listing.bingo = online_bingo::BrowseTag(online_bingo::FromLobbyDigits(ReadLobbyDigits(lobby, kLobbyBingoHostKey)));
     if (const auto run = Digits(ReadLobbyDigits(lobby, kLobbyContinueKey), 20); run && *run) {
         const auto arena = Digits(ReadLobbyDigits(lobby, kLobbyContinueArenaKey), 3);
         listing.savedArena = arena && *arena ? std::max(1, savemark::Arena(static_cast<int>(*arena))) : 1;

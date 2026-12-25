@@ -1912,6 +1912,12 @@ void DrawLobbyCard(const Canvas& c, const View& v, const Layout& panel, const na
         c.Line(card.record, {text.left, y, text.right, y + small + 4.0f}, small, kDust);
         y += small + (compact ? 6.0f : 12.0f);
     }
+    if (!card.bingo.empty()) {
+        // Project Bingo online (desk project-bingo-online): this player's part of it, ready or what is missing.
+        const bool ready = card.bingo.find("READY") != std::string::npos && card.bingo.find("NO ") == std::string::npos;
+        c.Line("PROJECT BINGO   " + card.bingo, {text.left, y, text.right, y + small + 4.0f}, small, ready ? kGreen : kDust);
+        y += small + (compact ? 6.0f : 12.0f);
+    }
     if (!card.missing.empty()) {
         Chip(c, "MODEL MISSING", text.left, y, small, IM_COL32(226, 65, 44, 255));
         y += small + 14.0f;
@@ -6804,6 +6810,7 @@ HostChipList HostChips(const nativemenu::BrowseHost& h, bool withRun) {
     if (h.savedArena > 0) chips.push_back({"SAVED RUN   ARENA " + std::to_string(h.savedArena), kGreen});
     if (h.ascension > 0) chips.push_back({"ASCENSION " + std::to_string(h.ascension), kGold});
     if (h.unranked) chips.push_back({"UNRANKED", kDust});  // the host's runs stay off the boards, each player's mods free
+    if (!h.bingo.empty()) chips.push_back({h.bingo, kGold});  // Project Bingo online: its enemies need it on the joiner's PC too
     if (!h.missing.empty()) chips.push_back({"MODEL MISSING", kRust});
     return chips;
 }

@@ -663,7 +663,7 @@ TEST_CASE("arena frames reject malformed or unsafe values", "[online]") {
     SECTION("unknown version") { packet[2] = 5; }
     SECTION("bad magic") { packet[4] = 'X'; }
     SECTION("unrecognized flags") { packet[45] |= 0x80; }
-    SECTION("unknown stage") { packet[46] = 8; }  // row 8: no Duo stage (2..4 are since 2026-12-22)
+    SECTION("unknown stage") { packet[46] = 31; }  // code 31: the last of the mod's own maps' 24 places, never filled (8.. are El Gigante's and others' once registered)
     SECTION("unexpected death in active combat") { packet[47] = 1; }
     SECTION("unknown death flag") { packet[47] = 2; }
     SECTION("invalid role") { packet[45] &= ~1; }
@@ -871,7 +871,7 @@ TEST_CASE("a map travel acknowledgement is bound to the selected destination and
     REQUIRE(host.Accept(IntermissionHostBinding(), packet));
     REQUIRE(host.Latest());
     CHECK(*host.Latest() == ready);
-    ready.choice = 8;  // row 8: no Duo stage
+    ready.choice = 31;  // code 31: the last of the mod's own maps' 24 places, never filled
     CHECK_FALSE(w::EncodeAction(IntermissionGuestBinding(), ready, packet));
 }
 

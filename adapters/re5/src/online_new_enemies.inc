@@ -29,6 +29,11 @@ void TickOnlineEnemyLoads(double now) {
         return loaded.count(name) != 0;
     };
     const auto modWorn = static_cast<std::uint8_t>(online_new_enemies::ModIndex(*g->content, g_wornEnemyMod));
+    // Project Bingo's parts in memory here, while RE5's enemy message carries the mod's own classes (online_bingo.inc).
+    std::uint8_t bingo = 0;
+    if (director::AnnouncedClassesReady())
+        for (const std::uint8_t bit : {online_bingo::kCult, online_bingo::kSisters, online_bingo::kGiant})
+            if (bingounits::InMemory(online_bingo::PartOf(bit))) bingo = static_cast<std::uint8_t>(bingo | bit);
     const online_new_enemies::Extras held = online_new_enemies::Held(
         *g->content, [&](const std::string& cls) { return cls == "uEm10" || has(cls); },
         [&](std::int64_t arm) {
@@ -39,7 +44,7 @@ void TickOnlineEnemyLoads(double now) {
             }
             return true;
         },
-        modWorn);
+        modWorn, bingo);
     if (!g_heldEnemyLoadsKnown || !(held == g_heldEnemyLoads))
         RM_LOGI("online new enemies: this PC holds %s", online_new_enemies::Line(*g->content, held).c_str());
     g_heldEnemyLoads = held;

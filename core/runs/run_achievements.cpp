@@ -372,7 +372,7 @@ void RunController::AchievementOnlineArena(std::string_view character, const Onl
     if (award.plus) CountAchievement("splus_as:" + who);
     std::string boss_key;
     if (award.boss >= 0) {
-        if (const MapDef* map = content_->FindMapByStage(award.boss); map != nullptr && map->boss) boss_key = "boss:" + map->boss->unit_class;
+        if (const MapDef* map = content_->FindMapByStage(award.boss); map != nullptr && map->boss) boss_key = map->boss->Key();  // solo's
         CountAchievement("bosses");
         CountAchievement("bosses_as:" + who);
     }
@@ -388,6 +388,7 @@ void RunController::AchievementOnlineArena(std::string_view character, const Onl
     f.kills = own;
     f.partner_kills = award.own_kills >= 0 ? std::max(0, award.kills - award.own_kills) : 0;
     f.local_hour = clock_hour_ ? clock_hour_() : LocalHourNow();
+    f.both_climbed = award.both_climbed;
     AwardAchievementsNow(achievements::ArenaFeats(f));
 }
 

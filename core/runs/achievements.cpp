@@ -19,11 +19,11 @@ constexpr std::array<const char*, 19> kGlobalCounters = {
     "bosses", "credits", "dailies", "style_runs", "online_arenas", "ascension", "characters", "stops", "bonus_maps",
     "nightmare_bosses", "random_wins"};
 constexpr std::array<const char*, 5> kCharacterCounters = {"runs_as", "kills_as", "splus_as", "bosses_as", "marathons_as"};
-constexpr std::array<const char*, 24> kFeats = {
+constexpr std::array<const char*, 25> kFeats = {
     "flawless_short", "chain_30", "grenade_5", "melee_arena", "handgun_short", "no_heal_long", "no_shop", "all_splus",
     "boss_no_hit", "half_par", "marathon", "three_curses", "endless_30", "low_health_clear", "duo_perfect", "zero_naira",
     "quick_death", "boss_knife", "excella_full", "rebecca_heals_25", "barry_m29_10", "night_shift", "partner_all_kills",
-    "random_win"};
+    "random_win", "giant_slayers"};
 constexpr std::array<const char*, 6> kMissionKinds = {"kills", "clean_arenas", "dailies", "online_arenas", "bosses", "style_score"};
 
 template <std::size_t N>
@@ -753,6 +753,7 @@ StringSet ArenaFeats(const ArenaFacts& f) {
     if (f.health_left > 0.0 && f.health_left < 0.05) s.insert("low_health_clear");
     if (f.online && f.splus && f.no_damage && f.partner_no_damage) s.insert("duo_perfect");
     if (f.online && f.kills == 0 && f.partner_kills > 0) s.insert("partner_all_kills");
+    if (f.online && f.boss && f.both_climbed && f.boss_key == "boss:el_gigante") s.insert("giant_slayers");  // Project Bingo online
     if (f.local_hour == 3) s.insert("night_shift");
     if (f.boss && !f.boss_key.empty() && !f.character.empty()) s.insert("boss_as:" + f.boss_key + ":" + f.character);
     if (f.boss && !f.nightmare_class.empty()) s.insert("nightmare_boss:" + f.nightmare_class);

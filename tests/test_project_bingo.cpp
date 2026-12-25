@@ -844,7 +844,7 @@ TEST_CASE("Project Bingo: El Gigante's files missing at the last moment, the map
     CHECK(rc.profile().stats.bosses_beaten.count("boss:el_gigante") == 0);
 }
 
-TEST_CASE("Project Bingo: never in an online, a daily or a style run", "[project-bingo]") {
+TEST_CASE("Project Bingo: online the host's run plans what both PCs run; never in a daily or a style run", "[project-bingo]") {
     Run run(true);
     run.h.rc.SetInstalledEnemyMods({"salvador"});
     const auto clean = [&] {
@@ -859,24 +859,35 @@ TEST_CASE("Project Bingo: never in an online, a daily or a style run", "[project
     online.capabilities = Capabilities::All();
     online.online = true;
     Profile p;
-    p.stats.bosses_beaten = {"short:easy"};
-    RunController host(Shipped(), p, online);
-    host.SetArenaPool(Pool(*Shipped()), 0);
-    host.SetProjectBingo(kAllParts);
-    for (std::uint64_t seed = 1; seed <= 20; ++seed) {
-        (void)host.AbandonRun(0.0);
-        (void)host.EndRun();
-        const Status s = host.StartRun(run.who, seed, "", "short");
-        INFO(s.message);
-        REQUIRE(s.ok());
-        CHECK(host.PlannedBingo().empty());
-        for (const auto& layer : host.state().run_map.layers) {
-            for (const RunMapNode& n : layer) {
-                CHECK(n.bingo.empty());
-                CHECK_FALSE(Shipped()->economy().project_bingo.IsGiant(n.map_key));
+    p.stats.bosses_beaten = {"short:easy", "short:hard"};
+    // Online (2026-12-25, desk project-bingo-online): the host's session holds the parts both PCs run, and its run plans them
+    // as solo's; El Gigante only among its boss arenas (none here: the online bosses off).
+    const auto plan = [&](const StringSet& parts, std::set<std::string>& seen) {
+        RunController host(Shipped(), p, online);
+        host.SetArenaPool(Pool(*Shipped()), 0);
+        host.SetProjectBingo(parts);
+        for (std::uint64_t seed = 1; seed <= 30; ++seed) {
+            (void)host.AbandonRun(0.0);
+            (void)host.EndRun();
+            const Status s = host.StartRun(run.who, seed, "", "long");
+            INFO(s.message);
+            REQUIRE(s.ok());
+            for (const auto& layer : host.state().run_map.layers) {
+                for (const RunMapNode& n : layer) {
+                    if (!n.bingo.empty()) seen.insert(n.bingo);
+                    CHECK_FALSE(Shipped()->economy().project_bingo.IsGiant(n.map_key));
+                }
             }
         }
-    }
+    };
+    std::set<std::string> both, cultOnly, none;
+    plan(kAllParts, both);
+    CHECK(both.count(std::string(bingo::kCult)) == 1);
+    CHECK(both.count(std::string(bingo::kSisters)) == 1);
+    plan({std::string(bingo::kCult)}, cultOnly);  // the partner's PC may not run the Sisters: only the cult
+    CHECK(cultOnly == std::set<std::string>{std::string(bingo::kCult)});
+    plan({}, none);  // the partner runs none of it (or another version): an online run without it
+    CHECK(none.empty());
     for (std::uint64_t seed = 1; seed <= 10; ++seed) {
         (void)run.h.rc.AbandonRun(0.0);
         (void)run.h.rc.EndRun();

@@ -1,6 +1,7 @@
 // Project Bingo's enemies in an arena (desk project-bingo-re4-enemies, the user's answers of 2026-12-15): Los Iluminados' Leader
 // and the Zealots he protects, the Bella Sisters' rage, El Gigante's fight, their lines, banners and credits. Part of
-// mod.cpp, after DriveTraits. Offline runs only. The rules and numbers: economy.json project_bingo; the units: bingo_units.h.
+// mod.cpp, after DriveTraits. The rules and numbers: economy.json project_bingo; the units: bingo_units.h. Online (2026-12-25,
+// desk project-bingo-online) the host's session makes them and online_bingo.inc registers them on both PCs; DriveBingo runs there too.
 
 struct BingoUnits {
     int generation = -1;
@@ -9,6 +10,7 @@ struct BingoUnits {
     bool furious = false;
     std::uintptr_t giant = 0;
     std::uintptr_t giant2 = 0;  // his Nightmare's second (the Nightmare El Gigante workshop, 2026-12-23)
+    std::uint8_t riders = 0;    // the players who climbed one of them this match (GiantNow::riders; online's GIANT SLAYERS)
 };
 BingoUnits g_bingo;
 
@@ -181,14 +183,20 @@ std::vector<std::uintptr_t> BingoLeaders() {
 }
 
 void DriveBingo(double now) {
+    static const bool installed = (InstallOnlineBingo(), true);  // the guest's receiver's answers (online_bingo.inc)
+    (void)installed;
+    // Online: the host's session's arena, or the guest's copy of it, while it runs.
+    const bool online = OnlineArenaOwnsMatch();
+    online_run::HostSession* session = online && g->onlineWave.isHost ? OnlineHostSpecialsSession() : nullptr;
+    const bool runs = online ? g->match.inMatch : g->run->HasActiveRun();
     // His arena is over (a win, a fall, a quit, another match): no unit made later at his address is taken for him.
-    if ((g_bingo.giant != 0 || g_bingo.giant2 != 0) &&
-        (g_bingo.generation != g->matchGeneration || !g->match.inMatch || OnlineArenaOwnsMatch() || !g->run->HasActiveRun())) {
+    if ((g_bingo.giant != 0 || g_bingo.giant2 != 0) && (g_bingo.generation != g->matchGeneration || !g->match.inMatch || !runs)) {
         g_bingo.giant = g_bingo.giant2 = 0;
         bingounits::GiantEnd();
     }
     if (g_bingo.generation != g->matchGeneration) return;
-    if (!g->match.inMatch || OnlineArenaOwnsMatch() || !g->run->HasActiveRun() || g->run->phase() != rm::Phase::ArenaActive || GamePaused()) return;
+    const bool active = online ? g->onlineWave.displayPhase == 1 : g->run->phase() == rm::Phase::ArenaActive && !GamePaused();
+    if (!g->match.inMatch || !runs || !active) return;
     for (auto it = g_bingo.zealots.begin(); it != g_bingo.zealots.end();) it = BingoAlive(it->first) ? std::next(it) : g_bingo.zealots.erase(it);
     // The Sisters: when one falls the other is faster (sisters "pair").
     if (g_bingo.sisters[0] != 0 && g_bingo.sisters[1] != 0 && !g_bingo.furious) {
@@ -209,9 +217,12 @@ void DriveBingo(double now) {
     if (g_bingo.giant != 0) {
         // His Nightmare's second walks in once the first Cut on him is done (the workshop's "climb"; a Nightmare's second waiting
         // for it, RunController::CallNightmareSecond; nothing otherwise).
-        if (bingounits::GiantTick(g_bingo.giant).cutDone && g->run->CallNightmareSecond(now)) {
+        const bingounits::GiantNow tick = bingounits::GiantTick(g_bingo.giant);
+        g_bingo.riders = static_cast<std::uint8_t>(g_bingo.riders | tick.riders);
+        if (tick.cutDone &&
+            (session != nullptr ? session->CallNightmareSecond(now, "the first climb") : !online && g->run->CallNightmareSecond(now))) {
             RM_LOGI("project bingo: the first Cut on El Gigante is done: his Nightmare's second walks in");
         }
     }
-    if (g_bingo.giant2 != 0) (void)bingounits::GiantTick(g_bingo.giant2);
+    if (g_bingo.giant2 != 0) g_bingo.riders = static_cast<std::uint8_t>(g_bingo.riders | bingounits::GiantTick(g_bingo.giant2).riders);
 }

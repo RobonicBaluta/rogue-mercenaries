@@ -62,6 +62,8 @@ bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
     // and a cut arena's boss was not beaten.
     if (a.cut && (a.rating != Rating::C || a.boss >= 0)) return false;
     if (a.nightmare && a.boss < 0) return false;  // a Nightmare beaten is a boss beaten (NIGHTMARE online, 2026-12-23)
+    // GIANT SLAYERS (2026-12-25): both players on El Gigante's back, in his arena beaten.
+    if (a.both_climbed && (a.boss < 0 || !content.economy().project_bingo.IsGiant(a.boss))) return false;
     const auto& credits = content.economy().credits;
     const double base = static_cast<double>(credits.per_kill) * a.kills +
         (a.rating && !a.cut ? static_cast<double>(credits.per_arena_clear) * credits.rating_mult[RatingIndex(*a.rating)] : 0);
@@ -407,7 +409,7 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
         const int stage = cp->arenas[i].boss;
         const MapDef* map = stage >= 0 && cp->arenas[i].rating ? content_->FindMapByStage(stage) : nullptr;
         if (map == nullptr || !map->boss) continue;
-        std::vector<std::string> keys{"boss:" + map->boss->unit_class};
+        std::vector<std::string> keys{map->boss->Key()};  // a mod's boss by its form, as solo's ("boss:el_gigante")
         // A co-op daily's bosses open the ladder only when a solo daily's do (EconomyConfig::Daily::ladder).
         const bool ladderCounts = cp->daily_date.empty() || economy.daily.ladder;
         for (const auto& tier : economy.ladder.lengths) {

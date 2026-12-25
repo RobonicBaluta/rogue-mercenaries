@@ -888,7 +888,9 @@ void RunController::ReplaceNemesis() {
 }
 
 bool RunController::BingoRuns() const {
-    return !bingo_parts_.empty() && content_->economy().project_bingo.enabled && !online_run_ && bosses_ &&
+    // Online (2026-12-25, desk project-bingo-online) its parts are the host's session's (both PCs hold them), boss arenas or
+    // none: an online run without them (the public packages' online_bosses off) still has the cult and the Sisters.
+    return !bingo_parts_.empty() && content_->economy().project_bingo.enabled && (online_run_ || bosses_) &&
            (!run_.active || (run_.daily_date.empty() && !run_.style));
 }
 

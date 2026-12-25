@@ -331,6 +331,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_stops.cpp
         tests/test_online_stop_fights.cpp
         tests/test_online_new_enemies.cpp
+        tests/test_online_bingo.cpp
         tests/test_online_grid_mirror.cpp
         tests/test_daily_two.cpp
         tests/test_online_starting_layout.cpp

@@ -1238,6 +1238,8 @@ void DrawHudModules(const PanelReading& s, double now) {
             if (s.champion->state & online_champion::kPaused) title += "   INVULNERABLE";
             bossBar->title = std::move(title);
         }
+        // Project Bingo online (2026-12-25): El Gigante's bar stops at his climbs' marks on both PCs (his rules are the config's).
+        if (s.online && OnlineGiantStanding()) bossBar->marks = OnlineGiantMarks();
     }
     // A Nightmare boss: its name and mutators over its bar, its second boss's bar under it; the second's alone once the boss
     // fell first. Online too (2026-12-23, NIGHTMARE online): the host's fight on both PCs (OnlineNightmareBars).

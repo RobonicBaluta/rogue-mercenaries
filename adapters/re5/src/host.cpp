@@ -100,7 +100,7 @@ void __cdecl SetupDetour() {
                             held, host ? "host" : "guest");
                 }
             }
-            if (const int stage = OnlineSetupStage(host); online_maps::IsCampaign(stage)) onlineCampaign = stage;
+            if (const int stage = OnlineSetupStage(host); online_maps::IsCarried(stage)) onlineCampaign = stage;
             else if (autopilot::OnlineRematchArmed() && stage < 0) noCampaign = "the trip's replay is armed on another Duo session than RE5's live one";
             else noCampaign = "its online key " + std::to_string(stage) + " is not a campaign area";
             // Both seats load the match in what their players readied in the lobby (online_costume_watch.h, 2026-12-20): RE5

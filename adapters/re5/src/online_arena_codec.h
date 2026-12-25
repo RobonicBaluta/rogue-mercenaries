@@ -421,6 +421,7 @@ struct ArenaSeatKills {
     std::uint16_t headshots = 0, melee = 0, explosive = 0, handgun = 0;
     bool other = false;  // a kill with another gun or a blast
     bool hit = false;    // this player took damage
+    bool climbed = false;  // this player climbed El Gigante in this arena (Project Bingo online, GIANT SLAYERS; 2026-12-25)
     bool operator==(const ArenaSeatKills&) const = default;
 };
 // The Quartermaster's Bet on the stage's end (2026-12-22, card E) rides in the contract's place, which its arena never has:
@@ -992,7 +993,7 @@ inline bool Encode(const Message& m, Packet& out) {
                 Write16(q + 2, k.melee);
                 Write16(q + 4, k.explosive);
                 Write16(q + 6, k.handgun);
-                q[8] = static_cast<std::uint8_t>((k.other ? 1 : 0) | (k.hit ? 2 : 0));
+                q[8] = static_cast<std::uint8_t>((k.other ? 1 : 0) | (k.hit ? 2 : 0) | (k.climbed ? 4 : 0));
             }
         }
         out[92] = 8;
@@ -1265,8 +1266,8 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             d.contractDeposit = Read32(p + 20);
             for (std::size_t i = 0; i < d.seats.size(); ++i) {
                 const auto* q = p + kClearSeatsAt + i * kClearSeatSize;
-                if ((q[8] & ~3u) || q[9]) return false;
-                d.seats[i] = ArenaSeatKills{Read16(q), Read16(q + 2), Read16(q + 4), Read16(q + 6), (q[8] & 1) != 0, (q[8] & 2) != 0};
+                if ((q[8] & ~7u) || q[9]) return false;
+                d.seats[i] = ArenaSeatKills{Read16(q), Read16(q + 2), Read16(q + 4), Read16(q + 6), (q[8] & 1) != 0, (q[8] & 2) != 0, (q[8] & 4) != 0};
             }
             value.snapshot.result->detail = d;
         }

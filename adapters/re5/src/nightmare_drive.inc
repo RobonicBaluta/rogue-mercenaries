@@ -1156,7 +1156,7 @@ void NoteOnlineNightmareTravel(int stage, std::uint8_t traits) {
 }
 // Not this PC's own boss settings: a guest's are usually off (its host's choice rules), and its boss stage loads all the same.
 std::vector<std::string> OnlineNightmareLoads(int stage) {
-    if (stage < 0 || !g->content || !online_bosses::SupportedOnline(stage)) return {};
+    if (stage < 0 || !g->content || !(online_bosses::SupportedOnline(stage) || OnlineBingoGiantKey(stage))) return {};
     const rm::MapDef* map = g->content->FindMapByStage(stage);
     if (map == nullptr || !map->boss) return {};
     const std::optional<std::uint8_t> mask =

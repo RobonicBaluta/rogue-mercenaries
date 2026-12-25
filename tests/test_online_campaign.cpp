@@ -196,7 +196,7 @@ TEST_CASE("A campaign area's key crosses the heartbeat and the intermission view
     bad.back() = 0xFF;  // code 0xFE: 7 * 32 + 30, past the areas
     CHECK_FALSE(w::DecodeBody(bad, v.epoch, v.revision, copy));
     bad = body;
-    bad.back() = 8 + 1;  // row 8: no Duo stage
+    bad.back() = 31 + 1;  // code 31: no Duo row, past the mod's own maps (El Gigante's arena takes 8)
     CHECK_FALSE(w::DecodeBody(bad, v.epoch, v.revision, copy));
     // The guest's ready for that map: its wire code.
     im::Action ready{30, 7, 8, im::Kind::ReadyForMap, om::WireCode(704)};

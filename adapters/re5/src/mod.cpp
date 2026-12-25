@@ -44,6 +44,7 @@
 #include "effects_pack.h"
 #include "beside_pack.h"
 #include "bingo_plugin.h"
+#include "bingo_cuts.h"
 #include "bingo_units.h"
 #include "finish_pack.h"
 #include "look_pack.h"
@@ -171,6 +172,7 @@
 #include "online_gun_looks.h"
 #include "online_named_ammo.h"
 #include "online_traits.h"
+#include "online_bingo.h"
 #include "online_new_enemies.h"
 #include "thrown_traits.h"
 #include "online_stage_combat_tracker.h"
@@ -2141,6 +2143,30 @@ std::vector<std::string> ModEnemiesMetIn(const std::string& run) {
 std::string BingoCredits(const std::string& run);  // who made the RE4 enemies it met, for its end; "" none met
 void ReadyBingo();                                 // before an arena begins: its part read into memory
 void BingoArenaBegan();
+// Project Bingo online (online_bingo.inc, below project_bingo_runtime.inc; desk project-bingo-online).
+online_bingo::Status OnlineBingoHere();      // this PC's word in the lobby
+rm::StringSet OnlineBingoParts();            // the host's run: what both PCs run
+bool OnlineBingoGiantShared();               // El Gigante's arena among the online boss arenas
+bool OnlineBingoGiantKey(int stage);         // his arena's key
+std::string OnlineBingoChip(bool host);      // the lobby's chip ("" none)
+std::string OnlineBingoLine(bool mine);      // the line under a player's card ("" none)
+std::string OnlineBingoSettingsLine();       // MOD SETTINGS' online part
+std::array<float, 4> OnlineGiantMarks();     // his bar's marks online (both PCs)
+bool OnlineGiantStanding();                  // ... while he is the arena's boss on this PC (the host's, or the guest's copy)
+std::uint8_t OnlineGiantRiders();            // the host's: the players who climbed him this match (a bit by player index)
+bool OnlineGiantBothClimbed();               // ... both players among them
+void InstallOnlineBingo();                   // the guest's receiver's hooks (director::SetAnnouncedClasses)
+void DriveOnlineBingoGuest(double now);
+struct OnlineBingoVerdict {                  // the host's spawn of one of its enemies (OnlineBingoGate)
+    std::uintptr_t dti = 0;                  // made as the mod's own
+    bool wait = false;                       // not yet: the guest's PC reads it as the arena begins
+    std::string why;                         // else plain, for this
+};
+void ReadyOnlineBingoHost(online_run::HostSession& session);
+OnlineBingoVerdict OnlineBingoGate(std::uint64_t epoch, double now, const std::string& form);
+void OnlineBingoRefused(std::uint64_t epoch, const std::string& form, const std::string& why);
+void BingoUnitMade(std::uintptr_t unit, const std::string& form, bool secondBoss, double now, int health,
+                   const rm::RunController::NightmareView* nightmare, bool copy, std::uint16_t netId);
 // The uniques held beside their base guns whose own archive is built and redirected (UpdateModRedirects): named id -> the
 // path their model loads at (besidepack::ModelPath).
 std::map<std::string, std::string> g_besideModels;
@@ -10984,7 +11010,9 @@ private:
                 }
                 // Project Bingo (RE4 Enemies), when something of it is there (bingo_plugin.h): the same.
                 if (const pluginmods::Status bingo = BingoStatus(); bingo.show) {
-                    Item item{"PROJECT BINGO   " + bingo.value, bingo.help, false, 0, "skull"};
+                    // ... and what of it comes online (desk project-bingo-online: "ONLINE READY (V3)", or why not).
+                    const std::string online = OnlineBingoSettingsLine();
+                    Item item{"PROJECT BINGO   " + bingo.value, online.empty() ? bingo.help : bingo.help + " Online: " + online + ".", false, 0, "skull"};
                     if (bingo.problem) item.detail = "!";
                     add(st::kBingo, std::move(item));
                 }
@@ -11258,6 +11286,8 @@ private:
                 if (host) lobby.chips.push_back("YOU HOST");
                 if (part) lobby.chips.push_back("SAVED RUN   " + savemark::Label(part->Mark()));
                 if (dailyTwo) lobby.chips.push_back(online_daily::Chip(dailyDay));
+                // Project Bingo online (the user's "chips", 2026-12-25): PROJECT BINGO V3, or NOT THIS RUN when one PC lacks it.
+                if (std::string chip = OnlineBingoChip(host); !chip.empty()) lobby.chips.push_back(std::move(chip));
                 // The run strip (the Online view, the user's picks "inlobby", "strip", "host" and "unready", 2026-12-24): the run's
                 // settings as tiles, the host's to change before READY (a saved run's and the day's stay theirs), the guest's
                 // read from its host's lobby (each change of the host's flashes on its tile).
@@ -11469,6 +11499,7 @@ private:
                                        ready ? "Ready for today's co-op daily. Y again to unready." :
                                                "Today's co-op daily picks who you play and your perks. Y when you are set.";
                     }
+                    you.bingo = OnlineBingoLine(true);  // "V3 READY", or what is missing
                     lobby.cards.push_back(std::move(you));
                 }
                 {
@@ -11564,6 +11595,7 @@ private:
                     }
                     // The partner's record (the Online view's q-record): their highest Ascension, runs and best, as they published it.
                     if (!other.empty) other.record = lobbyrun::RecordLine(lobbyrun::ParseRecord(online_sessions::PartnerRecord()));
+                    if (!other.empty) other.bingo = OnlineBingoLine(false);
                     lobby.cards.push_back(std::move(other));
                 }
                 lobby.note = !ready ? "The arena starts when both are ready" : host && partner == 2 ? "Starting the arena" : "Waiting for your partner";
@@ -17938,7 +17970,7 @@ int g_startMovedGeneration = -1;
 const rm::MapDef* OnlineCampaignMap() {
     if (!g->content || !InRogueOnlineMatch()) return nullptr;
     const int key = host::OnlineStageKey();
-    return online_maps::IsCampaign(key) ? g->content->FindMapByStage(key) : nullptr;
+    return online_maps::IsCarried(key) ? g->content->FindMapByStage(key) : nullptr;
 }
 
 // An online campaign area puts each player at one of its entrances, as the campaign does: each machine moves its own player
@@ -23083,6 +23115,8 @@ void DriveOnlineWear(double now) {
             {g->run->AscensionOpen(), static_cast<int>(std::clamp<std::int64_t>(stats.runs_started, 0, 9999999)),
              static_cast<int>(std::clamp<std::int64_t>(stats.best_arena, 0, 9999))}));
     }
+    // Project Bingo online (desk project-bingo-online): this PC's version and the parts it may run online, for the lobby's chip.
+    if (active) online_sessions::SetLocalBingo(online_bingo::Encode(OnlineBingoHere()));
     online_sessions::DriveWear(wear, perks, active);
     // The players' Steam names, the lobby cards' titles (L1 "the name is the title"; every build, test builds' logs read them too).
     online_sessions::DriveNames(sendlogs::EncodeName(SteamName()), active);
@@ -23138,6 +23172,8 @@ std::optional<lobbypost::Lobby> HostedPublicLobby() {
     l.listed = online_sessions::LobbyListed();
     l.pressed = id == s.pressedLobby;
     if (const std::uint64_t owner = online_sessions::CurrentLobbyOwner()) l.host = std::to_string(owner);
+    // Project Bingo online: the version BROWSE HOSTS' tag names, for the bot's card ("V3"; none when no part may come online).
+    if (const online_bingo::Status bingo = OnlineBingoHere(); !online_bingo::BrowseTag(bingo).empty()) l.bingo = bingo.version;
     return l;
 }
 
@@ -23359,7 +23395,7 @@ int OnlineCampaignArea() {
             stage = lobby;
         }
     }
-    return online_maps::IsCampaign(stage) ? stage : -1;
+    return online_maps::IsCarried(stage) ? stage : -1;
 }
 
 // M3: from START RUN on, every load of the run brings every item the content hands out with the
@@ -23679,7 +23715,7 @@ void UpdatePreloads() {
             layouts = map->layouts;
             if (map->boss) extras.enemyClasses.push_back(map->boss->unit_class);
             // Real bosses online (2026-12-09): the champion fight a boss arena falls back to, on both machines.
-            if (map->boss && onlineLoads && online_bosses::SupportedOnline(map->stage)) {
+            if (map->boss && onlineLoads && (online_bosses::SupportedOnline(map->stage) || OnlineBingoGiantKey(map->stage))) {
                 extras.enemyClasses.push_back(std::string(online_bosses::kFallbackChampion));
                 RM_LOGI("online boss: stage %d loads the %s and its fallback champion %s", map->stage, map->boss->name.c_str(),
                         std::string(online_bosses::kFallbackChampion).c_str());
@@ -31464,6 +31500,7 @@ void DriveTraits(double now) {
 
 #include "online_new_enemies.inc"  // the new enemies online (2026-12-23, desk new-enemies-online)
 #include "project_bingo_runtime.inc"
+#include "online_bingo.inc"  // Project Bingo online (2026-12-25, desk project-bingo-online)
 #include "nightmare_drive.inc"  // Nightmare bosses (the Boss Alternative workshop)
 #include "nemesis_fight.inc"  // Nemesis as a boss (desk nemesis-as-a-boss, 2026-12-25)
 
@@ -44119,7 +44156,7 @@ private:
         { ProfileScope p("tick:DriveElites"); DriveElites(now); }
         { ProfileScope p("tick:DriveSwift"); DriveSwift(now); }
         { ProfileScope p("tick:DriveTraits"); DriveTraits(now); DriveNightmareFight(now); TickOnlineEnemyLoads(now); }
-        { ProfileScope p("tick:DriveBingo"); DriveBingo(now); }
+        { ProfileScope p("tick:DriveBingo"); DriveBingo(now); DriveOnlineBingoGuest(now); }
         {
             // The mod's real explosions (real_blasts.h): set off as soon as made once the arena is over (no waiting for a
             // sound into the screens after it); forgotten when the match is (the stage takes its units away).

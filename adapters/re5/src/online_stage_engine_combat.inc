@@ -546,6 +546,17 @@ struct OnlineStageCombat {
                         if (a.arena == r.arena)
                             for (std::size_t i = 0; i < detail.seats.size(); ++i) detail.seats[i].hit = a.seat_damage_taken[i] > 0.0;
                 }
+                // GIANT SLAYERS (Project Bingo online, 2026-12-25): who climbed El Gigante in this arena, by the climb record's
+                // player index (each PC's achievements read their own seat).
+                if (const std::uint8_t riders = OnlineGiantRiders()) {
+                    const netprobe::ArenaExchangeStatus ex = netprobe::GetArenaExchangeStatus();
+                    const auto rode = [riders](std::uint8_t slot) { return slot <= 3 && ((riders >> slot) & 1u) != 0; };
+                    detail.seats[0].climbed = rode(ex.localSlot);
+                    detail.seats[1].climbed = rode(ex.peerSlot);
+                    RM_LOGI("online bingo: host: El Gigante was climbed by players %02X this arena (the host is player %u, the guest %u): %s",
+                            static_cast<unsigned>(riders), static_cast<unsigned>(ex.localSlot), static_cast<unsigned>(ex.peerSlot),
+                            detail.seats[0].climbed && detail.seats[1].climbed ? "both" : detail.seats[0].climbed ? "the host" : detail.seats[1].climbed ? "the guest" : "neither, by these numbers");
+                }
                 snapshot.result->detail = detail;
             }
         }
@@ -1011,6 +1022,41 @@ struct OnlineStageCombat {
                     plaga = 0;  // a boss, its adds, a champion: no plaga (a profile's look still crosses: OnlinePlacementFields)
                 }
                 made.plaga = plaga;
+                // Project Bingo online (2026-12-25, desk project-bingo-online): one of its enemies is made as the mod's own class
+                // and crosses with the mod's id (online_bingo::NetClass) once the guest's PC holds its part (OnlineBingoGate); else
+                // the Zealots come as plain Majini, the Sisters stay out and El Gigante's arena is a champion fight, a toast naming
+                // the PC that lacks it.
+                OnlineBingoVerdict bingo;
+                bool bingoPlain = false;
+                if (!request.form.empty()) {
+                    bingo = OnlineBingoGate(startup.epoch, now, request.form);
+                    if (bingo.wait) {
+                        session->SpawnDeferred(request.ticket);
+                        newEnemiesWait = true;
+                        static std::uint64_t toldWait = 0;
+                        if (toldWait != startup.epoch) {
+                            toldWait = startup.epoch;
+                            RM_LOGI("online bingo: host: %s waits for the partner's PC to say it holds its part", request.form.c_str());
+                        }
+                        continue;
+                    }
+                    if (!bingo.dti) {
+                        OnlineBingoRefused(startup.epoch, request.form, bingo.why);
+                        const std::string_view part = online_bingo::PartOfForm(request.form);
+                        if (part == rm::bingo::kGiant) {
+                            session->SpawnFailed(request.ticket);
+                            BossFallBack(startup, *session, now, ("El Gigante " + bingo.why).c_str());
+                            break;
+                        }
+                        if (part != rm::bingo::kCult) {
+                            session->SpawnFailed(request.ticket);
+                            session->ClassUnavailable(request.unit_class);
+                            continue;
+                        }
+                        bingoPlain = true;  // a plain Majini with the class's own weapon
+                        made.form.clear();
+                    }
+                }
                 if (isBoss && !OnlineSpawnableClass(request.unit_class)) {
                     session->SpawnFailed(request.ticket);
                     BossFallBack(startup, *session, now, "its archive is not in memory on the host");
@@ -1049,7 +1095,10 @@ struct OnlineStageCombat {
                 }
                 // Native event 6 sends the low 16 bits of the initialized arm
                 // and the receiver restores the 0x70000 item category.
-                if (request.arm != -1 && (request.arm < 0x70000 || request.arm > 0x7FFFF)) {
+                // A Zealot's scythe and flail (0x524535xx, Project Bingo's) cross the same way: the partner's PC takes them back
+                // (OnlineBingoMade); a plain one in a Zealot's place takes the class's own.
+                const bool zealotArm = online_bingo::ZealotArm(request.arm) && (bingo.dti != 0 || bingoPlain);
+                if (request.arm != -1 && !zealotArm && (request.arm < 0x70000 || request.arm > 0x7FFFF)) {
                     session->SpawnFailed(request.ticket);
                     Stop(startup, "The director requested an arm the game cannot replicate."); return;
                 }
@@ -1058,7 +1107,12 @@ struct OnlineStageCombat {
                 // Majini's 0, drawn at random before and headless on both PCs; online_new_enemies::OnlinePlacementFields).
                 spec.fields = online_new_enemies::OnlinePlacementFields(request.fields, plaga);
                 if (made.variant != request.variant) spec.weapon = -1;  // a variant left off: the class's own weapon
-                if (spec.weapon < 0) spec.weapon = 0x70100;
+                if (spec.weapon < 0 || bingoPlain) spec.weapon = 0x70100;
+                if (bingo.dti != 0) {
+                    spec.unitDti = bingo.dti;
+                    spec.networkClass = online_bingo::NetClass(request.form);
+                    std::tie(spec.modCodeBegin, spec.modCodeEnd) = bingounits::CodeRange();
+                }
                 spec.dynamicNetworkPlacement = true;
                 director::DynamicAnnouncementResult announcement = director::DynamicAnnouncementResult::NotAttempted;
                 spec.dynamicAnnouncementResult = &announcement;
@@ -1137,6 +1191,12 @@ struct OnlineStageCombat {
                 }
                 // Its traits, its name, the second's banner, its crew (nightmare_drive.inc drives the fight on this arena).
                 if (nightmare && (isBoss || nightmareSecond || request.crew)) RegisterNightmareUnit(unit, request, now, std::clamp(request.hp, 0, 32767));
+                // Project Bingo's (online_bingo.inc): KILL FIRST, the Sisters' fury, El Gigante's fight as solo's; the Sisters' health
+                // as it settles (two break in at once: the hunter below keeps one).
+                if (bingo.dti != 0) {
+                    BingoUnitMade(unit, request.form, request.second_boss, now, std::clamp(request.hp, 0, 32767), session->Nightmare(), false, id);
+                    if (isBreakIn) eliteHealth.push_back({unit, request.ticket, std::clamp(request.hp, 1, 32000), now, false, request.unit_class});
+                }
                 if (isBoss) boss.Spawned(unit, id, request.ticket, request.hp, request.unit_class, ownBoss->name, now);
                 if (isBoss) SayBoss();  // the announcer's warning on the host's PC (the guest's from the boss bar)
                 if (isBreakIn) {

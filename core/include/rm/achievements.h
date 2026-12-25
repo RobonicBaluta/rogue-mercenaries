@@ -247,6 +247,7 @@ struct ArenaFacts {
     bool knife_only = false;       // every hit on the boss was the knife's
     int local_hour = -1;           // the player's clock at the clear (0..23; -1 unknown)
     std::string nightmare_class;   // a Nightmare boss beaten here (rm/nightmare.h): its class ("uEm84"); empty: none
+    bool both_climbed = false;     // online: both players climbed the El Gigante beaten here (GIANT SLAYERS, 2026-12-25)
 };
 StringSet ArenaFeats(const ArenaFacts& f);
 

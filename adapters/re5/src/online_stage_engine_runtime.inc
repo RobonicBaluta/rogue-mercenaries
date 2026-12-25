@@ -409,6 +409,8 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
             if (result.boss && !result.cut) {
                 award->boss = host::OnlineStageKey();  // real bosses online (2026-12-09): its own boss beaten
                 award->nightmare = !result.nightmare.empty();  // ... as a Nightmare (NIGHTMARE online, 2026-12-23)
+                // GIANT SLAYERS (Project Bingo online, 2026-12-25): El Gigante beaten with both players having climbed him.
+                award->both_climbed = OnlineBingoGiantKey(award->boss) && OnlineGiantBothClimbed();
             }
             // Achievements (rm/achievements.h): S+ and this player's own kills (the host's seat 0).
             award->plus = result.plus;
@@ -436,6 +438,9 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
         if (award && exchange.snapshot.result) {
             award->seconds = exchange.snapshot.result->seconds;
             if (exchange.snapshot.result->detail) award->hits = exchange.snapshot.result->detail->hits;
+            // GIANT SLAYERS (Project Bingo online, 2026-12-25): both seats climbed El Gigante, as the host's clear says it.
+            if (const auto& detail = exchange.snapshot.result->detail; detail && award->boss >= 0 && OnlineBingoGiantKey(award->boss))
+                award->both_climbed = detail->seats[0].climbed && detail->seats[1].climbed;
         } else if (award && exchange.snapshot.wipe) {
             award->seconds = exchange.snapshot.wipe->seconds;
         }
@@ -1180,7 +1185,7 @@ void BeginOnlineMapRematch(OnlineExperimentalStartup& startup, int stage, double
     g->onlineWave.message = std::string("Traveling to ") + online_maps::Name(stage) + ".";
     if (startup.host && g_onlineStageIntermission) g_onlineStageIntermission->HostTravelArmed();  // the guest's receipt can go now
     RM_LOGI("online map: %s captured equipment and armed native replay %d -> %d (%s%s)", startup.host ? "host" : "guest", startup.stage, stage,
-            online_maps::Name(stage), online_maps::IsCampaign(stage) ? ", a campaign area on the Duo carrier row" : "");
+            online_maps::Name(stage), online_maps::IsCarried(stage) ? ", a campaign area on the Duo carrier row" : "");
 }
 
 void TickOnlineMapRematch(double now) {
@@ -1347,6 +1352,7 @@ void TickOnlineMapRematch(double now) {
     netprobe::ArenaSnapshot next{};
     if (hostRole) {
         auto* session = startup.bridge->Session();
+        if (session) ReadyOnlineBingoHost(*session);  // Project Bingo's part of it in memory here, or the arena goes plain
         if (!session || !session->BeginNextArena(destination, now).ok()) {
             StopOnlineStage("The Rogue run could not advance to the selected arena."); return;
         }
@@ -1979,6 +1985,7 @@ void DriveOnlineStage(double now) {
                 // SAVE AND LEAVE (2026-12-09): the run kept for this next arena on both machines, the guest's part first.
                 if (!OnlineRunCardSaveBeforeNext(now)) return;
                 auto restock = OnlineSameMapRestock(startup);
+                ReadyOnlineBingoHost(*session);  // Project Bingo's part of it in memory here, or the arena goes plain
                 const auto advanced = session->BeginNextArena(stage, now);
                 if (!advanced.ok()) {
                     StopOnlineStage(advanced.message.c_str());

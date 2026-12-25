@@ -72,6 +72,26 @@ TEST_CASE("a public host's lobby goes up, every 60 s and at once on a change, an
     CHECK_FALSE(poster.Tick(200.0, std::nullopt));
 }
 
+// Project Bingo online (2026-12-25, the user's "browse"): the host's version for the bot's card.
+TEST_CASE("the host's Project Bingo version rides the up for the bot's card; a change goes at once", "[online][lobby-post][online_bingo]") {
+    lp::Poster poster;
+    auto lobby = Hosted();
+    lobby.consent = lp::Consent::Anon;
+    auto call = poster.Tick(0.0, lobby);
+    REQUIRE(call);
+    CHECK_FALSE(Body(*call).contains("bingo"));  // none: an older server's body as it was
+    poster.Answered(*call, 200);
+    lobby.bingo = "V3";  // the host turned Project Bingo on
+    call = poster.Tick(6.0, lobby);
+    REQUIRE(call);
+    CHECK(Body(*call)["bingo"] == "V3");
+    poster.Answered(*call, 200);
+    lobby.bingo.clear();  // and off again: the tag goes
+    call = poster.Tick(12.0, lobby);
+    REQUIRE(call);
+    CHECK_FALSE(Body(*call).contains("bingo"));
+}
+
 TEST_CASE("another lobby ends the old one first and gets a token of its own", "[online][lobby-post]") {
     lp::Poster poster;
     auto call = poster.Tick(0.0, Hosted(1000000000000000001ULL));

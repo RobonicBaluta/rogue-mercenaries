@@ -157,7 +157,10 @@ TEST_CASE("Online new enemies: what an arena brings crosses in 8 bytes, a stray 
     REQUIRE(back);
     CHECK(*back == e);
     auto stray = bytes;
-    stray[6] = 1;
+    stray[6] = 8;  // past Project Bingo's three parts
+    CHECK_FALSE(ne::Get(stray.data()));
+    stray = bytes;
+    stray[7] = 1;
     CHECK_FALSE(ne::Get(stray.data()));
     stray = bytes;
     stray[5] = ne::kMaxMods + 1;  // past the mods' numbers
@@ -330,8 +333,16 @@ TEST_CASE("Online new enemies: the next arena's extras cross with the destinatio
     bad[im::wire::kExtrasOffset] = 2;
     CHECK_FALSE(im::wire::DecodeBody(bad, 10, 1, got));
     bad = body;
-    bad[im::wire::kExtrasOffset + 1 + 6] = 1;
+    bad[im::wire::kExtrasOffset + 1 + 6] = 8;  // past Project Bingo's three parts
     CHECK_FALSE(im::wire::DecodeBody(bad, 10, 1, got));
+    bad = body;
+    bad[im::wire::kExtrasOffset + 1 + 7] = 1;
+    CHECK_FALSE(im::wire::DecodeBody(bad, 10, 1, got));
+    bad = body;
+    bad[im::wire::kExtrasOffset + 1 + 6] = 1;  // the cult's arena (Project Bingo online, 2026-12-25)
+    REQUIRE(im::wire::DecodeBody(bad, 10, 1, got));
+    REQUIRE(got.extras);
+    CHECK(got.extras->bingo == 1);
     bad = body;
     bad[im::wire::kExtrasOffset + 1 + 5] = ne::kMaxMods + 1;
     CHECK_FALSE(im::wire::DecodeBody(bad, 10, 1, got));
@@ -359,12 +370,20 @@ TEST_CASE("Online new enemies: a readiness pulse says what the sender's PC holds
     CHECK_FALSE(aw::Encode(beat, packet));
     pulse.loads = ne::Extras{1, 0, 0};
     REQUIRE(aw::Encode(pulse, packet));
-    for (const std::size_t at : {aw::kLoadsAt + 1, aw::kLoadsAt + 4 + 6, aw::kLoadsEnd}) {
+    for (const std::size_t at : {aw::kLoadsAt + 1, aw::kLoadsAt + 4 + 7, aw::kLoadsEnd}) {
         INFO(at);
         auto stray = packet;
         stray[at] = 1;
         CHECK_FALSE(aw::Decode(stray.data(), stray.size(), got));
     }
+    // Project Bingo's parts in memory (2026-12-25): its byte, up to the three parts.
+    auto withBingo = packet;
+    withBingo[aw::kLoadsAt + 4 + 6] = 5;
+    REQUIRE(aw::Decode(withBingo.data(), withBingo.size(), got));
+    REQUIRE(got.loads);
+    CHECK(got.loads->bingo == 5);
+    withBingo[aw::kLoadsAt + 4 + 6] = 8;
+    CHECK_FALSE(aw::Decode(withBingo.data(), withBingo.size(), got));
 }
 
 TEST_CASE("Online new enemies: the heartbeat names the host's variants, mod enemies and big ones for the guest's copies",

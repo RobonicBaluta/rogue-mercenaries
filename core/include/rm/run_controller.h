@@ -538,8 +538,10 @@ public:
     void SetInstalledEnemyMods(StringSet ids) { installed_enemy_mods_ = std::move(ids); }
     [[nodiscard]] const StringSet& installed_enemy_mods() const { return installed_enemy_mods_; }
     /// Project Bingo runs beside us (the adapter found it, loaded it and it answers), with the parts of it this game has the
-    /// memory for (bingo::kCult asks for the 4GB Patch): offline runs that are no daily and no style run plan those from their
-    /// start (EconomyConfig::ProjectBingo). Empty: every run is what it was.
+    /// memory for (bingo::kCult asks for the 4GB Patch): runs that are no daily and no style run plan those from their start
+    /// (EconomyConfig::ProjectBingo). Online (2026-12-25, desk project-bingo-online: "only what both PCs run") the host's
+    /// session sets the parts both PCs hold, with or without its boss arenas (El Gigante needs them). Empty: every run is
+    /// what it was.
     void SetProjectBingo(StringSet parts) { bingo_parts_ = std::move(parts); }
     /// Its first tests (adapter.json "test_project_bingo"): the cult in arena 2, the Sisters in arena 3, El Gigante offered at
     /// his length's end whatever was beaten.

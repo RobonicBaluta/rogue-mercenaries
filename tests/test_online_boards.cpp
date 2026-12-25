@@ -624,7 +624,7 @@ TEST_CASE("Online clear on the wire: each player's kinds of kill and whether the
     const std::size_t flags = aw::kClearDetailAt + aw::kClearSeatsAt + aw::kClearSeatSize + 8;
     CHECK(packet[flags] == 2);  // the guest: hit
     auto odd = packet;
-    odd[flags] |= 4;
+    odd[flags] |= 8;  // 4 is "climbed El Gigante" since 2026-12-25 (Project Bingo online)
     CHECK_FALSE(aw::Decode(odd.data(), odd.size(), back));
     odd = packet;
     odd[flags + 1] = 1;

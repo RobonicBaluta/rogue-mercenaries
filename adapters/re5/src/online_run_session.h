@@ -266,6 +266,18 @@ public:
     // Start or Resume.
     void SetNemesisTest(bool on) { nemesisTest_ = on; }
 
+    // Project Bingo online (2026-12-25, desk project-bingo-online, the user's "both": "only what both PCs run"): the parts both
+    // PCs hold (rm::bingo's kCult, kSisters, kGiant; the same version on both, the adapter's lobby check), which the run plans
+    // as solo's (RunController::SetProjectBingo). Before Start or Resume.
+    void SetProjectBingo(rm::StringSet parts) { bingoParts_ = std::move(parts); }
+    const rm::StringSet& ProjectBingo() const { return bingoParts_; }
+    // ... and what of it the arena about to begin can make on the host's PC (RunController::SetBingoReady: a part not ready
+    // leaves its arena an ordinary one, El Gigante's a champion fight). Before Start, and before each next arena.
+    void SetBingoReady(rm::StringSet parts) {
+        bingoReady_ = std::move(parts);
+        if (run_) run_->SetBingoReady(bingoReady_);
+    }
+
     // A mod enemy's call (the Shrieker's "call_two", rm::RunController::CallReinforcements) on the host's run: how many came,
     // out of the arena's count (online the heartbeat's target stays the opening count).
     int CallReinforcements(int count, double now) { return active() && std::isfinite(now) ? run_->CallReinforcements(count, now) : 0; }
@@ -347,6 +359,8 @@ public:
         candidate->SetStopDropsWork(stopDropsWork_);
         candidate->SetInstalledEnemyMods(installedEnemyMods_);
         candidate->SetNemesisTest(nemesisTest_);
+        candidate->SetProjectBingo(bingoParts_);
+        candidate->SetBingoReady(bingoReady_);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
             if (context) {
@@ -508,6 +522,8 @@ public:
         candidate->SetStopDropsWork(stopDropsWork_);
         candidate->SetInstalledEnemyMods(installedEnemyMods_);
         candidate->SetNemesisTest(nemesisTest_);
+        candidate->SetProjectBingo(bingoParts_);
+        candidate->SetBingoReady(bingoReady_);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
             if (context) {
@@ -924,6 +940,10 @@ public:
     }
     int NightmareHealth(double share, double now) { return Nightmare() != nullptr ? run_->NightmareHealth(share, now) : 0; }
     rm::Director::SecondBoss NightmareSecond() const { return active() ? run_->NightmareSecond() : rm::Director::SecondBoss::None; }
+    // His Nightmare's second El Gigante walks in once the first Cut on him is done (Project Bingo online, 2026-12-25).
+    bool CallNightmareSecond(double now, std::string_view why) { return Nightmare() != nullptr && run_->CallNightmareSecond(now, why); }
+    // Project Bingo's part of the arena the vote settled (RunController::PlannedBingo; "" none).
+    std::string PlannedBingo() const { return run_ ? run_->PlannedBingo() : std::string(); }
     void ObserveBoss(int hp, int max) {
         if (Boss() != nullptr && max > 0 && hp >= 0) championHealth_ = {std::min(hp, max), max};
     }
@@ -2341,6 +2361,8 @@ private:
     bool stopDropsWork_ = true;  // SetStopDropsWork
     rm::StringSet installedEnemyMods_;  // SetInstalledEnemyMods
     bool nemesisTest_ = false;          // SetNemesisTest
+    rm::StringSet bingoParts_;  // SetProjectBingo
+    rm::StringSet bingoReady_;  // SetBingoReady
     bool ownWallets_ = false;  // SetOwnWallets
     std::array<std::uint8_t, 2> gifts_{};  // Gifts
     // What the run's "?" stops may field (rm::RunControllerOptions::online_limits, 2026-12-20): the allowlist (with the boss
@@ -2379,8 +2401,10 @@ inline std::optional<std::uint32_t> ResumedArenaBudget(std::shared_ptr<const rm:
                                                        const std::vector<std::string>& classes, bool champions,
                                                        std::string_view saved, int loaded, double now, bool elites = false,
                                                        std::optional<rm::EconomyConfig::Champions::Class> bossChampion = std::nullopt,
-                                                       std::vector<int> bossStages = {}, bool* cleared = nullptr) {
+                                                       std::vector<int> bossStages = {}, bool* cleared = nullptr,
+                                                       rm::StringSet bingo = {}) {
     HostSession scratch(std::move(content), std::move(profile), std::move(caps));
+    scratch.SetProjectBingo(std::move(bingo));  // a saved arena of Project Bingo's opens as it was planned (desk project-bingo-online)
     if ((!pool.empty() && !scratch.SetArenaPool(std::move(pool)).ok()) || !scratch.AllowOnlyClasses(classes).ok() ||
         !scratch.SetChampions(champions).ok() || !scratch.SetBossChampion(std::move(bossChampion)).ok() ||
         !scratch.SetBosses(std::move(bossStages)).ok() || !scratch.SetElites(elites).ok() || !scratch.Resume(saved, now, loaded).ok() ||

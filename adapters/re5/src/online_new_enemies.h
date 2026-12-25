@@ -23,6 +23,7 @@
 #include <string_view>
 #include <vector>
 
+#include "online_bingo.h"
 #include "online_extras.h"
 #include "rm/content.h"
 #include "rm/run_controller.h"
@@ -104,6 +105,8 @@ inline Extras Planned(const rm::Content& content, const rm::RunController& run) 
     // A "?" stop's big one for the next arena (Hunted's hunter, The Executioner's Promise's "Slip away"): named before the vote.
     if (const std::string& hunter = run.state().stop_next.break_in_class; !hunter.empty()) add(hunter);
     if (const auto* mod = run.PlannedModEnemy()) e.mod = static_cast<std::uint8_t>(ModIndex(content, mod->id));
+    // Project Bingo's part (desk project-bingo-online): both PCs read it into memory for the arena, with its stock classes.
+    e.bingo = online_bingo::BitOf(run.PlannedBingo());
     return e;
 }
 
@@ -123,14 +126,19 @@ inline Loads LoadsOf(const rm::Content& content, const Extras& e) {
         if ((e.variants >> i) & 1u)
             if (const std::int64_t arm = VariantArm(kinds[i]); arm > 0) out.arms.push_back(arm);
     out.mod = ModOf(content, e.mod);
+    // Project Bingo's part: the game's classes and weapons its enemies are built on (its own archives are the mod's to read).
+    for (const std::string& cls : online_bingo::StageClasses(e.bingo))
+        if (std::find(out.classes.begin(), out.classes.end(), cls) == out.classes.end()) out.classes.push_back(cls);
+    for (const std::int64_t arm : online_bingo::StageArms(e.bingo))
+        if (std::find(out.arms.begin(), out.arms.end(), arm) == out.arms.end()) out.arms.push_back(arm);
     return out;
 }
 
 // What this PC holds now: each class of Classes() whose archive is in memory (`classLoaded(name)`), each variant whose weapon
 // is (`armLoaded(arm)`, every form the game may turn it into; a variant without one always), and the arena's mod when its
-// look is worn here (`modWorn`, Extras::mod's number or 0).
+// look is worn here (`modWorn`, Extras::mod's number or 0), and Project Bingo's parts in memory here (`bingo`, its bits).
 template <class ClassLoaded, class ArmLoaded>
-Extras Held(const rm::Content& content, ClassLoaded classLoaded, ArmLoaded armLoaded, std::uint8_t modWorn) {
+Extras Held(const rm::Content& content, ClassLoaded classLoaded, ArmLoaded armLoaded, std::uint8_t modWorn, std::uint8_t bingo = 0) {
     Extras e;
     const std::vector<std::string> list = Classes(content);
     for (std::size_t i = 0; i < list.size(); ++i)
@@ -141,12 +149,14 @@ Extras Held(const rm::Content& content, ClassLoaded classLoaded, ArmLoaded armLo
         if (arm <= 0 || armLoaded(arm)) e.variants = static_cast<std::uint8_t>(e.variants | (1u << i));
     }
     e.mod = ModOf(content, modWorn) != nullptr ? modWorn : 0;
+    e.bingo = static_cast<std::uint8_t>(bingo & kBingoBits);
     return e;
 }
 
-// What both PCs hold: the classes and variants each holds (the mod is each PC's own look: the host's).
+// What both PCs hold: the classes, variants and Project Bingo's parts each holds (the mod is each PC's own look: the host's).
 inline Extras Both(const Extras& host, const Extras& guest) {
-    return {host.classes & guest.classes, static_cast<std::uint8_t>(host.variants & guest.variants), host.mod};
+    return {host.classes & guest.classes, static_cast<std::uint8_t>(host.variants & guest.variants), host.mod,
+            static_cast<std::uint8_t>(host.bingo & guest.bingo)};
 }
 
 // Whether the host may make a spawn as the director asked for it online. `both`: what both PCs hold (Both); nullopt while the
@@ -230,7 +240,7 @@ inline bool Fits(const rm::Content& content, const Extras& e) {
     const std::size_t classes = Classes(content).size();
     const std::size_t kinds = std::min(content.economy().variants.kinds.size(), kMaxVariants);
     return (classes >= 32 || (e.classes >> classes) == 0) && (kinds >= 8 || (e.variants >> kinds) == 0) &&
-           (e.mod == 0 || ModOf(content, e.mod) != nullptr);
+           (e.mod == 0 || ModOf(content, e.mod) != nullptr) && e.bingo <= kBingoBits;
 }
 
 // The placement fields the host's spawn keeps online. RE5's own enemy message (event 6) carries a dynamic enemy's class, its
@@ -264,6 +274,7 @@ inline std::string Line(const rm::Content& content, const Extras& e) {
         if ((e.variants >> i) & 1u) kinds += (kinds.empty() ? "" : ",") + list[i].id;
     if (!kinds.empty()) out += (out.empty() ? "variants " : " variants ") + kinds;
     if (loads.mod != nullptr) out += (out.empty() ? "mod " : " mod ") + loads.mod->id;
+    if (e.bingo) out += (out.empty() ? "project bingo " : " project bingo ") + online_bingo::Names(e.bingo);
     return out.empty() ? std::string("none") : out;
 }
 

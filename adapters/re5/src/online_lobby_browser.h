@@ -36,6 +36,7 @@ struct Listing {
     int savedArena = 0;   // the arena the host's saved run goes on at (0: a new run)
     std::string perks;    // the host's perk ids, comma separated
     std::string look;     // the host's Season Shop look (rm::season::LookWire; "" none)
+    std::string bingo;    // the host's Project Bingo tag, "BINGO V3" (online_bingo::BrowseTag; "" none)
     bool operator==(const Listing&) const = default;
 };
 
@@ -55,6 +56,7 @@ struct Row {
     int savedArena = 0;
     std::string perks;
     std::string look;
+    std::string bingo;
     bool operator==(const Row&) const = default;
 
     std::string Text() const { return std::string(name.begin(), std::find(name.begin(), name.end(), '\0')); }
@@ -82,6 +84,7 @@ struct Row {
         savedArena = l.savedArena;
         perks = l.perks;
         look = l.look;
+        bingo = l.bingo;
     }
 };
 

@@ -14,6 +14,7 @@
 #include <map>
 #include <set>
 #include <cstring>
+#include <utility>
 #include <limits>
 #include <string>
 
@@ -398,6 +399,100 @@ constexpr std::uintptr_t kEm10InitAppearance = 0x0085DAE0;
 // Game-level network facade, not the separate Steam session manager's vtable.
 constexpr std::uintptr_t kGameNetworkFacadeVtable = 0x00F5F8B8;
 
+// ---- A mod's class across RE5's enemy message (desk project-bingo-online, online_bingo.h) ---------------------------------
+// The sender (0x007880A0) builds its 0x40-byte message on the stack and sends it at 0x0078826B (CALL 0x007871B0: ECX the
+// network object, the message and its size pushed; ESI the unit, as its reads before show). The receiver (0x0078FD40) composes
+// a dynamic enemy's class id from it and makes the class the game's lookup answers at 0x0078FDE8 (CALL 0x006D0690, cdecl, the
+// id pushed; ESI the message). Both calls go through ours: the host's own announcement (AnnounceDynamicEnemy, with a spawn's
+// networkClass) writes the mod's id into its message, and the partner's lookup asks SetAnnouncedClasses' resolver first.
+constexpr std::uintptr_t kEnemyAnnounceSend = 0x0078826B;        // E8 40 EF FF FF
+constexpr std::uintptr_t kEnemyAnnounceSendTarget = 0x007871B0;  // the message's send
+constexpr std::uintptr_t kEnemyAnnounceLookup = 0x0078FDE8;      // E8 A3 08 F4 FF
+constexpr std::uintptr_t kClassById = 0x006D0690;                // re5::addr::kFnClassById
+std::uintptr_t g_announceSendTarget = kEnemyAnnounceSendTarget;   // the naked thunk's way on
+thread_local std::uint32_t t_announceClass = 0;                   // AnnounceDynamicEnemy's, while its dispatch runs
+AnnouncedClasses g_announced;
+std::atomic<bool> g_announceSendOurs{false}, g_announceLookupOurs{false};
+std::atomic<unsigned> g_announceMarked{0};
+struct MadeFrom {
+    std::uint32_t id = 0;
+    std::uint16_t netId = 0;
+};
+thread_local MadeFrom t_madeFrom;  // the resolver's answer for the message the receiver is making now
+
+// The class id into a dynamic enemy's message (byte 9 0xFF; a placed enemy's set group is not ours). No C++ objects here.
+bool WriteAnnouncedClass(std::uint8_t* packet, std::uint32_t id) {
+    __try {
+        if (packet[9] != 0xFF) return false;
+        packet[0x14] = static_cast<std::uint8_t>(id >> 24);
+        packet[0x0A] = static_cast<std::uint8_t>(id >> 8);
+        packet[0x0B] = static_cast<std::uint8_t>(id >> 16);
+        packet[0x15] = static_cast<std::uint8_t>(id);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void __cdecl MarkAnnouncement(std::uint8_t* packet, std::uintptr_t unit) {
+    const std::uint32_t id = t_announceClass;
+    if (id == 0 || packet == nullptr || !WriteAnnouncedClass(packet, id)) return;
+    t_announceClass = 0;  // once: the dispatch sends one message
+    if (g_announceMarked.fetch_add(1) < 24)
+        RM_LOGI("online bingo: host: unit %08X goes to the partner's PC as class %08X", static_cast<unsigned>(unit), static_cast<unsigned>(id));
+}
+
+__declspec(naked) void AnnounceSendThunk() {
+    __asm {
+        pushad
+        push esi
+        push dword ptr [esp + 0x28]  // the message: past the return address (4), pushad (0x20) and esi (4)
+        call MarkAnnouncement
+        add esp, 8
+        popad
+        jmp dword ptr [g_announceSendTarget]
+    }
+}
+
+std::uintptr_t CallClassById(std::uint32_t id) {
+    __try {
+        return reinterpret_cast<std::uintptr_t(__cdecl*)(std::uint32_t)>(kClassById)(id);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
+}
+
+std::uintptr_t __cdecl ResolveAnnounced(std::uint32_t id, const std::uint8_t* packet) {
+    t_madeFrom = {};
+    if (g_announced.resolve != nullptr) {
+        if (const std::uintptr_t dti = g_announced.resolve(id); dti != 0) {
+            std::uint16_t netId = 0;
+            if (packet != nullptr) (void)SafeRead(reinterpret_cast<std::uintptr_t>(packet) + 4, netId);
+            t_madeFrom = {id, netId};
+            return dti;
+        }
+    }
+    return CallClassById(id);
+}
+
+__declspec(naked) void AnnounceLookupThunk() {
+    __asm {
+        push esi                    // the message
+        push dword ptr [esp + 8]    // the class id
+        call ResolveAnnounced
+        add esp, 8
+        ret
+    }
+}
+
+// A CALL rel32 at `site` to `from`, made to go to `to`.
+bool RedirectCall(std::uintptr_t site, const char* expected, std::uintptr_t to) {
+    unsigned char bytes[5] = {0xE8};
+    const auto rel = static_cast<std::uint32_t>(to - (site + 5));
+    std::memcpy(bytes + 1, &rel, sizeof(rel));
+    return engine::WriteCode(site, expected, bytes, sizeof(bytes));
+}
+
 // Observe only dynamic event-6 packets. Native code still handles every packet.
 void __fastcall EnemyCreateReceiveDetour(std::uintptr_t self, void*, int sender, const std::uint8_t* packet) {
     std::uint16_t id = 0;
@@ -412,6 +507,11 @@ void __fastcall EnemyCreateReceiveDetour(std::uintptr_t self, void*, int sender,
         before = RegisteredDynamicEnemy(id).value_or(0);
     }
     g_origEnemyCreateReceive(self, sender, packet);
+    // A mod's class made from this message (ResolveAnnounced): its unit by its network id, to whoever asked.
+    if (const MadeFrom made = std::exchange(t_madeFrom, MadeFrom{}); made.id != 0 && g_announced.made != nullptr) {
+        const std::uintptr_t unit = made.netId != 0 ? RegisteredDynamicEnemy(made.netId).value_or(0) : 0;
+        g_announced.made(unit, made.id, packet);
+    }
     if (log) {
         const auto after = RegisteredDynamicEnemy(id).value_or(0);
         RM_LOGI("online test: native event 6 dynamic receive sender=%d id=%u appearance=%u record_before=%08X record_after=%08X arm=%X",
@@ -508,10 +608,41 @@ bool PrepareDynamicPlainAppearance(std::uintptr_t unit) {
     return true;
 }
 
-bool PrepareDynamicEm10Appearance(std::uintptr_t unit) {
+bool InvokeModAppearance(std::uintptr_t fn, std::uintptr_t unit) {
+    __try {
+        reinterpret_cast<void(__thiscall*)(std::uintptr_t)>(fn)(unit);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// A mod's class (desk project-bingo-online) may hold its own look initializer in its table: called as the game's is, its look
+// then checked against the wire's byte as the game's.
+bool PrepareModAppearance(std::uintptr_t unit, std::uintptr_t fn) {
+    std::int32_t before = -2, after = -2;
+    (void)SafeRead(unit + 0x1930, before);
+    if (!InvokeModAppearance(fn, unit)) {
+        RM_LOGE("online bingo: the mod's look initializer %08X faulted for unit %08X", static_cast<unsigned>(fn), static_cast<unsigned>(unit));
+        return false;
+    }
+    if (!SafeRead(unit + 0x1930, after) || after < 0 || after > 254) {
+        RM_LOGW("online bingo: unit %08X's look after the mod's initializer %08X is %d (before %d), outside the wire's 0..254",
+                static_cast<unsigned>(unit), static_cast<unsigned>(fn), after, before);
+        return false;
+    }
+    static int told = 0;
+    if (told++ < 6)
+        RM_LOGI("online bingo: unit %08X (%s) took its look from the mod's initializer %08X: %d (before %d)", static_cast<unsigned>(unit),
+                engine::ClassName(unit).c_str(), static_cast<unsigned>(fn), after, before);
+    return true;
+}
+
+bool PrepareDynamicEm10Appearance(std::uintptr_t unit, std::uintptr_t modBegin = 0, std::uintptr_t modEnd = 0) {
     const auto table = ReadOr<std::uintptr_t>(unit, 0);
     const auto slot = table ? ReadOr<std::uintptr_t>(table + 0x1BC, 0) : 0;
     if (slot == re5::addr::kFnEnemyNoAppearanceInit) return PrepareDynamicPlainAppearance(unit);
+    if (slot != kEm10InitAppearance && modBegin != 0 && slot >= modBegin && slot < modEnd) return PrepareModAppearance(unit, slot);
     if (slot != kEm10InitAppearance) {
         RM_LOGW("online test: appearance initialization refused: unit %08X vtable slot 1BC=%08X, expected %08X",
                 static_cast<unsigned>(unit), static_cast<unsigned>(slot), static_cast<unsigned>(kEm10InitAppearance));
@@ -735,6 +866,19 @@ bool Install() {
     } else {
         RM_LOGW("online test: dynamic enemy event observer unavailable");
     }
+    // A mod's class across the enemy message (desk project-bingo-online): the host's mark, the partner's lookup.
+    if (engine::Caps().buildIdentity) {
+        g_announceSendOurs = RedirectCall(kEnemyAnnounceSend, "E8 40 EF FF FF", reinterpret_cast<std::uintptr_t>(&AnnounceSendThunk));
+        g_announceLookupOurs = g_enemyCreateReceiveHook.load() &&
+                               RedirectCall(kEnemyAnnounceLookup, "E8 A3 08 F4 FF", reinterpret_cast<std::uintptr_t>(&AnnounceLookupThunk));
+    }
+    if (g_announceSendOurs && g_announceLookupOurs) {
+        RM_LOGI("online bingo: the enemy message's send (%08X) and class lookup (%08X) are ours: a mod's class crosses as its own",
+                static_cast<unsigned>(kEnemyAnnounceSend), static_cast<unsigned>(kEnemyAnnounceLookup));
+    } else {
+        RM_LOGW("online bingo: the enemy message's send (%s) or class lookup (%s) is not the known code: Project Bingo's enemies stay offline",
+                g_announceSendOurs ? "ours" : "not ours", g_announceLookupOurs ? "ours" : "not ours");
+    }
     // The descriptor probe only where the vtable holds the expected function (no signature).
     if (ReadOr<std::uintptr_t>(re5::addr::kSetInfoEm10Vtable + re5::off::kSetInfoVtableApply, 0) == re5::addr::kFnSetInfoEm10Apply) {
         Queue(re5::addr::kFnSetInfoEm10Apply, reinterpret_cast<void*>(&ApplyEm10Detour), reinterpret_cast<void**>(&g_origApplyEm10),
@@ -903,11 +1047,30 @@ std::uintptr_t Spawn(const SpawnSpec& spec) {
                 ReadOr<std::uint32_t>(unit + kEnemyNetworkArm, 0));
         // The initializer resolves the randomly selected look before it is serialized.
         // If the call or value is invalid, keep the failure visible and never announce it.
-        const auto result = PrepareDynamicEm10Appearance(unit) ? AnnounceDynamicEnemy(unit)
-                                                                : DynamicAnnouncementResult::Refused;
+        // A mod's class (spec.networkClass) crosses as its own id, its look initializer maybe the mod's (spec.modCode*).
+        const bool prepared = PrepareDynamicEm10Appearance(unit, spec.modCodeBegin, spec.modCodeEnd);
+        t_announceClass = prepared && g_announceSendOurs ? spec.networkClass : 0;
+        const auto result = prepared ? AnnounceDynamicEnemy(unit) : DynamicAnnouncementResult::Refused;
+        if (spec.networkClass != 0 && t_announceClass != 0) {
+            t_announceClass = 0;  // never sent (the dispatch refused before its message): no other enemy takes it
+            RM_LOGW("online bingo: host: unit %08X's message was not sent (announcement %d); class %08X not marked", static_cast<unsigned>(unit),
+                    static_cast<int>(result), static_cast<unsigned>(spec.networkClass));
+        }
         if (spec.dynamicAnnouncementResult) *spec.dynamicAnnouncementResult = result;
     }
     return unit;
+}
+
+void SetAnnouncedClasses(const AnnouncedClasses& hooks) { g_announced = hooks; }
+bool AnnouncedClassesReady() { return g_announceSendOurs.load() && g_announceLookupOurs.load(); }
+
+std::uintptr_t StockClass(const char* unitClass) {
+    if (unitClass == nullptr || !*unitClass) return 0;
+    __try {
+        return reinterpret_cast<LookupFn>(re5::addr::kFnClassLookup)(unitClass, re5::addr::kDtiLookupUnitBase);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
 }
 
 std::uintptr_t Spawn(const char* unitClass, const float pos[3], int weapon) {
