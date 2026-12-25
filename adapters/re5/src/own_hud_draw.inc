@@ -337,27 +337,65 @@ std::string NamedInHands(int seat, bool split, std::uint32_t item) {
 
 // UNRANKED (the Unranked runs for mods workshop, 2026-12-24, "show": "UNRANKED under the enemy counter all run"): a dust tag at
 // the top middle, under the mod's own counter when it shows, else where the game's counter ends; what goes under the counter
-// (a Bonus Time card, loot) goes under the tag. With the game's own HUD too.
+// (a Bonus Time card, loot) goes under the tag. With the game's own HUD too. One view only: split screen's is on the divider
+// (DrawSplitUnrankedTag).
+bool UnrankedTagShows() {
+    if (!g->match.inMatch || !(g->run->HasActiveRun() || InRogueOnlineMatch()) || !UnrankedRunNow()) return false;
+    return !matchui::IsOpen() && !matchui::PauseMenuOpen() && !mapeditor::Open();
+}
+constexpr float kUnrankedTagHeight = 20.0f;
+float DrawUnrankedTagAt(const HudCanvas& c, hudlayout::Module m) {
+    DrawHudModule(c, m, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+        const float w = HudPen::W(p.value, 13.0f, "UNRANKED") + 24.0f;
+        p.Slab(0.0f, 0.0f, w, kUnrankedTagHeight, IM_COL32(233, 193, 112, 230), 5.0f);
+        p.Text(p.value, 13.0f, 12.0f, 3.0f, kHudInk, "UNRANKED", 1.0f, false);
+        return ImVec2(w, kUnrankedTagHeight);
+    });
+    return kUnrankedTagHeight * m.scale * c.text;
+}
 void DrawUnrankedTag(const HudCanvas& c) {
-    if (!g->match.inMatch || !(g->run->HasActiveRun() || InRogueOnlineMatch()) || !UnrankedRunNow()) return;
-    if (matchui::IsOpen() || matchui::PauseMenuOpen() || mapeditor::Open()) return;
+    if (SplitHudNow() || !UnrankedTagShows()) return;
     hudlayout::Module m;
     m.anchor = hudlayout::Anchor::TopCenter;
     m.y = g_ownCounterBottom > 0.0f ? g_ownCounterBottom + 4.0f : 100.0f;
-    constexpr float kTagHeight = 20.0f;
-    DrawHudModule(c, m, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
-        const float w = HudPen::W(p.value, 13.0f, "UNRANKED") + 24.0f;
-        p.Slab(0.0f, 0.0f, w, kTagHeight, IM_COL32(233, 193, 112, 230), 5.0f);
-        p.Text(p.value, 13.0f, 12.0f, 3.0f, kHudInk, "UNRANKED", 1.0f, false);
-        return ImVec2(w, kTagHeight);
-    });
-    g_ownCounterBottom = m.y + kTagHeight * m.scale * c.text;
+    g_ownCounterBottom = m.y + DrawUnrankedTagAt(c, m);
+}
+
+// Split screen's (bug report 2026-12-24, "Unranked Mode Icon/Watermark in Middle of P1 Screen", TarantulaFudge): the halves
+// have no counter at the top middle (the team strip on the divider counts the enemies), so the tag stood alone at the top of
+// player 1's view all run. On the divider instead, its middle on the strip's: right of the team strip (DrawInfoPanel draws it
+// before this), where it last was while the strip is not drawn (an arena's countdown and results: the tag does not jump), not
+// yet until the strip's first frame; the info panel off (MOD SETTINGS), in the divider's middle.
+void DrawSplitUnrankedTag() {
+    static float stripRight = 0.0f;  // the team strip's right edge as last drawn, layout units (0: none yet)
+    static int toldMatch = -1;       // the log's, once a match
+    if (!SplitHudNow() || !UnrankedTagShows()) return;
+    HudCanvas c;
+    if (!HudCanvasNow(c)) return;
+    if (g_teamStripBox) stripRight = (g_teamStripBox->x + g_teamStripBox->width - c.ox) / c.base;
+    const bool beside = g->settings.infoPanel;
+    if (beside && stripRight <= 0.0f) return;
+    if (toldMatch != g->matchGeneration && (g_teamStripBox || !beside)) {
+        if (beside) RM_LOGI("unranked: split screen's UNRANKED tag on the divider, right of the team strip (its edge at %.0f of 1280)", stripRight);
+        else RM_LOGI("unranked: split screen's UNRANKED tag in the divider's middle (the info panel is off)");
+        toldMatch = g->matchGeneration;
+    }
+    hudlayout::Module m;
+    m.y = 360.0f - kUnrankedTagHeight * m.scale * c.text * 0.5f;
+    if (beside) {
+        m.anchor = hudlayout::Anchor::TopLeft;
+        m.x = stripRight + 6.0f;
+    } else {
+        m.anchor = hudlayout::Anchor::TopCenter;
+    }
+    (void)DrawUnrankedTagAt(c, m);
 }
 
 void DrawOwnHud(double now) {
     g_ownHudTop = {};
     g_ownCounterBottom = 0.0f;
     g_ownRingAt.reset();
+    g_teamStripBox.reset();  // DrawInfoPanel's, after this
     HudCanvas c;
     if (!HudCanvasNow(c)) return;  // nothing can be drawn: the game's ring stays
     if (!OwnHudOn()) {

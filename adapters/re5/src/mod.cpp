@@ -25223,6 +25223,10 @@ std::optional<PanelReading> ReadPanel(double now) {
     return data;
 }
 
+// Split screen's team strip on the divider as drawn this frame, on the screen (DrawOwnHud empties it first; DrawInfoPanel
+// draws it after): the UNRANKED tag goes beside it (DrawSplitUnrankedTag).
+std::optional<combathud::Box> g_teamStripBox;
+
 void DrawCompactIntel(const std::vector<InfoCell>& cells, combathud::Strip strip, int textSize) {
     if (cells.empty()) return;
     const auto display = ImGui::GetIO().DisplaySize;
@@ -25243,6 +25247,7 @@ void DrawCompactIntel(const std::vector<InfoCell>& cells, combathud::Strip strip
         width += (tex ? iconSize : measure(cell.label)) + 4.f*k + measure(cell.value.c_str()) + gap;
     }
     const auto box = combathud::Place(strip, display.x, display.y, (width-gap)/k, fontSize/k + 8.f);
+    if (strip == combathud::Strip::Team) g_teamStripBox = box;
     const ImVec2 start(box.x, box.y), end(box.x + box.width, box.y + box.height);
     auto* list = ImGui::GetBackgroundDrawList();
     list->PushClipRect(start, end, true);
@@ -47130,6 +47135,7 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawDroneView"); DrawDroneView(Now()); }  // after the own HUD: its corner's height is known
     { ProfileScope p("draw:DrawMovesCard"); WithSpecialsRun([] { DrawMovesCard(); }); }
     { ProfileScope p("draw:DrawInfoPanel"); DrawInfoPanel(Now()); }
+    DrawSplitUnrankedTag();  // split screen: beside the team strip DrawInfoPanel just drew (own_hud_draw.inc)
     DrawStuckOffer(Now());  // S2
     DrawOnlineRunCards(Now());  // online: the partner's agree card, STUCK? and the asker's wait (2026-12-09)
     DrawOnlineStuckCard(Now());  // ... an arena that does not start: the host is choosing (2026-12-20)
