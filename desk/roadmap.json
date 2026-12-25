@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T18:11:58+01:00",
+ "updated": "2026-12-25T18:15:16+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -29185,9 +29185,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 135,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-25T15:44:47+01:00",
-   "updated": "2026-12-25T16:01:12+01:00",
+   "updated": "2026-12-25T18:15:16+01:00",
    "history": [
     {
      "at": "2026-12-25T15:44:47+01:00",
@@ -29206,14 +29206,118 @@
      "by": "claude",
      "stage": "workshop",
      "text": "How the offers are grouped instead of five tabs (three shelves, two filtering tabs, one shelf), where RESTOCK, ORGANIZE and LEAVE go so they stop looking like offers (a button bar, the header, the footer), how you leave (hold B, the button only, a tap of B), what you carry at the top (nothing, your guns with skill and tokens, your whole grid), what a square shows (today tidied, kind line + rarity edge + price chip, big picture), the two rerolls (rename and separate, tokens at the top, keep the words); five quick picks and ideas; today's shop shown from the mod's own drawing code; nothing built"
+    },
+    {
+     "at": "2026-12-25T16:09:16+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-25T16:09:46+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Three shelves, a button bar, B leaves at once, your guns on top, kind-line squares, the rerolls apart; the four quick picks"
+    },
+    {
+     "at": "2026-12-25T16:09:48+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the run's shop (mod.cpp MatchShop, the online shop, the panel's drawing) and the main menu SHOP's shelf to plan the new layout"
+    },
+    {
+     "at": "2026-12-25T16:16:34+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Writing the new run shop: three shelves five across (UPGRADES, GUNS, SUPPLIES), your guns, skill and tokens on top, the RESTOCK / ORGANIZE / LEAVE SHOP bar, B to leave; solo and split screen first, then online"
+    },
+    {
+     "at": "2026-12-25T16:27:19+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Drawing code done (strip, shelves, squares, bar, footer); now the solo shop's data in mod.cpp: the offers in shelf order, your guns' rounds from the grid, RESTOCK / ORGANIZE / LEAVE SHOP, B leaves"
+    },
+    {
+     "at": "2026-12-25T16:44:27+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Solo, split screen and online shop built and their tests pass (shelves order, square lines, LOW, SHORT, the D-pad and LB/RB, B leaves, GIVE online); now the full test run and offline pictures of the new shop"
+    },
+    {
+     "at": "2026-12-25T17:13:04+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The second read's catches fixed: B waits 0.35 s whenever a shop comes on screen (back from ORGANIZE, MUSIC, the item box, the next player's turn), online's launcher lights on the strip; rebased on main, building and testing"
+    },
+    {
+     "at": "2026-12-25T18:15:16+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The run's shop between arenas is three shelves with no tabs: UPGRADES, GUNS, SUPPLIES, five across, every offer on one screen. Under them is a bar: X RESTOCK with its price, Y ORGANIZE, LEAVE SHOP green at the right (online, GIVE joins it). Across the top: your guns (picture, rarity edge, level, rounds), the skill's level and the reroll tokens; the gun the cursor's offer is for lights with its change. Each square: a kind line, a rarity stripe, the picture, the name, the change in green, the price on its chip; SHORT, LOW, BOUGHT stamp and flip. B leaves at once, but not in the first 0.35 s a sh",
+     "commit": "a1ed5316"
     }
    ],
-   "progress": "How the offers are grouped instead of five tabs (three shelves, two filtering tabs, one shelf), where RESTOCK, ORGANIZE and LEAVE go so they stop looking like offers (a button bar, the header, the footer), how you leave (hold B, the button only, a tap of B), what you carry at the top (nothing, your guns with skill and tokens, your whole grid), what a square shows (today tidied, kind line + rarity edge + price chip, big picture), the two rerolls (rename and separate, tokens at the top, keep the words); five quick picks and ideas; today's shop shown from the mod's own drawing code; nothing built",
+   "progress": "The run's shop between arenas is three shelves with no tabs: UPGRADES, GUNS, SUPPLIES, five across, every offer on one screen. Under them is a bar: X RESTOCK with its price, Y ORGANIZE, LEAVE SHOP green at the right (online, GIVE joins it). Across the top: your guns (picture, rarity edge, level, rounds), the skill's level and the reroll tokens; the gun the cursor's offer is for lights with its change. Each square: a kind line, a rarity stripe, the picture, the name, the change in green, the price on its chip; SHORT, LOW, BOUGHT stamp and flip. B leaves at once, but not in the first 0.35 s a sh",
    "workshop": {
     "url": "https://claude.ai/artifact/MfGeA7arCKLo9W8FPx9JLj",
     "title": "Refine the run's shop"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Grouping: three shelves, no tabs (A): UPGRADES (an upgrade, a refine, your skill's next level), GUNS, SUPPLIES (heal, ammo, grenades, herbs, the token), a labelled row each, always in that order, everything on one screen five across; LB/RB jump from shelf to shelf",
+    "Restock, organize and leave: a button bar under the shelves (A): X RESTOCK with its price, Y ORGANIZE, then LEAVE SHOP in green at the right; flat buttons with no picture or price chip; down from the last shelf reaches them",
+    "Leaving: B leaves at once (C, your change from my pick of holding B): a tap of B leaves, like backing out of a menu; A on LEAVE SHOP leaves too",
+    "At the top: your guns, skill and tokens (B): each gun you carry with its picture, rarity edge, level and the rounds you have for it, your skill's level, your reroll tokens; the gun the cursor's offer is for lights up with its change (LV 2 > 3)",
+    "Each square: kind line, rarity edge, price chip (B): what it is on the top line (UPGRADE, REFINE · EPIC, SKILL, GUN · EPIC, AMMO, HEALING, TOKEN), a stripe down the left edge in its rarity's colour, the picture, the name, the change in green, the price on its own chip",
+    "The two rerolls: renamed and apart (A): the token is REROLL TOKEN on the SUPPLIES shelf with 'You have 1 of 2' on its square; NEW STOCK becomes RESTOCK in the button bar",
+    "Quick picks, do: BOUGHT stamped across a bought square (it keeps its place, dimmed); the main menu SHOP's buy (the square flips, the stamp lands, the Naira counts down); SHORT N on a square you can't afford; LOW on ammo for a gun you carry with less than one magazine. Leave: hold A for dear buys",
+    "Kept from the page: nothing sold or priced changes; solo, split screen and online all get it (online's GIVE joins the buttons, LEAVE SHOP there still means ready to vote); X and Y work from anywhere; the side panel stays; the footer's B word says what B does; split screen's upgrade name no longer runs into its level"
+   ],
+   "checks": [
+    {
+     "text": "A solo run's shop after arena 1: no tabs; UPGRADES, GUNS and SUPPLIES as labelled rows, five across, every offer on one screen; under them X RESTOCK with its price, Y ORGANIZE and LEAVE SHOP in green at the right.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The strip across the top: each gun you carry with its picture, rarity edge, LV and rounds (red when under a magazine), then the skill with its level and the reroll tokens. Put the cursor on an upgrade: its gun lights up with LV 2 > 3 (a refine: RARE > EPIC).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Cursor on ammo for a gun you carry: +N RDS shows on that gun; with less than a magazine for it the square says LOW.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A square you can't afford says SHORT and the Naira missing; the reroll token sits on SUPPLIES as REROLL TOKEN with YOU HAVE n OF 2. Buy something: BOUGHT stamps across it with the flip, it stays dimmed in its place and the Naira counts down.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "LB/RB jump shelf to shelf; Down from the last shelf reaches the bar; X restocks and Y opens ORGANIZE from anywhere on the screen.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "B leaves the shop at once (the footer says Leave shop). Close ORGANIZE with B, or back out of MUSIC (View) with B, then tap B again quickly: you stay in the shop. A slower B leaves.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Split screen in turns: player 1 leaves with B; player 2's shop comes up and a quick B does not skip it. The squares are wide, the upgrade's name and its level apart.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (both PCs on this DLL): GIVE is in the bar; B or LEAVE SHOP is your ready for the vote; with a grenade launcher, its upgrade lights the launcher on the strip.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "a1ed5316"
+   ]
   }
  ],
  "workshops": [
