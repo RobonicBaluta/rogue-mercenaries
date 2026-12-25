@@ -170,9 +170,18 @@ unsigned long XInputPolls(int user);
 /// back as long as another human player has health left.
 void SetCoopDeathHold(bool on);
 // The exact owner and peer bound to a managed online arena. Zero clears it.
-// With it, the map travel's state (online_maps::TravelEndPasses): this PC hosts, a travel is armed, this PC asked its end.
+// With it, the trip's state (online_maps::TravelEndPasses): this PC hosts, a trip is armed (the next arena, an arena loading
+// again, the way back to the menus), this PC asked its match's end.
 void SetOnlineDeathPair(std::uintptr_t owner, int ownerSlot, std::uintptr_t peer, int peerSlot, bool host = false,
                         bool travelArmed = false, bool travelEnding = false);
+/// The online pair the last tick set (SetOnlineDeathPair), as it is now: `listed` both its players still in the game's list
+/// in their slots, `hidden` a fall hidden (one down, the other standing). online_maps::EndFallHold reads it as a trip ends.
+struct OnlinePairNow {
+    bool listed = false, hidden = false;
+};
+OnlinePairNow ReadOnlinePairNow();
+/// The same pair kept one more tick after its match ended for a trip, every end message passing (`travelArmed`, `ending`).
+void KeepOnlineDeathPair(bool travelArmed, bool travelEnding);
 /// How dead an online player is as this PC sees it (online_survivors.h DeathSigns), `hp` its health as just read. The death
 /// hooks and the host's own fall check read it the same way.
 online_survivors::DeathSigns OnlineDeathSigns(std::uintptr_t player, int hp);

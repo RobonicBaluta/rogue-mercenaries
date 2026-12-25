@@ -668,6 +668,21 @@ std::atomic<bool> g_queuedCoopStage{false};
 void __fastcall GameoverMoveDetour(std::uintptr_t self, void*) {
     const bool queuedStage = g_armed.load();
     const bool endingRun = g_toTitle.load() && !queuedStage;
+    {
+        // Each showing of the screen is said (a showing: the screen not up for 3 s before), with what the mod was doing: on an
+        // online trip it is the wrong way (2026-12-25, Discord 1585811167731912746: with a player down it came up in place of
+        // the results screen and RE5 left the Duo session).
+        static DWORD lastCall = 0;
+        static int showings = 0;
+        const DWORD tick = GetTickCount();
+        if (tick - lastCall > 3000 && showings++ < 12) {
+            RM_LOGI("autopilot: the game over screen is up (state %u; queued stage %d, to title %d, online travel to %d, returning "
+                    "from an online match %d)",
+                    static_cast<unsigned>(ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0)), queuedStage ? 1 : 0,
+                    g_toTitle.load() ? 1 : 0, OnlineRematchStage(), ReturningFromOnlineMatch() ? 1 : 0);
+        }
+        lastCall = tick;
+    }
     if (g_enabled.load() && (queuedStage || endingRun) &&
         ReadOr<std::uint8_t>(self + re5::off::kMenuState, 0) == re5::off::kGameoverInputState) {
         const auto gw = GameWork();

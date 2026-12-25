@@ -89,6 +89,62 @@ TEST_CASE("The travel's end passes a player down on the guest at the host's end 
     CHECK_FALSE(TravelEndPasses(true, false, true, kOwnGame));
 }
 
+// Discord 1585811167731912746 (MrPatriot, 0.4.0a, 2026-12-25 00:00:18): the host's player lay down as the vote's trip ended the
+// match; the pair let go at once, the old stage still up, and the game's "continue?" screen came in place of the results. The
+// fall stays hidden from the match's end until the old stage's players are gone, only for a trip.
+TEST_CASE("A fall hidden as a trip ends the match stays hidden until the old stage's players are gone", "[online][online_continuation]") {
+    // Keep(generation, onTrip, hidden, listed)
+    online_maps::EndFallHold hold;
+    // Bound through the match, the trip armed at the vote with the host's player down; the match ends.
+    hold.Bound(7, false, false);
+    hold.Bound(7, true, true);
+    CHECK(hold.Keep(7, true, true, true));
+    CHECK(hold.holding);
+    // The stage stays up a few seconds: still held, whatever the fall reads as meanwhile.
+    CHECK(hold.Keep(7, true, true, true));
+    CHECK(hold.Keep(7, true, false, true));
+    // The old match coming back as it ends (a new generation, the same players: Replay::StaleOrigin) does not let go.
+    CHECK(hold.Keep(8, true, true, true));
+    // Its players gone: let go, and not again until bound.
+    CHECK_FALSE(hold.Keep(8, true, true, false));
+    CHECK_FALSE(hold.holding);
+    CHECK_FALSE(hold.Keep(8, true, true, true));
+    CHECK_FALSE(hold.Keep(7, true, true, true));
+
+    // The fall seen at the last bound tick starts it even when the first tick after reads it otherwise.
+    online_maps::EndFallHold seenBound;
+    seenBound.Bound(2, true, true);
+    CHECK(seenBound.Keep(2, true, false, true));
+
+    // Nobody down as the trip ends the match: nothing held (as before), and a fall after that comes too late.
+    online_maps::EndFallHold nobody;
+    nobody.Bound(3, true, false);
+    CHECK_FALSE(nobody.Keep(3, true, false, true));
+    CHECK_FALSE(nobody.Keep(3, true, true, true));
+
+    // No trip: a match that ends by itself (both fell) is the game's own, as before; a fall hidden without a trip is not kept.
+    online_maps::EndFallHold noTrip;
+    noTrip.Bound(4, false, true);
+    CHECK_FALSE(noTrip.Keep(4, true, true, true));
+
+    // A STOP while the match is still on (the trip gone, onTrip false): let go at once, so the stop's own end goes through.
+    online_maps::EndFallHold stopped;
+    stopped.Bound(5, true, true);
+    CHECK_FALSE(stopped.Keep(5, false, true, true));
+    online_maps::EndFallHold stoppedLater;
+    stoppedLater.Bound(5, true, true);
+    CHECK(stoppedLater.Keep(5, true, true, true));
+    CHECK_FALSE(stoppedLater.Keep(5, false, true, true));
+
+    // Bound again in a match (a pair not bound for a moment): the hold starts over from that tick.
+    online_maps::EndFallHold again;
+    again.Bound(9, true, true);
+    CHECK(again.Keep(9, true, true, true));
+    again.Bound(9, true, false);
+    CHECK_FALSE(again.holding);
+    CHECK_FALSE(again.Keep(9, true, false, true));
+}
+
 TEST_CASE("A trip sees the partner gone once RE5 removed it or the Steam lobby holds this player alone for a second", "[online][online_continuation]") {
     // 2026-12-23, lobby 109775244189015183: the host's Steam lobby went to 1 member 13.2 s into the trip and stayed so.
     online_maps::PartnerGone gone;

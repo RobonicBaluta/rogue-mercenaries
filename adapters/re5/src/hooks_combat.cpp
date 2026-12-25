@@ -246,11 +246,14 @@ struct OnlineDeathPair {
     bool OwnerStands() const { return sides.owner.Standing(); }
     std::uintptr_t Fallen() const { return sides.OwnerFell() ? owner : sides.PeerFell() ? peer : 0; }
 };
-OnlineDeathPair ReadOnlineDeathPair() {
+// `anyAge`: also a pair not set again within 1.5 s (ReadOnlinePairNow: mod.cpp clears it on every tick it is not held, so a
+// pair still set is the last tick's, however long that tick ago was).
+OnlineDeathPair ReadOnlineDeathPair(bool anyAge = false) {
     OnlineDeathPair pair;
     pair.owner = g_onlineDeathOwner.load();
     pair.peer = g_onlineDeathPeer.load();
-    if (!pair.owner || !pair.peer || pair.owner == pair.peer || GetTickCount64() - g_onlineDeathSeen.load() > 1500) return pair;
+    if (!pair.owner || !pair.peer || pair.owner == pair.peer || (!anyAge && GetTickCount64() - g_onlineDeathSeen.load() > 1500))
+        return pair;
     const auto manager = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
     if (!manager) return pair;
     const auto read = [&](int slot, int control, std::uintptr_t actor, online_survivors::DeathSigns& signs) {
@@ -950,9 +953,10 @@ void __fastcall MercEndDetour(std::uintptr_t self, void* edx, int sender, std::u
     const bool travel = online_maps::TravelEndPasses(g_onlineTravelHost.load(), g_onlineTravelArmed.load(),
                                                      g_onlineReplayEnding.load(), sender);
     const bool block = hold && standing > 0 && down && !travel;
-    // Every one held back is logged (a few), apart from the passed ones' budget: a long run's later arena changes used it up.
+    // Every one held back or passed with a player down is logged (a few), apart from the passed ones' budget: a long run's
+    // later arena changes used it up (2026-12-25: MrPatriot's arena changes with a player down, from the sixth on, said nothing).
     static std::atomic<int> logged{0}, heldLogged{0};
-    if (block ? heldLogged.fetch_add(1) < 8 : logged.fetch_add(1) < 24) {
+    if (hold && standing > 0 && down ? heldLogged.fetch_add(1) < 16 : logged.fetch_add(1) < 24) {
         const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
         const auto work = app ? ReadOr<std::uintptr_t>(app + re5::off::kGameWork, 0) : 0;
         RM_LOGI("co-op: the match's end message (sender %d, +4 %d, +8 %.2f, +C %d; mode %d, Mercenaries phase %d; hold %d, "
@@ -1844,6 +1848,22 @@ void SetOnlineDeathPair(std::uintptr_t owner, int ownerSlot, std::uintptr_t peer
     g_onlineReplayEnding = owner && travelArmed && travelEnding;
     g_onlineDeathSeen = GetTickCount64();
     g_onlineDeathOwner = owner;
+}
+
+OnlinePairNow ReadOnlinePairNow() {
+    OnlinePairNow now;
+    if (!g_onlineDeathOwner.load()) return now;
+    const auto pair = ReadOnlineDeathPair(true);
+    now.listed = pair.sides.valid;
+    now.hidden = pair.Survivor() && pair.Fallen() != 0;
+    return now;
+}
+
+void KeepOnlineDeathPair(bool travelArmed, bool travelEnding) {
+    if (!g_onlineDeathOwner.load()) return;
+    g_onlineTravelArmed = travelArmed;
+    g_onlineReplayEnding = travelArmed && travelEnding;
+    g_onlineDeathSeen = GetTickCount64();
 }
 
 void SetCoopMatchEndWanted(bool wanted) { g_coopEndWanted = wanted; }

@@ -90,10 +90,51 @@ struct OnlineStageReturn {
 };
 std::optional<OnlineStageReturn> g_onlineStageReturn;
 
+// The mod ends this match for a trip: the next arena (the vote's), an arena loading again, or the way back to the menus. Its end
+// message passes with a player down (online_maps::TravelEndPasses): it was a map travel's only, so the way back after a run won
+// with the partner down held its own end back.
+bool OnlineTripArmed() { return g_onlineMapRematch.has_value() || g_onlineReload.has_value() || g_onlineStageReturn.has_value(); }
+bool OnlineTripEnding() {
+    return (g_onlineMapRematch && g_onlineMapRematch->ending) || (g_onlineReload && g_onlineReload->ending) ||
+           (g_onlineStageReturn && g_onlineStageReturn->ending);
+}
+online_maps::EndFallHold g_onlineEndFallHold;
+
+bool BindOnlineDeathPairInMatch();
+
 bool BindOnlineDeathPair() {
     // Called every tick: the hooks' view of the online run as well (the game's Give keeps a run's guns with their owner in
     // every phase of its matches, map loads and preparations included: hooks_combat.cpp, give_guard.h).
     engine::SetRogueOnlineMatch(InRogueOnlineMatch());
+    if (BindOnlineDeathPairInMatch()) {
+        const bool trip = OnlineTripArmed();
+        g_onlineEndFallHold.Bound(g->matchGeneration, trip, trip && ReadOnlinePairNow().hidden);
+        return true;
+    }
+    // The match ended for a trip with a player down (online_maps::EndFallHold): the fall stays hidden while the old stage is
+    // up, so the game shows its results (Duo's way on) and not its "continue?" screen. Once the match is over every end
+    // message passes; a pair not bound for a moment while its match is still on keeps the trip's own state.
+    const bool was = g_onlineEndFallHold.holding;
+    const auto pair = ReadOnlinePairNow();
+    const bool over = !g->match.inMatch;
+    const bool onTrip = over || OnlineTripArmed();
+    if (!g_onlineEndFallHold.Keep(g->matchGeneration, onTrip, pair.hidden, pair.listed)) {
+        if (was) {
+            RM_LOGI("online map: the fallen player's hold lets go (%s)",
+                    !pair.listed ? "the old stage's players are gone" : "the trip stopped with the match on");
+        }
+        return false;
+    }
+    KeepOnlineDeathPair(true, over || OnlineTripEnding());
+    if (!was) {
+        RM_LOGI("online map: the match ends for the trip with a player down (%s): the fall stays hidden until the old stage "
+                "closes (no game over screen)",
+                g->match.inMatch ? "its match still on" : "the match over");
+    }
+    return true;
+}
+
+bool BindOnlineDeathPairInMatch() {
     if (!OnlineArenaOwnsMatch() || !g_onlineStageStartup || g->onlineWave.displayPhase < 1) return false;
     auto& startup = *g_onlineStageStartup;
     const auto ex = netprobe::GetArenaExchangeStatus();
@@ -116,8 +157,7 @@ bool BindOnlineDeathPair() {
         startup.deathPeer = peer;
     }
     if (startup.deathPeer != peer) return false;
-    SetOnlineDeathPair(startup.owner, ownerSlot, peer, peerSlot, startup.host, g_onlineMapRematch.has_value(),
-                       g_onlineMapRematch && g_onlineMapRematch->ending);
+    SetOnlineDeathPair(startup.owner, ownerSlot, peer, peerSlot, startup.host, OnlineTripArmed(), OnlineTripEnding());
     return true;
 }
 

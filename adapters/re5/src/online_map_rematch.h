@@ -56,6 +56,39 @@ inline bool TravelEndPasses(bool host, bool armed, bool ending, int sender) {
     return armed && (ending || (!host && sender >= 0));
 }
 
+// A fall hidden as a trip ends the match stays hidden until the match's old stage is gone (Discord 1585811167731912746,
+// MrPatriot on 0.4.0a, 2026-12-25 00:00:18, 00:19:35, 00:26:54 and 00:40:32; 0.4.0 at 16:37:57; the 2026-12-11 host at
+// 10:28:34). The online pair let go the moment the match ended ("co-op: a fallen player ends the match"), with the old
+// stage and its players still up for a few seconds. The fallen player's own update asks for the game over every frame
+// (0x00B64B90), the game-over check (0x00719F10) then takes the match to the death handler's "you died, continue?" screen
+// in place of the results screen Duo's way to the next arena needs. RE5 dropped the session 11 to 95 s later ("The host's
+// game left the Duo session while the next arena loaded"). Bound(): each tick the pair is bound in a match, with `trip`
+// (the mod is ending this match: the next arena, an arena loading again or the way back to the menus) and `hidden` (a fall
+// hidden then: one down, the other standing). Keep(): each tick it is not: true while the fall stays hidden. It starts in
+// that match from a fall hidden then or now, and goes on while `onTrip` (the match is over, or its trip still armed: a STOP
+// while the match is on lets go, so the stop's own end is the game's) and both players are still in the game's list in
+// their slots (`listed`). A match coming back as it ends (Replay::StaleOrigin: a new generation, the same players) does not
+// let go. Once let go, not again until bound.
+struct EndFallHold {
+    int generation = -1;       // the match the pair was last bound in while the mod ended it for a trip (-1: none)
+    bool hiddenBound = false;  // ... and a fall was hidden at that tick
+    bool holding = false;
+    void Bound(int generationNow, bool trip, bool hidden) {
+        generation = trip ? generationNow : -1;
+        hiddenBound = trip && hidden;
+        holding = false;
+    }
+    bool Keep(int generationNow, bool onTrip, bool hidden, bool listed) {
+        if (holding) holding = onTrip && listed;
+        else holding = generation >= 0 && generationNow == generation && onTrip && listed && (hidden || hiddenBound);
+        if (!holding) {
+            generation = -1;
+            hiddenBound = false;
+        }
+        return holding;
+    }
+};
+
 // The partner's game gone during a trip between arenas (2026-12-23, lobby 109775244189015183: the guest's game gave the
 // match up and left 12 s into the trip; the host's Steam lobby held only the host from then on, the host loaded the arena
 // with the guest frozen in it and stopped 4 s later on "a different arena"). Seen once RE5 removed the other member since
