@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T10:21:31+01:00",
+ "updated": "2026-12-25T12:16:07+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -28385,9 +28385,9 @@
    "area": "online",
    "priority": "next",
    "rank": 132,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-25T10:16:00+01:00",
-   "updated": "2026-12-25T10:21:31+01:00",
+   "updated": "2026-12-25T12:16:07+01:00",
    "history": [
     {
      "at": "2026-12-25T10:16:00+01:00",
@@ -28400,14 +28400,131 @@
      "by": "claude",
      "stage": "workshop",
      "text": "13 questions: which flight modes (steady / self-levelling / full FPV), their names, switching in the air, the pad (RT throttle or Mode 2) and keyboard throttle, throttle at 0 (hover or fall), crashes, the FPV lens, fun extras; the drone's body: who sees it, does it touch the fight, the model (stand-in now or yours), its sound"
+    },
+    {
+     "at": "2026-12-25T10:48:09+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-25T10:50:03+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Three modes with the FPV hobby's names, both pad layouts, a drone your partner sees and hears that can bump enemies, every extra"
+    },
+    {
+     "at": "2026-12-25T10:51:12+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the drone view's code, the camera, props and the wire; the flight model (LEVEL/ANGLE/ACRO) first. Your MiniFilmer25.stp (desktop-rjc1qut's Downloads) holds no shapes, only the assembly's name and views: the stand-in drone goes in for now"
+    },
+    {
+     "at": "2026-12-25T11:06:23+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Flight model done and tested (LEVEL/ANGLE/ACRO, crashes, flip, brake, the FPV camera, stats, the drone's message to the partner: 18 tests pass). Now the settings (DRONE FLIGHT, DRONE PAD, the new keys R/Q/H, the DRONE sound row), then wiring it into the drone view"
+    },
+    {
+     "at": "2026-12-25T11:23:54+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Wired into the game and it builds: DRONE FLIGHT and DRONE PAD rows, keys R/Q/H, SOUND's DRONE row, the FPV camera (roll and a 100 degree lens), crashes, flip, horn, bump, the drone's message to the partner (RMD2), its body and whine on the partner's PC, stats at the clear. Now: the stand-in model, checks and a second read"
+    },
+    {
+     "at": "2026-12-25T11:56:08+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read done and its catches fixed: a crash high up now falls all the way down before its 2 s, off a roof's edge it sinks instead of dropping 10 m at once, over no floor it can't fall out of the level, a graze slides along the wall (only the speed into it counts), no mode change while CRASHED, the partner's drone no longer rebuilt on a one-frame flicker. The stand-in model is made (a cinewhoop in the mod's dark, gold and olive with an RM plate) and goes in configs\\models. Now: the full build and tests, then landing and installing"
+    },
+    {
+     "at": "2026-12-25T12:16:07+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built as you answered: three drone modes (LEVEL as before, ANGLE, ACRO) picked with DRONE FLIGHT and switched in the air with D-pad up / R; DRONE PAD (TRIGGER or RADIO); Space throttle, mouse tilt, A/D turn, Ctrl brake; the FPV lens (about 100 degrees, tilted up) and OSD; crashes that tumble to the floor and lift off 2 s after landing; B/Q flip; the horn on the partner's PC; the bump; the stats line at the clear on both PCs. The partner's PC draws the drone (our own stand-in, a small quad in the mod's dark, gold and olive with an RM plate) and hears its whine within 15 m; SOUND has a DRONE row",
+     "commit": "cead84f0"
     }
    ],
-   "progress": "13 questions: which flight modes (steady / self-levelling / full FPV), their names, switching in the air, the pad (RT throttle or Mode 2) and keyboard throttle, throttle at 0 (hover or fall), crashes, the FPV lens, fun extras; the drone's body: who sees it, does it touch the fight, the model (stand-in now or yours), its sound",
+   "progress": "Built as you answered: three drone modes (LEVEL as before, ANGLE, ACRO) picked with DRONE FLIGHT and switched in the air with D-pad up / R; DRONE PAD (TRIGGER or RADIO); Space throttle, mouse tilt, A/D turn, Ctrl brake; the FPV lens (about 100 degrees, tilted up) and OSD; crashes that tumble to the floor and lift off 2 s after landing; B/Q flip; the horn on the partner's PC; the bump; the stats line at the clear on both PCs. The partner's PC draws the drone (our own stand-in, a small quad in the mod's dark, gold and olive with an RM plate) and hears its whine within 15 m; SOUND has a DRONE row",
    "workshop": {
     "url": "https://claude.ai/artifact/A1yJB66cDyzwditafdXnno",
     "title": "Drone flight modes"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Modes: three, named the FPV hobby's way: LEVEL (today's steady camera), ANGLE (tilts to fly, levels itself, no flips), ACRO (full FPV: no levelling, flips and rolls)",
+    "Changing mode: a DRONE FLIGHT row in MOD SETTINGS sets the mode it starts in, and D-pad up (R on the keyboard) cycles the modes while flying",
+    "Pad: both layouts, a DRONE PAD row picks TRIGGER (RT throttle, LS tilt, RS turn, LT brake) or RADIO (Mode 2: LS up throttle with the middle at 0, LS sides turn, RS tilt)",
+    "Keyboard and mouse: Space is the throttle (held it climbs to full, let go it drops back to 0), the mouse tilts, A/D turn, Ctrl brakes",
+    "Throttle at 0: ANGLE holds its height (the throttle climbs), ACRO falls (0 is no power, a third of the throttle hovers)",
+    "Hitting a wall faster than about 15 km/h: it tumbles to the floor, CRASHED shows, and 2 s later it takes off again with the throttle at 0; the partner sees it fall",
+    "Lens: an FPV lens in ANGLE and ACRO, wider (about 100 degrees) and tilted up 10 degrees in ANGLE, 25 in ACRO",
+    "Extras, all four: the FPV screen (speed, height, throttle bar, mode), a flip button in ACRO (B / Q), the drone's stats at the clear (metres flown, top speed, crashes), and a horn that buzzes on the partner's PC (with the ping's 2 s wait)",
+    "The partner sees the drone fly (its position about 15 times a second, smoothed), tilting and crashing as yours does",
+    "It can bump enemies: flying into one fast makes it flinch for a moment and the drone crashes, then 10 s before it can again; bosses ignore it",
+    "Model: a stand-in now, the user's model when it comes, in colours that match the mod (their note: 'The model is in Descargas, but I would like you to change the colors to somethng more in line with our mod')",
+    "Sound: the whine for the pilot and the partner (louder the closer, silent past about 15 m), plus a setting in AUDIO to make it lower (their note)"
+   ],
+   "checks": [
+    {
+     "text": "Both PCs on test DLL 87FD98D0 (this PC and desktop-rjc1qut have it). MOD SETTINGS > KEYS: DRONE FLIGHT (LEVEL, ANGLE, ACRO, each with a line saying how it flies) and DRONE PAD (TRIGGER, RADIO) after RUN CARD; new rows DRONE MODE R, DRONE FLIP Q, DRONE HORN H; RESET KEYS puts them back",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, one player down for good, Y (F) for the drone: LEVEL flies as before. D-pad up (R) goes ANGLE, ACRO, LEVEL (D-pad down goes back). In ANGLE and ACRO the OSD shows: the mode top left, a throttle bar with THR n%, a cross in the middle, km/h and height at the bottom; the picture is wider (about 100 degrees) and tilted up a little (ACRO more). Tell me if it is NOT wider",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "ANGLE: nothing climbs until you let go and push the throttle (RT / Space); at 0 it holds its height; tilt it (LS / mouse) and it carries on; let go and it levels and coasts to a stop; LT / Ctrl sinks; RS / A D turn",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "ACRO: it waits until you push the throttle; at 0 it falls, about a third hovers, full climbs; the sticks turn it and it stays turned (the picture banks with it); LT / Ctrl brakes; B (Q) flips it all the way round toward the way it leans",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Fly into a wall faster than a run: it tumbles to the floor, CRASHED and BACK UP IN 2 (the 2 counts once it lands, also from high up), then it sits level where it landed with the throttle at 0. Grazing a wall, or slower: it slides along or stops, no crash. A mode change while CRASHED does nothing",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Fly fast into an enemy (not a boss): the enemy flinches and the drone crashes; another bump only 10 s later. A boss: the drone passes through",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "X (H): BZZZT! at the top of both screens and a buzz on the partner's PC; pressing again within 2 s does nothing",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On the standing partner's PC: a small dark-and-orange quad with four round ducts flies where the pilot flies, smoothly, and tumbles down when it crashes; its whine gets louder as it comes near and is gone past about 15 m. The pilot never sees their own drone",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The pilot hears their own whine rise and fall with the throttle. MOD SETTINGS > SOUND: a DRONE row (its sample whines up and down); at 0, no drone sound on that PC",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "At the stage clear: DRONE: n M FLOWN · TOP n KM/H · n CRASHES on both PCs (the partner's line starts with <NAME>'S)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "DRONE PAD RADIO in ANGLE/ACRO: the left stick up is the throttle (its middle is 0, below the middle sinks in ANGLE), its sides turn, the right stick tilts",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "cead84f0"
+   ]
   }
  ],
  "workshops": [
@@ -28415,7 +28532,7 @@
    "url": "https://claude.ai/artifact/A1yJB66cDyzwditafdXnno",
    "title": "Drone flight modes",
    "date": "2026-12-25",
-   "state": "open",
+   "state": "answered",
    "about": "13 questions: which flight modes (steady / self-levelling / full FPV), their names, switching in the air, the pad (RT throttle or Mode 2) and keyboard throttle, throttle at 0 (hover or fall), crashes, the FPV lens, fun extras; the drone's body: who sees it, does it touch the fight, the model (stand-in now or yours), its sound"
   },
   {
