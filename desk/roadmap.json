@@ -21242,9 +21242,9 @@
    "area": "online",
    "priority": "later",
    "rank": 43,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-18T13:05:47+01:00",
-   "updated": "2026-12-25T18:46:03+01:00",
+   "updated": "2026-12-25T18:53:06+01:00",
    "history": [
     {
      "at": "2026-12-18T13:05:47+01:00",
@@ -21317,9 +21317,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Rebased on main 22735014 (Nemesis, Refine HUD, Refine shop): the gate built and passed every test on 0f1f5860; waiting for another chat's uncommitted edit in main's online_stage_engine_combat.inc (the champion's ground wait) to land, then land and install"
+    },
+    {
+     "at": "2026-12-25T18:53:06+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Project Bingo online built, landed (e67a2391, f66e3677, docs 64ec3241 on main) and installed: test DLL 3F09BB9B80717D61 + configs/achievements.json on this PC, desktop-rjc1qut and the Deck. When both PCs run the same Project Bingo (V3), online runs get its Los Iluminados, the Bella Sisters and El Gigante: the host plans and spawns them, the guest's PC makes the same units from RE5's own enemy message. Lobby chip PROJECT BINGO V3 (or NOT THIS RUN) and a line under each player; BINGO V3 in BROWSE HOSTS; MOD SETTINGS' PROJECT BINGO says ONLINE READY (V3); GIANT SLAYERS when both players climbed E",
+     "commit": "64ec3241"
     }
    ],
-   "progress": "Rebased on main 22735014 (Nemesis, Refine HUD, Refine shop): the gate built and passed every test on 0f1f5860; waiting for another chat's uncommitted edit in main's online_stage_engine_combat.inc (the champion's ground wait) to land, then land and install",
+   "progress": "Project Bingo online built, landed (e67a2391, f66e3677, docs 64ec3241 on main) and installed: test DLL 3F09BB9B80717D61 + configs/achievements.json on this PC, desktop-rjc1qut and the Deck. When both PCs run the same Project Bingo (V3), online runs get its Los Iluminados, the Bella Sisters and El Gigante: the host plans and spawns them, the guest's PC makes the same units from RE5's own enemy message. Lobby chip PROJECT BINGO V3 (or NOT THIS RUN) and a line under each player; BINGO V3 in BROWSE HOSTS; MOD SETTINGS' PROJECT BINGO says ONLINE READY (V3); GIANT SLAYERS when both players climbed E",
    "workshop": {
     "url": "https://claude.ai/artifact/P2KyJvVkshUvBDksrEDrPa",
     "title": "Project Bingo online"
@@ -21334,6 +21341,51 @@
     "Extras: a BINGO V3 tag in BROWSE HOSTS and on the #online-search card; an achievement for two, GIANT SLAYERS (beat El Gigante online with both of you having climbed him; your pick over my 'later'). No message to Cixon64",
     "Test: desktop-rjc1qut hosts, the Deck joins (V3 copied to the Deck, the 4GB Patch there if missing, re5dx9.exe kept first)",
     "When: now. The eight decided without asking stand (no note): same version on both, El Gigante needs V3 on both, host plans as solo, co-op boss health x1.6, both screens show solo's tags and banner, a part that can't come leaves the arena plain, Nightmare El Gigante as solo, the ONLINE boards as any online run, MOD SETTINGS says ONLINE READY or why not"
+   ],
+   "checks": [
+    {
+     "text": "Quickest: on desktop-rjc1qut put \"test_project_bingo\": true in RogueMercenaries\\adapter.json, host a SHORT online run, the Deck joins: the Zealots in arena 2, the Bella Sisters in arena 3, El Gigante offered at arena 4 (vote for him)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS on desktop-rjc1qut and on the Deck: PROJECT BINGO's help ends with \"Online: ONLINE READY (V3)\"",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Lobby (desktop-rjc1qut hosts, the Deck joins): the chip says PROJECT BINGO V3 and each player's line says V3 READY",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "BROWSE HOSTS on the Deck before joining: the host's row has a gold BINGO V3 chip",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "LB POST ON DISCORD from the host: the #online-search card has a red PROJECT BINGO V3 tag left of the version and a Project Bingo field",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Zealot arena: \"You hear chanting.\" on both PCs; every regular enemy is a Zealot in black robes on BOTH screens (never a plain Majini on the Deck); they fight and die on both",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Sisters arena: BELLA SISTERS BREAK IN on both, both Sisters with chainsaws on both screens; kill one: HER SISTER IS FURIOUS",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "El Gigante: his banner and bar on both; each player climbs him once (one at a time); beat him after both climbed: GIANT SLAYERS pops on both PCs (title Giant Slayer)",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "64ec3241"
    ]
   },
   {
