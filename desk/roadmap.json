@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T15:20:20+01:00",
+ "updated": "2026-12-25T16:01:12+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -28714,6 +28714,44 @@
    "workshop": {
     "url": "https://claude.ai/artifact/AXHePD2PUVzvmPKxF3y6sK",
     "title": "Countdown"
+   },
+   "waiting": ""
+  },
+  {
+   "id": "refine-shop",
+   "title": "Refine shop",
+   "ask": "we need to refine the in game shop, tabs don't seem to make sense based on the amount of things offered.\nLeave, refresh, all that seem to be the same as getting items...\nalso refine UI",
+   "source": "You, 2026-12-25",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 135,
+   "stage": "workshop",
+   "created": "2026-12-25T15:44:47+01:00",
+   "updated": "2026-12-25T16:01:12+01:00",
+   "history": [
+    {
+     "at": "2026-12-25T15:44:47+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-25T15:44:47+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-25T16:01:12+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "How the offers are grouped instead of five tabs (three shelves, two filtering tabs, one shelf), where RESTOCK, ORGANIZE and LEAVE go so they stop looking like offers (a button bar, the header, the footer), how you leave (hold B, the button only, a tap of B), what you carry at the top (nothing, your guns with skill and tokens, your whole grid), what a square shows (today tidied, kind line + rarity edge + price chip, big picture), the two rerolls (rename and separate, tokens at the top, keep the words); five quick picks and ideas; today's shop shown from the mod's own drawing code; nothing built"
+    }
+   ],
+   "progress": "How the offers are grouped instead of five tabs (three shelves, two filtering tabs, one shelf), where RESTOCK, ORGANIZE and LEAVE go so they stop looking like offers (a button bar, the header, the footer), how you leave (hold B, the button only, a tap of B), what you carry at the top (nothing, your guns with skill and tokens, your whole grid), what a square shows (today tidied, kind line + rarity edge + price chip, big picture), the two rerolls (rename and separate, tokens at the top, keep the words); five quick picks and ideas; today's shop shown from the mod's own drawing code; nothing built",
+   "workshop": {
+    "url": "https://claude.ai/artifact/MfGeA7arCKLo9W8FPx9JLj",
+    "title": "Refine the run's shop"
    },
    "waiting": ""
   }
