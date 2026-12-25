@@ -1,6 +1,6 @@
 {
-  "version": "0.4.0a",
-  "made": "2026-12-24T20:32:26+01:00",
+  "version": "0.4.0b",
+  "made": "2026-12-25T22:21:21+01:00",
   "checks": [
     {
       "id": "online-shop-and-refine-as-solo-shows-the#1",
@@ -27,8 +27,8 @@
       "id": "online-shop-and-refine-as-solo-shows-the#4",
       "card": "online-shop-and-refine-as-solo-shows-the",
       "label": "ONLINE SHOP AND REFINE #4",
-      "text": "Online shop: NEW STOCK says how many free restocks are left (a build with free ones), a skill upgrade wears its skill's icon, and a shop with more than 13 offers shows them all",
-      "since": "0.3.9k"
+      "text": "Online shop: RESTOCK on the bar says how many free restocks are left (a build with free ones), a skill upgrade wears its skill's icon, and every offer shows on one screen in its row (UPGRADES, GUNS, SUPPLIES)",
+      "since": "0.4.0b"
     },
     {
       "id": "online-shop-and-refine-as-solo-shows-the#5",
@@ -106,6 +106,69 @@
       "label": "ONLINE THE NEXT STEPS #6",
       "text": "A normal online run as HUNK: both players' shops have guns to buy, and his rocket launcher is back at arena 2 after firing it in arena 1",
       "since": "0.3.9k"
+    },
+    {
+      "id": "drone-explodes-on-impact-every-30-s#1",
+      "card": "drone-explodes-on-impact-every-30-s",
+      "label": "DRONE BLASTS #1",
+      "text": "Down online, D-pad up to ANGLE or ACRO: top right says BOMB READY in red (LEVEL shows no OSD and never blows up)",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-explodes-on-impact-every-30-s#2",
+      "card": "drone-explodes-on-impact-every-30-s",
+      "label": "DRONE BLASTS #2",
+      "text": "Fly fast into a group of Majini: an explosion and a deep boom there, BOOM on screen, the Majini in reach die, the drone is back up 2 s after it lands; top right counts BOMB 30 down to BOMB READY",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-explodes-on-impact-every-30-s#3",
+      "card": "drone-explodes-on-impact-every-30-s",
+      "label": "DRONE BLASTS #3",
+      "text": "Crash into a wall or the floor near enemies (within about 4 m) while BOMB READY: it blows up the same way",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-explodes-on-impact-every-30-s#4",
+      "card": "drone-explodes-on-impact-every-30-s",
+      "label": "DRONE BLASTS #4",
+      "text": "Crash into a wall with nobody near while BOMB READY: a plain CRASHED and the charge stays (still BOMB READY)",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-explodes-on-impact-every-30-s#5",
+      "card": "drone-explodes-on-impact-every-30-s",
+      "label": "DRONE BLASTS #5",
+      "text": "While the bomb counts down, fly into a Majini: the old bump (it flinches, the drone crashes), no explosion",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-explodes-on-impact-every-30-s#6",
+      "card": "drone-explodes-on-impact-every-30-s",
+      "label": "DRONE BLASTS #6",
+      "text": "Fly into a boss while BOMB READY: it blows up and the boss loses health but is not knocked over",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-explodes-on-impact-every-30-s#7",
+      "card": "drone-explodes-on-impact-every-30-s",
+      "label": "DRONE BLASTS #7",
+      "text": "On the partner's PC: the explosion where the drone was and the boom, loud even far away, and the enemies there die (both ways: the host flying and the guest flying)",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-explodes-on-impact-every-30-s#8",
+      "card": "drone-explodes-on-impact-every-30-s",
+      "label": "DRONE BLASTS #8",
+      "text": "At the clear on both PCs: DRONE: ... n CRASHES n BLASTS",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-explodes-on-impact-every-30-s#9",
+      "card": "drone-explodes-on-impact-every-30-s",
+      "label": "DRONE BLASTS #9",
+      "text": "MOD SETTINGS > KEYS > DRONE FLIGHT at ANGLE or ACRO: its help has the line 'A crash or a flight into enemies blows up, once every 30 s.'",
+      "since": "0.4.0b"
     },
     {
       "id": "online-bosses#1",
@@ -305,7 +368,7 @@
       "id": "online#1",
       "card": "online",
       "label": "ONLINE #1",
-      "text": "Arena 1 starts with no stop for each pick: your Deck as Krauser (Face Paint) with Spare Quiver, then Claire with Grenadier, Sheva BSAA with Close Support, Wesker Midnight. A toast like \"Your Longbow: 35 -> 1, as the host has it.\" is fine; a stop at arena 1 is not.",
+      "text": "Arena 1 starts with no stop for each pick: the guest as Krauser (Face Paint) with Spare Quiver, then Claire with Grenadier, Sheva BSAA with Close Support, Wesker Midnight. A toast like \"Your Longbow: 35 -> 1, as the host has it.\" is fine; a stop at arena 1 is not.",
       "moment": "arena1",
       "proof": "arena1_began",
       "since": "0.3.9j"
@@ -335,14 +398,14 @@
       "id": "online#5",
       "card": "online",
       "label": "ONLINE #5",
-      "text": "The Deck joins the PC's Rogue lobby: READY starts as before. With the Deck's mod off (its dinput8.dll moved out), the PC shows NO ROGUE MOD and the arena never starts with it.",
+      "text": "Join a Rogue lobby: READY starts as before. A partner without Rogue Mercenaries shows NO ROGUE MOD and the arena never starts with them.",
       "since": "0.3.9j"
     },
     {
       "id": "online#6",
       "card": "online",
       "label": "ONLINE #6",
-      "text": "On the Deck, an elite's or mini-boss's health tag is full, not empty. Put Flash Rounds in ORGANIZE's TEAM BOX and take them back out with none left in your bag: they come back, no \"There is no room\".",
+      "text": "On the guest's screen an elite's or mini-boss's health tag is full, not empty. Put Flash Rounds in ORGANIZE's TEAM BOX and take them back out with none left in your bag: they come back, no \"There is no room\".",
       "moment": "arena",
       "eyes": true,
       "step": "Elites' health tags are full, not empty",
@@ -352,14 +415,14 @@
       "id": "online#7",
       "card": "online",
       "label": "ONLINE #7",
-      "text": "Arena 4 on the tester build: a strip at the top names the step (\"TEST ... · LB+Y WORKED LB+X DIDN'T\"); hold LB and press Y: it turns green. After the run YOUR ONLINE RUN asks about what was played (the shop has no TESTS tab any more); MOD SETTINGS > TEST GUIDE OFF hides the strip. Once the session's logs upload, the desk's cards say PROVED BY LOGS or FAILED IN LOGS.",
+      "text": "Arena 4 on the tester build: a strip at the top names the step (\"TEST ... · LB+Y WORKED LB+X DIDN'T\"); hold LB and press Y: it turns green. After the run YOUR ONLINE RUN asks about what was played; MOD SETTINGS > TEST GUIDE OFF hides the strip.",
       "since": "0.3.9j"
     },
     {
       "id": "browse-hosts-as-the-workshop-drew-it#1",
       "card": "browse-hosts-as-the-workshop-drew-it",
       "label": "BROWSE HOSTS #1",
-      "text": "PC hosts publicly, the Deck opens BROWSE HOSTS: a list on the left (arena picture, portrait, your Steam name, character and outfit, run and arena, ping bars with ms) and the highlighted host's preview on the right with its perks and A JOIN; A joins",
+      "text": "One of you hosts publicly, the other opens BROWSE HOSTS: a list on the left (arena picture, portrait, Steam name, character and outfit, run and arena, ping bars with ms) and the highlighted host's preview on the right with its perks and A JOIN; A joins",
       "since": "0.3.9i"
     },
     {
@@ -394,7 +457,7 @@
       "id": "browse-hosts-as-the-workshop-drew-it#6",
       "card": "browse-hosts-as-the-workshop-drew-it",
       "label": "BROWSE HOSTS #6",
-      "text": "Wear a mod skin on the PC that the Deck doesn't have (e.g. HUNK RE2R): on the Deck only, the PC's card shows the slot's own model's portrait, a MODEL MISSING chip and a line naming the mod it needs; the PC's own screen says nothing about it",
+      "text": "The host wears a mod skin the guest doesn't have (e.g. HUNK RE2R): on the guest's screen only, the host's card shows the slot's own model's portrait, a MODEL MISSING chip and a line naming the mod it needs; the host's own screen says nothing about it",
       "since": "0.3.9i"
     },
     {
@@ -485,8 +548,8 @@
       "id": "the-online-questionnaire-out-of-the-shop#1",
       "card": "the-online-questionnaire-out-of-the-shop",
       "label": "ONLINE QUESTIONNAIRE OUT #1",
-      "text": "Online, the shop between two arenas: no TESTS tab; LEAVE SHOP is the last tile. Nothing about tests opens between arenas.",
-      "since": "0.3.9j"
+      "text": "Online, the shop between two arenas: no tabs and nothing about tests; LEAVE SHOP sits at the right of the bar under the rows. Nothing about tests opens between arenas.",
+      "since": "0.4.0b"
     },
     {
       "id": "the-online-questionnaire-out-of-the-shop#2",
@@ -534,7 +597,7 @@
       "id": "online-the-29-perks#1",
       "card": "online-the-29-perks",
       "label": "ONLINE THE 29 PERKS #1",
-      "text": "Test PC hosts, the Deck joins. The Deck's player takes perks that pay by kills (Scavenger, Chemist, Overcharge, Regeneration, Iron Grip, a grenade perk): two arenas, and the rounds, refills and items come to the player whose kill it was",
+      "text": "The guest takes perks that pay by kills (Scavenger, Chemist, Overcharge, Regeneration, Iron Grip, a grenade perk): two arenas, and the rounds, refills and items come to the player whose kill it was",
       "since": "0.3.9k"
     },
     {
@@ -611,15 +674,15 @@
       "id": "online-runs-on-the-boards-with-bounty#1",
       "card": "online-runs-on-the-boards-with-bounty",
       "label": "ONLINE RUNS ON THE BOARDS #1",
-      "text": "Play an online run to its end on your two PCs, both signed in to the boards. On each PC the run end first says 'Posted. It shows on CO-OP once your partner's run is there too.', then within a minute or two shows the run's place.",
-      "since": "0.3.9k"
+      "text": "Play an online run to its end, both of you signed in to the boards. The run end says SENT TO THE ONLINE BOARD; until your partner's record is in, 'Shown with your side only until your partner's record comes.', then within a minute or two the run's place.",
+      "since": "0.4.0b"
     },
     {
       "id": "online-runs-on-the-boards-with-bounty#2",
       "card": "online-runs-on-the-boards-with-bounty",
       "label": "ONLINE RUNS ON THE BOARDS #2",
-      "text": "LEADERBOARDS > CO-OP (and the run's length board): ONE row for the two of you, the host's name first (HOST & GUEST) with both busts. Opening it shows the run's cards, and it counts as yours on either PC.",
-      "since": "0.3.9k"
+      "text": "LEADERBOARDS > ONLINE (RT picks the run's length): ONE row for the two of you, the host's name first (HOST & GUEST) with both busts. Opening it shows the run's cards, and it counts as yours on either PC.",
+      "since": "0.4.0b"
     },
     {
       "id": "online-runs-on-the-boards-with-bounty#3",
@@ -639,7 +702,7 @@
       "id": "online-runs-on-the-boards-with-bounty#5",
       "card": "online-runs-on-the-boards-with-bounty",
       "label": "ONLINE RUNS ON THE BOARDS #5",
-      "text": "adapter.log on both PCs: after each arena an 'online record: arena N, stage S: ...' line, the same on both PCs except each player's own kill numbers. At the end, 'leaderboards: online run online_..., this PC's record as the host (...): queued' ('guest' on the other PC).",
+      "text": "After each arena and at the run's end both of you see the same arena scores (each player's own kills apart), and the run's end says it was sent to the boards on both PCs.",
       "since": "0.3.9k"
     },
     {
@@ -653,15 +716,15 @@
       "id": "online-your-own-naira-and-your-own-stora#1",
       "card": "online-your-own-naira-and-your-own-stora",
       "label": "ONLINE YOUR OWN NAIRA #1",
-      "text": "Test PC hosts, the Deck joins. Clear arena 1: each shop shows that player's own Naira. Buy on one PC: the other's Naira doesn't change",
+      "text": "Clear arena 1: each shop shows that player's own Naira. Buy on one PC: the other's Naira doesn't change",
       "since": "0.3.9k"
     },
     {
       "id": "online-your-own-naira-and-your-own-stora#2",
       "card": "online-your-own-naira-and-your-own-stora",
       "label": "ONLINE YOUR OWN NAIRA #2",
-      "text": "GIVE YOUR PARTNER in the shop: 1,000 leaves yours and arrives at the partner's",
-      "since": "0.3.9k"
+      "text": "GIVE on the shop's bar: 1,000 leaves yours and arrives at your partner's",
+      "since": "0.4.0b"
     },
     {
       "id": "online-your-own-naira-and-your-own-stora#3",
@@ -716,7 +779,7 @@
       "id": "bosses-in-every-online-run#5",
       "card": "bosses-in-every-online-run",
       "label": "BOSSES IN EVERY ONLINE #5",
-      "text": "Safety net, only if it happens: an add stuck after its champion's fall no longer holds the arena: it ends within about 10 s (log: rescue: stuck_enemy: online ...).",
+      "text": "Only if it happens: an add stuck after its champion's fall no longer holds the arena: it ends within about 10 s.",
       "since": "0.3.9l"
     },
     {
@@ -800,28 +863,28 @@
       "id": "new-enemies-online#1",
       "card": "new-enemies-online",
       "label": "NEW ENEMIES ONLINE #1",
-      "text": "Both PCs on this build. In an online run from arena 2, an arena whose ARENA INTEL names a variant shows it the same on both screens: a Brute bigger and slower, a Runner small and fast, a Leech healed by its hits, a Shield with its shield, and a Bomber that blows up as it dies and hurts whoever is near, on either PC. Host log: 'online new enemies: host: uEm10 XXXXXXXX is Brute ...'. Guest log: 'onl",
+      "text": "In an online run from arena 2, an arena whose ARENA INTEL names a variant shows it the same on both screens: a Brute bigger and slower, a Runner small and fast, a Leech healed by its hits, a Shield with its shield, and a Bomber that blows up as it dies and hurts whoever is near, on either PC.",
       "since": "0.3.9n"
     },
     {
       "id": "new-enemies-online#2",
       "card": "new-enemies-online",
       "label": "NEW ENEMIES ONLINE #2",
-      "text": "Plagas online: Majini heads burst into a plaga on both screens, the same form on each (Cephalo first; Duvalia, Kipepeo or Bui Kichwa deeper in). Host log: 'online new enemies: host: the next arena (<map>) brings uEm0d ...'. Guest log: 'online new enemies: the next arena (stage N) loads uEm0d ... on this PC'.",
+      "text": "Plagas online: Majini heads burst into a plaga on both screens, the same form on each (Cephalo first; Duvalia, Kipepeo or Bui Kichwa deeper in).",
       "since": "0.3.9n"
     },
     {
       "id": "new-enemies-online#3",
       "card": "new-enemies-online",
       "label": "NEW ENEMIES ONLINE #3",
-      "text": "Big ones breaking in online: midway through an arena both PCs show 'X BREAKS IN' (an Executioner, a Giant, a Chainsaw Majini...), and it counts as one of the arena's kills. Hunted's hunter is now one of them. Host log: 'online new enemies: host: the big one uEmNN (...) breaks in'. Guest log: '... the host's enemy N is <name> here ..., breaking in'.",
+      "text": "Big ones breaking in online: midway through an arena both PCs show 'X BREAKS IN' (an Executioner, a Giant, a Chainsaw Majini...), and it counts as one of the arena's kills. Hunted's hunter is now one of them.",
       "since": "0.3.9n"
     },
     {
       "id": "new-enemies-online#4",
       "card": "new-enemies-online",
       "label": "NEW ENEMIES ONLINE #4",
-      "text": "Enemies from other maps come online on both PCs (the Executioner outside the Spencer Mansion, for example). The host's log has no 'is not in memory on the partner's PC' line; if one shows up, send both logs.",
+      "text": "Enemies from other maps come online on both PCs (the Executioner outside the Spencer Mansion, for example): the same enemy on both screens.",
       "since": "0.3.9n"
     },
     {
@@ -835,7 +898,7 @@
       "id": "new-enemies-online#6",
       "card": "new-enemies-online",
       "label": "NEW ENEMIES ONLINE #6",
-      "text": "The same map twice in a row: when the next arena brings enemies that map lacks, both PCs load it again (a short load) and the arena plays normally. Both logs: 'online new enemies: host|guest: <map> again, loaded again for the next arena's new enemies'.",
+      "text": "The same map twice in a row: when the next arena brings enemies that map lacks, both PCs load it again (a short load) and the arena plays normally.",
       "since": "0.3.9n"
     },
     {
@@ -877,7 +940,7 @@
       "id": "nightmare-online#1",
       "card": "nightmare-online",
       "label": "NIGHTMARE ONLINE #1",
-      "text": "Online with BOSSES on: a boss arena's vote offers two bosses, one NIGHTMARE with the skull on the same node of both PCs' maps; pick it and its extra enemies load with the travel on both (log: nightmare: online travel to stage ... as a Nightmare)",
+      "text": "Online with BOSSES on: a boss arena's vote offers two bosses, one NIGHTMARE with the skull on the same node of both maps; pick it and its extra enemies come on both PCs",
       "since": "0.3.9n"
     },
     {
@@ -947,7 +1010,7 @@
       "id": "check-newest-logs-and-make-me-options-fo#5",
       "card": "check-newest-logs-and-make-me-options-fo",
       "label": "TWO JOSHES #5",
-      "text": "If backup ever can't come, the screen says BACKUP CAN'T COME: why CHARGE KEPT and the Backup ring is ready again at once (tell me the why)",
+      "text": "If backup ever can't come, the screen says BACKUP CAN'T COME: why, CHARGE KEPT, and the Backup ring is ready again at once (say the why in #bug-reports)",
       "since": "0.3.9p"
     },
     {
@@ -1017,7 +1080,7 @@
       "id": "josh-skill-online#4",
       "card": "josh-skill-online",
       "label": "JOSH SKILL ONLINE #4",
-      "text": "If a call ever brings nobody, both screens now say why: BACKUP CAN'T COME: why, CHARGE KEPT on the caller's, and YOUR PARTNER'S BACKUP CAN'T COME: why on the other. Tell me the why",
+      "text": "If a call ever brings nobody, both screens say why: BACKUP CAN'T COME: why, CHARGE KEPT on the caller's, and YOUR PARTNER'S BACKUP CAN'T COME: why on the other. Say the why in #bug-reports",
       "since": "0.3.9p"
     },
     {
@@ -1164,15 +1227,15 @@
       "id": "drone-view#1",
       "card": "drone-view",
       "label": "DRONE VIEW #1",
-      "text": "ONLINE CO-OP, one player goes down for good (YOU ARE DOWN): the camera moves behind the partner, about 3 m back and a little above them",
-      "since": "0.3.9p"
+      "text": "ONLINE CO-OP, one player goes down for good (YOU ARE DOWN): the camera moves behind the partner, about 3 m back and a little above them, and the picture stays level (no tilt one way or the other as you move round)",
+      "since": "0.4.0b"
     },
     {
       "id": "drone-view#2",
       "card": "drone-view",
       "label": "DRONE VIEW #2",
       "text": "Behind the partner: the right stick (or the mouse) turns the camera round them; let go and 2 s later it swings back behind them; with a wall behind them the camera comes in front of the wall, not through it",
-      "since": "0.3.9p"
+      "since": "0.4.0b"
     },
     {
       "id": "drone-view#3",
@@ -1186,7 +1249,7 @@
       "card": "drone-view",
       "label": "DRONE VIEW #4",
       "text": "Y (F): the drone, from where the camera was. Left stick / W A S D flies the way it looks, right stick / mouse looks, RT and LT (Space, Ctrl) up and down, LB (Shift) faster. It stops at walls and under roofs and arches, stays over the arena's floor, half a metre to 20 m up (off a roof's edge it sinks gently). Corner brackets, DRONE N M UP at the bottom, the partner marked in blue with name and dist",
-      "since": "0.4.0a"
+      "since": "0.4.0b"
     },
     {
       "id": "drone-view#5",
@@ -1227,15 +1290,15 @@
       "id": "online-view#1",
       "card": "online-view",
       "label": "ONLINE VIEW #1",
-      "text": "ONLINE CO-OP: big doors QUICK JOIN (a bolt), BROWSE HOSTS and HOST; small ones DAILY FOR TWO and A FRIEND'S INVITE; with a saved online run its banner on top (A continues, Y abandons after asking). The D-pad and the mouse move door to door; with MENU TEXT small to large nothing is cut or overlapping; no run-length or Ascension rows here any more",
-      "since": "0.4.0a"
+      "text": "ONLINE CO-OP: big doors QUICK JOIN (a bolt), BROWSE HOSTS and HOST; small ones DAILY FOR TWO, LEADERBOARDS and A FRIEND'S INVITE; with a saved online run its banner on top (A continues, Y abandons after asking). The D-pad and the mouse move door to door; with MENU TEXT small to large nothing is cut or overlapping",
+      "since": "0.4.0b"
     },
     {
       "id": "online-view#2",
       "card": "online-view",
       "label": "ONLINE VIEW #2",
-      "text": "HOST: under the lobby's title four tiles ARENA, LENGTH, ASCENSION, RANKING; D-pad up into them, left/right change the tile under the cursor, A on ARENA opens the arena list, LB/RB step tiles, and the line under them says what the tile does (Ascension: its debuffs)",
-      "since": "0.4.0a"
+      "text": "HOST: under the lobby's title four tiles ARENA, LENGTH, ASCENSION, RANKING; Up from the bar goes into them, left/right move between them, A opens a tile's list (A sets, B keeps the old value), and the line under them says what the tile under the cursor does (Ascension: its debuffs)",
+      "since": "0.4.0b"
     },
     {
       "id": "online-view#3",
@@ -1255,8 +1318,8 @@
       "id": "online-view#5",
       "card": "online-view",
       "label": "ONLINE VIEW #5",
-      "text": "Change ARENA after the guest joined, then both READY: STARTING IN 5 counts down on both (an UNREADY stops it), then both games load the arena the tiles show",
-      "since": "0.4.0a"
+      "text": "Change ARENA after your partner joined, then both READY: STARTING IN fills both screens and counts 5 to 1 (an UNREADY stops it), then both games load the arena the tiles show",
+      "since": "0.4.0b"
     },
     {
       "id": "online-view#6",
@@ -1287,53 +1350,305 @@
       "since": "0.4.0a"
     },
     {
+      "id": "onlline-menu#1",
+      "card": "onlline-menu",
+      "label": "MOVING IN THE LOBBY #1",
+      "text": "Host a lobby: on the bar left/right moves along CHARACTER, PERKS, INVITE/REMOVE, READY, LEAVE; Up goes to ARENA the first time, then back to the tile you left; Down on a tile goes back to the bar",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "onlline-menu#2",
+      "card": "onlline-menu",
+      "label": "MOVING IN THE LOBBY #2",
+      "text": "On the tiles left/right moves between ARENA, LENGTH, ASCENSION, RANKING and stops at the ends: it no longer changes a value, and LB/RB no longer step tiles",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "onlline-menu#3",
+      "card": "onlline-menu",
+      "label": "MOVING IN THE LOBBY #3",
+      "text": "A on a tile opens its list on the value now (NOW at its right); up/down choose (ARENA's picture follows), A sets it, B closes it keeping the old value. ARENA's long list scrolls as the cursor reaches its edge",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "onlline-menu#4",
+      "card": "onlline-menu",
+      "label": "MOVING IN THE LOBBY #4",
+      "text": "With your partner READY, the host sets a tile from its list: the partner's tile flashes CHANGED a > b and their READY goes back",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "onlline-menu#5",
+      "card": "onlline-menu",
+      "label": "MOVING IN THE LOBBY #5",
+      "text": "B on a tile or the bar: the cursor jumps to LEAVE, which reads LEAVE?; B again leaves; a move or another button stays in the lobby",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "onlline-menu#6",
+      "card": "onlline-menu",
+      "label": "MOVING IN THE LOBBY #6",
+      "text": "The line under the tiles: what the cursor is on at the left, its buttons at the right (pad, keyboard or mouse); LB POST ON DISCORD while your seat is empty, VIEW FRIENDS ONLY while alone. Only the cursor is gold",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "onlline-menu#7",
+      "card": "onlline-menu",
+      "label": "MOVING IN THE LOBBY #7",
+      "text": "Guest: the cursor visits the host's tiles and shows their help; A there only buzzes",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "onlline-menu#8",
+      "card": "onlline-menu",
+      "label": "MOVING IN THE LOBBY #8",
+      "text": "X (PERKS), Y (READY), RB (INVITE/REMOVE), LB (POST ON DISCORD) and View (M, FRIENDS ONLY) work from anywhere in the lobby; while a tile's list is open they do nothing",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "onlline-menu#9",
+      "card": "onlline-menu",
+      "label": "MOVING IN THE LOBBY #9",
+      "text": "Mouse: pointing at a tile moves the cursor, a click opens its list, a click on a row sets it, the tile's small arrows step its value, right click is B. MENU TEXT small to large: the list stays above the bar",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "countdown#1",
+      "card": "countdown",
+      "label": "COUNTDOWN #1",
+      "text": "Both READY: both PCs darken with STARTING IN and a huge 5, 4, 3, 2, 1 (each pops and ticks), both names under it, the bar running down, then a green GO and the arena loads",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "countdown#2",
+      "card": "countdown",
+      "label": "COUNTDOWN #2",
+      "text": "The guest's numbers never skip or repeat and end with the host's (one GO each)",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "countdown#3",
+      "card": "countdown",
+      "label": "COUNTDOWN #3",
+      "text": "Y (UNREADY) during the count on either PC: both show COUNT STOPPED in red for 2 s, YOU UNREADIED on yours and <your name> UNREADIED on the other; READY again starts from 5",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "countdown#4",
+      "card": "countdown",
+      "label": "COUNTDOWN #4",
+      "text": "The guest leaves during the count: the host shows COUNT STOPPED <NAME> LEFT; the host's REMOVE (RB RB) stops it quietly",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "countdown#5",
+      "card": "countdown",
+      "label": "COUNTDOWN #5",
+      "text": "MENU TEXT small to large, a small screen and a wide one: the count's words grow, nothing is cut, the stripes reach edge to edge",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "online-leaderboards#4",
+      "card": "online-leaderboards",
+      "label": "ONLINE LEADERBOARDS #4",
+      "text": "An online run's end: the card's line reads SENT TO THE ONLINE BOARD, <LENGTH>; X opens LEADERBOARDS > ONLINE on the run's length with your pair's row",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "online-leaderboards#5",
+      "card": "online-leaderboards",
+      "label": "ONLINE LEADERBOARDS #5",
+      "text": "The pair's row on ONLINE (host first, both busts); while your partner's record is still on its way the run end says 'Shown with your side only until your partner's record comes.', then it becomes the pair's row",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "online-leaderboards#6",
+      "card": "online-leaderboards",
+      "label": "ONLINE LEADERBOARDS #6",
+      "text": "DAILY FOR TWO played online: the run end reads SENT TO THE DAILY FOR TWO BOARD; LEADERBOARDS > DAILY FOR TWO, TODAY lists your pair; the run is on ONLINE too",
+      "since": "0.4.0b"
+    },
+    {
       "id": "better-join#1",
       "card": "better-join",
       "label": "BETTER JOIN #1",
       "text": "Host on one PC, sit on the Rogue menu's main screen on the other; the host invites (RB in the lobby): a box opens with their name, bust, arena and run; A JOIN puts you in their lobby with no Steam overlay",
-      "since": "0.4.0a"
+      "since": "0.4.0b"
     },
     {
       "id": "better-join#2",
       "card": "better-join",
       "label": "BETTER JOIN #2",
       "text": "B NOT NOW on the box: ONLINE CO-OP's small A FRIEND'S INVITE door now reads JOIN <NAME>'S GAME (STEAM INVITE) with the seconds left; A on it joins",
-      "since": "0.4.0a"
+      "since": "0.4.0b"
     },
     {
       "id": "better-join#3",
       "card": "better-join",
       "label": "BETTER JOIN #3",
       "text": "JOIN GAME on the host's name in Steam's friends list (or Accept on their invite) while RE5 runs: JOIN <NAME>'S GAME? counts 5 s and joins by itself; B stays in the menus",
-      "since": "0.4.0a"
+      "since": "0.4.0b"
     },
     {
       "id": "better-join#4",
       "card": "better-join",
       "label": "BETTER JOIN #4",
       "text": "In a solo arena: a toast says pause to answer; the RUN card has JOIN <NAME>'S GAME (hold 1 s: saves and leaves, then joins) and NOT NOW on top, and MOVE ME / END THIS ARENA still do what they say",
-      "since": "0.4.0a"
+      "since": "0.4.0b"
     },
     {
       "id": "better-join#5",
       "card": "better-join",
       "label": "BETTER JOIN #5",
       "text": "In an online run or lobby: only a toast, you stay; back at ONLINE CO-OP within 5 minutes the box opens",
-      "since": "0.4.0a"
+      "since": "0.4.0b"
     },
     {
       "id": "better-join#6",
       "card": "better-join",
       "label": "BETTER JOIN #6",
       "text": "RE5 closed: JOIN GAME on the host's name starts RE5; at the Play menu the Rogue menu opens by itself with JOINING <NAME>'S GAME and joins after 5 s",
-      "since": "0.4.0a"
+      "since": "0.4.0b"
     },
     {
       "id": "better-join#7",
       "card": "better-join",
       "label": "BETTER JOIN #7",
       "text": "On another Rogue screen (SHOP, STATISTICS): a toast, then the box on the main screen; a full lobby: the box says it is full and JOIN does nothing",
-      "since": "0.4.0a"
+      "since": "0.4.0b"
+    },
+    {
+      "id": "better-join#8",
+      "card": "better-join",
+      "label": "BETTER JOIN #8",
+      "text": "On Discord: #online-search (the server's own channel for finding a partner) has the bot's Co-op ping message with Ping me / Stop pinging me; the lobby cards go there too",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "better-join#9",
+      "card": "better-join",
+      "label": "BETTER JOIN #9",
+      "text": "Host from ONLINE CO-OP: the empty seat shows LB POST ON DISCORD and RB INVITE A STEAM FRIEND; LB (Q): a toast, POSTING..., then POSTED 0:05 AGO AGAIN IN 1:55 counting; LB again before 2:00 is refused",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "better-join#10",
+      "card": "better-join",
+      "label": "BETTER JOIN #10",
+      "text": "#online-search shows the picture card (bust, name, character, the arena behind, run, Ascension, seats, version) with JOIN IN STEAM; LB again after 2 minutes moves the card to the newest",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "better-join#11",
+      "card": "better-join",
+      "label": "BETTER JOIN #11",
+      "text": "Co-op ping: take it with the channel's button; the first LB pings it, another within 15 minutes moves the card without a ping; a lobby posted by itself (DISCORD LOBBIES on, public) never pings",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "better-join#12",
+      "card": "better-join",
+      "label": "BETTER JOIN #12",
+      "text": "On the other PC with RE5 running: JOIN IN STEAM (or the clipboard link pasted in a browser) joins the lobby; once it is full or started the link's page says so",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "better-join#13",
+      "card": "better-join",
+      "label": "BETTER JOIN #13",
+      "text": "RE5 closed on the other PC: the JOIN link starts RE5 and at the Play menu the Rogue menu opens with JOINING <NAME>'S GAME, even when the two aren't Steam friends",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "better-join#14",
+      "card": "better-join",
+      "label": "BETTER JOIN #14",
+      "text": "FRIENDS ONLY (View in the lobby): LB still posts it, Browse Hosts and the hosts count don't list it; DISCORD LOBBIES OFF: LB posts it as \"A player\"",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "better-join#15",
+      "card": "better-join",
+      "label": "BETTER JOIN #15",
+      "text": "Last partner: after one online arena together, host again with that partner in RE5: the seat reads RB INVITE <NAME>; RB sends it with no overlay (toast), their PC gets the invite box; RB again opens Steam's list",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-flight-modes-and-a-drone-you-can-s#1",
+      "card": "drone-flight-modes-and-a-drone-you-can-s",
+      "label": "DRONE FLIGHT MODES #1",
+      "text": "MOD SETTINGS > KEYS: DRONE FLIGHT (LEVEL, ANGLE, ACRO, each with a line saying how it flies) and DRONE PAD (TRIGGER, RADIO) after RUN CARD; new rows DRONE MODE R, DRONE FLIP Q, DRONE HORN H; RESET KEYS puts them back",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-flight-modes-and-a-drone-you-can-s#2",
+      "card": "drone-flight-modes-and-a-drone-you-can-s",
+      "label": "DRONE FLIGHT MODES #2",
+      "text": "Online, one player down for good, Y (F) for the drone: LEVEL flies as before. D-pad up (R) goes ANGLE, ACRO, LEVEL (D-pad down goes back). In ANGLE and ACRO: the mode top left, a throttle bar with THR n%, a cross in the middle, km/h and height at the bottom; the picture is wider and tilted up a little (ACRO more)",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-flight-modes-and-a-drone-you-can-s#3",
+      "card": "drone-flight-modes-and-a-drone-you-can-s",
+      "label": "DRONE FLIGHT MODES #3",
+      "text": "ANGLE: nothing climbs until you let go and push the throttle (RT / Space); at 0 it holds its height; tilt it (LS / mouse) and it carries on; let go and it levels and coasts to a stop; LT / Ctrl sinks; RS / A D turn",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-flight-modes-and-a-drone-you-can-s#4",
+      "card": "drone-flight-modes-and-a-drone-you-can-s",
+      "label": "DRONE FLIGHT MODES #4",
+      "text": "ACRO: it waits until you push the throttle; at 0 it falls, about a third hovers, full climbs; the sticks turn it and it stays turned (the picture banks with it); LT / Ctrl brakes; B (Q) flips it all the way round toward the way it leans",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-flight-modes-and-a-drone-you-can-s#5",
+      "card": "drone-flight-modes-and-a-drone-you-can-s",
+      "label": "DRONE FLIGHT MODES #5",
+      "text": "Fly into a wall faster than a run: it tumbles to the floor, CRASHED and BACK UP IN 2 (the 2 counts once it lands, also from high up), then it sits level where it landed with the throttle at 0. Grazing a wall, or slower: it slides along or stops, no crash. A mode change while CRASHED does nothing",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-flight-modes-and-a-drone-you-can-s#6",
+      "card": "drone-flight-modes-and-a-drone-you-can-s",
+      "label": "DRONE FLIGHT MODES #6",
+      "text": "Fly fast into an enemy (not a boss): the enemy flinches and the drone crashes; another bump only 10 s later. A boss: the drone passes through",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-flight-modes-and-a-drone-you-can-s#7",
+      "card": "drone-flight-modes-and-a-drone-you-can-s",
+      "label": "DRONE FLIGHT MODES #7",
+      "text": "X (H): BZZZT! at the top of both screens and a buzz on the partner's PC; pressing again within 2 s does nothing",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-flight-modes-and-a-drone-you-can-s#8",
+      "card": "drone-flight-modes-and-a-drone-you-can-s",
+      "label": "DRONE FLIGHT MODES #8",
+      "text": "On the standing partner's PC: a small dark-and-orange quad with four round ducts flies where the pilot flies, smoothly, and tumbles down when it crashes; its whine gets louder as it comes near and is gone past about 15 m. The pilot never sees their own drone",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-flight-modes-and-a-drone-you-can-s#9",
+      "card": "drone-flight-modes-and-a-drone-you-can-s",
+      "label": "DRONE FLIGHT MODES #9",
+      "text": "The pilot hears their own whine rise and fall with the throttle. MOD SETTINGS > SOUND: a DRONE row (its sample whines up and down); at 0, no drone sound on that PC",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-flight-modes-and-a-drone-you-can-s#10",
+      "card": "drone-flight-modes-and-a-drone-you-can-s",
+      "label": "DRONE FLIGHT MODES #10",
+      "text": "At the stage clear: DRONE: n M FLOWN · TOP n KM/H · n CRASHES on both PCs (the partner's line starts with <NAME>'S)",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "drone-flight-modes-and-a-drone-you-can-s#11",
+      "card": "drone-flight-modes-and-a-drone-you-can-s",
+      "label": "DRONE FLIGHT MODES #11",
+      "text": "DRONE PAD RADIO in ANGLE/ACRO: the left stick up is the throttle (its middle is 0, below the middle sinks in ANGLE), its sides turn, the right stick tilts",
+      "since": "0.4.0b"
     },
     {
       "id": "stops-online#1",
@@ -1381,6 +1696,62 @@
       "moment": "stop",
       "proof": "stop_resumed",
       "since": "0.3.9i"
+    },
+    {
+      "id": "project-bingo-online#1",
+      "card": "project-bingo-online",
+      "label": "PROJECT BINGO ONLINE #1",
+      "text": "Both of you with the same Project Bingo (V3): host an online run; its Zealots, the Bella Sisters and (at a boss arena) El Gigante come in online runs",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "project-bingo-online#2",
+      "card": "project-bingo-online",
+      "label": "PROJECT BINGO ONLINE #2",
+      "text": "MOD SETTINGS on both PCs: PROJECT BINGO's help ends with \"Online: ONLINE READY (V3)\"",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "project-bingo-online#3",
+      "card": "project-bingo-online",
+      "label": "PROJECT BINGO ONLINE #3",
+      "text": "Lobby: the chip says PROJECT BINGO V3 and each player's line says V3 READY",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "project-bingo-online#4",
+      "card": "project-bingo-online",
+      "label": "PROJECT BINGO ONLINE #4",
+      "text": "BROWSE HOSTS before joining: the host's row has a gold BINGO V3 chip",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "project-bingo-online#5",
+      "card": "project-bingo-online",
+      "label": "PROJECT BINGO ONLINE #5",
+      "text": "LB POST ON DISCORD from the host: the #online-search card has a red PROJECT BINGO V3 tag left of the version and a Project Bingo field",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "project-bingo-online#6",
+      "card": "project-bingo-online",
+      "label": "PROJECT BINGO ONLINE #6",
+      "text": "Zealot arena: \"You hear chanting.\" on both PCs; every regular enemy is a Zealot in black robes on BOTH screens (never a plain Majini on the guest's); they fight and die on both",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "project-bingo-online#7",
+      "card": "project-bingo-online",
+      "label": "PROJECT BINGO ONLINE #7",
+      "text": "Sisters arena: BELLA SISTERS BREAK IN on both, both Sisters with chainsaws on both screens; kill one: HER SISTER IS FURIOUS",
+      "since": "0.4.0b"
+    },
+    {
+      "id": "project-bingo-online#8",
+      "card": "project-bingo-online",
+      "label": "PROJECT BINGO ONLINE #8",
+      "text": "El Gigante: his banner and bar on both; each player climbs him once (one at a time); beat him after both climbed: GIANT SLAYERS pops on both PCs (title Giant Slayer)",
+      "since": "0.4.0b"
     }
   ]
 }

@@ -18,8 +18,9 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   Both players need separate Steam accounts with RE5 and the same version of this mod.
   Open PLAY GAME > ROGUE MERCENARIES > ONLINE CO-OP on each PC. The host presses HOST: a
   public lobby opens, and the tiles under its title set the run (ARENA, LENGTH,
-  ASCENSION, RANKING). View (M) makes the lobby FRIENDS ONLY, and RB invites a friend
-  through Steam. The guest picks the host in BROWSE HOSTS or chooses QUICK JOIN; a
+  ASCENSION, RANKING; A on a tile opens its choices). View (M) makes the lobby FRIENDS
+  ONLY, RB invites a friend through Steam, and LB posts it with a JOIN link in
+  #online-search on the mod's Discord. The guest picks the host in BROWSE HOSTS or chooses QUICK JOIN; a
   friend's Steam invite opens a box in the game (A JOIN), and Steam's JOIN GAME on the
   host's name joins too, starting RE5 if it is closed.
 
@@ -168,7 +169,8 @@ OTHER RE5 MODS (THE PLUGINS FOLDER)
       download, as it comes, into RogueMercenaries\mods\Enemies\Project Bingo. Nothing
       else: the MT Framework Extender its page asks for is not needed, Rogue Mercenaries
       starts the mod itself. The first start unpacks it; from the next one it runs, and
-      MOD SETTINGS says PROJECT BINGO RUNNING, or the one thing to do. The Zealots need
+      MOD SETTINGS says PROJECT BINGO RUNNING, or the one thing to do. Online it plays
+      when both PCs run the same Project Bingo (V3 READY in the lobby). The Zealots need
       the 4GB Patch (below) on re5dx9.exe. If the Extender's dinput8.dll took the place of
       this mod's in the game folder (no ROGUE in the menu), copy this package's
       dinput8.dll there again.
@@ -199,7 +201,8 @@ THE MODS FOLDER, READY FOR YOUR DOWNLOADS
   Workbench, two melee moves swapped): the game keeps only the bytes you changed, in a
   small .rmedit file you can share. Its README.txt says how.
   Enemies\<name> is for an enemy mod (Nemesis, the Regenerator...): it fights as an
-  enemy of its own in some arenas of offline runs, wearing the mod only there.
+  enemy of its own in some arenas of offline runs, wearing the mod only there. Nemesis
+  is a boss too: a SHORT run's arena 4 can offer him once you have beaten Uroboros.
   Maps\<name> is for a fan-made map (The Alleyway, RE4 Castle...): an arena of its own
   in offline runs, beside the stage its maker made it over. Maps are read as the game
   starts, so start it once more after it has unpacked one. A big map needs the 4GB
@@ -1698,6 +1701,78 @@ ONLINE LEADERBOARDS
       stops only at walls you can see, and turns at a sane speed with the mouse.
     - New in 0.4.0a: The Gorge: its breakable boulders and two of its doors are gone, so
       enemies no longer get shut in behind them.
+    - New in 0.4.0b: a boss arena's supply crate is worth the walk. It comes once you
+      are running low (under about a quarter of a crate left, not only bone dry), drops
+      on the side away from the boss, and holds a handgun stack's worth for the gun
+      drawn: 50 handgun, 100 SMG or machine gun, 20 shells, 17 rifle, 5 magnum or 3
+      grenade rounds. Sheva's Scavenger crates hold half as much again. Normal arenas
+      with Supply Line keep the small crates. Thanks to MrPatriot for the idea.
+    - New in 0.4.0b: with Project Bingo, Los Iluminados can turn up on any map. From
+      arena 3 a Zealot joins the Majini now and then (about 1 in 8), and the run map
+      offers their own arena about once every three arenas, never two in a row ("You
+      hear chanting. Far from home."). A new feat, Missionaries: clear their arena on 5
+      different maps. Thanks to MrPatriot for the idea.
+    - New in 0.4.0b: Project Bingo online. When both PCs run the same Project Bingo,
+      online runs get its Zealots, the Bella Sisters and, with V3 on both, El Gigante at
+      a boss arena: either of you can climb him, one at a time. The lobby shows PROJECT
+      BINGO V3 and V3 READY under each player, BROWSE HOSTS a BINGO V3 chip. A new feat,
+      Giant Slayers: beat El Gigante online with both of you having climbed him.
+    - New in 0.4.0b: Nemesis is a boss. With his mod in
+      RogueMercenaries\mods\Enemies\Nemesis, a SHORT run's arena 4 can offer him once
+      you have beaten Uroboros, on Public Assembly at night. Three acts: his gatling
+      behind armour (gun hits do 60%, explosions full), ROCKETS (a red laser settles on
+      you for 2 s, then the blast lands there: get behind cover) and THE HUNT (lose him
+      and he comes back behind you). Between acts he drops to a knee with a supply case
+      at his feet, and a Rocket Launcher hit sends him to his next knee. Achievements
+      S.T.A.R.S. and Nightmare Nemesis. Online, a partner without his mod sees a Gatling
+      Majini in his place.
+    - New in 0.4.0b: the run's shop has no tabs: UPGRADES, GUNS and SUPPLIES are rows on
+      one screen (LB and RB jump between them) over a bar with X RESTOCK, Y ORGANIZE and
+      LEAVE SHOP. Across the top are the guns you carry with their level and rounds, and
+      the gun an offer is for lights up with what it changes (LV 2 > 3, +12 RDS). Ammo
+      for a gun you are low on says LOW, a square you can't afford SHORT, a bought one
+      BOUGHT. B leaves the shop, but not when tapped twice on the way out of ORGANIZE or
+      MUSIC. NEW STOCK is RESTOCK now.
+    - New in 0.4.0b: a finished look for the ROGUE HUD: lit plates with a gold line and
+      soft shadows. Your health ring has a notch every tenth and says FINE, CAUTION or
+      DANGER with a heartbeat; it blinks on a hit and its number rolls. Your partner's
+      panel shows their face. The HUD slides in as a fight starts, and each kill knocks
+      the enemy counter (gold at 3 or fewer). The menus keep their look.
+    - New in 0.4.0b: online, the lobby is one grid: left and right move along the tiles
+      or the bar, up and down between them, and A on a tile opens its choices as a list
+      (A sets, B keeps the old one). B asks LEAVE? before you leave. The line under the
+      tiles says what the cursor is on and its buttons.
+    - New in 0.4.0b: once both are READY, STARTING IN fills the screen on both PCs: a
+      big 5 to 1 with a tick each second, both names and a bar, then GO. A READY taken
+      back shows COUNT STOPPED and who.
+    - New in 0.4.0b: the host's empty seat has LB POST ON DISCORD: a card of your lobby
+      with a JOIN link goes to #online-search on the mod's Discord (again after 2
+      minutes), and the link is copied for you to paste. The link joins from a browser
+      too, starting RE5 if it is closed, also when you are not Steam friends. After an
+      online arena together, RB INVITE <NAME> invites that partner straight away.
+    - New in 0.4.0b: online runs have their own leaderboard, ONLINE, and today's daily
+      for two DAILY FOR TWO; split screen has SPLIT SCREEN (CO-OP is gone). RT (C) picks
+      a length on those. ONLINE CO-OP has a LEADERBOARDS door, and the boards are on a
+      web page: https://152.70.9.24/boards
+    - New in 0.4.0b: online, the drone of a player who is down flies three ways: LEVEL
+      as before, ANGLE and ACRO (a racing drone's throttle, flips with B). MOD SETTINGS
+      > KEYS sets DRONE FLIGHT and DRONE PAD, and the D-pad changes the mode in the air.
+      Fast into a wall it crashes; fast into an enemy, the enemy flinches. In ANGLE and
+      ACRO a crash near enemies blows up, once every 30 s. X sounds a horn. Your partner
+      sees the drone and hears it (MOD SETTINGS > SOUND > DRONE).
+    - New in 0.4.0b: Rogue Launcher 1.2: MODS has COSTUMES, ENEMIES and MOVEMENT beside
+      WEAPON PACKS. GET opens the maker's page at the right file, and once your browser
+      has downloaded it the launcher unpacks it into the right folder. Nothing comes
+      from our server.
+    - New in 0.4.0b: fixed: Jill's clone fires her bursts; a champion fight's champion
+      comes within about 20 s; skill moves animate again where the mod checked the game
+      too early at start-up (Jill Battle Suit's, Chris's and the others'); split
+      screen's UNRANKED tag sits on the line between the halves; after a dog's kill in
+      split screen the other half gets its camera back; the downed player's camera keeps
+      a level horizon; online, a beaten Uroboros or U-8 dies however the last damage
+      lands, the megaphone Majini keeps his head, a skin picked in the lobby is worn
+      from the first arena, and the next arena loads with one of you down. Executioners
+      and dogs leave a fallen co-op player for the one standing.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
