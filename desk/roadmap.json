@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T15:15:45+01:00",
+ "updated": "2026-12-25T15:19:51+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -20991,17 +20991,35 @@
    "area": "online",
    "priority": "later",
    "rank": 43,
-   "stage": "asked",
+   "stage": "workshop",
    "created": "2026-12-18T13:05:47+01:00",
-   "updated": "2026-12-18T13:05:47+01:00",
+   "updated": "2026-12-25T15:19:51+01:00",
    "history": [
     {
      "at": "2026-12-18T13:05:47+01:00",
      "by": "claude",
      "stage": "asked",
      "text": "Asked"
+    },
+    {
+     "at": "2026-12-25T15:07:56+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-25T15:19:51+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Eight questions: which parts come online (all, Zealots and Sisters first, or El Gigante only), what happens when the partner's PC can't run it, who climbs El Gigante, what the partner sees during a climb, how the lobby shows it, extras (a BINGO tag in Browse Hosts, a message to Cixon64, a feat for two), which two machines test it, and when to build. Plus eight things decided without asking (same version on both, co-op numbers, the boards)."
     }
-   ]
+   ],
+   "progress": "Eight questions: which parts come online (all, Zealots and Sisters first, or El Gigante only), what happens when the partner's PC can't run it, who climbs El Gigante, what the partner sees during a climb, how the lobby shows it, extras (a BINGO tag in Browse Hosts, a message to Cixon64, a feat for two), which two machines test it, and when to build. Plus eight things decided without asking (same version on both, co-op numbers, the boards).",
+   "workshop": {
+    "url": "https://claude.ai/artifact/P2KyJvVkshUvBDksrEDrPa",
+    "title": "Project Bingo online"
+   },
+   "waiting": ""
   },
   {
    "id": "if-there-s-a-that-doesn-t-get-you-to-any",
@@ -28663,6 +28681,13 @@
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/P2KyJvVkshUvBDksrEDrPa",
+   "title": "Project Bingo online",
+   "date": "2026-12-25",
+   "state": "open",
+   "about": "Eight questions: which parts come online (all, Zealots and Sisters first, or El Gigante only), what happens when the partner's PC can't run it, who climbs El Gigante, what the partner sees during a climb, how the lobby shows it, extras (a BINGO tag in Browse Hosts, a message to Cixon64, a feat for two), which two machines test it, and when to build. Plus eight things decided without asking (same version on both, co-op numbers, the boards)."
+  },
   {
    "url": "https://claude.ai/artifact/AXHePD2PUVzvmPKxF3y6sK",
    "title": "Countdown",
