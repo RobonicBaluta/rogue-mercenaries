@@ -24,6 +24,9 @@ namespace {
 
 Verified g_caps;
 constexpr std::size_t kVtableGrenadeFlight = 0x188;  // the hand grenade's flight update (re5::addr::kFnWp06Flight)
+// How long VerifySignatures waits for the game's start-up code to write the type records it checks by name (milliseconds after
+// the code is unpacked; usually none at all).
+constexpr DWORD kTypeRecordWaitMs = 15000;
 
 // The game's bytes; or, for a function another mod may hook first (re5::Signature::shared), its jump at the start and the
 // rest the game's (shared_hooks.h: RE5 Photo Mode).
@@ -277,11 +280,58 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.appRequest = SignatureOk("app_request");
     g_caps.itemBoxGuard = g_caps.itemBox && SignatureOk("itembox_panel_update") && SignatureOk("itembox_panel_tab");
     g_caps.itemBoxPictures = g_caps.itemBox && SignatureOk("itembox_picture_name");
+    // The type records checked by name below are written by the game's own start-up code (its static initialisers: rMotionList's
+    // at 0x00E9E4F1, uWp06's 0x00F02C16, uWp76's 0x00F045D6), not by the unpack. Read before the game got there, a name was still
+    // empty and its capability off for the whole session: no borrowed motion played, no effect shown (Discord
+    // 1585657372183887963, Mew's 0.4.0 as another loader's plugin: Twin Fury's damage without her moves, the Demolition Charge
+    // with no explosion). Waited for here, up to kTypeRecordWaitMs.
+    {
+        struct TypeRecord {
+            std::uintptr_t dti;
+            const char* name;
+        };
+        static constexpr TypeRecord kRecords[] = {{re5::addr::kDtiMotionList, "rMotionList"},
+                                                  {re5::addr::kDtiEffectList, "rEffectList"},
+                                                  {re5::addr::kDtiWp76, "uWp76"},
+                                                  {re5::addr::kDtiWp06, "uWp06"}};
+        auto unwritten = [] {
+            std::string names;
+            for (const TypeRecord& r : kRecords) {
+                if (DtiName(r.dti) != r.name) names += std::string(names.empty() ? "" : ", ") + r.name;
+            }
+            return names;
+        };
+        const DWORD since = GetTickCount();
+        const std::string first = unwritten();
+        std::string left = first;
+        while (!left.empty() && GetTickCount() - since < kTypeRecordWaitMs) {
+            Sleep(10);
+            left = unwritten();
+        }
+        if (!first.empty() && left.empty()) {
+            RM_LOGI("type records: %s written by the game's start-up %lu ms after the code check", first.c_str(),
+                    GetTickCount() - since);
+        } else if (!left.empty()) {
+            RM_LOGW("type records: %s not written after %lu ms (rMotionList reads \"%s\"); what checks them stays off", left.c_str(),
+                    GetTickCount() - since, DtiName(re5::addr::kDtiMotionList).c_str());
+        }
+    }
     // The motion list type is data: its name is checked too.
     const auto motionListName = ReadOr<std::uintptr_t>(re5::addr::kDtiMotionList + 4, 0);
     g_caps.motions = g_caps.players && SignatureOk("resource_get") && SignatureOk("resource_release") &&
                      SignatureOk("motion_list_set") && SignatureOk("char_set_motion") && motionListName &&
                      ReadCString(motionListName, 16) == "rMotionList";
+    if (!g_caps.motions) {
+        // Every borrowed move then logs only "no boss move for ... (motion signatures missing)": the reason is here.
+        RM_LOGW("motions: borrowed motions and effects off from the start (players %s, signatures %s, the type record \"%s\"): "
+                "skills and specials hit without their animation",
+                g_caps.players ? "on" : "off",
+                SignatureOk("resource_get") && SignatureOk("resource_release") && SignatureOk("motion_list_set") &&
+                        SignatureOk("char_set_motion")
+                    ? "OK"
+                    : "missing",
+                ReadCString(motionListName, 16).c_str());
+    }
     g_caps.effects = g_caps.motions && SignatureOk("effect_create") && SignatureOk("effect_call_site") &&
                      ReadCString(ReadOr<std::uintptr_t>(re5::addr::kDtiEffectList + 4, 0), 16) == "rEffectList";
     g_caps.effectStop = g_caps.effects && SignatureOk("effect_stop");
