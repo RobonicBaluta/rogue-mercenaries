@@ -176,3 +176,26 @@ TEST_CASE("The contract card (a stop's contract, bug report 2026-12-11) is a mod
     CHECK(l.contract.anchor == hudlayout::Anchor::TopRight);
     CHECK(l.contract.width == 300.0f);
 }
+
+TEST_CASE("A module on its way in comes from the edge it is anchored to (the Refine the HUD workshop: parts slide in)", "[hud][finish]") {
+    hudlayout::Module m;
+    m.x = 40;
+    m.y = 30;
+    m.anchor = hudlayout::Anchor::BottomRight;
+    const float w = 200, h = 50;
+    const float x = hudlayout::Place(m, w, h).x;
+    CHECK(hudlayout::Place(hudlayout::Slid(m, 1.0f), w, h).x == Catch::Approx(x + 28.0f));  // from the right
+    CHECK(hudlayout::Place(hudlayout::Slid(m, 0.0f), w, h).x == Catch::Approx(x));
+    CHECK(hudlayout::Place(hudlayout::Slid(m, 2.0f), w, h).x == Catch::Approx(x + 28.0f));  // never further than its distance
+    m.anchor = hudlayout::Anchor::TopLeft;
+    CHECK(hudlayout::Place(hudlayout::Slid(m, 0.5f), w, h).x == Catch::Approx(40.0f - 14.0f));  // from the left
+    m.anchor = hudlayout::Anchor::TopCenter;
+    CHECK(hudlayout::Place(hudlayout::Slid(m, 1.0f, 20.0f), w, h).y == Catch::Approx(30.0f - 20.0f));  // from above
+    CHECK(hudlayout::Place(hudlayout::Slid(m, 1.0f, 20.0f), w, h).x == Catch::Approx(hudlayout::Place(m, w, h).x));
+    m.anchor = hudlayout::Anchor::BottomCenter;
+    CHECK(hudlayout::Place(hudlayout::Slid(m, 1.0f), w, h).y == Catch::Approx(hudlayout::Place(m, w, h).y + 28.0f));  // from below
+    // A module's own fields go along (Slid keeps its kind).
+    hudlayout::Health health;
+    health.gun = false;
+    CHECK_FALSE(hudlayout::Slid(health, 1.0f).gun);
+}

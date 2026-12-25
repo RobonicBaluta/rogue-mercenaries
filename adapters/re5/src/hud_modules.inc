@@ -45,11 +45,12 @@ struct HudPen {
     [[nodiscard]] ImVec2 P(float x, float y) const { return {ox + (x0 + x * scale) * base, oy + (y0 + y * scale) * base}; }
     [[nodiscard]] float S(float v) const { return v * scale * base; }
     static float W(ImFont* f, float size, const char* text) { return f->CalcTextSizeA(size, FLT_MAX, 0.0f, text).x; }
+    // Words; with a shadow, the finish's soft one (hud_finish.h).
     float Text(ImFont* f, float size, float x, float y, ImU32 colour, const char* text, float a = 1.0f, bool shadow = true) const {
         if (list && a > 0.0f) {
             const ImVec2 at = P(x, y);
-            if (shadow) list->AddText(f, S(size), ImVec2(at.x + 1.0f, at.y + 1.0f), HudFade(IM_COL32(0, 0, 0, 190), alpha * a), text);
-            list->AddText(f, S(size), at, HudFade(colour, alpha * a), text);
+            if (shadow) hudfinish::SoftText(list, f, S(size), at, colour, text, alpha * a, S(1.0f));
+            else list->AddText(f, S(size), at, HudFade(colour, alpha * a), text);
         }
         return W(f, size, text);
     }
@@ -59,8 +60,13 @@ struct HudPen {
     void Frame(float x0_, float y0_, float x1, float y1, ImU32 colour, float round = 0.0f) const {
         if (list) list->AddRect(P(x0_, y0_), P(x1, y1), HudFade(colour, alpha), S(round), 0, std::max(1.0f, S(1.0f)));
     }
-    // Kijuju Heat's slab: leaning right by `slant` (its top starts `slant` in, its bottom ends `slant` short).
+    // Kijuju Heat's slab: leaning right by `slant` (its top starts `slant` in, its bottom ends `slant` short), finished: its fall
+    // of light, and on a dark plate the gold hairline, the line under and the grit (hud_finish.h).
     void Slab(float x0_, float y0_, float x1, float y1, ImU32 colour, float slant) const {
+        if (list) hudfinish::Plate(list, P(x0_ + slant, y0_), P(x1, y0_), P(x1 - slant, y1), P(x0_, y1), HudFade(colour, alpha), S(1.0f));
+    }
+    // The same shape in one flat colour: an edge drawn under a slab (the announcer's stamp), not a plate of its own.
+    void FlatSlab(float x0_, float y0_, float x1, float y1, ImU32 colour, float slant) const {
         if (list) list->AddQuadFilled(P(x0_ + slant, y0_), P(x1, y0_), P(x1 - slant, y1), P(x0_, y1), HudFade(colour, alpha));
     }
 };
@@ -833,7 +839,12 @@ void DrawHudModules(const PanelReading& s, double now) {
                                        : -1.0f;
     // Quiet (the Custom UI workshop): the time only as the par runs out; a style stage's own clock has it.
     const bool clockShows = !L.quiet || (s.styleOn ? !(L.style.on && L.style.clock) : ownhud::ClockShows(s.elapsed, s.par));
-    const std::string clock = Clock(s.styleOn ? s.styleLeft : s.elapsed), naira = rm::NairaText(s.supplies), keyCount = std::to_string(s.keys);
+    // The Naira as it rolls to a new sum (the Refine the HUD workshop, r-motion "subtle": numbers roll).
+    static std::array<ownhud::Roller, 2> nairaRolls;
+    ownhud::Roller& nairaRoll = nairaRolls[static_cast<std::size_t>(std::clamp(s.owner, 0, 1))];
+    nairaRoll.See(0, static_cast<double>(s.supplies), now);
+    const std::string clock = Clock(s.styleOn ? s.styleLeft : s.elapsed), naira = rm::NairaText(std::llround(nairaRoll.Value(now))),
+                      keyCount = std::to_string(s.keys);
     const auto keyTex = device ? icons::Texture(device, "key") : 0;
     DrawHudModule(c, L.strip, 1.0f, 1.0f, [&](const HudPen& p, ImVec2 size) {
         const hudlayout::Strip& m = L.strip;
@@ -894,7 +905,10 @@ void DrawHudModules(const PanelReading& s, double now) {
     const int chain = own.offense ? own.offense->chain : s.scoreChain;
     const float chainLeft = own.offense ? static_cast<float>(own.offense->chainLeftMs / (1000.0 * kChainSeconds))
                                         : static_cast<float>(std::clamp(1.0 - (now - stats.lastKillAt) / chainSeconds, 0.0, 1.0));
-    const std::string score = rm::score::FormatPoints(s.score);
+    static std::array<ownhud::Roller, 2> scoreRolls;  // the score rolls as the Naira does
+    ownhud::Roller& scoreRoll = scoreRolls[static_cast<std::size_t>(std::clamp(s.owner, 0, 1))];
+    scoreRoll.See(0, static_cast<double>(s.score), now);
+    const std::string score = rm::score::FormatPoints(std::llround(scoreRoll.Value(now)));
     char chainText[32], cleanText[32];
     std::snprintf(chainText, sizeof(chainText), "CHAIN x%d", chain);
     std::snprintf(cleanText, sizeof(cleanText), "CLEAN +%d%%", static_cast<int>(std::lround(s.clean * 100.0)));
@@ -1262,8 +1276,14 @@ void DrawHudModules(const PanelReading& s, double now) {
                 const float secondW = second ? HudPen::W(p.value, 12.0f, secondName.c_str()) : 0.0f;
                 const float width = std::max({w, pipsW, titleW, secondW});
                 const float bx = (width - w) * 0.5f;
-                p.Fill(bx, 0.0f, bx + w, 4.0f, IM_COL32(255, 255, 255, 36), 2.0f);
-                p.Fill(bx, 0.0f, bx + w * share, 4.0f, kHudRed, 2.0f);
+                // Finished (the Refine the HUD workshop): a dark track, the red with a glow and a lit top.
+                p.Fill(bx - 1.0f, -1.0f, bx + w + 1.0f, 5.0f, IM_COL32(0, 0, 0, 140), 2.5f);
+                p.Fill(bx, 0.0f, bx + w, 4.0f, IM_COL32(255, 255, 255, 30), 2.0f);
+                if (share > 0.0f) {
+                    p.Fill(bx, -1.5f, bx + w * share, 5.5f, HudFade(kHudRed, 0.25f), 3.0f);
+                    p.Fill(bx, 0.0f, bx + w * share, 4.0f, kHudRed, 2.0f);
+                    p.Fill(bx, 0.0f, bx + w * share, 1.5f, IM_COL32(255, 190, 170, 110), 1.0f);
+                }
                 // His bar stops at a mark until he is climbed (the user's "marks on his bar only"): gold while it is ahead or
                 // reached, gone once the bar is past it.
                 for (const float mark : marks) {
@@ -1290,8 +1310,12 @@ void DrawHudModules(const PanelReading& s, double now) {
                     // The second boss: its name, then its own thinner bar.
                     p.Text(p.value, 12.0f, (width - secondW) * 0.5f, bottom + 4.0f, kHudDim, secondName.c_str(), 1.0f, false);
                     const float y = bottom + 20.0f;
-                    p.Fill(bx, y, bx + w, y + 3.0f, IM_COL32(255, 255, 255, 36), 2.0f);
-                    p.Fill(bx, y, bx + w * secondShare, y + 3.0f, kHudRed, 2.0f);
+                    p.Fill(bx - 1.0f, y - 1.0f, bx + w + 1.0f, y + 4.0f, IM_COL32(0, 0, 0, 140), 2.5f);
+                    p.Fill(bx, y, bx + w, y + 3.0f, IM_COL32(255, 255, 255, 30), 2.0f);
+                    if (secondShare > 0.0f) {
+                        p.Fill(bx, y - 1.0f, bx + w * secondShare, y + 4.0f, HudFade(kHudRed, 0.25f), 3.0f);
+                        p.Fill(bx, y, bx + w * secondShare, y + 3.0f, kHudRed, 2.0f);
+                    }
                     bottom = y + 3.0f;
                     // Its marks as the first's (El Gigante's second: one at half).
                     for (const float mark : secondMarks) {

@@ -133,8 +133,7 @@ void DrawDroneHints(const HudCanvas& c, float px) {
             arenalook::CentredIn(list, body, smallPx, chip, arenalook::kInk, hnt.button.c_str());
             x += bw + 4.0f * px;
             const ImVec2 at(x, top + padY);
-            list->AddText(body, smallPx, ImVec2(at.x + 1.0f, at.y + 1.0f), IM_COL32(0, 0, 0, 190), hnt.label.c_str());
-            list->AddText(body, smallPx, at, arenalook::kPaper, hnt.label.c_str());
+            arenalook::Text(list, body, smallPx, at, arenalook::kPaper, hnt.label.c_str());
             x += arenalook::Width(body, smallPx, hnt.label.c_str()) + space;
         }
         bottom = top - rowGap;

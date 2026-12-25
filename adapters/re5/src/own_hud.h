@@ -13,7 +13,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 #include <string>
+#include <vector>
 
 namespace rmre5::ownhud {
 
@@ -153,7 +155,7 @@ constexpr float kRingBox = 200.0f;     // the ring's square: its arc's outer edg
 constexpr float kRingOuter = 85.0f;
 constexpr float kTagX = 156.0f, kTagTop = 144.0f, kTagHeight = 52.0f;  // your name and number, over the ring's lower right
 constexpr float kScreenEdge = 8.0f;    // the tag never comes nearer the screen's right edge (1280x720)
-constexpr float kPanelWidth = 190.0f, kPanelHeight = 66.0f;            // the partner's
+constexpr float kPanelWidth = 254.0f, kPanelHeight = 66.0f;            // the partner's: their face and a plate of 190
 constexpr float kPerkCell = 34.0f, kPerkGap = 6.0f, kPerkRow = 48.0f;  // an icon and its word under it, two by two
 constexpr float kCountHeight = 66.0f;  // the counter: its number, then its words
 /// Split screen: each half is half as tall, so your ring is this much of its size there, the partner's panel and the perks too.
@@ -192,5 +194,191 @@ struct ReadyWatch {
 
 // ---- perks at work, beside your health ----
 constexpr int kPerkIcons = 4;
+
+// ---- the finish (the Refine the HUD workshop, 2026-12-25, https://claude.ai/artifact/VXAZbNqor3oPwoa4rbvLyf; the ask: "refine
+// the HUD with better style and visuals"). The answers: Kijuju Heat, finished, on everything on the fight screen; a notch every
+// tenth of the ring; health in Resident Evil's Fine, Caution and Danger; the partner's face; Subtle motion (numbers roll, a blink
+// on a hit or a heal, parts slide in); nothing beyond the ring when low; a heartbeat line on the tag; the counter knocking down on
+// each kill. hud_finish.h draws the material, own_hud_draw.inc the parts. ----
+
+/// Health's condition (r-colour "re"): Fine above two thirds; Caution, yellow, then orange from two fifths; Danger from a quarter
+/// (the game's own warning, Low) and at nothing.
+enum Shade : int { kFine = 0, kCaution = 1, kLateCaution = 2, kDanger = 3 };
+inline Shade ShadeOf(int hp, int max) {
+    if (max <= 0) return kFine;  // nothing read yet
+    if (hp <= 0 || Low(hp, max)) return kDanger;
+    if (hp * 5 <= max * 2) return kLateCaution;
+    if (hp * 3 <= max * 2) return kCaution;
+    return kFine;
+}
+/// The word on the tag, beside the name.
+inline const char* ConditionWord(Shade s) { return s == kFine ? "FINE" : s == kDanger ? "DANGER" : "CAUTION"; }
+
+/// The ring's notches (r-ring "ticks"): one every tenth of the lap, the fifth (half) bolder.
+constexpr int kNotches = 10;
+inline float NotchDegrees(int k) { return kLap * static_cast<float>(k) / static_cast<float>(kNotches); }
+inline bool BoldNotch(int k) { return k * 2 == kNotches; }
+
+/// How far something that happened at `at` still shows, 1 at once, 0 after `seconds` (and before it happened).
+inline float Blink(double at, double now, double seconds) {
+    const double age = now - at;
+    return age < 0.0 || age >= seconds ? 0.0f : static_cast<float>(1.0 - age / seconds);
+}
+
+/// A number that rolls to its new value (r-motion "subtle", "each change takes a third of a second to settle"): fast, then
+/// settling. Its first sight, a new unit (another match's player) and a long pause start where it is.
+struct Roller {
+    static constexpr double kSeconds = 0.33;
+    bool seen = false;
+    std::uintptr_t unit = 0;
+    double from = 0.0, to = 0.0, at = -100.0, last = -100.0;
+    void See(std::uintptr_t ofUnit, double value, double now) {
+        const bool snap = !seen || ofUnit != unit || now < last || now - last > 1.0;
+        seen = true;
+        unit = ofUnit;
+        last = now;
+        if (snap) {
+            from = to = value;
+            at = -100.0;
+            return;
+        }
+        if (value == to) return;
+        from = Value(now);
+        to = value;
+        at = now;
+    }
+    [[nodiscard]] double Value(double now) const {
+        const double t = (now - at) / kSeconds;
+        if (t < 0.0 || t >= 1.0) return to;
+        const double rest = 1.0 - t;
+        return from + (to - from) * (1.0 - rest * rest * rest);
+    }
+    [[nodiscard]] int Shown(double now) const { return static_cast<int>(std::lround(Value(now))); }
+};
+
+/// The ring blinks white as a hit lands and green as health comes back (r-motion "subtle"). In a fight only (`live`: the game and
+/// the mod set health up before and after one), and from kSettle seconds into it, as MaxWatch: a fight's first moments set the
+/// health of a build whose maximum is not the usual (ApplyBuildHealth), online the partner's copy's too. Not as a player goes down:
+/// the game moves a downed player's health between 1 and 2. Back up from down is health coming back.
+struct ChangeWatch {
+    static constexpr double kHit = 0.22, kHeal = 0.35, kSettle = 2.0;
+    std::uintptr_t unit = 0;
+    int last = -1;
+    double liveSince = -1.0;  // under 0: not in a fight
+    double hitAt = -100.0, healAt = -100.0;
+    void See(std::uintptr_t ofUnit, int hp, bool live, double now) {
+        if (!live || ofUnit != unit || now < liveSince) liveSince = live ? now : -1.0;
+        else if (liveSince < 0.0) liveSince = now;
+        if (live && ofUnit == unit && last >= 0 && !Down(hp) && now - liveSince >= kSettle) {
+            if (hp < last) hitAt = now;
+            else if (hp > last) healAt = now;
+        }
+        unit = ofUnit;
+        last = hp;
+    }
+    [[nodiscard]] float Hit(double now) const { return Blink(hitAt, now, kHit); }
+    [[nodiscard]] float Heal(double now) const { return Blink(healAt, now, kHeal); }
+};
+
+/// A part slides in as it comes (r-motion "subtle", "parts slide in instead of popping on"): how far something that came at
+/// `since` still has to come, 1 all the way, 0 in its place after kSlide seconds; fast, then settling.
+constexpr double kSlide = 0.28;
+inline float SlideOut(double since, double now) {
+    const double t = std::clamp((now - since) / kSlide, 0.0, 1.0), rest = 1.0 - t;
+    return static_cast<float>(rest * rest * rest);
+}
+/// Each overlay frame (`frame`: ImGui's count) a part is drawn says so; one that missed a frame (the pause, a cutscene, between two
+/// arenas) comes from the side again. A slow frame is not a gap: the HUD stays where it is through a hitch.
+struct AppearWatch {
+    int frame = -100;
+    double since = -100.0;
+    float See(double now, int ofFrame) {
+        if (ofFrame != frame && ofFrame != frame + 1) since = now;
+        frame = ofFrame;
+        return SlideOut(since, now);
+    }
+};
+
+/// The heartbeat line on the tag (q-ecg): slow when Fine, faster in Caution, racing in Danger (and down).
+inline double BeatsPerSecond(Shade s) { return s == kFine ? 1.0 : s == kDanger ? 2.5 : 1.6; }
+/// One beat's corners (its fraction, the height -1..1): flat, a small rise, the spike (down a little, up to 1, under the line), a
+/// slower rise, flat again.
+struct BeatKey {
+    double t;
+    float y;
+};
+inline constexpr BeatKey kBeat[] = {{0.00, 0.0f}, {0.10, 0.0f}, {0.14, 0.14f}, {0.18, 0.0f}, {0.25, 0.0f}, {0.28, -0.18f}, {0.32, 1.0f},
+                                    {0.36, -0.4f}, {0.40, 0.0f}, {0.50, 0.0f}, {0.58, 0.28f}, {0.66, 0.0f}, {1.00, 0.0f}};
+/// The line's height at `phase` beats (only the fraction counts).
+inline float Heartbeat(double phase) {
+    const double t = phase - std::floor(phase);
+    for (std::size_t i = 1; i < std::size(kBeat); ++i) {
+        if (t <= kBeat[i].t) {
+            const BeatKey& a = kBeat[i - 1];
+            const BeatKey& b = kBeat[i];
+            const double f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0.0;
+            return static_cast<float>(a.y + (b.y - a.y) * f);
+        }
+    }
+    return 0.0f;
+}
+/// The line shows this many beats, the newest at its right; it runs as fast as the heart.
+constexpr double kBeatsShown = 1.25;
+struct LinePoint {
+    float x, y;  // 0 left .. 1 right; -1..1
+};
+/// The line at `now`, left to right: its two ends and every corner of the beats in view between them, so the spike is never
+/// sampled away as it runs.
+inline std::vector<LinePoint> HeartbeatLine(double now, Shade s) {
+    const double end = now * BeatsPerSecond(s), start = end - kBeatsShown;
+    std::vector<LinePoint> line;
+    line.push_back({0.0f, Heartbeat(start)});
+    for (double beat = std::floor(start); beat < end; beat += 1.0) {
+        for (std::size_t i = 0; i + 1 < std::size(kBeat); ++i) {  // the last key is the next beat's first
+            const double at = beat + kBeat[i].t;
+            if (at > start && at < end) line.push_back({static_cast<float>((at - start) / kBeatsShown), kBeat[i].y});
+        }
+    }
+    line.push_back({1.0f, Heartbeat(end)});
+    return line;
+}
+
+/// The enemy counter knocks down on each kill (q-kill: "each kill gives the enemies-left number a short jolt as it drops; at 3 or
+/// fewer left it turns gold"). Only a count of enemies: a boss's percent and a clock's seconds drop without one.
+struct CountWatch {
+    static constexpr double kJolt = 0.3;
+    bool enemies = false;
+    int last = -1;
+    double at = -100.0;
+    void See(const std::string& number, bool ofEnemies, double now) {
+        const int n = number.empty() || number[0] < '0' || number[0] > '9' ? -1 : std::atoi(number.c_str());
+        if (ofEnemies && enemies && n >= 0 && last >= 0 && n < last) at = now;
+        enemies = ofEnemies;
+        last = n;
+    }
+    [[nodiscard]] float Jolt(double now) const { return Blink(at, now, kJolt); }
+};
+constexpr int kCountGold = 3;
+inline bool CountGold(const std::string& number, bool enemies) {
+    if (!enemies || number.empty() || number[0] < '0' || number[0] > '9') return false;
+    return std::atoi(number.c_str()) <= kCountGold;
+}
+
+/// The partner's panel (r-partner "face"): their face, then the plate with their name, number and bar. kPanelWidth is the whole.
+constexpr float kPanelFace = 58.0f, kPanelFaceGap = 6.0f;
+constexpr float kPanelPlate = kPanelWidth - kPanelFace - kPanelFaceGap;
+/// The face out of a costume's bust (`width` by `height`, the head at its top middle): the bust's top square, its middle three
+/// quarters across and its upper three quarters down.
+struct FaceCrop {
+    float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f;
+};
+inline FaceCrop FaceOf(float width, float height) {
+    if (width <= 0.0f || height <= 0.0f) return {};
+    FaceCrop square{0.0f, 0.0f, 1.0f, 1.0f};
+    if (width <= height) square.v1 = width / height;
+    else square.u0 = (1.0f - height / width) * 0.5f, square.u1 = 1.0f - square.u0;
+    const float w = square.u1 - square.u0, h = square.v1 - square.v0;
+    return {square.u0 + w * 0.12f, square.v0, square.u1 - w * 0.12f, square.v0 + h * 0.76f};
+}
 
 }  // namespace rmre5::ownhud

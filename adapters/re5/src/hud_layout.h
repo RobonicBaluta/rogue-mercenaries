@@ -321,6 +321,17 @@ inline Point Place(const Module& m, float w, float h) {
     return p;
 }
 
+/// A module on its way in (the Refine the HUD workshop, 2026-12-25: "parts slide in instead of popping on"): `out` (1 all the
+/// way, 0 in its place) of `distance` nearer the edge it is anchored to, the side ones from the side, the middle ones from above or
+/// below.
+template <class M>
+M Slid(M m, float out, float distance = 28.0f) {
+    const float d = std::clamp(out, 0.0f, 1.0f) * distance;
+    if (m.anchor == Anchor::TopCenter || m.anchor == Anchor::BottomCenter) m.y -= d;
+    else m.x -= d;
+    return m;
+}
+
 // How visible a module that shows for `seconds` after `since` is at `now`: whole for the time, then a 0.6 s fade.
 inline float FadeAfter(double since, double now, float seconds) {
     const double age = now - since;

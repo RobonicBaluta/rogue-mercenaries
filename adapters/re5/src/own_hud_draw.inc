@@ -9,7 +9,8 @@
 // timed fight's seconds, with the run's notice under it. Only with the mod's counter on; else the game's digits show it.
 struct TopCount {
     std::string number, label, notice;
-    bool hurry = false;  // a clock's last ten seconds
+    bool hurry = false;    // a clock's last ten seconds
+    bool enemies = false;  // the number counts enemies (not a boss's percent or a clock): it knocks down on a kill
 };
 TopCount g_topCount;
 
@@ -36,6 +37,11 @@ bool OwnHudFrames() {
 
 struct OwnHudSeat {
     ownhud::MaxWatch max;
+    // The finish's motion (r-motion "subtle"): the numbers as they roll, the blinks, the parts on their way in.
+    ownhud::Roller hp, partnerHp;
+    ownhud::ChangeWatch change, partnerChange;
+    ownhud::AppearWatch ringIn, partnerIn;
+    std::map<std::string, ownhud::AppearWatch> perkIn;  // by the perk's icon and which of those with it
     std::string lastPerks;  // the log's
     double perksToldAt = -100.0;
 };
@@ -103,13 +109,52 @@ ImU32 TakenColour(const ownhud::Gauge& gauge) { return gauge.low ? IM_COL32(122,
 
 const char* RingWord(const cockpithud::Ring& r) { return r.mood == 1 ? "READY" : r.mood == 2 ? "HELP" : nullptr; }
 
+// Health's colour by its condition (r-colour "re": Fine, Caution, Danger); Danger pulses as the old red did.
+ImU32 ShadeNow(ownhud::Shade shade, double now) {
+    const float pulse = shade == ownhud::kDanger ? 0.8f + 0.2f * static_cast<float>(std::sin(now * 6.0)) : 1.0f;
+    return HudFade(hudfinish::ShadeColour(shade), pulse);
+}
+
+// The heartbeat line on the tag (q-ecg): from (x, mid), `w` wide, `amp` up and down, in health's colour, a soft shadow under it and
+// a bright head at its right.
+void DrawHeartbeat(const HudPen& p, float x, float mid, float w, float amp, ownhud::Shade shade, ImU32 colour, double now) {
+    if (!p.list) return;
+    const std::vector<ownhud::LinePoint> line = ownhud::HeartbeatLine(now, shade);
+    std::vector<ImVec2> at, under;
+    at.reserve(line.size());
+    under.reserve(line.size());
+    const float o = std::max(1.0f, p.S(1.2f));
+    for (const ownhud::LinePoint& q : line) {
+        at.push_back(p.P(x + w * q.x, mid - amp * q.y));
+        under.push_back(ImVec2(at.back().x + o, at.back().y + o));
+    }
+    p.list->AddPolyline(under.data(), static_cast<int>(under.size()), HudFade(IM_COL32(0, 0, 0, 120), p.alpha), 0, std::max(1.0f, p.S(2.0f)));
+    p.list->AddPolyline(at.data(), static_cast<int>(at.size()), HudFade(colour, p.alpha), 0, std::max(1.0f, p.S(1.6f)));
+    p.list->AddCircleFilled(at.back(), std::max(1.0f, p.S(1.9f)), HudFade(hudfinish::Mix(colour, IM_COL32(255, 255, 255, 255), 0.55f), p.alpha), 10);
+}
+
+// A tab on a plate's left (the tag's): health's colour, a dark line along its edge.
+void DrawTab(const HudPen& p, float x, float top, float bottom, float width, float slant, ImU32 colour) {
+    p.Slab(x, top, x + width, bottom, colour, slant);
+    if (!p.list) return;
+    // Along its right edge (from (x + width, top) to (x + width - slant, bottom)), 2 in from each end.
+    const float k = 2.0f * slant / std::max(1.0f, bottom - top);
+    p.list->AddLine(p.P(x + width - k, top + 2.0f), p.P(x + width - slant + k, bottom - 2.0f), HudFade(IM_COL32(0, 0, 0, 115), p.alpha),
+                    std::max(1.0f, p.S(1.2f)));
+}
+
+// `slid`: how far (1280x720 units) the ring is from its place as it slides in; the tag keeps to the screen's edge from its place.
 void DrawOwnRing(const HudCanvas& c, const hudlayout::Health& m, const cockpithud::Ring& r, const std::string& name, const std::string& named,
-                 const ownhud::MaxWatch& max, float alpha, double now) {
+                 const OwnHudSeat& st, float alpha, float slid, double now) {
     IDirect3DDevice9* device = overlay::FrameDevice();
     const ownhud::Gauge gauge = ownhud::GaugeOf(r.hp, r.max, r.lagging, r.downSeconds, r.downTotal);
-    const float pulse = gauge.low ? 0.8f + 0.2f * static_cast<float>(std::sin(now * 6.0)) : 1.0f;
+    const ownhud::Shade shade = gauge.down ? ownhud::kDanger : ownhud::ShadeOf(r.hp, r.max);
+    const ImU32 health = ShadeNow(shade, now);
+    const int shown = gauge.down ? r.hp : st.hp.Shown(now);  // the number as it rolls (r-motion "subtle")
+    const float hit = st.change.Hit(now), heal = st.change.Heal(now);
     DrawHudModule(c, m, alpha, 1.0f, [&](const HudPen& p, ImVec2) {
         constexpr float kMid = ownhud::kRingBox * 0.5f;
+        constexpr float kR = 79.0f, kWidth = 12.0f;  // the track's middle and width
         if (p.list) {
             const ImVec2 mid = p.P(kMid, kMid);
             const auto arc = [&](float from, float to, float radius, float width, ImU32 colour) {
@@ -118,14 +163,42 @@ void DrawOwnRing(const HudCanvas& c, const hudlayout::Health& m, const cockpithu
                 p.list->PathArcTo(mid, p.S(radius), from * kRad, to * kRad, std::max(6, static_cast<int>((to - from) / 4.0f)));
                 p.list->PathStroke(HudFade(colour, p.alpha), 0, p.S(width));
             };
-            p.list->AddCircleFilled(mid, p.S(70.0f), HudFade(IM_COL32(20, 14, 9, 199), p.alpha), 64);
-            const float fill = ownhud::Degrees(gauge.fill), chip = ownhud::Degrees(gauge.chip);
-            arc(0.0f, ownhud::kLap, 79.0f, 12.0f, IM_COL32(255, 255, 255, 41));
-            arc(fill, chip, 79.0f, 12.0f, TakenColour(gauge));  // what the last hits took, until it drains
-            arc(0.0f, fill, 79.0f, 12.0f, gauge.low ? HudFade(kHudRed, pulse) : kHudGood);
+            // A line across the track at `degrees`.
+            const auto across = [&](float degrees, float from, float to, float width, ImU32 colour) {
+                const float a = degrees * IM_PI / 180.0f, x = std::cos(a), y = std::sin(a);
+                p.list->AddLine(ImVec2(mid.x + x * p.S(from), mid.y + y * p.S(from)), ImVec2(mid.x + x * p.S(to), mid.y + y * p.S(to)),
+                                HudFade(colour, p.alpha), std::max(1.0f, p.S(width)));
+            };
+            // The disc, lit from above its middle, inside a gold hairline.
+            hudfinish::Disc(p.list, mid, p.S(70.0f), HudFade(IM_COL32(58, 38, 20, 222), p.alpha), HudFade(IM_COL32(14, 8, 4, 232), p.alpha), 64);
+            p.list->AddCircle(mid, p.S(70.5f), HudFade(IM_COL32(255, 255, 255, 22), p.alpha), 64, std::max(1.0f, p.S(1.0f)));
+            p.list->AddCircle(mid, p.S(86.5f), HudFade(IM_COL32(239, 199, 122, 128), p.alpha), 96, std::max(1.0f, p.S(1.2f)));
+            // The track, dark with its outer edge lit; what the last hits took, until it drains (above the health the game reads:
+            // a heal's roll up is not red).
+            const float fill = ownhud::Degrees(gauge.down ? gauge.fill : ownhud::Share(shown, r.max));
+            const float chip = std::max(fill, ownhud::Degrees(gauge.chip));
+            arc(0.0f, ownhud::kLap, kR, kWidth, IM_COL32(0, 0, 0, 150));
+            arc(0.0f, ownhud::kLap, kR + kWidth * 0.5f - 1.5f, 1.2f, IM_COL32(255, 255, 255, 26));
+            arc(std::max(fill, ownhud::Degrees(gauge.fill)), chip, kR, kWidth, TakenColour(gauge));
+            if (fill >= 0.4f) {
+                // The glow under the health (brighter as it comes back), the health, its lit inner edge.
+                arc(0.0f, fill, kR, kWidth + 7.0f, hudfinish::Faded(health, 0.12f + 0.3f * heal));
+                arc(0.0f, fill, kR, kWidth + 3.0f, hudfinish::Faded(health, 0.24f + 0.3f * heal));
+                arc(0.0f, fill, kR, kWidth, health);
+                arc(0.0f, fill, kR - kWidth * 0.5f + 1.6f, 1.4f, IM_COL32(255, 255, 255, 90));
+            }
+            // A blink: white as a hit lands, green as health comes back.
+            if (hit > 0.0f) arc(0.0f, chip, kR, kWidth + 1.0f, hudfinish::Faded(IM_COL32(255, 255, 255, 255), 0.85f * hit));
+            if (heal > 0.0f) arc(0.0f, fill, kR, kWidth + 1.0f, hudfinish::Faded(IM_COL32(234, 255, 217, 255), 0.7f * heal));
+            // Where it ends, then a notch every tenth of the lap, the half bolder (r-ring "ticks").
+            if (fill >= 0.4f && fill < ownhud::kLap - 0.5f) across(fill, kR - kWidth * 0.5f - 2.0f, kR + kWidth * 0.5f + 2.0f, 2.0f, IM_COL32(255, 246, 230, 255));
+            for (int k = 1; k < ownhud::kNotches; ++k) {
+                across(ownhud::NotchDegrees(k), kR - kWidth * 0.5f - 1.0f, kR + kWidth * 0.5f + 1.0f, ownhud::BoldNotch(k) ? 2.6f : 1.7f,
+                       IM_COL32(14, 8, 4, 230));
+            }
             // The gatling's and the laser's heat, inside the health.
             if (r.heatOn && !gauge.down) {
-                arc(0.0f, ownhud::kLap, 67.0f, 5.0f, IM_COL32(255, 255, 255, 30));
+                arc(0.0f, ownhud::kLap, 67.0f, 5.0f, IM_COL32(0, 0, 0, 120));
                 arc(0.0f, ownhud::Degrees(static_cast<float>(r.heat)), 67.0f, 5.0f, r.overheated ? kHudRed : kHudAccent);
             }
         }
@@ -134,7 +207,7 @@ void DrawOwnRing(const HudCanvas& c, const hudlayout::Health& m, const cockpithu
         };
         if (gauge.down) {
             // Down: the seconds that are left, in place of the gun.
-            centred(p.display, 52.0f, 58.0f, HudFade(kHudRed, pulse), std::to_string(static_cast<int>(std::ceil(r.downSeconds))));
+            centred(p.display, 52.0f, 58.0f, health, std::to_string(static_cast<int>(std::ceil(r.downSeconds))));
             centred(p.value, 15.0f, 122.0f, kHudWhite, "SECONDS");
         } else {
             gunlooks::MenuPicture pic;
@@ -164,64 +237,117 @@ void DrawOwnRing(const HudCanvas& c, const hudlayout::Health& m, const cockpithu
             else if (r.empty) DrawHudWord(p, "EMPTY", 13.0f, kMid, 98.0f, kHudRed, kHudWhite);
             else if (const char* word = RingWord(r)) DrawHudWord(p, word, 13.0f, kMid, 98.0f, kHudGold, kHudInk);
         }
-        // The tag: your name, then the number and what it is worth.
+        // The tag: your name, health's condition and its heartbeat, then the number and what it is worth.
         if (m.number && p.list) {
-            constexpr float kNumber = 22.0f, kName = 13.0f;
+            constexpr float kNumber = 22.0f, kName = 13.0f, kWord = 12.0f, kBeat = 30.0f;
             HudPen measure = p;
             measure.list = nullptr;
-            const float numberW = gauge.down ? HudPen::W(p.display, kNumber, "DYING") : DrawHealthNumber(measure, 0.0f, 0.0f, r.hp, r.max, kNumber, kHudWhite);
-            const float w = std::max(numberW, HudPen::W(p.value, kName, name.c_str())) + 30.0f;
+            const char* word = gauge.down ? nullptr : ownhud::ConditionWord(shade);
+            const float numberW = gauge.down ? HudPen::W(p.display, kNumber, "DYING") : DrawHealthNumber(measure, 0.0f, 0.0f, shown, r.max, kNumber, kHudWhite);
+            const float nameW = name.empty() ? 0.0f : HudPen::W(p.value, kName, name.c_str());
+            const float wordW = word ? HudPen::W(p.value, kWord, word) : 0.0f;
+            const float wordX = nameW > 0.0f ? nameW + 7.0f : 0.0f, beatX = wordX + (word ? wordW + 8.0f : 0.0f);
+            const float w = std::max(numberW, beatX + kBeat) + 30.0f;
             // It stays on the screen: from its place over the ring's lower right, further left when the number is long.
-            const float edge = (hudlayout::kWidth - ownhud::kScreenEdge - p.x0) / p.scale;
+            const float edge = (hudlayout::kWidth - ownhud::kScreenEdge - (p.x0 - slid)) / p.scale;
             const float x = std::min(ownhud::kTagX, edge - w), top = ownhud::kTagTop;
             p.Slab(x, top, x + w, top + ownhud::kTagHeight, IM_COL32(28, 18, 11, 214), 9.0f);
-            p.Slab(x, top, x + 14.0f, top + ownhud::kTagHeight, gauge.low ? kHudRed : kHudAccent, 9.0f);
-            if (!name.empty()) p.Text(p.value, kName, x + 18.0f, top + 5.0f, kHudGold, name.c_str(), 1.0f, false);
+            DrawTab(p, x, top, top + ownhud::kTagHeight, 12.0f, 9.0f, health);
+            if (!name.empty()) p.Text(p.value, kName, x + 18.0f, top + 5.0f, kHudGold, name.c_str());
+            if (word) p.Text(p.value, kWord, x + 18.0f + wordX, top + 6.0f, health, word);
+            DrawHeartbeat(p, x + 18.0f + beatX, top + 12.5f, kBeat, 5.5f, shade, health, now);
             if (gauge.down) p.Text(p.display, kNumber, x + 16.0f, top + 19.0f, kHudRed, "DYING");
-            else DrawHealthNumber(p, x + 16.0f, top + 19.0f, r.hp, r.max, kNumber, gauge.low ? kHudRed : kHudWhite);
-            if (max.Shown(now)) {
+            else DrawHealthNumber(p, x + 16.0f, top + 19.0f, shown, r.max, kNumber, shade == ownhud::kDanger ? kHudRed : kHudWhite);
+            if (const ownhud::MaxWatch& max = st.max; max.Shown(now)) {
                 const std::string text = max.Text();
                 const float cw = HudPen::W(p.value, 14.0f, text.c_str()) + 18.0f, cx = std::min(x + 10.0f, edge - cw);
+                const float rise = 8.0f * ownhud::SlideOut(max.at, now);  // it slides up off the tag
                 HudPen chip = p;
                 chip.alpha = p.alpha * ownhud::Pop(max.at, now, ownhud::MaxWatch::kShown - 0.6);
-                chip.Slab(cx, top - 23.0f, cx + cw, top - 3.0f, max.change > 0 ? kHudGood : kHudRed, 5.0f);
-                chip.Text(p.value, 14.0f, cx + 9.0f, top - 21.0f, max.change > 0 ? kHudInk : kHudWhite, text.c_str(), 1.0f, false);
+                chip.Slab(cx, top - 23.0f + rise, cx + cw, top - 3.0f + rise, max.change > 0 ? kHudGood : kHudRed, 5.0f);
+                chip.Text(p.value, 14.0f, cx + 9.0f, top - 21.0f + rise, max.change > 0 ? kHudInk : kHudWhite, text.c_str(), 1.0f, false);
             }
         }
         return ImVec2(ownhud::kRingBox, ownhud::kRingBox);
     });
 }
 
-void DrawPartnerHealth(const HudCanvas& c, const hudlayout::PartnerHealth& m, const cockpithud::Ring& r, const std::string& name, float alpha, double now) {
+void DrawPartnerHealth(const HudCanvas& c, const hudlayout::PartnerHealth& m, const cockpithud::Ring& r, const std::string& name, int face,
+                       const OwnHudSeat& st, float alpha, double now) {
+    IDirect3DDevice9* device = overlay::FrameDevice();
     const ownhud::Gauge gauge = ownhud::GaugeOf(r.hp, r.max, r.lagging, r.downSeconds, r.downTotal);
-    const float pulse = gauge.low ? 0.8f + 0.2f * static_cast<float>(std::sin(now * 6.0)) : 1.0f;
+    const ownhud::Shade shade = gauge.down ? ownhud::kDanger : ownhud::ShadeOf(r.hp, r.max);
+    const ImU32 health = ShadeNow(shade, now);
+    const int shown = gauge.down ? r.hp : st.partnerHp.Shown(now);
+    const float hit = st.partnerChange.Hit(now), heal = st.partnerChange.Heal(now);
     DrawHudModule(c, m, alpha, 1.0f, [&](const HudPen& p, ImVec2) {
-        constexpr float kW = ownhud::kPanelWidth, kH = ownhud::kPanelHeight;
-        p.Slab(0.0f, 0.0f, kW, kH, IM_COL32(28, 18, 11, 214), 8.0f);
-        p.Text(p.value, 16.0f, 16.0f, 4.0f, kHudGold, name.empty() ? "PARTNER" : name.c_str(), 1.0f, false);
-        if (gauge.down) {
-            const std::string left = "DYING  " + std::to_string(static_cast<int>(std::ceil(r.downSeconds))) + " S";
-            p.Text(p.display, 22.0f, 14.0f, 21.0f, HudFade(kHudRed, pulse), left.c_str());
-        } else {
-            DrawHealthNumber(p, 14.0f, 21.0f, r.hp, r.max, 22.0f, gauge.low ? kHudRed : kHudWhite);
-            if (const char* word = RingWord(r)) {
-                const float w = HudPen::W(p.value, 14.0f, word) + 16.0f;
-                DrawHudWord(p, word, 14.0f, kW - 8.0f - w * 0.5f, 3.0f, kHudGold, kHudInk);
+        constexpr float kW = ownhud::kPanelWidth, kH = ownhud::kPanelHeight, kFace = ownhud::kPanelFace;
+        constexpr float kX = ownhud::kPanelFace + ownhud::kPanelFaceGap;  // the plate's left
+        // Their face (r-partner "face"): their costume's bust, a mod skin's own picture, in a slanted frame with the gold hairline;
+        // red while they are down.
+        {
+            constexpr float kTop = (kH - kFace) * 0.5f, kSlant = kFace * 0.16f;
+            p.Slab(0.0f, kTop, kFace, kTop + kFace, kHudSlab, kSlant);
+            const ImVec2 a = p.P(kSlant, kTop), b = p.P(kFace, kTop), cc = p.P(kFace - kSlant, kTop + kFace), d = p.P(0.0f, kTop + kFace);
+            if (p.list && device && face >= 0) {
+                const portraits::Portrait pic = portraits::Get(device, face);
+                const ownhud::FaceCrop uv = ownhud::FaceOf(static_cast<float>(pic.width), static_cast<float>(pic.height));
+                if (pic.texture && uv.u1 > uv.u0) {
+                    const float k = (uv.u1 - uv.u0) * kSlant / kFace;
+                    p.list->AddImageQuad(static_cast<ImTextureID>(pic.texture), a, b, cc, d, ImVec2(uv.u0 + k, uv.v0), ImVec2(uv.u1, uv.v0),
+                                         ImVec2(uv.u1 - k, uv.v1), ImVec2(uv.u0, uv.v1), HudFade(IM_COL32(255, 255, 255, 255), p.alpha));
+                }
+            }
+            if (p.list) {
+                if (gauge.down) p.list->AddQuadFilled(a, b, cc, d, HudFade(IM_COL32(150, 24, 12, 120), p.alpha * (0.6f + 0.4f * static_cast<float>(std::sin(now * 6.0)))));
+                p.list->AddQuad(a, b, cc, d, HudFade(IM_COL32(239, 199, 122, 190), p.alpha), std::max(1.0f, p.S(1.2f)));
             }
         }
-        // A flat bar: the whole of it is their whole health, as the ring's lap is yours.
-        constexpr float kX = 12.0f, kY = 51.0f, kEnd = kW - 12.0f, kThick = 8.0f;
-        p.Fill(kX, kY, kEnd, kY + kThick, IM_COL32(255, 255, 255, 41));
-        if (gauge.chip > gauge.fill)
-            p.Fill(kX + (kEnd - kX) * gauge.fill, kY, kX + (kEnd - kX) * gauge.chip, kY + kThick, TakenColour(gauge));
-        if (gauge.fill > 0.0f) p.Fill(kX, kY, kX + (kEnd - kX) * gauge.fill, kY + kThick, gauge.low ? HudFade(kHudRed, pulse) : kHudGood);
+        p.Slab(kX, 0.0f, kW, kH, IM_COL32(28, 18, 11, 214), 8.0f);
+        // Their name, then health's condition when there is room (READY or HELP at the right goes first).
+        const char* ready = gauge.down ? nullptr : RingWord(r);
+        const float readyW = ready ? HudPen::W(p.value, 14.0f, ready) + 16.0f : 0.0f;
+        const float nameW = p.Text(p.value, 16.0f, kX + 16.0f, 4.0f, kHudGold, name.empty() ? "PARTNER" : name.c_str());
+        if (!gauge.down) {
+            const char* word = ownhud::ConditionWord(shade);
+            const float wordX = kX + 16.0f + nameW + 7.0f;
+            if (wordX + HudPen::W(p.value, 13.0f, word) <= kW - 10.0f - readyW) p.Text(p.value, 13.0f, wordX, 5.5f, health, word);
+        }
+        if (gauge.down) {
+            const std::string left = "DYING  " + std::to_string(static_cast<int>(std::ceil(r.downSeconds))) + " S";
+            p.Text(p.display, 22.0f, kX + 14.0f, 21.0f, health, left.c_str());
+        } else {
+            DrawHealthNumber(p, kX + 14.0f, 21.0f, shown, r.max, 22.0f, shade == ownhud::kDanger ? kHudRed : kHudWhite);
+            if (ready) DrawHudWord(p, ready, 14.0f, kW - 8.0f - readyW * 0.5f, 3.0f, kHudGold, kHudInk);
+        }
+        // A flat bar: the whole of it is their whole health, as the ring's lap is yours; lit, with a glow, a tick every tenth.
+        constexpr float kBx = kX + 12.0f, kBy = 51.0f, kEnd = kW - 12.0f, kThick = 8.0f;
+        const auto at = [&](float share) { return kBx + (kEnd - kBx) * std::clamp(share, 0.0f, 1.0f); };
+        const float fill = gauge.down ? gauge.fill : ownhud::Share(shown, r.max), chip = std::max(fill, gauge.chip);
+        p.Fill(kBx - 1.0f, kBy - 1.0f, kEnd + 1.0f, kBy + kThick + 1.0f, IM_COL32(0, 0, 0, 150));
+        if (chip > std::max(fill, gauge.fill)) p.Fill(at(std::max(fill, gauge.fill)), kBy, at(chip), kBy + kThick, TakenColour(gauge));
+        if (fill > 0.0f) {
+            p.Fill(kBx, kBy - 2.0f, at(fill), kBy + kThick + 2.0f, hudfinish::Faded(health, 0.22f + 0.3f * heal));
+            p.Fill(kBx, kBy, at(fill), kBy + kThick, health);
+            if (p.list) {
+                hudfinish::Quad(p.list, p.P(kBx, kBy), p.P(at(fill), kBy), p.P(at(fill), kBy + kThick * 0.5f), p.P(kBx, kBy + kThick * 0.5f),
+                                HudFade(IM_COL32(255, 255, 255, 90), p.alpha), HudFade(IM_COL32(255, 255, 255, 0), p.alpha));
+            }
+        }
+        if (hit > 0.0f) p.Fill(kBx, kBy, at(chip), kBy + kThick, hudfinish::Faded(IM_COL32(255, 255, 255, 255), 0.85f * hit));
+        if (heal > 0.0f) p.Fill(kBx, kBy, at(fill), kBy + kThick, hudfinish::Faded(IM_COL32(234, 255, 217, 255), 0.7f * heal));
+        for (int k = 1; k < ownhud::kNotches; ++k) {
+            const float tx = at(static_cast<float>(k) / ownhud::kNotches), half = ownhud::BoldNotch(k) ? 0.9f : 0.6f;
+            p.Fill(tx - half, kBy, tx + half, kBy + kThick, IM_COL32(14, 8, 4, 200));
+        }
         return ImVec2(kW, kH);
     });
 }
 
 // The perks at work: an icon each, two by two from the lower right, what it adds under it; the bar under an icon is its last
-// seconds (the fix to "Not on the screen at all").
-void DrawOwnPerks(const HudCanvas& c, const hudlayout::Perks& m, const std::vector<ownhud::PerkIcon>& icons, float alpha) {
+// seconds (the fix to "Not on the screen at all"). Each slides in from the right as it starts to work.
+void DrawOwnPerks(const HudCanvas& c, const hudlayout::Perks& m, const std::vector<ownhud::PerkIcon>& icons, OwnHudSeat& st, float alpha, double now,
+                  int frame) {
     if (icons.empty()) return;
     IDirect3DDevice9* device = overlay::FrameDevice();
     DrawHudModule(c, m, alpha, 1.0f, [&](const HudPen& p, ImVec2) {
@@ -229,39 +355,57 @@ void DrawOwnPerks(const HudCanvas& c, const hudlayout::Perks& m, const std::vect
         const int rows = (static_cast<int>(icons.size()) + 1) / 2;
         const float w = kCell * 2.0f + kGap, h = kRow * static_cast<float>(rows);
         if (!p.list) return ImVec2(w, h);
+        std::map<std::string, int> shown;  // perks with one icon (the skull's eleven) each slide in on their own
         for (std::size_t i = 0; i < icons.size(); ++i) {
             const ownhud::PerkIcon& icon = icons[i];
-            const float x = w - kCell - (i % 2 == 0 ? 0.0f : kCell + kGap), y = h - kRow * static_cast<float>(i / 2 + 1);
-            p.Slab(x, y, x + kCell, y + kCell, icon.saved ? IM_COL32(92, 26, 16, 225) : kHudSlab, 5.0f);
-            p.Slab(x, y + kCell - 3.0f, x + kCell, y + kCell, icon.saved ? kHudRed : kHudAccent, 1.0f);
+            const float out = st.perkIn[icon.icon + "#" + std::to_string(shown[icon.icon]++)].See(now, frame);
+            HudPen cell = p;
+            cell.alpha = p.alpha * (1.0f - out);
+            const float x = w - kCell - (i % 2 == 0 ? 0.0f : kCell + kGap) + 18.0f * out, y = h - kRow * static_cast<float>(i / 2 + 1);
+            cell.Slab(x, y, x + kCell, y + kCell, icon.saved ? IM_COL32(110, 30, 18, 232) : kHudSlab, 5.0f);
+            cell.Slab(x, y + kCell - 3.5f, x + kCell, y + kCell, icon.saved ? kHudRed : kHudAccent, 0.5f);
             if (device) {
                 if (const auto texture = icons::Texture(device, icon.icon)) {
-                    p.list->AddImage(static_cast<ImTextureID>(texture), p.P(x + 5.0f, y + 3.0f), p.P(x + kCell - 5.0f, y + kCell - 7.0f), ImVec2(0, 0),
-                                     ImVec2(1, 1), HudFade(IM_COL32(255, 255, 255, 255), p.alpha));
+                    cell.list->AddImage(static_cast<ImTextureID>(texture), cell.P(x + 5.0f, y + 3.0f), cell.P(x + kCell - 5.0f, y + kCell - 7.0f), ImVec2(0, 0),
+                                        ImVec2(1, 1), HudFade(IM_COL32(255, 255, 255, 255), cell.alpha));
                 }
             }
-            if (icon.left >= 0.0f) p.Fill(x, y + kCell - 3.0f, x + kCell * icon.left, y + kCell, kHudGold);
+            if (icon.left >= 0.0f) cell.Fill(x, y + kCell - 3.5f, x + kCell * icon.left, y + kCell, kHudGold);
             const float lw = HudPen::W(p.value, 12.0f, icon.label.c_str());
-            if (!icon.label.empty()) p.Text(p.value, 12.0f, x + (kCell - lw) * 0.5f, y + kCell, icon.saved ? kHudWarn : kHudWhite, icon.label.c_str());
+            if (!icon.label.empty()) cell.Text(p.value, 12.0f, x + (kCell - lw) * 0.5f, y + kCell, icon.saved ? kHudWarn : kHudWhite, icon.label.c_str());
         }
         return ImVec2(w, h);
     });
 }
 
-void DrawOwnCounter(const HudCanvas& c) {
+// The counter's jolt as a kill takes a number off it (q-kill), and its way in at an arena's start.
+ownhud::CountWatch g_countWatch;
+ownhud::AppearWatch g_counterIn;
+
+void DrawOwnCounter(const HudCanvas& c, double now) {
     const TopCount& t = g_topCount;
     if ((t.number.empty() && t.label.empty() && t.notice.empty()) || !MercCounterShows()) return;
+    g_countWatch.See(t.number, t.enemies, now);
     const hudlayout::Counter m = OwnPlace(g_hudLayout.counter, c, false, 0);
-    DrawHudModule(c, m, 1.0f, 1.0f, [&](const HudPen& p, ImVec2 size) {
+    const float in = g_counterIn.See(now, ImGui::GetFrameCount()), jolt = g_countWatch.Jolt(now);
+    const bool gold = ownhud::CountGold(t.number, t.enemies);
+    DrawHudModule(c, hudlayout::Slid(m, in, 20.0f), 1.0f - in, 1.0f, [&](const HudPen& p, ImVec2 size) {
         const float numberW = HudPen::W(p.display, 46.0f, t.number.c_str()), labelW = HudPen::W(p.value, 14.0f, t.label.c_str());
         const float noticeW = t.notice.empty() ? 0.0f : HudPen::W(p.value, 14.0f, t.notice.c_str()) + 28.0f;
-        const float w = std::max({numberW, labelW + 22.0f, noticeW});
+        const float w = std::max({t.number.empty() ? 0.0f : numberW + 48.0f, labelW + 22.0f, noticeW});
         float y = 0.0f;
         if (!t.number.empty() || !t.label.empty()) {
-            p.Text(p.display, 46.0f, (w - numberW) * 0.5f, -6.0f, t.hurry ? kHudRed : kHudWhite, t.number.c_str());
+            if (!t.number.empty()) {
+                // The number between two accent ticks; a kill knocks it down and back, gold at three enemies or fewer.
+                p.Slab((w - numberW) * 0.5f - 22.0f, 6.0f, (w - numberW) * 0.5f - 14.0f, 36.0f, kHudAccent, 5.0f);
+                p.Slab((w + numberW) * 0.5f + 14.0f, 6.0f, (w + numberW) * 0.5f + 22.0f, 36.0f, kHudAccent, 5.0f);
+                const float px = 46.0f * (1.0f + 0.12f * jolt), nw = HudPen::W(p.display, px, t.number.c_str());
+                const ImU32 colour = t.hurry ? kHudRed : gold ? kHudGold : kHudWhite;
+                p.Text(p.display, px, (w - nw) * 0.5f, -6.0f + 7.0f * jolt - (px - 46.0f) * 0.5f, hudfinish::Mix(colour, kHudWhite, 0.6f * jolt), t.number.c_str());
+            }
             if (labelW > 0.0f) {
-                // On a slab of its own: a bright sky takes words without one.
-                p.Slab((w - labelW) * 0.5f - 11.0f, 47.0f, (w + labelW) * 0.5f + 11.0f, 65.0f, IM_COL32(28, 18, 11, 150), 4.0f);
+                // On a plate of its own: a bright sky takes words without one.
+                p.Slab((w - labelW) * 0.5f - 11.0f, 47.0f, (w + labelW) * 0.5f + 11.0f, 65.0f, IM_COL32(28, 18, 11, 170), 4.0f);
                 p.Text(p.value, 14.0f, (w - labelW) * 0.5f, 49.0f, kHudWhite, t.label.c_str());
             }
             y = ownhud::kCountHeight;
@@ -404,10 +548,11 @@ void DrawOwnHud(double now) {
     }
     if (g_hudLayout.health.on) cockpithud::KeepHidden();
     if (matchui::IsOpen() || matchui::PauseMenuOpen() || mapeditor::Open()) return;
-    if (OwnCounterOn()) DrawOwnCounter(c);
+    if (OwnCounterOn()) DrawOwnCounter(c, now);
     DrawUnrankedTag(c);
     if (!g_hudLayout.health.on) return;
     const bool split = SplitHudNow();
+    const int frame = ImGui::GetFrameCount();  // what slides in (ownhud::AppearWatch)
     // A fight under way, and the run it is of: what a maximum that changes counts in (ownhud::MaxWatch).
     const bool local = g->run->HasActiveRun();
     const bool fighting = local ? g->run->phase() == rm::Phase::ArenaActive : g->onlineWave.displayPhase == 1;
@@ -415,6 +560,10 @@ void DrawOwnHud(double now) {
     const auto nameOf = [](std::uintptr_t unit) {
         const auto it = g_ringNames.find(unit);
         return it != g_ringNames.end() ? it->second : std::string();
+    };
+    const auto faceOf = [](std::uintptr_t unit) {
+        const auto it = g_ringFaces.find(unit);
+        return it != g_ringFaces.end() ? it->second : -1;
     };
     for (int seat = 0; seat < (split ? 2 : 1); ++seat) {
         const std::uintptr_t player = split ? engine::HumanPlayerInSlot(seat) : 0;
@@ -425,9 +574,15 @@ void DrawOwnHud(double now) {
         const float alpha = static_cast<float>(view->alpha);
         OwnHudSeat& st = g_ownHudSeats[static_cast<std::size_t>(seat)];
         st.max.See(runKey, own.unit, own.max, fighting, now);
+        st.hp.See(own.unit, own.hp, now);
+        st.change.See(own.unit, own.hp, fighting, now);
         const hudlayout::Health health = OwnPlace(g_hudLayout.health, c, split, seat);
-        DrawOwnRing(c, health, own, nameOf(own.unit), NamedInHands(seat, split, own.item), st.max, alpha, now);
-        DrawOwnPerks(c, OwnPlace(g_hudLayout.perks, c, split, seat), OwnPerksNow(seat, split, own, now), alpha);
+        const float ringIn = st.ringIn.See(now, frame);  // from its side as a fight's HUD comes
+        const hudlayout::Health slidHealth = hudlayout::Slid(health, ringIn);
+        const float ringBox = ownhud::kRingBox * health.scale * c.text;
+        const float slid = hudlayout::Place(slidHealth, ringBox, ringBox).x - hudlayout::Place(health, ringBox, ringBox).x;
+        DrawOwnRing(c, slidHealth, own, nameOf(own.unit), NamedInHands(seat, split, own.item), st, alpha * (1.0f - ringIn), slid, now);
+        DrawOwnPerks(c, OwnPlace(g_hudLayout.perks, c, split, seat), OwnPerksNow(seat, split, own, now), st, alpha, now, frame);
         const float half = split && seat == 0 ? kSplitHalfLines : 0.0f;
         float top = 0.0f;
         const auto reach = [&](const hudlayout::Module& m, float height) {
@@ -441,8 +596,11 @@ void DrawOwnHud(double now) {
         }
         if (view->rings[1]) {
             const cockpithud::Ring& other = *view->rings[1];
+            st.partnerHp.See(other.unit, other.hp, now);
+            st.partnerChange.See(other.unit, other.hp, fighting, now);
             const hudlayout::PartnerHealth partner = OwnPlace(g_hudLayout.partnerHealth, c, split, seat);
-            DrawPartnerHealth(c, partner, other, nameOf(other.unit), alpha, now);
+            const float partnerIn = st.partnerIn.See(now, frame);
+            DrawPartnerHealth(c, hudlayout::Slid(partner, partnerIn), other, nameOf(other.unit), faceOf(other.unit), st, alpha * (1.0f - partnerIn), now);
             reach(partner, ownhud::kPanelHeight);
         }
         g_ownHudTop[static_cast<std::size_t>(seat)] = top;

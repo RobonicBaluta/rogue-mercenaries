@@ -21979,12 +21979,18 @@ std::string OnlineLocalSkin() {
 
 // The mod's own ring's names (own_hud.h), by unit; twice a second with the HUD's.
 std::map<std::uintptr_t, std::string> g_ringNames;
+// ... and each player's face for the partner's panel (the Refine the HUD workshop, 2026-12-25, r-partner "face": "a skin's own
+// picture when they wear one"): a portrait slot (portraits::Get), by unit. Online from what each PC already knows of both picks
+// (the arena startup's, else the lobby's), so no new message; Josh's Sheva and Jill as themselves.
+std::map<std::uintptr_t, int> g_ringFaces;
 
 void UpdateHudNames(double now) {
     static double next = 0.0;
     if (now < next) return;
     next = now + 0.5;
     g_ringNames.clear();
+    g_ringFaces.clear();
+    std::string faces;  // the log's: each player's look and its face, said once a change
     std::vector<hudnames::Player> players;
     std::vector<std::uintptr_t> cockpits;
     rm::RunController& run = *g->run;
@@ -22001,15 +22007,31 @@ void UpdateHudNames(double now) {
             const auto classId = dti ? ReadOr<std::uint32_t>(dti + re5::addr::kDtiClassId, 0) : 0u;
             const int character = static_cast<int>((classId >> 8) & 0xFFFF);
             p.character = classId != 0 && character < hudnames::kGameCharacters ? character : -1;
-            std::string id;
+            std::string id, skin;
+            int face = -1;
             if (IsBackupPartner(unit)) {
                 // Josh's Sheva (online the host's, on both PCs: desk josh-online): the game's own name, never a player's.
+                skin = BackupIndexOf(unit) == 1 ? "jill" : "sheva";
+                face = OutfitPortrait(skin, "");
             } else if (online) {
-                id = ReadOr<int>(unit + re5::off::kPlayerControl, -1) == 0 ? OnlineLocalCharacter() : OnlinePartnerPick().character;
+                if (ReadOr<int>(unit + re5::off::kPlayerControl, -1) == 0) {
+                    id = OnlineLocalCharacter();
+                    skin = OnlineLocalSkin();
+                } else {
+                    const OnlinePick pick = OnlinePartnerPick();
+                    id = pick.character;
+                    skin = pick.skin;
+                }
+                face = OutfitPortrait(id, skin);
             } else if (slot < std::max(1, run.SeatCount())) {
                 rm::SeatScope scope(run, slot);
                 id = run.state().character_id;
+                skin = run.state().skin_id;
+                face = OutfitPortrait(id, skin);
             }
+            if (face < 0 && !id.empty()) face = OutfitPortrait(id, "");  // a skin no longer known: the character's first
+            g_ringFaces[unit] = face;
+            faces += (faces.empty() ? "" : ", ") + (id.empty() ? std::string("backup ") : id + "/") + skin + " -> portrait " + std::to_string(face);
             g_ringNames[unit] = IsBackupPartner(unit) ? std::string(AllyCaps(BackupIndexOf(unit))) : Upper(id);  // an id is the name: "chris", "leon"
             if (!id.empty() && hudnames::GameCharacterOf(id) < 0 && hudnames::HasName(id)) {
                 p.name = id;
@@ -22024,6 +22046,11 @@ void UpdateHudNames(double now) {
         }
     }
     hudnames::SetPlayers(players, CockpitObject(0), CockpitObject(1), cockpits);
+    static std::string toldFaces;
+    if (faces != toldFaces) {
+        toldFaces = faces;
+        if (!faces.empty()) RM_LOGI("own hud: faces: %s", faces.c_str());
+    }
 }
 
 // ---- Two players in one costume slot: the later one's own look on their body (rm/costume_looks.h; UpdateModRedirects builds
@@ -38342,7 +38369,10 @@ void DrawSpecialWidget(int slot, int count) {
         icon = g_armedMove == "lunge" ? "lunge" : "dash";
         name = Upper(g_armedMove);
     }
-    list->AddCircleFilled(c, r, HudFade(IM_COL32(28, 18, 11, 200), op), 48);  // the menus' panel
+    // The menus' panel, finished as the health ring's disc (the Refine the HUD workshop, 2026-12-25): lit from above its middle,
+    // inside a gold hairline.
+    hudfinish::Disc(list, c, r, HudFade(IM_COL32(58, 38, 20, 215), op), HudFade(IM_COL32(14, 8, 4, 225), op), 48);
+    list->AddCircle(c, r + 3.5f * k, HudFade(IM_COL32(239, 199, 122, 110), op), 48, std::max(1.0f, 1.1f * k));
     if (device) {
         if (const auto texture = icons::Texture(device, icon)) {
             const float half = 26.0f * k;
@@ -38375,6 +38405,12 @@ void DrawSpecialWidget(int slot, int count) {
     const ImU32 ring = acting  ? arenalook::kGreen
                        : ready ? arenalook::Fade(virus ? arenalook::kRed : arenalook::kGold, pulse)
                                : arenalook::Fade(arenalook::kMuted, 0.8f);
+    list->AddCircle(c, r, HudFade(IM_COL32(0, 0, 0, 140), op), 48, 4.0f * k);  // its dark track
+    if (ready || acting) {
+        // A glow when it can be used, or acts.
+        list->AddCircle(c, r, HudFade(hudfinish::Faded(ring, 0.22f), op), 48, 10.0f * k);
+        list->AddCircle(c, r, HudFade(hudfinish::Faded(ring, 0.38f), op), 48, 6.0f * k);
+    }
     list->AddCircle(c, r, HudFade(ring, op), 48, (ready || acting ? 3.0f : 2.0f) * k);
     auto centred = [&](ImFont* font, const std::string& text, float size, float y, ImU32 color) {
         const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str());
@@ -38559,9 +38595,7 @@ void DrawWeaponCard() {
         const float fs = i == 0 ? size * 1.25f : size;
         const float w2 = f->CalcTextSizeA(fs, FLT_MAX, 0.0f, line.c_str()).x;
         const ImVec2 at(right - 12.0f * k - w2, i == 0 ? y - 3.0f * k : y);
-        const int alpha = static_cast<int>(((color >> IM_COL32_A_SHIFT) & 0xFF) * fade);
-        list->AddText(f, fs, ImVec2(at.x + 1.0f, at.y + 1.0f), IM_COL32(0, 0, 0, alpha), line.c_str());
-        list->AddText(f, fs, at, (color & ~IM_COL32_A_MASK) | (static_cast<ImU32>(alpha) << IM_COL32_A_SHIFT), line.c_str());
+        hudfinish::SoftText(list, f, fs, at, color, line.c_str(), fade, k);  // the finish's soft shadow (the Refine the HUD workshop)
         y += gap;
     }
 }
@@ -38907,8 +38941,7 @@ void DrawSplitHud() {
         if (s.empty()) return;
         const ImVec2 sz = font->CalcTextSizeA(size * k, FLT_MAX, 0.0f, s.c_str());
         const ImVec2 at(ox + x * k - sz.x * 0.5f, oy + (y + kSplitHalfLines) * k - sz.y * 0.5f);
-        list->AddText(font, size * k, ImVec2(at.x + 1.0f, at.y + 1.0f), IM_COL32(0, 0, 0, 200), s.c_str());
-        list->AddText(font, size * k, at, colour, s.c_str());
+        hudfinish::SoftText(list, font, size * k, at, colour, s.c_str(), 1.0f, k);
     };
     // The arena, supplies, keys and notices are the players' together: shown once, at the top of
     // the screen as in solo (the user, 2026-11-18: "if they both have the same ... why couldn't we
@@ -39657,6 +39690,7 @@ void UpdateMatchStatus() {
         if (fight && shown >= 0) {
             g_topCount.number = std::to_string(shown) + (percents ? "%" : "");
             g_topCount.hurry = clocks && shown <= 10;
+            g_topCount.enemies = !percents && !clocks;
         }
         if (fight) {
             g_topCount.label = std::exchange(hud.center, std::string());

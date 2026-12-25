@@ -4,6 +4,7 @@
 #include <cfloat>
 
 #include "arena_tags.h"
+#include "hud_finish.h"
 #include "imgui.h"
 #include "overlay.h"
 
@@ -47,10 +48,11 @@ inline ImFont* Display(float px) {
 }
 inline float Width(ImFont* font, float px, const char* text) { return font->CalcTextSizeA(px, FLT_MAX, 0.0f, text).x; }
 
-/// A slab leaning right by `slant` (its top starts `slant` in, its bottom ends `slant` short), as the menus' rows.
+/// A slab leaning right by `slant` (its top starts `slant` in, its bottom ends `slant` short), as the menus' rows; finished as the
+/// fight screen's plates (hud_finish.h, the Refine the HUD workshop).
 inline void Slab(ImDrawList* list, const arenatags::Box& b, ImU32 color, float slant) {
     slant = std::min(slant, b.Width() * 0.25f);
-    list->AddQuadFilled({b.left + slant, b.top}, {b.right, b.top}, {b.right - slant, b.bottom}, {b.left, b.bottom}, color);
+    hudfinish::Plate(list, {b.left + slant, b.top}, {b.right, b.top}, {b.right - slant, b.bottom}, {b.left, b.bottom}, color, DisplayScale());
 }
 inline void SlabFrame(ImDrawList* list, const arenatags::Box& b, ImU32 color, float slant, float thickness) {
     slant = std::min(slant, b.Width() * 0.25f);
@@ -60,7 +62,8 @@ inline void SlabFrame(ImDrawList* list, const arenatags::Box& b, ImU32 color, fl
 /// Words with a soft shadow (none for ink, the words on the accent), their left top at `at`.
 inline void Text(ImDrawList* list, ImFont* font, float px, ImVec2 at, ImU32 color, const char* text, float alpha = 1.0f) {
     if ((color & ~IM_COL32_A_MASK) != (kInk & ~IM_COL32_A_MASK)) {
-        list->AddText(font, px, {at.x + 1.0f, at.y + 1.0f}, Fade(IM_COL32(0, 0, 0, 190), alpha), text);
+        hudfinish::SoftText(list, font, px, at, color, text, alpha, DisplayScale());
+        return;
     }
     list->AddText(font, px, at, Fade(color, alpha), text);
 }

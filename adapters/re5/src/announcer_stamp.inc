@@ -30,7 +30,7 @@ void DrawAnnouncerStamp() {
     const float w = wordW + 44.0f;
     const float x = 640.0f - w * 0.5f + r.shakeX, y = kTop + r.shakeY;
     // A dark edge under the slab, then the slab, then the word landing on it, scaled about its middle and kept inside.
-    p.Slab(x - 3.0f, y - 3.0f, x + w + 3.0f, y + kHeight + 3.0f, kHudInk, kSlant);
+    p.FlatSlab(x - 3.0f, y - 3.0f, x + w + 3.0f, y + kHeight + 3.0f, kHudInk, kSlant);
     p.Slab(x, y, x + w, y + kHeight, slab, kSlant);
     const float scale = stylecall::StampScale(r.land);
     const float tx = x + 22.0f + wordW * 0.5f * (1.0f - scale), ty = y + 3.0f + 20.0f * (1.0f - scale);
