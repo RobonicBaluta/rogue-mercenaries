@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T18:15:16+01:00",
+ "updated": "2026-12-25T18:49:11+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -29318,9 +29318,60 @@
    "commits": [
     "a1ed5316"
    ]
+  },
+  {
+   "id": "los-iluminados-as-a-possibility-on-every",
+   "title": "Los Iluminados as a possibility on every map?",
+   "ask": "MrPatriot's suggestion on Discord #suggestions: \"Los Iluminados as a possibility on every map?\"\n\nIt'd mix things up in a funny way that I'd welcome 😄",
+   "source": "Discord #suggestions: \"Los Iluminados as a possibility on every map?\" by MrPatriot, 2026-12-25",
+   "area": "maps",
+   "priority": "next",
+   "rank": 137,
+   "stage": "workshop",
+   "created": "2026-12-25T18:40:11+01:00",
+   "links": [
+    "https://discord.com/channels/1573994989816381571/1586075536780697720"
+   ],
+   "suggestions": [
+    "1586075536780697720"
+   ],
+   "updated": "2026-12-25T18:49:11+01:00",
+   "history": [
+    {
+     "at": "2026-12-25T18:40:11+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-25T18:40:14+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-25T18:49:11+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Five questions: which maps their arena may take when the RE4 maps are in (coin toss / any / RE4 maps always theirs / as now), how often it comes, Zealots outside their own arena (own only / a squad breaks in / a few among the Majini), its look on a non-RE4 map (as it comes / always night or fog / a red dusk), extras (own line away from home, an achievement, a MOD SETTINGS switch); plus what I decided myself and an ideas box. Found: without the RE4 maps they already come on any map; with them the cult arena moves there more than 8 in 10 (MrPatriot's 0.3.9f cult arenas were RE4 Cabin and Village"
+    }
+   ],
+   "progress": "Five questions: which maps their arena may take when the RE4 maps are in (coin toss / any / RE4 maps always theirs / as now), how often it comes, Zealots outside their own arena (own only / a squad breaks in / a few among the Majini), its look on a non-RE4 map (as it comes / always night or fog / a red dusk), extras (own line away from home, an achievement, a MOD SETTINGS switch); plus what I decided myself and an ideas box. Found: without the RE4 maps they already come on any map; with them the cult arena moves there more than 8 in 10 (MrPatriot's 0.3.9f cult arenas were RE4 Cabin and Village",
+   "workshop": {
+    "url": "https://claude.ai/artifact/NQx2A3e9WmiVB43HPyNAfu",
+    "title": "Los Iluminados on every map"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/NQx2A3e9WmiVB43HPyNAfu",
+   "title": "Los Iluminados on every map",
+   "date": "2026-12-25",
+   "state": "open",
+   "about": "Five questions: which maps their arena may take when the RE4 maps are in (coin toss / any / RE4 maps always theirs / as now), how often it comes, Zealots outside their own arena (own only / a squad breaks in / a few among the Majini), its look on a non-RE4 map (as it comes / always night or fog / a red dusk), extras (own line away from home, an achievement, a MOD SETTINGS switch); plus what I decided myself and an ideas box. Found: without the RE4 maps they already come on any map; with them the cult arena moves there more than 8 in 10 (MrPatriot's 0.3.9f cult arenas were RE4 Cabin and Village by Day)."
+  },
   {
    "url": "https://claude.ai/artifact/JNqHNU4CrvbPKDQhx33U4g",
    "title": "Costume mods in the launcher",
