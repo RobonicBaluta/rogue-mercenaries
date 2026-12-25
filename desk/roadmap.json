@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T16:01:12+01:00",
+ "updated": "2026-12-25T16:27:29+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -28687,9 +28687,9 @@
    "area": "menus",
    "priority": "next",
    "rank": 134,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-25T15:05:01+01:00",
-   "updated": "2026-12-25T15:15:45+01:00",
+   "updated": "2026-12-25T16:27:29+01:00",
    "history": [
     {
      "at": "2026-12-25T15:05:01+01:00",
@@ -28708,14 +28708,126 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Where the lobby's STARTING IN count shows and how big (middle dial, gold band, whole screen, bigger corner), how it moves, a sound per second, how long it counts; quick picks: Y STOPS IT on the count, say who stopped it, partner's READY moment, Quick Join's count, host skips"
+    },
+    {
+     "at": "2026-12-25T15:23:48+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-25T15:24:04+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "The whole screen counts: the lobby darkens, a huge number pops each second over a draining bar, the menus' own tick, 5 seconds; Y STOPS IT on the count; who stopped it is said"
+    },
+    {
+     "at": "2026-12-25T15:24:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the lobby's count and drawing code; a worktree for the whole-screen count"
+    },
+    {
+     "at": "2026-12-25T15:44:56+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built: the whole-screen count (huge popping number, STARTING IN, both names, the draining bar, Y UNREADY TO STOP, GO, COUNT STOPPED and who) with the menus' tick and confirm; its 10 tests pass (a broken guest end fails them); a fresh reviewer reads the diff before it lands"
+    },
+    {
+     "at": "2026-12-25T16:27:29+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built, landed a1f6804c and installed (test DLL 809C751F on this PC, desktop-rjc1qut and the Deck): once both are READY the lobby darkens on both PCs, STARTING IN over a huge number that pops each second, both names, a bar draining over 5 s, Y UNREADY TO STOP; the menus' tick on 5..1 and their confirm at GO; COUNT STOPPED and who for 2 s; nothing new between the PCs",
+     "commit": "a1f6804c"
     }
    ],
-   "progress": "Where the lobby's STARTING IN count shows and how big (middle dial, gold band, whole screen, bigger corner), how it moves, a sound per second, how long it counts; quick picks: Y STOPS IT on the count, say who stopped it, partner's READY moment, Quick Join's count, host skips",
+   "progress": "Built, landed a1f6804c and installed (test DLL 809C751F on this PC, desktop-rjc1qut and the Deck): once both are READY the lobby darkens on both PCs, STARTING IN over a huge number that pops each second, both names, a bar draining over 5 s, Y UNREADY TO STOP; the menus' tick on 5..1 and their confirm at GO; COUNT STOPPED and who for 2 s; nothing new between the PCs",
    "workshop": {
     "url": "https://claude.ai/artifact/AXHePD2PUVzvmPKxF3y6sK",
     "title": "Countdown"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Look: C, the whole screen (not my pick, the middle dial): the lobby darkens and a huge number fills the middle, STARTING IN above it, both players' names under it",
+    "Motion: A, each number pops (lands big and settles) and the bar under it drains over the whole count",
+    "Sound: A, RE5's own menu tick on 5, 4, 3, 2, 1 and its confirm sound at GO, on both PCs",
+    "Length: 5 seconds, as now",
+    "Quick pick do: the count shows Y UNREADY TO STOP (the key or mouse as the player uses)",
+    "Quick pick do: a READY taken back during the count says COUNT STOPPED / <NAME> UNREADIED for two seconds on both PCs",
+    "Quick pick later: the partner's READY gets a moment (badge flash + confirm sound); later: Quick Join's JOINING IN gets the same look",
+    "Quick pick leave: the host can't skip the count",
+    "Decided without asking stands (no note): same count on both PCs, the guest keeps its own clock between the host's updates; GO then LOADING THE ARENA (or the start's wait) in the same place; nothing locks while it counts; grows with MENU TEXT; the corner line stays for other messages; nothing new on the wire"
+   ],
+   "checks": [
+    {
+     "text": "Online, both READY: both PCs darken with STARTING IN and a huge 5, 4, 3, 2, 1 (each pops and ticks), both names under it, the bar running down, then a green GO with the confirm sound and the arena loads",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The guest's numbers never skip or repeat and end with the host's (one GO each)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Press Y (UNREADY) during the count on either PC: both show COUNT STOPPED in red for 2 s, YOU UNREADIED on yours and <your name> UNREADIED on the other; READY again starts from 5",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The guest leaves during the count: the host shows COUNT STOPPED <NAME> LEFT; the host's REMOVE (RB RB) stops it quietly",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MENU TEXT small to large, the Deck's screen and a wide screen: the words grow, nothing cut, the stripes edge to edge; the corner line no longer repeats STARTING IN",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "a1f6804c"
+   ]
+  },
+  {
+   "id": "partner-s-ready-moment",
+   "title": "Partner's READY moment",
+   "ask": "When your partner presses READY in the lobby, the READY badge on their card flashes and the menus' confirm sound plays",
+   "source": "You, 2026-12-25: Countdown workshop quick pick q-ready \"later\"",
+   "area": "menus",
+   "priority": "later",
+   "rank": 47,
+   "stage": "asked",
+   "created": "2026-12-25T15:24:08+01:00",
+   "updated": "2026-12-25T15:24:08+01:00",
+   "history": [
+    {
+     "at": "2026-12-25T15:24:08+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    }
+   ]
+  },
+  {
+   "id": "quick-join-s-count-big",
+   "title": "Quick Join's count, big",
+   "ask": "Quick Join's short JOINING IN 2 (on its card before it joins the best host) gets the same big whole-screen number and tick as the lobby's countdown",
+   "source": "You, 2026-12-25: Countdown workshop quick pick q-quickjoin \"later\"",
+   "area": "online",
+   "priority": "later",
+   "rank": 48,
+   "stage": "asked",
+   "created": "2026-12-25T15:24:08+01:00",
+   "updated": "2026-12-25T15:24:08+01:00",
+   "history": [
+    {
+     "at": "2026-12-25T15:24:08+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    }
+   ]
   },
   {
    "id": "refine-shop",
@@ -28775,7 +28887,7 @@
    "url": "https://claude.ai/artifact/AXHePD2PUVzvmPKxF3y6sK",
    "title": "Countdown",
    "date": "2026-12-25",
-   "state": "open",
+   "state": "answered",
    "about": "Where the lobby's STARTING IN count shows and how big (middle dial, gold band, whole screen, bigger corner), how it moves, a sound per second, how long it counts; quick picks: Y STOPS IT on the count, say who stopped it, partner's READY moment, Quick Join's count, host skips"
   },
   {
