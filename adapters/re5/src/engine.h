@@ -128,6 +128,7 @@ struct Verified {
     bool bossGunfire = false;   // Uroboros Wesker as a run's boss takes gunfire anywhere (his own check: only his open core)
     bool em45MayHurt = false;   // the Ndesu's answer to a hit is the known code (Project Bingo's Giant: bingo_units.cpp)
     bool em45Brain = false;     // the Ndesu's brain and move are the known code (the Giant's brain moved with him: bingo_units.cpp)
+    bool enemyBrains = false;   // every enemy brain's update and sPlayer::GetPlayer are the known code (a fallen co-op player: director.h)
     bool bossNoRefill = false;  // Uroboros Mkono as a run's boss keeps its damage (its update refills its health)
     bool bossBrain = false;     // the Uroboros' own brain can be released from the story's waiting mode
     bool em0bLetGo = false;     // a Bui Kichwa dying mid-leap lets go only of a player it holds (hooks_combat.cpp)

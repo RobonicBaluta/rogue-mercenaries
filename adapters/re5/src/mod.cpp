@@ -18961,8 +18961,25 @@ double g_stuckRemainingSince = 0.0;
 constexpr double kBossLogEvery = 5.0;
 double g_lastMoveAt = -1.0e9;
 
+// coop_targets.h DownForTargets: a player is down for the enemies at 0 health, or marked dead at the dying line or under.
+bool PlayerDown(std::uintptr_t p) {
+    const auto hp = engine::ReadHp(p);
+    return DownForTargets(hp.has_value(), hp ? hp->hp : 0,
+                          (ReadOr<std::uint32_t>(p + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0);
+}
+
+// An enemy in its own side of the hold the fallen player `fallen` is in (a dog's bite, an Executioner's kill:
+// coop_targets.h HoldsFallen): left to finish. The old check (Catch, Kill, Hold, _Pl in the enemy's action) let a dog's
+// killing bite through: `co-op: uEm30 (cEm30ActNeckBiteFinTH) left the fallen player 2 for player 1` (a tester's 24 Dec
+// split screen).
+bool HoldsFallenPlayer(std::uintptr_t unit, std::uintptr_t fallen) {
+    return HoldsFallen(engine::CurrentActionName(unit), engine::CurrentActionName(fallen));
+}
+
 // coop_targets.h: twice a second, a director enemy whose target is a fallen co-op player goes for the one standing (not a
-// boss or its adds, whose scenes pick their own; not one in a grab or kill, whose victim is its target).
+// boss or its adds, whose scenes pick their own; not one holding him). The brains' own view (UpdateFallenView) keeps every
+// enemy off a fallen player as it thinks; a line from here means one was still on him at the tick (a target the brains'
+// hook did not see set, or the hook missing).
 void RetargetFromFallen(double now) {
     static double next = 0.0;
     static int generation = -1, logged = 0;
@@ -18975,11 +18992,7 @@ void RetargetFromFallen(double now) {
     if (g->run->SeatCount() < 2 || !g->match.inMatch) return;
     const auto one = engine::HumanPlayerInSlot(0), two = engine::HumanPlayerInSlot(1);
     if (!one || !two) return;
-    const auto down = [](std::uintptr_t p) {
-        const auto hp = engine::ReadHp(p);
-        return !hp || hp->hp <= 0 || (ReadOr<std::uint32_t>(p + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
-    };
-    const bool oneDown = down(one), twoDown = down(two);
+    const bool oneDown = PlayerDown(one), twoDown = PlayerDown(two);
     if (oneDown == twoDown) return;
     // A champion fight's champion and adds turn too: a stage's heavyweight with no boss scene to pick for it (2026-11-30, the
     // user: "executioners, for example, still focus dead players"; route champions are Executioners and their like).
@@ -18993,57 +19006,80 @@ void RetargetFromFallen(double now) {
         if (!hp || hp->hp <= 0) continue;
         const auto target = ReadOr<std::uintptr_t>(unit + re5::off::kEnemyTarget, 0);
         const std::uintptr_t instead = StandingInstead(target, one, oneDown, two, twoDown);
-        if (!instead) continue;
-        const std::string action = engine::CurrentActionName(unit);
-        if (action.find("Catch") != std::string::npos || action.find("Kill") != std::string::npos ||
-            action.find("Hold") != std::string::npos || action.find("_Pl") != std::string::npos) continue;
+        if (!instead || HoldsFallenPlayer(unit, target)) continue;
         if (!SafeStore<std::uintptr_t>(unit + re5::off::kEnemyTarget, instead)) continue;
         if (logged++ < 24) {
-            RM_LOGI("co-op: %s (%s) left the fallen player %d for player %d", engine::ClassName(unit).c_str(), action.c_str(),
-                    oneDown ? 1 : 2, oneDown ? 2 : 1);
+            RM_LOGI("co-op: %s (%s) left the fallen player %d for player %d", engine::ClassName(unit).c_str(),
+                    engine::CurrentActionName(unit).c_str(), oneDown ? 1 : 2, oneDown ? 2 : 1);
         }
     }
 }
 
-// The Executioner's own search (director::SetTargetFilter on re5::addr::kFnEm20FindTarget) takes the nearest player with no
-// health check, so RetargetFromFallen's turn did not hold it: on the Deck's 10:59 split-screen run the same uEm20 was turned
-// from the fallen player twelve times in 28 s (2026-11-30, the user: "executioners, for example, still focus dead players").
-// During a Rogue co-op match a fallen player it picks gives way to the one standing. It runs inside the enemy's update on the
-// game thread: engine reads only, the player list only once the pick is a fallen player.
+// Once a tick: what every enemy's brain sees (director::SetFallenView, coop_targets.h; 2026-12-25, the user: "Some enemies
+// like executioners or dogs have a tendency to go for dead players, we already had this issue..."). In a Rogue match (a
+// run on this PC: split screen, or alone with a computer partner; or an online arena the mod owns, on both PCs: each runs
+// the brains of the enemies it owns), each fallen player's place answers the first person standing. The November hook on
+// "the Executioner's search" (0x009CDF80) was uEmIntel84's: no Executioner ever ran it (no `search picked the fallen player`
+// line in any log), and the Executioner went back to the body every few seconds. Logged as a fall starts and ends, and
+// every 10 s while it lasts.
 bool OnlineArenaOwnsMatch();
-std::atomic<bool> g_fallenPickFilterOn{false};
-std::uintptr_t FallenPickFilter(std::uintptr_t ai, std::uintptr_t picked) {
-    if (!picked || !g_fallenPickFilterOn.load(std::memory_order_relaxed)) return picked;
-    const auto down = [](std::uintptr_t p) {
-        const auto hp = engine::ReadHp(p);
-        return !hp || hp->hp <= 0 || (ReadOr<std::uint32_t>(p + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
-    };
-    if (!down(picked)) return picked;
-    std::uintptr_t standing = 0;
-    for (const auto& actor : engine::ReadPlayers().players) {
-        if (actor.object && actor.object != picked && !down(actor.object)) {
-            standing = actor.object;
-            break;
+void UpdateFallenView(double now) {
+    static FallenView last;
+    static double since = 0.0, nextReport = 0.0;
+    static director::FallenViewStats sum;
+    FallenView view;
+    if (engine::Caps().enemyBrains && g->match.inMatch && (g->run->HasActiveRun() || OnlineArenaOwnsMatch())) {
+        const auto snapshot = engine::ReadPlayers();
+        std::array<TargetPlayer, 4> players;
+        for (std::size_t i = 0; i < players.size(); ++i) {
+            const auto& p = snapshot.players[i];
+            if (p.object) players[i] = {p.object, PlayerDown(p.object), p.control == 0 || p.control == 2};
+        }
+        view = ChooseFallenView(players);
+        for (std::size_t k = 0; k < view.fallen.size() && view.fallen[k]; ++k) {
+            if (const std::string action = engine::CurrentActionName(view.fallen[k]); IsHeldAction(action)) view.held[k] = ActionName(action);
         }
     }
-    if (!standing) return picked;  // nobody stands: the game's own way
-    static std::atomic<int> told{0};
-    if (told.fetch_add(1) < 12) {
-        const auto unit = ReadOr<std::uintptr_t>(ai + re5::off::kEnemyAiUnit, 0);
-        RM_LOGI("co-op: %s's search picked the fallen player; it goes for the one standing", unit ? engine::ClassName(unit).c_str() : "an enemy");
+    director::SetFallenView(view);
+    const auto add = [](const director::FallenViewStats& s) {
+        sum.turnedBefore += s.turnedBefore;
+        sum.turnedAfter += s.turnedAfter;
+        sum.letGo += s.letGo;
+        sum.answered += s.answered;
+        sum.held += s.held;
+    };
+    const auto names = [](const FallenView& v) {
+        std::string list;
+        for (std::size_t k = 0; k < v.fallen.size() && v.fallen[k]; ++k) {
+            list += (list.empty() ? "" : " and ") + std::to_string(v.fallenNumber[k]);
+            if (!v.held[k].Empty()) list += " (held: " + std::string(v.held[k].View()) + ")";
+        }
+        return list;
+    };
+    const bool same = view.standing == last.standing && view.fallen == last.fallen;
+    if (!same && last.Active()) {
+        add(director::TakeFallenViewStats());
+        RM_LOGI("co-op: the brains' view of the fallen player %s ends after %.0f s: %d turned off him before their update, %d after "
+                "their own (a pick not seen), %d places answered with player %d inside them, %d updates of his holder left alone, "
+                "%d holders turned as they let go",
+                names(last).c_str(), now - since, sum.turnedBefore, sum.turnedAfter, sum.answered, last.standingNumber, sum.held, sum.letGo);
     }
-    return standing;
-}
-
-// Once a frame: the filter is set, and it acts only in a Rogue co-op match (a split-screen run, an online arena the mod owns).
-void UpdateFallenPickFilter() {
-    static bool registered = false;
-    if (!registered) {
-        director::SetTargetFilter(&FallenPickFilter);
-        registered = true;
+    if (!same && view.Active()) {
+        director::TakeFallenViewStats();
+        sum = {};
+        since = now;
+        nextReport = now + 10.0;
+        RM_LOGI("co-op: player %s fell; every enemy brain sees player %d in his place%s", names(view).c_str(), view.standingNumber,
+                director::FallenViewHooked() ? "" : " (NOT: the brains' update is not hooked)");
+    } else if (view.Active() && now >= nextReport) {
+        nextReport = now + 10.0;
+        const auto s = director::TakeFallenViewStats();
+        add(s);
+        RM_LOGI("co-op: player %s down %.0f s: in the last 10 s %d brains turned off him before their update, %d after their own, "
+                "%d places answered with player %d, %d updates of his holder left alone, %d holders turned as they let go",
+                names(view).c_str(), now - since, s.turnedBefore, s.turnedAfter, s.answered, view.standingNumber, s.held, s.letGo);
     }
-    const bool on = g->match.inMatch && ((g->run->HasActiveRun() && g->run->SeatCount() > 1) || OnlineArenaOwnsMatch());
-    g_fallenPickFilterOn.store(on, std::memory_order_relaxed);
+    last = view;
 }
 
 // One fallen out of the map (stuck_enemies.h, the dogs of Discord's "enemy outside the map", 2026-12-12): once a fall, where
@@ -43896,7 +43932,7 @@ private:
             }
         }
         { ProfileScope p("tick:DriveOvercharge"); DriveOvercharge(now); }
-        UpdateFallenPickFilter();
+        UpdateFallenView(now);
         { ProfileScope p("tick:DriveEnemyTints"); DriveEnemyTints(now); }
         {
             // The game's pause (its menu, a paused world) stops the arena's clock (the user, 2026-11-22:

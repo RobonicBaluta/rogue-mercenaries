@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 
+#include "coop_targets.h"
+
 // The enemy director (ROADMAP.md, milestone M1): the mod decides which enemies exist.
 //
 // Engine pieces (research/re5-engine-map.md, "Enemy spawning"):
@@ -20,10 +22,25 @@ namespace rmre5::director {
 bool Install();
 bool Available();
 
-/// The Executioner's target search (re5::addr::kFnEm20FindTarget, hooked by Install when its bytes match): `filter` gets its
-/// AI object and the player it picked, and returns the player to go for (the same one to leave it). nullptr: none.
-using TargetFilter = std::uintptr_t (*)(std::uintptr_t ai, std::uintptr_t picked);
-void SetTargetFilter(TargetFilter filter);
+/// Enemy brains and a fallen co-op player (coop_targets.h): with Caps().enemyBrains, Install hooks every enemy brain's
+/// update (re5::addr::kFnEnemyBrainUpdate) and sPlayer::GetPlayer (re5::addr::kFnSPlayerGetPlayer). While `view` is active,
+/// a brain's target (its +0x2C, its unit's +0x1BA4) is moved off a fallen player before and after its update, and inside
+/// the update the fallen player's place in the player list answers the one standing; an enemy holding a fallen player in
+/// its own side of his hold (HoldsFallen) is left to finish, and turned once it lets go. An empty view: the brains' own way.
+/// Set once a tick (mod.cpp).
+void SetFallenView(const FallenView& view);
+bool FallenViewHooked();
+/// Counts since the last call: brains turned off a fallen player before their update (a target set elsewhere: the
+/// network's, a hit's, from before the fall) and after it (a pick the hooked getter did not cover), the player list's
+/// answers changed inside brains, and brain updates left alone for a hold.
+struct FallenViewStats {
+    int turnedBefore = 0;
+    int turnedAfter = 0;
+    int letGo = 0;  // a holder of a fallen player turned once its hold ended
+    int answered = 0;
+    int held = 0;
+};
+FallenViewStats TakeFallenViewStats();
 
 /// E2: while blocked, the game's own set spawns (Mercenaries waves, scripts) create nothing.
 void BlockNativeSpawns(bool blocked);

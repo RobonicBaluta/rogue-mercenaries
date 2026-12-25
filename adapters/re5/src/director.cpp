@@ -79,16 +79,131 @@ EnemyCreateReceiveFn g_origEnemyCreateReceive = nullptr;
 std::atomic<bool> g_enemyCreateReceiveHook{false};
 std::atomic<unsigned> g_enemyCreateReceiveLogged{0};
 thread_local bool t_ownSpawn = false;
-// The Executioner's target search (re5::addr::kFnEm20FindTarget) and the mod's say over its pick (2026-11-30, the user:
-// "executioners, for example, still focus dead players").
-using FindTargetFn = std::uintptr_t(__fastcall*)(std::uintptr_t ai, void* edx);
-FindTargetFn g_origEm20FindTarget = nullptr;
-std::atomic<TargetFilter> g_targetFilter{nullptr};
+// ---- Enemy brains and a fallen co-op player (coop_targets.h; 2026-12-25, the user: "Some enemies like executioners or
+// dogs have a tendency to go for dead players, we already had this issue...") ----------------------------------------
+// Every enemy's brain (uEmIntel*, 43 classes) updates through re5::addr::kFnEnemyBrainUpdate (21 as their vtable +0x18, 22
+// through a jump to it), on the game's job threads. The view is the tick's (SetFallenView); a brain update copies it under
+// a shared lock, and only while one is active. Inside the update the getter answers from this thread's copy.
+using BrainUpdateFn = void(__fastcall*)(std::uintptr_t ai, void* edx);
+using GetPlayerFn = std::uintptr_t(__fastcall*)(std::uintptr_t manager, void* edx, int index);
+BrainUpdateFn g_origBrainUpdate = nullptr;
+GetPlayerFn g_origGetPlayer = nullptr;
+std::atomic<bool> g_brainHooked{false};
+std::atomic<bool> g_getterHooked{false};
+std::atomic<bool> g_fallenOn{false};
+SRWLOCK g_fallenLock = SRWLOCK_INIT;
+FallenView g_fallenView;                               // under g_fallenLock
+thread_local const FallenView* t_brainView = nullptr;  // this thread is inside a brain's update
+std::atomic<int> g_turnedBefore{0}, g_turnedAfter{0}, g_letGo{0}, g_answered{0}, g_held{0};
+std::atomic<int> g_turnLogs{0}, g_heldLogs{0};         // lines since the view last changed
+std::atomic<std::uintptr_t> g_heldLogged{0};           // the last holder logged (one line a hold, not one a frame)
+constexpr int kTurnLogs = 24;
+constexpr int kHeldLogs = 6;
 
-std::uintptr_t __fastcall Em20FindTargetDetour(std::uintptr_t ai, void* edx) {
-    const std::uintptr_t picked = g_origEm20FindTarget(ai, edx);
-    const TargetFilter filter = g_targetFilter.load();
-    return filter ? filter(ai, picked) : picked;
+// The brain's enemy: its unit (+0x18, set as the brain is made), else the copy its decisions fill (+0x280).
+std::uintptr_t BrainUnit(std::uintptr_t ai) {
+    const std::uintptr_t unit = ReadOr<std::uintptr_t>(ai + re5::off::kBrainUnit, 0);
+    return unit ? unit : ReadOr<std::uintptr_t>(ai + re5::off::kEnemyAiUnit, 0);
+}
+
+// The fallen player (index in the view) the brain's enemy holds in its own side of his hold (coop_targets.h HoldsFallen), or
+// -1: left to finish it (a dog's bite turned mid-kill on 24 Dec, `uEm30 (cEm30ActNeckBiteFinTH) left the fallen player 2`).
+int HeldFallen(std::uintptr_t ai, std::uintptr_t unit, const FallenView& view, std::string* action) {
+    if (!unit) return -1;
+    int k = view.FallenIndex(ReadOr<std::uintptr_t>(unit + re5::off::kEnemyTarget, 0));
+    if (k < 0) k = view.FallenIndex(ReadOr<std::uintptr_t>(ai + re5::off::kEnemyAiTarget, 0));
+    if (k < 0 || view.held[static_cast<std::size_t>(k)].Empty()) return -1;
+    std::string own = engine::CurrentActionName(unit);
+    if (!HoldsFallen(own, view.held[static_cast<std::size_t>(k)].View())) return -1;
+    if (action) *action = std::move(own);
+    return k;
+}
+
+// HeldFallen, counted and logged (one line a hold, not one a frame).
+bool HoldsTheFallen(std::uintptr_t ai, std::uintptr_t unit, const FallenView& view) {
+    std::string action;
+    const int k = HeldFallen(ai, unit, view, &action);
+    if (k < 0) return false;
+    g_held.fetch_add(1, std::memory_order_relaxed);
+    if (g_heldLogged.exchange(unit) != unit && g_heldLogs.fetch_add(1) < kHeldLogs) {
+        RM_LOGI("co-op: %s holds the fallen player %d (%s, he is in %s); its brain is left on him until it lets go",
+                engine::ClassName(unit).c_str(), view.fallenNumber[static_cast<std::size_t>(k)], action.c_str(),
+                std::string(view.held[static_cast<std::size_t>(k)].View()).c_str());
+    }
+    return true;
+}
+
+enum class Turn { Before, After, LetGo };
+
+// The brain's target and its unit's, moved off a fallen player to the one standing.
+void TurnFromFallen(std::uintptr_t ai, std::uintptr_t unit, const FallenView& view, Turn when) {
+    int from = -1;
+    if (const int k = view.FallenIndex(ReadOr<std::uintptr_t>(ai + re5::off::kEnemyAiTarget, 0));
+        k >= 0 && SafeStore<std::uintptr_t>(ai + re5::off::kEnemyAiTarget, view.standing)) {
+        from = k;
+    }
+    if (unit) {
+        if (const int k = view.FallenIndex(ReadOr<std::uintptr_t>(unit + re5::off::kEnemyTarget, 0));
+            k >= 0 && SafeStore<std::uintptr_t>(unit + re5::off::kEnemyTarget, view.standing)) {
+            from = k;
+        }
+    }
+    if (from < 0) return;
+    (when == Turn::Before ? g_turnedBefore : when == Turn::After ? g_turnedAfter : g_letGo).fetch_add(1, std::memory_order_relaxed);
+    if (g_turnLogs.fetch_add(1) < kTurnLogs) {
+        const char* what = when == Turn::Before ? "'s brain was on" : when == Turn::After ? "'s brain picked" : " let go of";
+        const char* how = when == Turn::Before ? "before its update" : when == Turn::After ? "its own update" : "after its hold";
+        RM_LOGI("co-op: %s%s the fallen player %d; it goes for player %d (%s)", unit ? engine::ClassName(unit).c_str() : "an enemy", what,
+                view.fallenNumber[static_cast<std::size_t>(from)], view.standingNumber, how);
+    }
+}
+
+// The game's update with the getter answering from `view` on this thread. The thread's pointer is cleared however the
+// update ends: bingo_units.cpp's MoveBrain calls the update inside its own __except, and a fault caught there would leave
+// it pointing into this frame (no C++ objects here: a __try needs none to unwind).
+void UpdateSeeing(std::uintptr_t ai, void* edx, const FallenView* view) {
+    t_brainView = view;
+    __try {
+        g_origBrainUpdate(ai, edx);
+    } __finally {
+        t_brainView = nullptr;
+    }
+}
+
+void __fastcall BrainUpdateDetour(std::uintptr_t ai, void* edx) {
+    if (!g_fallenOn.load(std::memory_order_acquire) || t_brainView) {
+        g_origBrainUpdate(ai, edx);
+        return;
+    }
+    FallenView view;
+    AcquireSRWLockShared(&g_fallenLock);
+    view = g_fallenView;
+    ReleaseSRWLockShared(&g_fallenLock);
+    if (!view.Active()) {
+        g_origBrainUpdate(ai, edx);
+        return;
+    }
+    const std::uintptr_t unit = BrainUnit(ai);
+    if (HoldsTheFallen(ai, unit, view)) {
+        // Its hold's own update, untouched; once it has let go (a new action: its wait, its walk) it turns.
+        g_origBrainUpdate(ai, edx);
+        if (HeldFallen(ai, unit, view, nullptr) < 0) TurnFromFallen(ai, unit, view, Turn::LetGo);
+        return;
+    }
+    TurnFromFallen(ai, unit, view, Turn::Before);
+    UpdateSeeing(ai, edx, &view);
+    TurnFromFallen(ai, unit, view, Turn::After);
+}
+
+std::uintptr_t __fastcall GetPlayerDetour(std::uintptr_t manager, void* edx, int index) {
+    const std::uintptr_t player = g_origGetPlayer(manager, edx, index);
+    if (const FallenView* view = t_brainView; view && player) {
+        if (const std::uintptr_t instead = view->Instead(player)) {
+            g_answered.fetch_add(1, std::memory_order_relaxed);
+            return instead;
+        }
+    }
+    return player;
 }
 
 // The game's set spawn: refused while the mod owns the arena.
@@ -625,13 +740,18 @@ bool Install() {
         Queue(re5::addr::kFnSetInfoEm10Apply, reinterpret_cast<void*>(&ApplyEm10Detour), reinterpret_cast<void**>(&g_origApplyEm10),
               "cSetInfoEm10 apply");
     }
-    // The Executioner's target search, where its prologue is the known one (its filter decides nothing until one is set).
-    if (BytesMatch(re5::addr::kFnEm20FindTarget, "55 8B EC 83 E4 F0 83 EC 54 53 56 8B F1 8B 8E 80 02 00 00") &&
-        Queue(re5::addr::kFnEm20FindTarget, reinterpret_cast<void*>(&Em20FindTargetDetour),
-              reinterpret_cast<void**>(&g_origEm20FindTarget), "the Executioner's target search")) {
-        RM_LOGI("director: the Executioner's target search hooked (a fallen co-op player gives way to the one standing)");
+    // Every enemy brain's update and the player list's getter (their signatures checked: Caps().enemyBrains). Neither acts
+    // until a co-op player is down (SetFallenView).
+    if (engine::Caps().enemyBrains &&
+        Queue(re5::addr::kFnEnemyBrainUpdate, reinterpret_cast<void*>(&BrainUpdateDetour), reinterpret_cast<void**>(&g_origBrainUpdate),
+              "enemy brain update")) {
+        g_brainHooked = true;
+        g_getterHooked = Queue(re5::addr::kFnSPlayerGetPlayer, reinterpret_cast<void*>(&GetPlayerDetour),
+                               reinterpret_cast<void**>(&g_origGetPlayer), "sPlayer::GetPlayer");
+        RM_LOGI("director: every enemy brain's update hooked%s (a fallen co-op player: the brains see the one standing)",
+                g_getterHooked ? ", and the player list's getter" : "; the player list's getter NOT (their own picks are turned after)");
     } else {
-        RM_LOGW("director: the Executioner's target search is not the known code; it may stay on a fallen co-op player");
+        RM_LOGW("director: the enemy brains' update is not the known code; enemies may go for a fallen co-op player");
     }
     g_installed = gate;
     if (gate) RM_LOGI("director: hooks on the set spawn and sEnemy::Create queued");
@@ -640,7 +760,31 @@ bool Install() {
 
 bool Available() { return g_installed.load(); }
 
-void SetTargetFilter(TargetFilter filter) { g_targetFilter.store(filter); }
+void SetFallenView(const FallenView& view) {
+    const bool on = view.Active() && g_brainHooked.load();
+    AcquireSRWLockExclusive(&g_fallenLock);
+    const bool changed = g_fallenView.standing != view.standing || g_fallenView.fallen != view.fallen;
+    g_fallenView = view;
+    ReleaseSRWLockExclusive(&g_fallenLock);
+    if (changed) {  // a new fall (or a player back): its own lines
+        g_turnLogs = 0;
+        g_heldLogs = 0;
+        g_heldLogged = 0;
+    }
+    g_fallenOn.store(on, std::memory_order_release);
+}
+
+bool FallenViewHooked() { return g_brainHooked.load(); }
+
+FallenViewStats TakeFallenViewStats() {
+    FallenViewStats s;
+    s.turnedBefore = g_turnedBefore.exchange(0);
+    s.turnedAfter = g_turnedAfter.exchange(0);
+    s.letGo = g_letGo.exchange(0);
+    s.answered = g_answered.exchange(0);
+    s.held = g_held.exchange(0);
+    return s;
+}
 
 void BlockNativeSpawns(bool blocked) {
     if (g_blocked.exchange(blocked) != blocked) RM_LOGI("director: native spawns %s", blocked ? "blocked" : "allowed");

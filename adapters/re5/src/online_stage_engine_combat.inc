@@ -306,8 +306,9 @@ struct OnlineStageCombat {
     // A fallen player stays in the world until the next arena, and an enemy whose target (uEnemy +0x1BA4) is that body stays
     // on it: it goes for the one standing (coop_targets.h, as offline's RetargetFromFallen; 2026-11-30, the user: "executioners,
     // for example, still focus dead players": offline's check needs the local run's two seats and never ran online). Twice a
-    // second, the host's enemies (it runs them all), the champion too (a stage's heavyweight, no boss scene); never one in
-    // a grab or a kill, whose victim is its target.
+    // second, the host's enemies (it runs them all), the champion too (a stage's heavyweight, no boss scene); never one
+    // holding him (mod.cpp HoldsFallenPlayer: a dog's killing bite was turned by the old names check). Every brain's own view
+    // (mod.cpp UpdateFallenView) keeps them off him as they think; a line from here means one was still on him at the tick.
     double nextRetarget = 0.0;
     int retargetLogs = 0;
     void RetargetFromFallen(double now) {
@@ -324,14 +325,11 @@ struct OnlineStageCombat {
             if (!hp || hp->hp <= 0) continue;
             const auto target = ReadOr<std::uintptr_t>(unit + re5::off::kEnemyTarget, 0);
             const std::uintptr_t instead = StandingInstead(target, one, oneDown, two, twoDown);
-            if (!instead) continue;
-            const std::string action = engine::CurrentActionName(unit);
-            if (action.find("Catch") != std::string::npos || action.find("Kill") != std::string::npos ||
-                action.find("Hold") != std::string::npos || action.find("_Pl") != std::string::npos) continue;
+            if (!instead || HoldsFallenPlayer(unit, target)) continue;
             if (!SafeStore<std::uintptr_t>(unit + re5::off::kEnemyTarget, instead)) continue;
             if (retargetLogs++ < 24) {
-                RM_LOGI("online combat: %s (%s) left the fallen player %d for player %d", engine::ClassName(unit).c_str(), action.c_str(),
-                        oneDown ? 1 : 2, oneDown ? 2 : 1);
+                RM_LOGI("online combat: %s (%s) left the fallen player %d for player %d", engine::ClassName(unit).c_str(),
+                        engine::CurrentActionName(unit).c_str(), oneDown ? 1 : 2, oneDown ? 2 : 1);
             }
         }
     }
