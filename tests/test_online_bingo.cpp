@@ -198,6 +198,23 @@ TEST_CASE("Project Bingo online: El Gigante's arena rides the carrier row and fi
     CHECK_FALSE(om::RegisterSpecial(93, 430, "on a Mercenaries stage"));
 }
 
+TEST_CASE("Project Bingo online: who climbed is V3's rider slot against each seat's RE5 slot", "[online][online_bingo]") {
+    // RE5's slots from game work (the host's +0x578, this PC's +0x574): the host may be slot 1 and the guest slot 0.
+    const auto both = ob::ClimbersOf(0x03, 0, 1);
+    CHECK((both.host && both.guest));
+    const auto hostOnly = ob::ClimbersOf(0x02, 1, 0);  // the host is RE5's slot 1: his climb is bit 1
+    CHECK((hostOnly.host && !hostOnly.guest));
+    const auto guestOnly = ob::ClimbersOf(0x02, 0, 1);
+    CHECK((!guestOnly.host && guestOnly.guest));
+    const auto none = ob::ClimbersOf(0x0C, 0, 1);  // slots 2 and 3: neither seat's
+    CHECK((!none.host && !none.guest));
+    const auto unread = ob::ClimbersOf(0x03, -1, 1);  // a slot not read: that seat never counts
+    CHECK((!unread.host && unread.guest));
+    const auto same = ob::ClimbersOf(0x01, 0, 0);  // one slot for both seats: not two players
+    CHECK((!same.host && !same.guest));
+    CHECK_FALSE(ob::ClimbersOf(0x10, 4, 1).host);  // a slot past V3's four
+}
+
 TEST_CASE("Project Bingo online: who climbed El Gigante crosses in the clear, and both is GIANT SLAYERS", "[online][online_bingo][achievements]") {
     // The host's clear: each seat's flag, read the same on the guest's PC; a flag past it refused.
     rmre5::netprobe::ArenaClear clear{Rating::A, 46, 30, 18, 50, 4};

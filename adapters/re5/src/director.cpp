@@ -502,15 +502,23 @@ void __fastcall EnemyCreateReceiveDetour(std::uintptr_t self, void*, int sender,
                           SafeRead(address + 0x16, appearance);
     bool log = false;
     std::uintptr_t before = 0;
-    if (readable && group == 0xFF && g_enemyCreateReceiveLogged.fetch_add(1) < 16) {
-        log = true;
-        before = RegisteredDynamicEnemy(id).value_or(0);
-    }
+    const bool dynamic = readable && group == 0xFF;
+    if (dynamic && g_enemyCreateReceiveLogged.fetch_add(1) < 16) log = true;
+    if (dynamic) before = RegisteredDynamicEnemy(id).value_or(0);
     g_origEnemyCreateReceive(self, sender, packet);
-    // A mod's class made from this message (ResolveAnnounced): its unit by its network id, to whoever asked.
+    // A mod's class made from this message (ResolveAnnounced): its unit by its network id, to whoever asked; only a unit this
+    // message made (a repeated message, or one that made nothing while the slot held an older unit, is not a new one: the
+    // second read, 2026-12-25).
     if (const MadeFrom made = std::exchange(t_madeFrom, MadeFrom{}); made.id != 0 && g_announced.made != nullptr) {
         const std::uintptr_t unit = made.netId != 0 ? RegisteredDynamicEnemy(made.netId).value_or(0) : 0;
-        g_announced.made(unit, made.id, packet);
+        if (unit != 0 && made.netId == id && unit == before) {
+            static std::atomic<unsigned> told{0};
+            if (told.fetch_add(1) < 8)
+                RM_LOGW("online bingo: guest: the host's enemy %u's message made no new unit here (still %08X): not taken again",
+                        static_cast<unsigned>(id), static_cast<unsigned>(unit));
+        } else {
+            g_announced.made(unit, made.id, packet);
+        }
     }
     if (log) {
         const auto after = RegisteredDynamicEnemy(id).value_or(0);

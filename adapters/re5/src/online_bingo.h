@@ -141,6 +141,20 @@ inline std::string SettingsOnline(std::string_view version, std::uint8_t possibl
 // BROWSE HOSTS' tag on the host's row (the user's "browse"): "BINGO V3" when the host runs some of it online; "".
 inline std::string BrowseTag(const Status& host) { return host.Runs() && host.parts ? "BINGO " + host.version : std::string(); }
 
+// ---- who climbed El Gigante (GIANT SLAYERS) -----------------------------------------------------------------------------
+// V3's climb record names its rider by RE5's own player slot (0..3, research/re5-engine-map.md "V3's climb record"), the
+// numbering of game work's slots (+0x578 the host's, +0x574 this PC's: online_costume::SeatsAtSetup), not the Steam session's
+// member numbers (the second read, 2026-12-25). `riders`: a bit per slot.
+struct Climbers {
+    bool host = false;
+    bool guest = false;
+};
+inline Climbers ClimbersOf(std::uint8_t riders, int hostSlot, int guestSlot) {
+    const auto rode = [riders](int slot) { return slot >= 0 && slot <= 3 && ((riders >> slot) & 1u) != 0; };
+    if (hostSlot == guestSlot) return {};
+    return {rode(hostSlot), rode(guestSlot)};
+}
+
 // The host's word as lobby-level digits (Steam's lobby values the search reads are digits only here): the version's number
 // times ten plus the parts ("37" V3 with all; "0x" a version not known); "" when it runs none.
 inline std::string LobbyDigits(const Status& s) {

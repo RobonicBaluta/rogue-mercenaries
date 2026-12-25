@@ -546,16 +546,16 @@ struct OnlineStageCombat {
                         if (a.arena == r.arena)
                             for (std::size_t i = 0; i < detail.seats.size(); ++i) detail.seats[i].hit = a.seat_damage_taken[i] > 0.0;
                 }
-                // GIANT SLAYERS (Project Bingo online, 2026-12-25): who climbed El Gigante in this arena, by the climb record's
-                // player index (each PC's achievements read their own seat).
+                // GIANT SLAYERS (Project Bingo online, 2026-12-25): who climbed El Gigante in this arena, the climb record's RE5
+                // player slot against each seat's (game work; each PC's achievements read their own seat).
                 if (const std::uint8_t riders = OnlineGiantRiders()) {
-                    const netprobe::ArenaExchangeStatus ex = netprobe::GetArenaExchangeStatus();
-                    const auto rode = [riders](std::uint8_t slot) { return slot <= 3 && ((riders >> slot) & 1u) != 0; };
-                    detail.seats[0].climbed = rode(ex.localSlot);
-                    detail.seats[1].climbed = rode(ex.peerSlot);
-                    RM_LOGI("online bingo: host: El Gigante was climbed by players %02X this arena (the host is player %u, the guest %u): %s",
-                            static_cast<unsigned>(riders), static_cast<unsigned>(ex.localSlot), static_cast<unsigned>(ex.peerSlot),
-                            detail.seats[0].climbed && detail.seats[1].climbed ? "both" : detail.seats[0].climbed ? "the host" : detail.seats[1].climbed ? "the guest" : "neither, by these numbers");
+                    const auto slots = OnlineSeatSlots();
+                    const online_bingo::Climbers c = OnlineGiantClimbers();
+                    detail.seats[0].climbed = c.host;
+                    detail.seats[1].climbed = c.guest;
+                    RM_LOGI("online bingo: host: El Gigante was climbed by players %02X this arena (RE5's slots: the host's %d, the guest's %d): %s",
+                            static_cast<unsigned>(riders), slots ? slots->first : -1, slots ? slots->second : -1,
+                            c.host && c.guest ? "both" : c.host ? "the host" : c.guest ? "the guest" : "neither, by these slots");
                 }
                 snapshot.result->detail = detail;
             }
@@ -1049,8 +1049,10 @@ struct OnlineStageCombat {
                             break;
                         }
                         if (part != rm::bingo::kCult) {
+                            // A Sister: her break-in tries three times at most (Director::SpawnFailed), then the arena goes on
+                            // without her. Never the class's ClassUnavailable: the map's own Chainsaw Majini are that class too
+                            // (the second read, 2026-12-25).
                             session->SpawnFailed(request.ticket);
-                            session->ClassUnavailable(request.unit_class);
                             continue;
                         }
                         bingoPlain = true;  // a plain Majini with the class's own weapon
@@ -1191,12 +1193,6 @@ struct OnlineStageCombat {
                 }
                 // Its traits, its name, the second's banner, its crew (nightmare_drive.inc drives the fight on this arena).
                 if (nightmare && (isBoss || nightmareSecond || request.crew)) RegisterNightmareUnit(unit, request, now, std::clamp(request.hp, 0, 32767));
-                // Project Bingo's (online_bingo.inc): KILL FIRST, the Sisters' fury, El Gigante's fight as solo's; the Sisters' health
-                // as it settles (two break in at once: the hunter below keeps one).
-                if (bingo.dti != 0) {
-                    BingoUnitMade(unit, request.form, request.second_boss, now, std::clamp(request.hp, 0, 32767), session->Nightmare(), false, id);
-                    if (isBreakIn) eliteHealth.push_back({unit, request.ticket, std::clamp(request.hp, 1, 32000), now, false, request.unit_class});
-                }
                 if (isBoss) boss.Spawned(unit, id, request.ticket, request.hp, request.unit_class, ownBoss->name, now);
                 if (isBoss) SayBoss();  // the announcer's warning on the host's PC (the guest's from the boss bar)
                 if (isBreakIn) {
@@ -1211,6 +1207,13 @@ struct OnlineStageCombat {
                     RM_LOGI("%s: host: the %s %s (%s) breaks in, ticket=%llu, health %d (it counts as one of the arena's kills)",
                             huntedOne ? "online stop" : "online new enemies", huntedOne ? "hunter" : "big one", request.unit_class.c_str(),
                             request.break_in_name.c_str(), static_cast<unsigned long long>(request.ticket), request.hp);
+                }
+                // Project Bingo's (online_bingo.inc): KILL FIRST, the Sisters' fury, El Gigante's fight as solo's; the Sisters' health
+                // as it settles (two break in at once: the hunter above keeps one). After the break-in's traits (RegisterTraits), which
+                // a Sister's own entry builds on (the second read, 2026-12-25: before it, RegisterTraits replaced her name and her age).
+                if (bingo.dti != 0) {
+                    BingoUnitMade(unit, request.form, request.second_boss, now, std::clamp(request.hp, 0, 32767), session->Nightmare(), false, id);
+                    if (isBreakIn) eliteHealth.push_back({unit, request.ticket, std::clamp(request.hp, 1, 32000), now, false, request.unit_class});
                 }
                 if (isBoss) NotePlaced(unit, spec.pos, now, "spawned");  // where the boss Jill's overdue entrance puts her back
                 if (isChampion) {

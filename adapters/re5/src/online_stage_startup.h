@@ -160,6 +160,7 @@ struct Callbacks {
     rm::StringSet installedEnemyMods;  // the host's mods folder enemies (HostSession::SetInstalledEnemyMods, 2026-12-23)
     bool nemesisTest = false;          // adapter.json test_nemesis (HostSession::SetNemesisTest)
     rm::StringSet bingoParts;  // Project Bingo's parts both PCs run (HostSession::SetProjectBingo, 2026-12-25)
+    bool bingoTest = false;    // the host's "test_project_bingo" (HostSession::SetProjectBingoTest)
     // The Ascension level a new run's first arena plays at (FirstCoopBudget): the host's pick (its session's profile is the
     // host's, OnlineRunProfile), on the guest the level that makes the host's advertised budget (FirstCoopAscension).
     int ascension = 0;
@@ -546,6 +547,7 @@ private:
         session_->SetInstalledEnemyMods(callbacks_.installedEnemyMods);
         session_->SetNemesisTest(callbacks_.nemesisTest);
         session_->SetProjectBingo(callbacks_.bingoParts);
+        session_->SetProjectBingoTest(callbacks_.bingoTest);
         if (refused("the host's seat", session_->SetSeatContext(0, profile->host)) ||
             refused("the guest's seat", session_->SetSeatContext(1, profile->guest)) ||
             refused("the enemy classes", session_->AllowOnlyClasses(callbacks_.enemyClasses)) ||

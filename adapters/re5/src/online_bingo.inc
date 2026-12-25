@@ -142,6 +142,8 @@ OnlineBingoVerdict OnlineBingoGate(std::uint64_t epoch, double now, const std::s
     static std::uint64_t seenEpoch = 0;
     static std::uint32_t serialAtStart = 0;
     static double firstAsk = 0.0;
+    static std::uint8_t held = 0;  // the parts the guest's pulse said it holds this arena: they stay allowed (its later pulses
+                                   // may have none, e.g. after a reset; the second read, 2026-12-25: a Nightmare's second giant)
     const std::string_view part = online_bingo::PartOfForm(form);
     const std::uint8_t bit = online_bingo::BitOf(part);
     OnlineBingoVerdict v;
@@ -162,9 +164,11 @@ OnlineBingoVerdict OnlineBingoGate(std::uint64_t epoch, double now, const std::s
         seenEpoch = epoch;
         serialAtStart = status.peerLoadsSerial;
         firstAsk = now;
+        held = 0;
     }
     const bool fresh = status.peerLoadsSerial != serialAtStart;
-    if (fresh && status.peerLoads && (status.peerLoads->bingo & bit) != 0) {
+    if (fresh && status.peerLoads) held = static_cast<std::uint8_t>(held | (status.peerLoads->bingo & online_bingo::kAll));
+    if ((held & bit) != 0) {
         v.dti = bingounits::ClassOf(form);
         if (v.dti == 0) v.why = "the mod gave no class for it";
         return v;
@@ -222,7 +226,11 @@ void BingoUnitMade(std::uintptr_t unit, const std::string& form, bool secondBoss
             NoteBingoMet(cfg.sisters.name);
         }
     } else if (form == rm::bingo::kElGigante) {
-        if (nightmare != nullptr && nightmare->own != nullptr && secondBoss) {
+        // The Nightmare's second: the host's request says so; the guest's copy, by a giant already standing here this arena (the
+        // second read, 2026-12-25: the guest took the second for the first, a second banner and the bar's marks on him).
+        const bool second = copy ? g_bingo.generation == g->matchGeneration && g_bingo.giant != 0 && g_bingo.giant != unit && BingoAlive(g_bingo.giant)
+                                 : nightmare != nullptr && nightmare->own != nullptr && secondBoss;
+        if (second) {
             g_bingo.giant2 = unit;
             if (g_bingo.giant == unit) g_bingo.giant = 0;
         } else {
@@ -351,11 +359,22 @@ bool OnlineGiantStanding() {
 }
 
 std::uint8_t OnlineGiantRiders() { return g_bingo.generation == g->matchGeneration ? g_bingo.riders : 0; }
+// The two seats' RE5 player slots (the host's, the guest's) as game work has them now; nullopt when not a two-player match.
+std::optional<std::pair<int, int>> OnlineSeatSlots() {
+    const auto work = engine::ReadGameWork();
+    if (!work || !work->object) return std::nullopt;
+    const bool host = netprobe::GetArenaExchangeStatus().localIsHost;
+    const auto seats = online_costume::SeatsAtSetupIn([&](std::size_t offset) { return ReadOr<int>(work->object + offset, -1); }, host);
+    if (!seats.ok) return std::nullopt;
+    return host ? std::pair<int, int>{seats.local, seats.partner} : std::pair<int, int>{seats.partner, seats.local};
+}
+online_bingo::Climbers OnlineGiantClimbers() {
+    const auto slots = OnlineSeatSlots();
+    return slots ? online_bingo::ClimbersOf(OnlineGiantRiders(), slots->first, slots->second) : online_bingo::Climbers{};
+}
 bool OnlineGiantBothClimbed() {
-    const std::uint8_t riders = OnlineGiantRiders();
-    const netprobe::ArenaExchangeStatus ex = netprobe::GetArenaExchangeStatus();
-    const auto rode = [riders](std::uint8_t slot) { return slot <= 3 && ((riders >> slot) & 1u) != 0; };
-    return rode(ex.localSlot) && rode(ex.peerSlot);
+    const online_bingo::Climbers c = OnlineGiantClimbers();
+    return c.host && c.guest;
 }
 
 void InstallOnlineBingo() {

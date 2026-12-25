@@ -271,6 +271,9 @@ public:
     // as solo's (RunController::SetProjectBingo). Before Start or Resume.
     void SetProjectBingo(rm::StringSet parts) { bingoParts_ = std::move(parts); }
     const rm::StringSet& ProjectBingo() const { return bingoParts_; }
+    // The host's adapter.json "test_project_bingo", as solo's (RunController::SetProjectBingoTest): the cult in arena 2, the
+    // Sisters in 3, El Gigante offered at the first length's end. The host's plan alone: the guest learns it from the extras.
+    void SetProjectBingoTest(bool on) { bingoTest_ = on; }
     // ... and what of it the arena about to begin can make on the host's PC (RunController::SetBingoReady: a part not ready
     // leaves its arena an ordinary one, El Gigante's a champion fight). Before Start, and before each next arena.
     void SetBingoReady(rm::StringSet parts) {
@@ -360,6 +363,7 @@ public:
         candidate->SetInstalledEnemyMods(installedEnemyMods_);
         candidate->SetNemesisTest(nemesisTest_);
         candidate->SetProjectBingo(bingoParts_);
+        candidate->SetProjectBingoTest(bingoTest_);
         candidate->SetBingoReady(bingoReady_);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
@@ -523,6 +527,7 @@ public:
         candidate->SetInstalledEnemyMods(installedEnemyMods_);
         candidate->SetNemesisTest(nemesisTest_);
         candidate->SetProjectBingo(bingoParts_);
+        candidate->SetProjectBingoTest(bingoTest_);
         candidate->SetBingoReady(bingoReady_);
         for (int seat = 0; seat < 2; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
@@ -2362,6 +2367,7 @@ private:
     rm::StringSet installedEnemyMods_;  // SetInstalledEnemyMods
     bool nemesisTest_ = false;          // SetNemesisTest
     rm::StringSet bingoParts_;  // SetProjectBingo
+    bool bingoTest_ = false;    // SetProjectBingoTest
     rm::StringSet bingoReady_;  // SetBingoReady
     bool ownWallets_ = false;  // SetOwnWallets
     std::array<std::uint8_t, 2> gifts_{};  // Gifts

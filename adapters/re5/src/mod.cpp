@@ -2153,7 +2153,9 @@ std::string OnlineBingoLine(bool mine);      // the line under a player's card (
 std::string OnlineBingoSettingsLine();       // MOD SETTINGS' online part
 std::array<float, 4> OnlineGiantMarks();     // his bar's marks online (both PCs)
 bool OnlineGiantStanding();                  // ... while he is the arena's boss on this PC (the host's, or the guest's copy)
-std::uint8_t OnlineGiantRiders();            // the host's: the players who climbed him this match (a bit by player index)
+std::uint8_t OnlineGiantRiders();            // the host's: the players who climbed him this match (a bit by RE5's player slot)
+std::optional<std::pair<int, int>> OnlineSeatSlots();  // RE5's player slots of the host's seat and the guest's (game work)
+online_bingo::Climbers OnlineGiantClimbers();  // ... who climbed him, by seat
 bool OnlineGiantBothClimbed();               // ... both players among them
 void InstallOnlineBingo();                   // the guest's receiver's hooks (director::SetAnnouncedClasses)
 void DriveOnlineBingoGuest(double now);

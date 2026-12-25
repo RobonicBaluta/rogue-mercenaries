@@ -888,6 +888,22 @@ TEST_CASE("Project Bingo: online the host's run plans what both PCs run; never i
     CHECK(cultOnly == std::set<std::string>{std::string(bingo::kCult)});
     plan({}, none);  // the partner runs none of it (or another version): an online run without it
     CHECK(none.empty());
+    // The host's test switch (adapter.json "test_project_bingo") plans as solo's: the cult in arena 2, the Sisters in 3.
+    {
+        RunController host(Shipped(), p, online);
+        host.SetArenaPool(Pool(*Shipped()), 0);
+        host.SetProjectBingo(kAllParts);
+        host.SetProjectBingoTest(true);
+        for (std::uint64_t seed = 1; seed <= 10; ++seed) {
+            (void)host.AbandonRun(0.0);
+            (void)host.EndRun();
+            REQUIRE(host.StartRun(run.who, seed, "", "short").ok());
+            const auto& layers = host.state().run_map.layers;
+            REQUIRE(layers.size() >= 3);
+            CHECK(std::any_of(layers[1].begin(), layers[1].end(), [](const RunMapNode& n) { return n.bingo == bingo::kCult; }));
+            CHECK(std::any_of(layers[2].begin(), layers[2].end(), [](const RunMapNode& n) { return n.bingo == bingo::kSisters; }));
+        }
+    }
     for (std::uint64_t seed = 1; seed <= 10; ++seed) {
         (void)run.h.rc.AbandonRun(0.0);
         (void)run.h.rc.EndRun();

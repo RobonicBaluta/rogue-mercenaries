@@ -113,7 +113,7 @@ def main():
                       'and starts the mod from the next start on (so start the game twice the first time).'), '',
                  para('To see that it works: MOD SETTINGS has a line for it, PROJECT BINGO RUNNING. When something is missing, '
                       'that line says what, and the one thing to do about it.'), '',
-                 'It adds, in offline runs that are no daily run:',
+                 'It adds, in runs that are no daily or style run (online too, when both players have the same version):',
                  '  - Los Iluminados: an arena of Zealots and their Leaders, paying half as much again.',
                  '  - the Bella Sisters, who break into an arena together.',
                  '  - El Gigante, one of the bosses of arena 8, out on the Savanna.', '',
