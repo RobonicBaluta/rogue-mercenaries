@@ -273,6 +273,16 @@ questionnaire goes" (each board its own: the first of each is a Daily Champion, 
   them), read back equal file by file. Only `season` stores claims (state, wear_pc); `submit`, `season-desk`, `steam-link` and
   `kofi` bundle the file too but never read it for claims, so they keep their older copy until their next deploy.
 
+## GIANT SLAYERS, Project Bingo online's achievement (2026-12-25)
+
+- `functions/_shared/achievements_data.ts` from configs/achievements.json: `feat-giant-slayers` (the game's feat
+  `giant_slayers`: both players climbed Project Bingo's El Gigante in the same online arena and the arena was cleared; desk
+  project-bingo-online). No migration.
+- Live 2026-12-25: `season` v11, all seven files from this change before it met main's Nemesis (v10 read back equal to 046d48ed
+  first), read back equal file by file. Besides achievements_data.ts, v11 also took main's newer `receipt.ts` (5b8a3a0d's DAILY
+  FOR TWO check); `season` imports only its `LIMITS`, unchanged. v11's achievements_data.ts has GIANT SLAYERS but not Nemesis'
+  S.T.A.R.S. and Nightmare Nemesis (desk nemesis-as-a-boss left `season` undeployed): main's next `season` deploy carries all.
+
 ## Not built yet
 
 - The Steam sign-in that links a player (Steam's OpenID: no key needed; a one-time code in `link_codes`).
@@ -321,6 +331,19 @@ DISCORD on its lobby's empty seat, the bot's picture card with JOIN IN STEAM, th
   `ping_at` and `joinable` (its JOIN link works; never the host's id); 401 without it. `season-desk`'s `lobbies` stays as it was.
 - `node --test server/supabase/tests/lobbies.test.ts`: 16 cases.
 - Live 2026-12-24: both migrations, `lobbies` v4 (the bot reads it with its own desk key, "Discord bot (VM rm-bot)").
+
+### Project Bingo's tag (2026-12-25)
+
+Desk project-bingo-online, the Project Bingo online workshop (https://claude.ai/artifact/P2KyJvVkshUvBDksrEDrPa): the host's
+Project Bingo version on its #online-search card.
+
+- `migrations/20261225170000_lobbies_bingo.sql`: `lobbies.bingo` (text, '' or V1..V99: the host's Project Bingo version when
+  its run plays Bingo's parts).
+- `up` takes `bingo`: kept when it reads V<1-2 digits>, anything else stored as '' (never refused: an older game sends none).
+  `{"action": "posted"}` returns it; the bot draws a PROJECT BINGO V3 tag left of the version on the card and adds a field.
+- `node --test server/supabase/tests/lobbies.test.ts`: 17 cases.
+- Live 2026-12-25: the migration (as `lobbies_bingo`), `lobbies` v5 (read back equal file by file to this change's files), the
+  bot's two lobby files on the VM (the rest of the VM's folder was already equal to the local one).
 
 ## Tester logs (2026-12-09)
 
