@@ -476,6 +476,9 @@ std::string ForeignCodeModule(std::uintptr_t fn) {
     return name ? name + 1 : path;
 }
 
+// The mod's own ChangeAction calls under way on this thread (InModActionRequest).
+thread_local int t_modActionRequests = 0;
+
 bool CallChangeAction(std::uintptr_t fn, std::uintptr_t self, int id, bool& started) {
     __try {
         started = reinterpret_cast<ChangeActionFn>(fn)(self, id, 0, 0, -1, 0);
@@ -531,6 +534,8 @@ std::optional<SegmentResult> CastSegment(const float from[3], const float to[3],
     return r;
 }
 
+bool InModActionRequest() { return t_modActionRequests > 0; }
+
 bool StartAction(std::uintptr_t character, int id, const char* expectedClass, bool atZeroHp) {
     const auto hp = character ? ReadHp(character) : std::nullopt;
     if (!hp || hp->hp < 0 || (hp->hp == 0 && !atZeroHp)) return false;
@@ -565,7 +570,10 @@ bool StartPartAction(std::uintptr_t character, int id, const char* expectedClass
         }
     }
     bool started = false;
-    if (!CallChangeAction(fn, character, id, started)) {
+    ++t_modActionRequests;
+    const bool called = CallChangeAction(fn, character, id, started);
+    --t_modActionRequests;
+    if (!called) {
         RM_LOGW("actions: ChangeAction faulted; actions off");
         g_caps.actions = false;
         return false;

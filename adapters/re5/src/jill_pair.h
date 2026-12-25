@@ -35,6 +35,11 @@ inline bool Free(std::string_view a) {
            a == "cEm83ActReady" || a == "cEm83ActReadyEnd";
 }
 
+/// Her guns up or her attack under way (her raise, her aim, her burst, her kick): a gun's reel she shrugs off is shrugged off
+/// where she stands, with no roll that would end it (Discord "Jill's Clone is uh... special", MrPatriot, 0.4.0a, 2026-12-25:
+/// the shrug's rolls ended her bursts, 48 in one fight).
+inline bool KeepsOnShooting(std::string_view a) { return Attack(a) || a == "cEm83ActReadyBgn" || a == "cEm83ActReady"; }
+
 /// A step of a player's way to grab her (as the boss Jill's rescue: no_rescue refuses it).
 inline bool GrabStep(std::string_view a) {
     return a == "cEm83ActCaught" || a.rfind("cEm83ActPinioned", 0) == 0 || a.rfind("cEm83ActPlEvent_", 0) == 0;
@@ -164,7 +169,7 @@ inline Move PickGunner(const Gunner& t, GunnerState& s, double now, bool free, b
     }
     const bool farOff = distance > t.range_far;
     if (now - s.lastFire >= (farOff ? 1.5 : 1.0) * t.fire_every) return fire();
-    if (farOff) return Move::Run;
+    if (farOff && sameFloor) return Move::Run;  // another floor: no straight run at it (bursts and the jump down instead)
     if (sameFloor && distance < t.range_near && now - s.lastBackRoll >= 2.0 * t.roll_every) {
         s.lastBackRoll = now;
         s.freeSince = -1.0;
@@ -172,6 +177,96 @@ inline Move PickGunner(const Gunner& t, GunnerState& s, double now, bool free, b
     }
     if (now - s.freeSince >= t.idle_max) return fire();  // never idle in sight of you
     return Move::None;
+}
+
+// ---- Her moves held against her own brain ----
+// (Discord "Jill's Clone is uh... special", MrPatriot, 0.4.0a, 2026-12-25: "she only attacked me once via shooting during the
+// whole thing, she repositions and can't decide on what to do". In every saved log the mod raised her guns 155 times and
+// fired 0: her raise, cEm83ActReadyBgn (update 0x00932410), sets the unit's done flag +0x1BA0 at its motion's end and a frame
+// later asks for Ready, id 14, at the lowest priority; her brain's Walk or Turn took her first, 0.5 s in, every time. Her
+// brain fires from the raise's end itself: ReadyBgn -> Fire -> Ready -> Fire (Fire's update 0x00932B60: five shots, then the
+// done flag and Ready). uEnemy's ChangeAction 0x009D9DC0 clears the done flag on every request, before the hooked base. The
+// mod's runs were taken the same way within 0.3 s.)
+
+/// What the mod has her doing that her brain must not end: a burst (her raise, her aim, her five shots) or a run.
+enum class Hold { None, Burst, Run };
+
+/// Her brain's request of `requested` is refused while `hold` holds: in a burst walking, waiting, turning, stepping back,
+/// running or lowering her guns; in a run walking, waiting, turning or stepping back. Her rolls, kicks, reels (their own
+/// rule), grabs, death and her guns' own steps always pass: her raise's and her burst's own way on, Ready (her raise asks for
+/// it at its end, Fire after its five shots), so a burst ends by itself and the mod lets go as she leaves Fire. The mod's
+/// own requests are not asked (hooks: engine::InModActionRequest).
+inline bool HoldRefuses(Hold hold, std::string_view requested) {
+    if (hold == Hold::None) return false;
+    const bool walk = requested == "cEm83ActWait" || requested == "cEm83ActWalk" || requested == "cEm83ActTurn" || requested == "cEm83ActBack";
+    if (hold == Hold::Run) return walk;
+    return walk || requested == "cEm83ActRun" || requested == "cEm83ActReadyEnd";
+}
+
+/// A burst the mod asked for (her guns raised first): Fire from Ready at once (her raise asks for it at its end, and the hold
+/// keeps her brain's walk from taking its place), or from her raise after `late` s; Wait while it plays; Drop once something
+/// else took her (after `settle` s, the time her request takes to start). Not on the done flag: her raise asks for Ready a
+/// frame after setting it, which could take the place of a Fire asked for in between.
+enum class QueueStep { Wait, Fire, Drop };
+inline QueueStep StepQueuedBurst(std::string_view action, double since, double late = 0.8, double settle = 0.05) {
+    if (action == "cEm83ActReady") return QueueStep::Fire;
+    if (action == "cEm83ActReadyBgn") return since >= late ? QueueStep::Fire : QueueStep::Wait;
+    return since > settle ? QueueStep::Drop : QueueStep::Wait;
+}
+
+/// A burst's hold, from her raise (or the burst asked for) to her last shot.
+struct BurstHold {
+    bool on = false;
+    double since = 0.0;    // the raise or the burst asked for
+    double fireAt = -1.0;  // Fire asked for (-1: not yet)
+    bool firing = false;   // seen in Fire
+};
+
+inline void StartBurstHold(BurstHold& h, double now, bool fireNow) {
+    if (!h.on) {
+        h = {};
+        h.on = true;
+        h.since = now;
+    }
+    if (fireNow) h.fireAt = now;
+}
+
+/// One tick of a burst's hold: whether it still holds. `raising`: the mod still waits to fire (its queue, the crossfire's
+/// beat); held only while she is in her raise or aim (once `settle` s let the raise start): a reel, a roll or a kick that took
+/// her in the beat goes its own way out. It ends once her burst is over or was cut (she left Fire), once Fire asked for does
+/// not start within 0.25 s, once nothing waits to fire, and after `cap` s whatever happens (her raise 0.5 s, her five shots
+/// 1.5 s in the game's own runs).
+inline bool StepBurstHold(BurstHold& h, double now, std::string_view action, bool raising, double cap = 4.0, double settle = 0.15) {
+    if (!h.on) return false;
+    bool on = true;
+    if (now - h.since >= cap) {
+        on = false;
+    } else if (action == "cEm83ActFire") {
+        h.firing = true;
+    } else if (h.firing) {
+        on = false;
+    } else if (h.fireAt >= 0.0) {
+        on = now - h.fireAt < 0.25;
+    } else {
+        on = raising && (action == "cEm83ActReadyBgn" || action == "cEm83ActReady" || now - h.since < settle);
+    }
+    if (!on) h = {};
+    return on;
+}
+
+/// A run's progress: the nearest she came to its point and when. Stuck once she came no `step` cm nearer for `wait` s (a
+/// wall, a pillar, steps: the mod steers her straight and holds her brain's way round off), so the run ends there.
+struct RunProgress {
+    double best = 1.0e30;
+    double at = 0.0;
+};
+inline bool RunStuck(RunProgress& p, double now, double left, double step = 40.0, double wait = 0.7) {
+    if (p.best >= 1.0e29 || left < p.best - step) {
+        p.best = left;
+        p.at = now;
+        return false;
+    }
+    return now - p.at >= wait;
 }
 
 // ---- The team moves ----

@@ -304,6 +304,11 @@ struct CloneRefusals {
     int shrugged = 0, armoured = 0, grabs = 0;
 };
 CloneRefusals TakeCloneRefusals();
+/// Her move the mod holds against her own brain (jillpair::Hold as an int; 0: none) for at most `ms` from now: her brain's
+/// requests that would end it are refused (jillpair::HoldRefuses); the mod's own pass (engine::InModActionRequest). The mod
+/// renews it each tick while it holds. The refusals since the last call.
+void SetCloneHold(int hold, unsigned ms);
+int TakeCloneHoldRefusals();
 /// The two Jills of Nightmare Jill (0, 0: none): a hit on one by the other or by what she holds is dropped whole (no
 /// damage, no reel). The hits dropped since the last call.
 void SetJillPair(std::uintptr_t a, std::uintptr_t b);

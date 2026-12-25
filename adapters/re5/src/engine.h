@@ -186,6 +186,9 @@ std::optional<SegmentResult> CastSegment(const float from[3], const float to[3],
 bool StartAction(std::uintptr_t character, int id, const char* expectedClass, bool atZeroHp = false);
 /// The same for a part of a character that is a unit with actions of its own and no health (a Licker's tongue).
 bool StartPartAction(std::uintptr_t part, int id, const char* expectedClass);
+/// True while StartAction/StartPartAction is in the game's ChangeAction on this thread: hooks tell the mod's own requests from
+/// the game's (Jill's clone's held moves, hooks SetCloneHold).
+bool InModActionRequest();
 /// The game's death mark on an enemy (re5::addr::kFnEnemyMarkDead): its brain leaves it alone, no hit lands any more, and the
 /// partner's PC hears it online. A killing hit sets it by itself; one killed outside a hit has none. Start the death action
 /// right after, as the game does. True when the mark is set (already, or now).

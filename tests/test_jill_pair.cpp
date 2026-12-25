@@ -122,6 +122,11 @@ TEST_CASE("Jill's clone, the gunner: kicks up close and rolls away, fires from r
     slow.fire_every = 10.0;
     CHECK(PickGunner(slow, idle, 300.1, true, true, true, 800) == Move::None);
     CHECK(PickGunner(slow, idle, 300.1 + slow.idle_max + 0.01, true, true, true, 800) == Move::Fire);
+    // Far on another floor (a balcony): no straight run at it, a burst when due.
+    GunnerState other;
+    other.lastFire = 60.0;
+    CHECK(PickGunner(t, other, 60.0 + t.fire_every + 0.1, true, true, false, 2000) != Move::Run);
+    CHECK(PickGunner(t, other, 60.0 + 1.5 * t.fire_every + 0.1, true, true, false, 2000) == Move::Fire);
     // A roll instead of a reel: a burst after it.
     GunnerState rolled;
     rolled.lastFire = 400.0;
@@ -186,6 +191,114 @@ TEST_CASE("Jill's clone: one Jill each in split screen, both on the one left sta
     AssignSplit(solo, true, false, 500, 0);
     CHECK(solo.jill == 0);
     CHECK(solo.clone == 0);
+}
+
+// Discord "Jill's Clone is uh... special" (MrPatriot, 0.4.0a, 2026-12-25): the mod raised her guns 155 times in every saved log
+// and fired 0 (her brain's Walk took her at her raise's end, 0.5 s in), and her shrug rolls ended her bursts.
+TEST_CASE("Jill's clone: in her raise, aim, burst or kick a gun's reel is taken standing, no roll", "[nightmare][jill]") {
+    for (const char* busy : {"cEm83ActReadyBgn", "cEm83ActReady", "cEm83ActFire", "cEm83ActAtckKick"}) {
+        INFO(busy);
+        CHECK(KeepsOnShooting(busy));
+    }
+    for (const char* other : {"cEm83ActWalk", "cEm83ActRun", "cEm83ActTurn", "cEm83ActWait", "cEm83ActReadyEnd", "cEm83ActAvoid", ""}) {
+        INFO(other);
+        CHECK_FALSE(KeepsOnShooting(other));
+    }
+}
+
+TEST_CASE("Jill's clone: her brain cannot walk her out of a held burst or run", "[nightmare][jill]") {
+    // In a burst: walking, waiting, turning, stepping back, running and lowering her guns are refused...
+    for (const char* walk : {"cEm83ActWalk", "cEm83ActWait", "cEm83ActTurn", "cEm83ActBack", "cEm83ActRun", "cEm83ActReadyEnd"}) {
+        INFO(walk);
+        CHECK(HoldRefuses(Hold::Burst, walk));
+        CHECK_FALSE(HoldRefuses(Hold::None, walk));
+    }
+    // ...her guns' own steps (her raise's end and Fire's last shot ask for Ready), rolls, kicks, reels, death and grabs pass.
+    for (const char* pass : {"cEm83ActReady", "cEm83ActFire", "cEm83ActReadyBgn", "cEm83ActReload", "cEm83ActAvoid", "cEm83ActAtckKick",
+                             "cEm83ActDmgBlowS", "cEm83ActDieNormal", "cEm83ActCaught", "cEm83ActJumpDown"}) {
+        INFO(pass);
+        CHECK_FALSE(HoldRefuses(Hold::Burst, pass));
+        CHECK_FALSE(HoldRefuses(Hold::Run, pass));
+    }
+    // In a run: walking, waiting, turning and stepping back refused; running, and her brain raising her guns, pass.
+    CHECK(HoldRefuses(Hold::Run, "cEm83ActWalk"));
+    CHECK(HoldRefuses(Hold::Run, "cEm83ActTurn"));
+    CHECK(HoldRefuses(Hold::Run, "cEm83ActWait"));
+    CHECK(HoldRefuses(Hold::Run, "cEm83ActBack"));
+    CHECK_FALSE(HoldRefuses(Hold::Run, "cEm83ActRun"));
+    CHECK_FALSE(HoldRefuses(Hold::Run, "cEm83ActReadyEnd"));
+}
+
+TEST_CASE("Jill's clone: a burst fires from her raise's end or from Ready, as her brain does", "[nightmare][jill]") {
+    // The request is not playing yet: wait.
+    CHECK(StepQueuedBurst("cEm83ActTurn", 0.02) == QueueStep::Wait);
+    // Her raise playing, to its end (it asks for Ready itself, a frame after its done flag): wait; still in it late, fire.
+    CHECK(StepQueuedBurst("cEm83ActReadyBgn", 0.3) == QueueStep::Wait);
+    CHECK(StepQueuedBurst("cEm83ActReadyBgn", 0.5) == QueueStep::Wait);
+    CHECK(StepQueuedBurst("cEm83ActReadyBgn", 0.8) == QueueStep::Fire);
+    // Ready (her raise's own way on): fire at once.
+    CHECK(StepQueuedBurst("cEm83ActReady", 0.5) == QueueStep::Fire);
+    // Something else took her: dropped.
+    CHECK(StepQueuedBurst("cEm83ActWalk", 0.5) == QueueStep::Drop);
+    CHECK(StepQueuedBurst("cEm83ActAvoid", 0.1) == QueueStep::Drop);
+}
+
+TEST_CASE("Jill's clone: a burst is held from her raise to her last shot, and let go", "[nightmare][jill]") {
+    // The whole burst: raise 0.5 s, Fire asked, five shots, Ready.
+    BurstHold h;
+    CHECK_FALSE(StepBurstHold(h, 0.0, "cEm83ActTurn", false));  // none
+    StartBurstHold(h, 10.0, false);
+    CHECK(StepBurstHold(h, 10.0, "cEm83ActTurn", true));       // her raise asked for, not yet playing
+    CHECK(StepBurstHold(h, 10.3, "cEm83ActReadyBgn", true));
+    StartBurstHold(h, 10.5, true);                              // Fire asked for (the queue is done)
+    CHECK(h.since == 10.0);                                     // the same hold goes on
+    CHECK(StepBurstHold(h, 10.5, "cEm83ActReadyBgn", false));  // Fire not playing yet
+    CHECK(StepBurstHold(h, 10.6, "cEm83ActFire", false));
+    CHECK(StepBurstHold(h, 11.9, "cEm83ActFire", false));      // her five shots
+    CHECK_FALSE(StepBurstHold(h, 12.0, "cEm83ActReady", false));  // her burst's own end
+    CHECK_FALSE(h.on);
+    // Fire asked for from Ready, never starts: let go after 0.25 s.
+    BurstHold never;
+    StartBurstHold(never, 20.0, true);
+    CHECK(StepBurstHold(never, 20.1, "cEm83ActReady", false));
+    CHECK_FALSE(StepBurstHold(never, 20.3, "cEm83ActReady", false));
+    // The crossfire's beat (still raising): held while she raises or aims; a roll or a reel that took her in the beat goes
+    // its own way out (its end's walk is not refused).
+    BurstHold beat;
+    StartBurstHold(beat, 25.0, false);
+    CHECK(StepBurstHold(beat, 25.1, "cEm83ActWalk", true));      // her raise asked for, not playing yet
+    CHECK(StepBurstHold(beat, 25.5, "cEm83ActReady", true));
+    CHECK_FALSE(StepBurstHold(beat, 25.7, "cEm83ActAvoid", true));
+    // The raise dropped (a reel or a roll took her; the queue let it go): let go.
+    BurstHold dropped;
+    StartBurstHold(dropped, 30.0, false);
+    CHECK(StepBurstHold(dropped, 30.2, "cEm83ActReadyBgn", true));
+    CHECK_FALSE(StepBurstHold(dropped, 30.3, "cEm83ActAvoid", false));
+    // Cut in her burst (an explosion's reel): let go.
+    BurstHold cut;
+    StartBurstHold(cut, 40.0, true);
+    CHECK(StepBurstHold(cut, 40.1, "cEm83ActFire", false));
+    CHECK_FALSE(StepBurstHold(cut, 40.4, "cEm83ActDmgBlowS", false));
+    // Never past the cap, whatever she is in.
+    BurstHold stuck;
+    StartBurstHold(stuck, 50.0, false);
+    CHECK(StepBurstHold(stuck, 53.9, "cEm83ActReadyBgn", true));
+    CHECK_FALSE(StepBurstHold(stuck, 54.0, "cEm83ActReadyBgn", true));
+}
+
+TEST_CASE("Jill's clone: a run that comes no nearer its point ends (a wall, a player running off)", "[nightmare][jill]") {
+    RunProgress p;
+    CHECK_FALSE(RunStuck(p, 0.0, 1000.0));  // the start
+    CHECK_FALSE(RunStuck(p, 0.3, 880.0));   // nearer
+    CHECK_FALSE(RunStuck(p, 0.6, 760.0));
+    CHECK_FALSE(RunStuck(p, 1.0, 750.0));   // into a wall: no nearer...
+    CHECK_FALSE(RunStuck(p, 1.2, 745.0));
+    CHECK(RunStuck(p, 1.3, 748.0));         // ...for 0.7 s: stuck
+    // A point that moves off as fast as she runs: stuck too (she fires instead).
+    RunProgress chase;
+    CHECK_FALSE(RunStuck(chase, 0.0, 900.0));
+    CHECK_FALSE(RunStuck(chase, 0.5, 905.0));
+    CHECK(RunStuck(chase, 0.7, 899.0));
 }
 
 TEST_CASE("Jill's clone: Due runs a clock, 0 is off", "[nightmare][jill]") {

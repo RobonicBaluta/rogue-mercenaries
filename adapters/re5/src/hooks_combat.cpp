@@ -1599,6 +1599,11 @@ std::atomic<std::uint64_t> g_cloneHurtUntil{0};
 std::atomic<int> g_cloneShrugRefusals{0};
 std::atomic<int> g_cloneArmorRefusals{0};
 std::atomic<int> g_cloneGrabRefusals{0};
+// Her move held against her own brain (SetCloneHold, jillpair::HoldRefuses; Discord "Jill's Clone is uh... special",
+// 2026-12-25: her brain's Walk ended every burst the mod raised, and its runs): the kind, until a tick count.
+std::atomic<int> g_cloneHold{0};
+std::atomic<std::uint64_t> g_cloneHoldUntil{0};
+std::atomic<int> g_cloneHoldRefusals{0};
 
 // Her prompts with them (2026-12-21, online, arena 8; the user: "Jill is weird and when you press to grab the character stays in
 // place"): the grab's button put the player in their waiting pose (cOmEventPL_ActPre) before Jill was asked for her part, which
@@ -1666,6 +1671,12 @@ std::uint8_t __fastcall ChangeActionDetour(std::uintptr_t self, void* edx, int i
                     g_cloneShrugRefusals.fetch_add(1, std::memory_order_relaxed);
                     return 0;
                 }
+            }
+            const auto hold = static_cast<jillpair::Hold>(g_cloneHold.load(std::memory_order_relaxed));
+            if (hold != jillpair::Hold::None && !engine::InModActionRequest() &&
+                GetTickCount64() < g_cloneHoldUntil.load(std::memory_order_relaxed) && jillpair::HoldRefuses(hold, name)) {
+                g_cloneHoldRefusals.fetch_add(1, std::memory_order_relaxed);
+                return 0;
             }
         }
     }
@@ -2012,9 +2023,19 @@ void SetDeathRefused(std::uintptr_t unit) { g_deathRefusedUnit.store(unit, std::
 void SetCloneRules(std::uintptr_t unit, bool shrug, bool noGrab) {
     g_cloneShrug.store(shrug, std::memory_order_relaxed);
     g_cloneNoGrab.store(noGrab, std::memory_order_relaxed);
-    if (unit == 0) g_cloneArmoured.store(false, std::memory_order_relaxed);
+    if (unit == 0) {
+        g_cloneArmoured.store(false, std::memory_order_relaxed);
+        g_cloneHold.store(0, std::memory_order_relaxed);
+    }
     g_cloneUnit.store(unit, std::memory_order_relaxed);
 }
+
+void SetCloneHold(int hold, unsigned ms) {
+    g_cloneHoldUntil.store(hold != 0 ? GetTickCount64() + ms : 0, std::memory_order_relaxed);
+    g_cloneHold.store(hold, std::memory_order_relaxed);
+}
+
+int TakeCloneHoldRefusals() { return g_cloneHoldRefusals.exchange(0, std::memory_order_relaxed); }
 
 void SetCloneArmor(bool on) { g_cloneArmoured.store(on, std::memory_order_relaxed); }
 

@@ -65,15 +65,23 @@ struct JillClone {
     double aimSince = -1.0;
     bool aimHandled = false;
     double upSince = -1.0, nextJumpDown = 0.0;
-    // A burst asked for: ReadyBgn begun, Fire once she is in Ready.
+    // A burst asked for: ReadyBgn begun, Fire once her guns are up (jillpair::StepQueuedBurst).
     bool fireQueued = false;
     double fireQueuedAt = -1.0;
     const char* fireWhy = "";
+    // A burst held against her brain from her raise to her last shot, a run to its end (hooks SetCloneHold); the bursts the
+    // mod asked for and those that fired, her brain's requests the hold refused, gun reels shrugged off in her attack or aim
+    // without a roll.
+    jillpair::BurstHold burst;
+    int burstsAsked = 0, burstsFired = 0, holdRefusals = 0, refusalsAtBurst = 0, shrugsKept = 0;
+    int fireRetries = 0;   // Fire asked again from Ready (the last ask did not take), twice at most a burst
+    double lastTick = -1.0;  // the game's pause: the waits above wait with it
     // A run to a point (far from her player, rushing who hurt Jill, the pincer), then a burst.
     bool running = false;
     int runWhy = 0;  // 0 closing in, 1 she covers Jill, 2 the pincer
     double runFrom = 0.0, runUntil = 0.0;
     std::uintptr_t runAt = 0;  // the player she runs at or around
+    jillpair::RunProgress runProgress;  // stuck: no nearer its point for a while (a wall: steered straight, her brain held off)
     // Who she fights (the split; for a while the player she covers Jill against: Jill's hitter, Jill's player).
     std::uintptr_t target = 0, targetWritten = 0, jillTargetWritten = 0;
     std::uintptr_t focusOn = 0;
@@ -590,10 +598,13 @@ void ReleaseJillClone() {
     SetCloneArmor(false);
     SetJillPair(0, 0);
     TakeCloneRefusals();
+    const int heldOff = c.holdRefusals + TakeCloneHoldRefusals();
     const int dropped = TakePairHitsDropped();
     if (c.unit != 0) {
-        RM_LOGI("jill clone: let go (%d attacks, %d armoured; %d reels shrugged off, %d of them into rolls; %d hits between the Jills dropped)",
-                c.attacks, c.armouredAttacks, c.shrugs, c.shrugRolls, dropped);
+        RM_LOGI("jill clone: let go (%d attacks, %d armoured; bursts %d fired of %d asked, her brain held off %d times; %d reels shrugged off, "
+                "%d of them into rolls; %d hits between the Jills dropped)",
+                c.attacks, c.armouredAttacks, c.burstsFired, c.burstsAsked, heldOff, c.shrugs, c.shrugRolls,
+                dropped);
     }
     c = {};
 }
@@ -630,20 +641,40 @@ void CloneLine(JillClone& c, bool often, const char* fmt, ...) {
     RM_LOGI("jill clone: %s", text);
 }
 
-// A burst at `player`: from Ready at once, else her guns raised first (ReadyBgn; Fire once she is in Ready).
+// Her move held against her brain (hooks SetCloneHold, jillpair::HoldRefuses), renewed each tick while it holds: set as the
+// mod asks, so her brain's request later in the same frame is refused already.
+constexpr unsigned kCloneHoldMs = 600;
+void HoldClone(const JillClone& c) {
+    SetCloneHold(static_cast<int>(c.burst.on ? jillpair::Hold::Burst : c.running ? jillpair::Hold::Run : jillpair::Hold::None), kCloneHoldMs);
+}
+
+// A burst at `player`: from Ready at once, else her guns raised first (ReadyBgn; Fire once they are up, the queue below),
+// held to her last shot.
 bool CloneFire(JillClone& c, std::uintptr_t clone, const std::string& action, std::uintptr_t player, const char* why, double now) {
     const bool often = std::strcmp(why, "the gunner") == 0;
     CloneFace(clone, player);
+    ++c.burstsAsked;
+    c.refusalsAtBurst = c.holdRefusals;
     if (action == "cEm83ActReady") {
         const bool ok = StartActionSpec(clone, "cEm83ActFire");
         CloneLine(c, often, "a burst (%s, from Ready): %s", why, ok ? "started" : "refused");
         c.fireQueued = false;
+        if (ok) {
+            ++c.burstsFired;
+            c.fireRetries = 0;
+            jillpair::StartBurstHold(c.burst, now, true);
+            HoldClone(c);
+        }
         return ok;
     }
     const bool ok = StartActionSpec(clone, "cEm83ActReadyBgn");
     c.fireQueued = ok;
     c.fireQueuedAt = now;
     c.fireWhy = why;
+    if (ok) {
+        jillpair::StartBurstHold(c.burst, now, false);
+        HoldClone(c);
+    }
     CloneLine(c, often, "a burst (%s, in %s): her guns up %s", why, action.c_str(), ok ? "started" : "refused");
     return ok;
 }
@@ -656,7 +687,10 @@ bool CloneRun(JillClone& c, std::uintptr_t clone, std::uintptr_t player, int why
     c.runFrom = now;
     c.runUntil = now + seconds;
     c.runAt = player;
+    c.runProgress = {};
     if (!ok) c.nextRunTry = now + 1.0;
+    if (ok) c.burst = {};  // a run in place of a burst under way (the mod's own: her guard's rush)
+    HoldClone(c);
     static const char* const kWhy[] = {"closing in", "rushing who hurt Jill", "the pincer"};
     CloneLine(c, why == 0, "a run (%s) to %.0f %.0f, %.1f m off: %s", kWhy[why], to.x, to.z, jillpair::Distance(FlatOf(clone), to) / 100.0,
               ok ? "started" : "refused");
@@ -688,6 +722,22 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
                 tune("crossfire_every", 0.0), tune("split_players", 0.0), tune("pincer_every", 0.0));
     }
     SetCloneRules(clone, tune("flinch_only_explosives", 0.0) > 0.0, tune("no_rescue", 0.0) > 0.0);
+    // The game's pause (its menu, a paused world): nothing new, her hold kept, and the waits (her raise, Fire asked, the hold's
+    // cap, the run) wait with it, as the abilities' timers do.
+    {
+        const double dt = c.lastTick >= 0.0 ? std::clamp(now - c.lastTick, 0.0, 1.0) : 0.0;
+        c.lastTick = now;
+        if (GamePaused()) {
+            c.fireQueuedAt += dt;
+            c.burst.since += dt;
+            if (c.burst.fireAt >= 0.0) c.burst.fireAt += dt;
+            c.runFrom += dt;
+            c.runUntil += dt;
+            c.runProgress.at += dt;
+            HoldClone(c);
+            return;
+        }
+    }
     const std::uintptr_t jill = !f.bossFell && f.boss != 0 && NightmareBossUnitNow() == f.boss ? f.boss : 0;
     SetJillPair(jill, jill ? clone : 0);
     const std::string action = engine::CurrentActionName(clone);
@@ -750,6 +800,7 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
         }
     }
     const CloneRefusals refused = TakeCloneRefusals();
+    c.holdRefusals += TakeCloneHoldRefusals();
     c.shrugs += refused.shrugged;
     c.armourRefusals += refused.armoured;
     c.grabRefusals += refused.grabs;
@@ -763,8 +814,13 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
         if (ok) {
             moved = true;
             c.running = c.fireQueued = false;
+            c.burst = {};
         }
         CloneLine(c, false, "an explosion's reel (asked before its damage): %s", ok ? "played" : "refused");
+    } else if (refused.shrugged > 0 && !explosionNow && (KeepsOnShooting(action) || c.burst.on)) {
+        // Bullets never make her reel, and in her raise, aim, burst or kick she shrugs them off where she stands: a roll would
+        // end it (0.4.0a: 48 such rolls in one fight, her bursts among them).
+        c.shrugsKept += refused.shrugged;
     } else if (refused.shrugged > 0 && !explosionNow && now - c.lastShrugRoll >= tune("roll_every", 2.5) && !c.armoured &&
                !ContainsAny(action, {"Die", "Caught", "Pinion", "JumpDown", "Appear", "Dmg"})) {
         // Bullets never make her reel: a roll aside, or a roll then a burst, in turn.
@@ -795,7 +851,10 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
             c.forcedAt = now;
             c.flinchAction = engine::CurrentActionId(clone);
             c.hpAtStart = cloneHp->hp;
-            c.running = c.fireQueued = false;
+            if (ok) {
+                c.running = c.fireQueued = false;
+                c.burst = {};
+            }
             moved = moved || ok;
             CloneLine(c, false, "a big burst (%d, %.1f%% of %d) in %s: her reel %s", taken, 100.0 * taken / cloneHp->max, cloneHp->max, action.c_str(),
                       ok ? "played" : "refused");
@@ -810,6 +869,7 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
             if (ok) {
                 moved = true;
                 c.running = c.fireQueued = false;
+                c.burst = {};
             }
             CloneLine(c, false, "%.1f m above her player: jump down %s", dy / 100.0f, ok ? "started" : "refused");
         }
@@ -837,11 +897,12 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
                 c.aimHandled = true;
                 const double roll = static_cast<double>((c.picks * 2654435761u) % 1000u) / 1000.0;
                 ++c.picks;
-                if (!moved && roll < dodge && (free || action == "cEm83ActFire")) {
+                if (!moved && roll < dodge && free && !c.burst.on) {  // never out of her own burst
                     const bool ok = CloneRoll(clone, Aside(c.picks));
                     if (ok) {
                         moved = true;
                         c.running = c.fireQueued = false;
+                        c.burst = {};
                     }
                     CloneLine(c, true, "rolls aside from an aim: %s", ok ? "started" : "refused");
                 }
@@ -849,22 +910,42 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
         }
     }
 
-    // A burst asked for: Fire once her guns are up (Ready), or after 1.5 s whatever she is in; dropped if something else
-    // took her (a reel, a roll).
-    if (c.fireQueued && !moved && now - c.fireQueuedAt > 0.05) {
+    // A burst asked for: Fire once her guns are up (Ready, which her raise asks for at its end), as her brain fires from her
+    // raise; dropped if something else took her (a reel, a roll). Her brain's walk is held off meanwhile (the hold): it took
+    // her at her raise's end every time before.
+    if (c.fireQueued && !moved) {
         const bool often = std::strcmp(c.fireWhy, "the gunner") == 0;
-        if (action == "cEm83ActReady") {
-            CloneFace(clone, target);
+        const QueueStep step = StepQueuedBurst(action, now - c.fireQueuedAt);
+        if (step == QueueStep::Fire) {
+            if (target) CloneFace(clone, target);
             const bool ok = StartActionSpec(clone, "cEm83ActFire");
             c.fireQueued = false;
             moved = moved || ok;
-            CloneLine(c, often, "a burst (%s): %s", c.fireWhy, ok ? "fires" : "refused");
-        } else if (action != "cEm83ActReadyBgn" || now - c.fireQueuedAt > 1.5) {
-            const bool ok = action == "cEm83ActReadyBgn" && StartActionSpec(clone, "cEm83ActFire");
+            if (ok) {
+                ++c.burstsFired;
+                c.fireRetries = 0;
+                StartBurstHold(c.burst, now, true);
+                HoldClone(c);
+            }
+            CloneLine(c, often, "a burst (%s): %s from %s after %.2f s, %d of her brain's moves held off", c.fireWhy, ok ? "fires" : "REFUSED",
+                      action.c_str(), now - c.fireQueuedAt, c.holdRefusals - c.refusalsAtBurst);
+        } else if (step == QueueStep::Drop) {
             c.fireQueued = false;
-            moved = moved || ok;
-            CloneLine(c, often, "a burst (%s): %s (in %s)", c.fireWhy, ok ? "fires late" : "dropped", action.c_str());
+            CloneLine(c, often, "a burst (%s): dropped (in %s after %.2f s)", c.fireWhy, action.c_str(), now - c.fireQueuedAt);
         }
+    }
+    // Fire asked for and still not playing, she in Ready (another request of the same frame took its place): asked again.
+    if (c.burst.on && c.burst.fireAt >= 0.0 && !c.burst.firing && !moved && action == "cEm83ActReady" && now - c.burst.fireAt >= 0.1 &&
+        c.fireRetries < 2) {
+        ++c.fireRetries;
+        if (target) CloneFace(clone, target);
+        const bool ok = StartActionSpec(clone, "cEm83ActFire");
+        if (ok) {
+            c.burst.fireAt = now;
+            HoldClone(c);
+        }
+        moved = moved || ok;
+        CloneLine(c, false, "a burst: Fire asked again from Ready (the last ask did not take, %d of 2): %s", c.fireRetries, ok ? "asked" : "REFUSED");
     }
     // While she aims and fires her body keeps turning to her player.
     if (target && (action == "cEm83ActReadyBgn" || action == "cEm83ActReady" || action == "cEm83ActFire")) {
@@ -880,13 +961,14 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
         if (pincer && jill && around) to = FlankPoint(FlatOf(around), FlatOf(jill), at, tune("pincer_distance", 700.0), 0.6);
         const double left = Distance(at, to);
         const double arrive = pincer ? 150.0 : c.runWhy == 1 ? tune("range_near", 600.0) : 0.5 * (tune("range_near", 600.0) + tune("range_far", 1200.0));
+        const bool stuck = action == "cEm83ActRun" && RunStuck(c.runProgress, now, left);
         if (action != "cEm83ActRun" && now - c.runFrom > 0.3) {
             c.running = false;
             CloneLine(c, c.runWhy == 0, "her run ended by %s after %.1f s", action.c_str(), now - c.runFrom);
-        } else if (left <= arrive || now >= c.runUntil || !around || !PlayerStanding(around)) {
+        } else if (left <= arrive || now >= c.runUntil || !around || !PlayerStanding(around) || stuck) {
             c.running = false;
-            CloneLine(c, c.runWhy == 0, "her run %s after %.1f s, %.1f m from its point", left <= arrive ? "arrived" : "gave up", now - c.runFrom,
-                      left / 100.0);
+            CloneLine(c, c.runWhy == 0, "her run %s after %.1f s, %.1f m from its point", left <= arrive ? "arrived" : stuck ? "stuck (no nearer in 0.7 s)" : "gave up",
+                      now - c.runFrom, left / 100.0);
             if (around && PlayerStanding(around)) {
                 moved = CloneFire(c, clone, action, around, pincer ? "the pincer" : c.runWhy == 1 ? "covering Jill" : "closed in", now) || moved;
             }
@@ -903,12 +985,18 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
         float jd = 0.0f;
         const std::uintptr_t jillPlayer = JillFightsPlayer(jill, jd);
         // Cover fire: Jill goes in close, the clone opens fire on her player at once.
-        if (!moved && jillChanged && JillCloseMove(jillAction) && jillPlayer && (free || action == "cEm83ActReadyBgn") && !c.running &&
+        if (!moved && jillChanged && JillCloseMove(jillAction) && jillPlayer && (free || c.burst.on) && !c.running &&
             Due(c.nextCover, now, tune("cover_every", 0.0))) {
             c.focusOn = jillPlayer;  // her aim and target on Jill's player while she covers her
             c.focusUntil = now + 3.0;
             SafeStore<std::uintptr_t>(clone + re5::off::kEnemyTarget, jillPlayer);
-            moved = CloneFire(c, clone, action, jillPlayer, "cover fire for Jill's close move", now);
+            if (c.burst.on) {
+                // Her burst under way turns to Jill's player (raising her guns again would start it over).
+                CloneLine(c, false, "cover fire for Jill's close move: her burst under way (in %s) turns to player %d", action.c_str(),
+                          engine::HumanPlayerSlot(jillPlayer) + 1);
+            } else {
+                moved = CloneFire(c, clone, action, jillPlayer, "cover fire for Jill's close move", now);
+            }
         }
         // Set-up and finisher: the player the clone's kick put down is up again: Jill comes in, her slide from afar, her sweep
         // up close.
@@ -943,8 +1031,9 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
                 const double d = Distance(at, FlatOf(by));
                 CloneLine(c, false, "Jill reels (%s): the clone goes for player %d (%s), %.1f m off", jillAction.c_str(), engine::HumanPlayerSlot(by) + 1,
                           hitter ? "who hit her" : "Jill's player", d / 100.0);
-                if (!moved && (free || action == "cEm83ActFire")) {
+                if (!moved && free && !c.burst.on) {  // in her burst she only turns to them (her target above)
                     c.running = c.fireQueued = false;
+                    c.burst = {};
                     if (d > tune("range_near", 600.0)) moved = CloneRun(c, clone, by, 1, 2.0, FlatOf(by), now);
                     else moved = CloneFire(c, clone, action, by, "covering Jill", now);
                 }
@@ -956,7 +1045,7 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
             CloneLine(c, false, "CROSSFIRE called off: her player is down");
         }
         if (target) {
-            const bool ready = !moved && free && !c.running && !c.fireQueued && JillFree(jillAction) && jillPlayer != 0;
+            const bool ready = !moved && free && !c.running && !c.fireQueued && !c.burst.on && JillFree(jillAction) && jillPlayer != 0;
             const CrossStep step = StepCrossfire(c.cross, now, tune("crossfire_every", 0.0), tune("crossfire_beat", 1.0), ready);
             if (step == CrossStep::Raise) {
                 g->notice = "CROSSFIRE";
@@ -966,6 +1055,12 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
                 const bool a = StartActionSpec(clone, "cEm83ActReadyBgn");
                 const bool b = StartActionSpec(jill, "cEm84ActReadyBgn");
                 moved = moved || a;
+                if (a) {
+                    ++c.burstsAsked;
+                    c.refusalsAtBurst = c.holdRefusals;
+                    StartBurstHold(c.burst, now, false);  // her raise held through the beat (her brain's walk ended it before)
+                    HoldClone(c);
+                }
                 CloneLine(c, false, "CROSSFIRE: both raise their guns (the clone %s, Jill %s)", a ? "up" : "REFUSED", b ? "up" : "REFUSED");
             } else if (step == CrossStep::Shoot) {
                 // Only who still holds the raise fires (a grenade's reel, a climb or a roll in the beat is left alone).
@@ -976,6 +1071,11 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
                     CloneFace(clone, target);
                     a = StartActionSpec(clone, "cEm83ActFire");
                     moved = moved || a;
+                    if (a) {
+                        ++c.burstsFired;
+                        StartBurstHold(c.burst, now, true);
+                        HoldClone(c);
+                    }
                 }
                 if (jillHolds) {
                     engine::TurnTo(jill, static_cast<float>(YawToward(FlatOf(jill), FlatOf(jillPlayer))), 0);
@@ -987,7 +1087,7 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
             }
         }
         // The pincer: Jill in front of the clone's player, the clone runs round to their back or side.
-        if (!moved && target && free && !c.running && !c.fireQueued && !c.cross.raising && sameFloor && tune("pincer_every", 0.0) > 0.0 &&
+        if (!moved && target && free && !c.running && !c.fireQueued && !c.burst.on && !c.cross.raising && sameFloor && tune("pincer_every", 0.0) > 0.0 &&
             now >= c.nextPincer && Distance(FlatOf(jill), FlatOf(target)) < 900.0) {
             c.nextPincer = now + tune("pincer_every", 0.0);
             const Flat to = FlankPoint(FlatOf(target), FlatOf(jill), at, tune("pincer_distance", 700.0), 0.6);
@@ -1000,7 +1100,7 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
     }
 
     // The gunner: her own moves between the team's.
-    if (tune("gunner", 0.0) > 0.0 && !moved && !c.running && !c.fireQueued && !c.cross.raising) {
+    if (tune("gunner", 0.0) > 0.0 && !moved && !c.running && !c.fireQueued && !c.burst.on && !c.cross.raising) {
         Gunner gt;
         gt.range_near = tune("range_near", gt.range_near);
         gt.range_far = tune("range_far", gt.range_far);
@@ -1034,12 +1134,24 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
                 break;
         }
     }
+    // Her move held against her brain: a burst until she left Fire (or nothing waits to fire any more), a run while it runs.
+    {
+        const bool held = c.burst.on, fired = c.burst.firing;
+        const double since = c.burst.since;
+        StepBurstHold(c.burst, now, action, c.fireQueued || c.cross.raising);
+        if (held && !c.burst.on && !fired) {
+            CloneLine(c, false, "her burst let go unfired after %.2f s (in %s), %d of her brain's moves held off", now - since, action.c_str(),
+                      c.holdRefusals - c.refusalsAtBurst);
+        }
+        HoldClone(c);
+    }
     if (now >= c.nextSummary) {
         c.nextSummary = now + 20.0;
-        RM_LOGI("jill clone: in %s, player %.1f m off; %d attacks (%d armoured), reels shrugged %d (rolls %d), refused in armour %d, grabs "
-                "refused %d, hits between the Jills dropped %d",
-                action.c_str(), distance < 1e29 ? distance / 100.0 : -1.0, c.attacks, c.armouredAttacks, c.shrugs, c.shrugRolls, c.armourRefusals,
-                c.grabRefusals, TakePairHitsDropped());
+        RM_LOGI("jill clone: in %s, player %.1f m off; %d attacks (%d armoured), bursts %d fired of %d asked, her brain held off %d times, "
+                "reels shrugged %d (rolls %d, taken standing in her attack or aim %d), refused in armour %d, grabs refused %d, hits between "
+                "the Jills dropped %d",
+                action.c_str(), distance < 1e29 ? distance / 100.0 : -1.0, c.attacks, c.armouredAttacks, c.burstsFired, c.burstsAsked,
+                c.holdRefusals, c.shrugs, c.shrugRolls, c.shrugsKept, c.armourRefusals, c.grabRefusals, TakePairHitsDropped());
     }
     c.last = action;
 }
