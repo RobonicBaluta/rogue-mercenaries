@@ -505,6 +505,62 @@ TEST_CASE("A dying player's camera left in the other half of a split screen goes
     CHECK(DyingViewLeft({{p1, 0, 0}}, {{0, true}}) == -1);
 }
 
+TEST_CASE("A split screen's half on another camera after a fall gets its own player's camera back "
+          "(Discord 1585851395037331639)", "[softlocks][coop]") {
+    const std::uintptr_t p1 = 0x05E55740, p2 = 0x05E146E0, dogShot = 0x07000000, sheva = 0x06100000;
+    // Mr.Worlds' log, 20:35:12: after the dog's kill both halves showed one camera, neither player's own.
+    const std::vector<SplitHalf> dogKill{{0, dogShot, p1}, {1, dogShot, p2}};
+    CHECK(HalvesOffTheirCamera(dogKill) == std::vector<int>{0, 1});
+    // The December case: the fallen player's own camera left in the survivor's half.
+    CHECK(HalvesOffTheirCamera({{0, p1, p1}, {1, p1, p2}}) == std::vector<int>{1});
+    // Every other fall: each half on its own player's camera, nothing to do.
+    CHECK(HalvesOffTheirCamera({{0, p1, p1}, {1, p2, p2}}).empty());
+    // A half with no player, or no camera, is never touched.
+    CHECK(HalvesOffTheirCamera({{0, dogShot, 0}, {1, 0, p2}}).empty());
+    // A standing player's own camera is the game's (Josh's backup Sheva at 1 health shown in a half; a camera event).
+    CHECK(HalvesOffTheirCamera({{0, p1, p1}, {1, sheva, p2, true}}).empty());
+
+    // The dog's kill: the kill's own shot plays 2 s, then both halves get their own cameras back.
+    std::array<HalfClock, kSplitClocks> clocks{};
+    CHECK(HalvesDue(dogKill, clocks, 100.0, true, true, false).empty());
+    CHECK(HalvesDue(dogKill, clocks, 101.9, true, true, false).empty());
+    CHECK(HalvesDue(dogKill, clocks, 100.0 + kHalvesBackAfter, true, true, false) == std::vector<int>{0, 1});
+    // Back on their own cameras, then the game puts the same camera back (an event that never ends): taken away at once.
+    CHECK(HalvesDue({{0, p1, p1}, {1, p2, p2}}, clocks, 102.1, true, true, false).empty());
+    CHECK(HalvesDue(dogKill, clocks, 102.2, true, true, false) == std::vector<int>{0, 1});
+    // Later in the arena another camera (a fresh event): its own 2 s, though the fall was long ago.
+    const std::vector<SplitHalf> later{{0, p1, p1}, {1, dogShot + 0x100, p2}};
+    CHECK(HalvesDue(later, clocks, 130.0, true, true, false).empty());
+    CHECK(HalvesDue(later, clocks, 131.9, true, true, false).empty());
+    CHECK(HalvesDue(later, clocks, 132.0, true, true, false) == std::vector<int>{1});
+
+    // The one standing is in a grab: its camera is the game's; the clock runs on and the half is given back once free.
+    clocks = {};
+    CHECK(HalvesDue(dogKill, clocks, 200.0, true, true, true).empty());
+    CHECK(HalvesDue(dogKill, clocks, 205.0, true, true, true).empty());
+    CHECK(HalvesDue(dogKill, clocks, 205.1, true, true, false) == std::vector<int>{0, 1});
+    // Both down: the game over's camera is the game's.
+    clocks = {};
+    CHECK(HalvesDue(dogKill, clocks, 300.0, true, false, false).empty());
+    CHECK(HalvesDue(dogKill, clocks, 310.0, true, false, false).empty());
+    // Nobody down: a half off its camera is the game's (a grab, an event), and its clock stops.
+    clocks = {};
+    CHECK(HalvesDue(dogKill, clocks, 400.0, false, true, false).empty());
+    CHECK(HalvesDue(dogKill, clocks, 410.0, false, true, false).empty());
+    CHECK(clocks[0].since < 0.0);
+    CHECK(HalvesDue(dogKill, clocks, 411.0, true, true, false).empty());  // a fall: the 2 s start now
+    CHECK(HalvesDue(dogKill, clocks, 413.0, true, true, false) == std::vector<int>{0, 1});
+
+    // A grab is an action an enemy put the player in (the log's own names); the player's own actions are not.
+    CHECK(HeldByEnemy("cEm30PlEvent_NeckBiteHit"));
+    CHECK(HeldByEnemy("cEm10ActNeckHang_PL"));
+    CHECK(HeldByEnemy("cEm22ActAtkCutsDown_PL"));
+    CHECK_FALSE(HeldByEnemy("cPlAction_pl_act_weapon_fire"));
+    CHECK_FALSE(HeldByEnemy("cPlAction_pl_act_damage_common"));
+    CHECK_FALSE(HeldByEnemy("cEm"));
+    CHECK_FALSE(HeldByEnemy(""));
+}
+
 TEST_CASE("A jump down at a no_jump_down place is refused; one that holds a player 6 s puts them back (a6b257d)", "[softlocks][players]") {
     CHECK(JumpDownAction("cPlAction_pl_act_jump_down"));
     CHECK(JumpDownAction("cPlAction_pl_act_jump_down_end"));

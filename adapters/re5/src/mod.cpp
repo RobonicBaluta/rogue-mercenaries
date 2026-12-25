@@ -33270,9 +33270,115 @@ std::string SplitViews() {
     for (int v = 0; v < 2; ++v) {
         const std::uintptr_t view = cameras + re5::off::kSCameraViewports + static_cast<std::size_t>(v) * re5::off::kViewportSize;
         const auto shown = ReadOr<std::uintptr_t>(view + re5::off::kViewportCamera, 0);
-        text += (v ? ", view 1 " : "view 0 ") + std::string(!shown ? "none" : shown == own[0] ? "P1's" : shown == own[1] ? "P2's" : "another");
+        std::string what = !shown ? "none" : shown == own[0] ? "P1's" : shown == own[1] ? "P2's" : "another";
+        if (what == "another") {
+            // Name it (Discord 1585851395037331639: a dog's kill left both halves on a camera neither player's own): its class,
+            // and whether it sits inside a player's camera (one of uCameraCtrl's own cameras, 0x3100 bytes).
+            char name[96];
+            std::snprintf(name, sizeof(name), "another (%s %08X", engine::ClassName(shown).c_str(), static_cast<unsigned>(shown));
+            what = name;
+            for (int seat = 0; seat < 2; ++seat) {
+                if (own[seat] && shown > own[seat] && shown < own[seat] + 0x3100) {
+                    std::snprintf(name, sizeof(name), ", P%d's camera +0x%X", seat + 1, static_cast<unsigned>(shown - own[seat]));
+                    what += name;
+                }
+            }
+            what += ")";
+        }
+        text += (v ? ", view 1 " : "view 0 ") + what;
     }
     return text;
+}
+
+// Split screen: a half left on another camera while a player is down (Discord "Adjule (mutated dog) grab kills (still) breaks
+// co-op" 1585851395037331639, Mr.Worlds, 0.4.0: after a dog's kill both halves showed one camera that was neither player's own
+// until the other died; player_rescues.h HalvesDue). Each tick of a split-screen run's arena while a player is down: a half that
+// has shown the same other camera kHalvesBackAfter seconds, the other player standing free of a grab, gets its own player's
+// camera (which player a half shows: sCamera's own table, kSCameraViewPlayer) through the game's own setter. The same camera put
+// back (a dead player's event that never ends) is taken away again at once. Online has one view a PC, which
+// DriveFallenPartnerCamera looks after.
+void DriveSplitHalvesBack(double now) {
+    static int match = -1;
+    static double downSince = -1.0;  // for the log
+    static std::array<HalfClock, kSplitClocks> clocks{};
+    static int handed = 0;  // this match's ticks that handed a half back
+    static int logged = 0;  // this session's lines
+    if (match != g->matchGeneration) {
+        match = g->matchGeneration;
+        downSince = -1.0;
+        clocks = {};
+        handed = 0;
+    }
+    if (!g->match.inMatch || !g->run->HasActiveRun() || g->run->SeatCount() < 2 || g->run->phase() != rm::Phase::ArenaActive ||
+        OnlineArenaOwnsMatch() || !engine::Caps().viewCamera) {
+        downSince = -1.0;
+        clocks = {};
+        return;
+    }
+    const auto cameras = ReadOr<std::uintptr_t>(re5::addr::kSCameraInstance, 0);
+    // The game's own death camera (a game over on its way) is its to show.
+    if (!cameras || ReadOr<std::uint8_t>(cameras + re5::off::kSCameraDeathCamera, 0) != 0) return;
+    bool down = false, stands = false, held = false;
+    std::uintptr_t fallen = 0;
+    std::array<std::uintptr_t, 4> byNumber{};  // the human players by their number (uPlayer +0x2D9C)
+    for (int slot = 0; slot < 4; ++slot) {
+        const auto unit = engine::HumanPlayerInSlot(slot);
+        const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
+        if (!hp) continue;
+        const int number = ReadOr<std::uint8_t>(unit + re5::off::kPlayerNumber, 0xFF);
+        if (number < 4) byNumber[static_cast<std::size_t>(number)] = unit;
+        const bool gone = (ReadOr<std::uint32_t>(unit + re5::off::kPlayerStateFlags, 0) & re5::off::kPlayerUpdateOver) != 0;
+        if (hp->hp <= 0 || gone) {
+            down = true;
+            if (!fallen) fallen = unit;
+        } else {
+            stands = true;
+            if (HeldByEnemy(engine::CurrentActionName(unit))) held = true;
+        }
+    }
+    if (!down) {
+        downSince = -1.0;
+        clocks = {};
+        return;
+    }
+    if (downSince < 0.0) downSince = now;
+    // Every standing player's own camera (a computer partner's too): one of those in a half is the game's to show.
+    std::vector<std::uintptr_t> standing;
+    for (const auto& p : engine::ReadPlayers().players) {
+        if (!p.object || p.hp.hp <= 0 ||
+            (ReadOr<std::uint32_t>(p.object + re5::off::kPlayerStateFlags, 0) & re5::off::kPlayerUpdateOver) != 0)
+            continue;
+        if (const auto camera = ReadOr<std::uintptr_t>(p.object + re5::off::kPlayerCamera, 0)) standing.push_back(camera);
+    }
+    std::vector<SplitHalf> halves;
+    for (int v = 0; v < kSplitClocks; ++v) {
+        const int number = ReadOr<std::int32_t>(cameras + re5::off::kSCameraViewPlayer + static_cast<std::size_t>(v) * 4, -1);
+        if (number < 0 || number >= 4 || !byNumber[static_cast<std::size_t>(number)]) continue;
+        const std::uintptr_t view = cameras + re5::off::kSCameraViewports + static_cast<std::size_t>(v) * re5::off::kViewportSize;
+        SplitHalf half{v, ReadOr<std::uintptr_t>(view + re5::off::kViewportCamera, 0),
+                       ReadOr<std::uintptr_t>(byNumber[static_cast<std::size_t>(number)] + re5::off::kPlayerCamera, 0)};
+        half.standingPlayers = std::find(standing.begin(), standing.end(), half.now) != standing.end();
+        halves.push_back(half);
+    }
+    const auto due = HalvesDue(halves, clocks, now, down, stands, held);
+    if (due.empty()) return;
+    ++handed;
+    // The first time a match, and a few more if the game keeps putting that camera back.
+    const bool log = (handed <= 2 || handed == 10 || handed == 100 || handed % 1000 == 0) && logged < 24;
+    const std::string before = log ? SplitViews() : std::string();
+    int done = 0;
+    for (const int i : due) {
+        const auto& half = halves[static_cast<std::size_t>(i)];
+        if (engine::ShowCameraInViewport(half.viewport, half.own)) ++done;
+    }
+    if (log) {
+        ++logged;
+        RM_LOGI("co-op: %d of %zu split-screen half(s) on another camera %.1f s after a fall (the fallen %s, %s; cameras kept %d "
+                "deep): %s; %d given their own player's camera back, now %s (%d time(s) this match)",
+                static_cast<int>(due.size()), halves.size(), now - downSince, fallen ? engine::ClassName(fallen).c_str() : "-",
+                fallen ? engine::CurrentActionName(fallen).c_str() : "-",
+                ReadOr<std::int32_t>(cameras + re5::off::kSCameraKeptDepth, -2), before.c_str(), done, SplitViews().c_str(), handed);
+    }
 }
 
 // Split screen: a player killed while the game still shows their dying camera in the other half (a dog's bite) leaves both
@@ -43841,6 +43947,7 @@ private:
         { ProfileScope p("tick:DriveOnlineDrops"); DriveOnlineDrops(); }
         { ProfileScope p("tick:DriveDyingView"); DriveDyingView(); }
         { ProfileScope p("tick:DriveFallenPartnerCamera"); DriveFallenPartnerCamera(); }
+        { ProfileScope p("tick:DriveSplitHalvesBack"); DriveSplitHalvesBack(now); }
         { ProfileScope p("tick:DriveStops"); DriveStops(now); }
         { ProfileScope p("tick:DriveWeaponsRule"); DriveWeaponsRule(now); }
         { ProfileScope p("tick:DriveMissions"); DriveMissions(now); }

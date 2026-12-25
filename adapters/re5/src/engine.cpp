@@ -294,6 +294,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.partnerDeath = g_caps.partner && SignatureOk("player_death_event");
     g_caps.partnerCamera = g_caps.partnerDeath && SignatureOk("viewports_camera") && SignatureOk("death_camera_reset");
     g_caps.dyingView = g_caps.players && SignatureOk("dying_view_restore");
+    g_caps.viewCamera = g_caps.players && SignatureOk("viewport_camera_set");
     g_caps.equipCell = g_caps.inventory && SignatureOk("player_equip_cell");
     g_caps.coopSendRecord = g_caps.inventory && SignatureOk("coop_send_record");
     g_caps.physicsShots = SignatureOk("physics_shot_pass") && SignatureOk("physics_shots_clear");
@@ -1868,6 +1869,20 @@ bool RestoreDyingViews() {
         reinterpret_cast<void(__fastcall*)(std::uintptr_t)>(re5::addr::kFnDyingViewRestore)(cameras);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_caps.dyingView = false;  // not asked again
+        return false;
+    }
+    return true;
+}
+
+bool ShowCameraInViewport(int viewport, std::uintptr_t camera) {
+    const auto cameras = ReadOr<std::uintptr_t>(re5::addr::kSCameraInstance, 0);
+    if (!g_caps.viewCamera || !cameras || !camera || viewport < 0 || viewport >= re5::off::kSCameraViewportCount ||
+        ReadOr<std::uintptr_t>(camera, 0) < re5::kImageBase)
+        return false;
+    __try {
+        reinterpret_cast<void(__thiscall*)(std::uintptr_t, int, std::uintptr_t)>(re5::addr::kFnViewportCameraSet)(cameras, viewport, camera);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_caps.viewCamera = false;  // not asked again
         return false;
     }
     return true;

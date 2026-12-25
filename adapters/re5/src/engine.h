@@ -50,6 +50,7 @@ struct Verified {
     bool partnerDeath = false;  // a partner's execution does not end the run
     bool partnerCamera = false; // a fallen computer partner's camera taken off the screen (kFnViewportsCamera)
     bool dyingView = false;     // a dying player's camera taken out of the other half of a split screen (kFnDyingViewRestore)
+    bool viewCamera = false;    // one viewport's camera set (kFnViewportCameraSet): a split screen's half given its own back
     bool equipCell = false;     // the game's own change of the item in the hands
     bool physicsShots = false;  // the physics system's shots of the frame, read and dropped (QueuedShots, DropQueuedShots)
     bool weaponLevels = false;  // a gun's capacity and reload levels (a SHOP upgrade raises them)
@@ -306,6 +307,9 @@ bool ResetDeathCamera();
 /// Every viewport that shows a dying player's camera given its own back (re5_layout.h kFnDyingViewRestore): false when it was
 /// not called.
 bool RestoreDyingViews();
+/// Viewport `viewport` (0..7) shows `camera`, through the game's own setter (re5_layout.h kFnViewportCameraSet): false when it
+/// was not called.
+bool ShowCameraInViewport(int viewport, std::uintptr_t camera);
 /// True while `prop` still looks like a bare model unit attached to `parent` (before deleting it).
 bool PropAttachedTo(std::uintptr_t prop, std::uintptr_t parent);
 /// Plays motion (slot, index) on layer 0 of any model unit through the base call (re5_layout.h kFnModelSetMotion;

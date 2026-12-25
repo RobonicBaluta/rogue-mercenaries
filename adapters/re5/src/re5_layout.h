@@ -456,6 +456,16 @@ constexpr std::uintptr_t kFnDeathCameraReset = 0x0076B9E0;
 // 0x00B64B90 only asks for the game over). The dog's kill runs 0x00B7A120 on its first frame (cEm30PlEvent_NeckBiteFinTH,
 // 0x0087F590), a second or so after the bite brought the health to 1, and never calls the death event.
 constexpr std::uintptr_t kFnDyingViewRestore = 0x0076BCA0;
+// One viewport's camera (2026-12-25, static; Discord "Adjule (mutated dog) grab kills (still) breaks co-op" 1585851395037331639):
+// thiscall (sCamera, viewport, camera) writes sCamera +0x34 + viewport * 0x5E0 (the viewport's mpCamera) under sCamera's lock;
+// the dying swap 0x0076BD60 and a player's own override 0x00B665C0/0x00B66640 (uPlayer +0x2A18 its kept camera, +0x2A1C
+// seconds) set a half through it. Which player a viewport shows is sCamera +0x2F68[viewport] (off::kSCameraViewPlayer, read
+// by 0x0076A1E0, a player's number to its viewport). Every viewport at once is kFnViewportsCamera, which 0x008380C0 (a
+// uCameraCtrl's event begin, from a player's motion that carries a camera: 0x00B56310, its end 0x00838110) calls after
+// keeping the viewports' cameras (0x0076B850, two deep at sCamera +0x2FAC/+0x2FB0, given back by 0x0076D7A0) when the
+// camera has no owner (+0x140, its player). Which camera the dog's kill leaves in both halves is not known yet: neither
+// player's own (the log says "another"), and no cEm30 code calls these; the mod's split-screen fall lines now name it.
+constexpr std::uintptr_t kFnViewportCameraSet = 0x00439730;
 // The match's game-over check (fastcall (state object), 3 callers in the main loop's states): with
 // app +0x10438 & 0x8000000 set it switches the main state to 9, the game over (M10 F6: the flag is
 // set by more than the death camera; in a split-screen match one player's death sets it).
@@ -1453,6 +1463,8 @@ constexpr std::size_t kSCameraDeathPlayer = 0x2FFC;  // int32, the player the de
 // The dying camera's swaps (addr::kFnDyingViewRestore), a pointer a viewport: its own camera (0: none) and the one shown.
 constexpr std::size_t kSCameraSwapSaved = 0x3014;
 constexpr std::size_t kSCameraSwapShown = 0x3034;
+constexpr std::size_t kSCameraKeptDepth = 0x2FAC;   // int32: how deep the viewports' cameras are kept (0x0076B850), -1 none
+constexpr std::size_t kSCameraViewPlayer = 0x2F68;  // int32[4]: the player (number) each viewport shows, -1 none
 constexpr std::size_t kPlayerCamera = 0x1040;        // uPlayer: its own camera (uCameraCtrl; the virtual +0xD4 reads it)
 constexpr std::size_t kCameraFar = 0x18;
 constexpr std::size_t kCameraNear = 0x1C;
@@ -1799,6 +1811,9 @@ inline constexpr Signature kSignatures[] = {
     // `push ecx; push esi; mov esi, ecx; cmp byte [esi+0x1C], 0; jnz; cmp byte [0x01249C2E], 0; jz; lea eax, [esi+4]; push eax;
     // call [0x00F4A0F8]; mov eax, [esi+0x3000]; test eax, eax; jz; cmp byte [eax+7], 0; jz`.
     {"dying_view_restore", addr::kFnDyingViewRestore, "51 56 8B F1 80 7E 1C 00 75 09 80 3D 2E 9C 24 01 00 74 0A 8D 46 04 50 FF 15 F8 A0 F4 00 8B 86 00 30 00 00 85 C0 74 78 80 78 07 00"},
+    // `push esi; mov esi, ecx; cmp byte [esi+0x1C], 0; jnz; cmp byte [0x01249C2E], 0; jz; lea eax, [esi+4]; push eax;
+    // call [0x00F4A0F8]; mov ecx, [esp+8]; mov edx, [esp+0xC]; imul ecx, ecx, 0x5E0; mov [ecx+esi+0x34], edx`.
+    {"viewport_camera_set", addr::kFnViewportCameraSet, "56 8B F1 80 7E 1C 00 75 09 80 3D 2E 9C 24 01 00 74 0A 8D 46 04 50 FF 15 F8 A0 F4 00 8B 4C 24 08 8B 54 24 0C 69 C9 E0 05 00 00 89 54 31 34"},
     {"game_over_check", addr::kFnGameOverCheck, "51 A1 A4 40 23 01 53 55 8B D9 8B 88 2C 04 01 00 83 79 58 01 56 57 89 5C"},
     {"merc_end_event", addr::kFnMercEndEvent, "8B 54 24 04 53 55 8B E9 8B 0D A4 40 23 01 8B 81 2C 04 01 00"},
     {"player_dead_or_frozen", addr::kFnPlayerDeadOrFrozen, "56 8B F1 8B 06 8B 90 5C 01 00 00 FF D2 84 C0 75 2F 66 83 BE 64 13 00 00 01"},

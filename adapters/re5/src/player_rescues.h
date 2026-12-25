@@ -3,6 +3,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <string_view>
@@ -91,6 +92,74 @@ inline int DyingViewLeft(const std::vector<ViewSwap>& views, const std::vector<D
         }
     }
     return -1;
+}
+
+// ---- A split screen's halves on another camera after a fall (Discord "Adjule (mutated dog) grab kills (still) breaks co-op"
+// 1585851395037331639, Mr.Worlds, 0.4.0 on SteamOS: "the camera locks onto whoever died and takes over the screen. It stays
+// like this until the other person dies.") -------------------------------------------------------------------------------------
+// His log (2026-12-24 20:35:12.320 and 20:10:44.329): from the dog's killing bite on, both halves showed one camera that was
+// neither player's own ("view 0 another, view 1 another", every second for the 20 s logged), where every other fall kept
+// "view 0 P1's, view 1 P2's". DyingViewLeft above only knew a half left on the fallen player's own camera, so it never ran.
+// Whatever camera it is, a half of a split screen has one right camera while a player is down and the other fights on: its
+// own player's (the fallen player's half watches the body, as after any other fall). So while a player is down, a half that
+// has shown the same other camera kHalvesBackAfter seconds (a kill's own shot plays out first; each half and each camera its
+// own clock, so a camera the game shows later in the arena gets its time too), with a player standing who is not held in an
+// enemy's grab (a grab's camera is the game's to give back), gets its own player's again. A half on a standing player's own
+// camera is the game's (the dying view of a partner who can still be saved, a player's camera event) and is left alone.
+struct SplitHalf {
+    int viewport = -1;              // sCamera's viewport
+    std::uintptr_t now = 0;         // the camera the viewport shows
+    std::uintptr_t own = 0;         // its player's own camera (uPlayer +0x1040), 0 when the half has no player
+    bool standingPlayers = false;   // `now` is a standing player's own camera (a computer partner's too)
+};
+inline constexpr double kHalvesBackAfter = 2.0;
+inline constexpr int kSplitClocks = 4;  // sCamera's viewports that show a player (+0x2F68)
+// A player's action an enemy put them in (a grab, a bite, a cut: cEm30PlEvent_NeckBiteHit, cEm10ActNeckHang_PL ...).
+inline bool HeldByEnemy(std::string_view action) { return action.size() > 3 && action.substr(0, 3) == "cEm"; }
+// The halves (their indexes) that show another camera than their own player's, and not a standing player's.
+inline std::vector<int> HalvesOffTheirCamera(const std::vector<SplitHalf>& halves) {
+    std::vector<int> off;
+    for (std::size_t i = 0; i < halves.size(); ++i) {
+        const auto& h = halves[i];
+        if (h.own != 0 && h.now != 0 && h.now != h.own && !h.standingPlayers) off.push_back(static_cast<int>(i));
+    }
+    return off;
+}
+// A viewport's clock: the other camera it shows and since when; `handed` once that camera was taken away, so the same camera
+// put back by the game (an event that never ends) is taken away again at once.
+struct HalfClock {
+    std::uintptr_t camera = 0;
+    double since = -1.0;
+    bool handed = false;
+};
+// The halves (their indexes) that get their own player's camera back now, the clocks moved on. Nobody down: every clock
+// stops (a half off its camera then is the game's: a grab, an event).
+inline std::vector<int> HalvesDue(const std::vector<SplitHalf>& halves, std::array<HalfClock, kSplitClocks>& clocks, double now,
+                                  bool someoneDown, bool someoneStands, bool standingHeld) {
+    std::vector<int> due;
+    if (!someoneDown) {
+        clocks = {};
+        return due;
+    }
+    std::array<bool, kSplitClocks> off{};
+    for (const int i : HalvesOffTheirCamera(halves)) {
+        const auto& h = halves[static_cast<std::size_t>(i)];
+        if (h.viewport < 0 || h.viewport >= kSplitClocks) continue;
+        auto& clock = clocks[static_cast<std::size_t>(h.viewport)];
+        off[static_cast<std::size_t>(h.viewport)] = true;
+        if (clock.camera != h.now) clock = {h.now, now, false};
+        else if (clock.since < 0.0) clock.since = now;
+        // Taken away before: the same camera again (or still) goes at once.
+        if (someoneStands && !standingHeld && (clock.handed || now - clock.since >= kHalvesBackAfter)) {
+            clock.handed = true;
+            due.push_back(i);
+        }
+    }
+    // A half back on its own camera: its clock waits (the camera it had is remembered, in case the game puts it back).
+    for (std::size_t v = 0; v < clocks.size(); ++v) {
+        if (!off[v]) clocks[v].since = -1.0;
+    }
+    return due;
 }
 
 // ---- A jump with no way down (2026-11-24, the Drilling Facilities' boat) --------------------------------------------------
