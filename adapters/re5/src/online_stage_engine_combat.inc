@@ -1010,7 +1010,7 @@ struct OnlineStageCombat {
                         made.variant.clear();
                     }
                 } else {
-                    plaga = 0;  // a boss, its adds, a champion: as before, no placement fields
+                    plaga = 0;  // a boss, its adds, a champion: no plaga (a profile's look still crosses: OnlinePlacementFields)
                 }
                 made.plaga = plaga;
                 if (isBoss && !OnlineSpawnableClass(request.unit_class)) {
@@ -1056,9 +1056,9 @@ struct OnlineStageCombat {
                     Stop(startup, "The director requested an arm the game cannot replicate."); return;
                 }
                 // The native message does not carry the whole placement descriptor: its plaga type alone (packet byte 0x1A, since
-                // 2026-12-23), its weapon's low 16 bits and its look.
-                spec.fields.clear();
-                if (plaga > 0) spec.fields.emplace_back("plaga", static_cast<double>(plaga));
+                // 2026-12-23), its weapon's low 16 bits and its look (a profile's montage kept since 2026-12-25: the megaphone
+                // Majini's 0, drawn at random before and headless on both PCs; online_new_enemies::OnlinePlacementFields).
+                spec.fields = online_new_enemies::OnlinePlacementFields(request.fields, plaga);
                 if (made.variant != request.variant) spec.weapon = -1;  // a variant left off: the class's own weapon
                 if (spec.weapon < 0) spec.weapon = 0x70100;
                 spec.dynamicNetworkPlacement = true;

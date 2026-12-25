@@ -582,3 +582,35 @@ TEST_CASE("Online new enemies: a spawn waiting for the partner's word is no fail
     CHECK(s.CallIn(map.roster.front(), 2, 1.0) == 2);
     CHECK(s.budget() == 8);
 }
+
+TEST_CASE("Online new enemies: a spawn online keeps the look its profile names (the megaphone Majini's head)", "[online][online_new_enemies]") {
+    // MrPatriot's report (2026-12-24, "Megaphone Majini Is Kinda Headless Online"): the host left out every placement field but the
+    // plaga, so the look initializer drew the megaphone Majini (one look) a random one and he came headless on both PCs.
+    const auto content = Shipped();
+    int megaphones = 0;
+    for (const MapDef& map : content->maps()) {
+        if (map.boss) continue;
+        for (const MapEnemy& enemy : map.roster) {
+            if (enemy.unit_class != "uEm21") continue;
+            REQUIRE_FALSE(enemy.profiles.empty());
+            for (const EnemyProfile& profile : enemy.profiles) {
+                ++megaphones;
+                const SpawnFields online = ne::OnlinePlacementFields(profile.fields, 0);
+                REQUIRE(online.size() == 1);
+                CHECK(online[0].first == "montage");
+                CHECK(online[0].second == 0.0);
+            }
+        }
+    }
+    CHECK(megaphones >= 8);
+
+    // The plaga crosses beside it; what the message cannot carry stays off; the last look named wins, as in the descriptor.
+    const SpawnFields fields{{"armed", 1}, {"montage", 3}, {"attribute", 1048576}, {"plaga", 2}, {"montage", 7}};
+    CHECK(ne::OnlinePlacementFields(fields, 2) == SpawnFields{{"plaga", 2.0}, {"montage", 7.0}});
+    CHECK(ne::OnlinePlacementFields(fields, 0) == SpawnFields{{"montage", 7.0}});
+    // No look named: the draw's (a plain Majini's random head), and one the wire's byte cannot carry is left to it too.
+    CHECK(ne::OnlinePlacementFields({{"armed", 1}}, 0).empty());
+    CHECK(ne::OnlinePlacementFields({{"montage", -1}}, 0).empty());
+    CHECK(ne::OnlinePlacementFields({{"montage", 255}}, 0).empty());
+    CHECK(ne::OnlinePlacementFields({{"montage", 254}}, 0) == SpawnFields{{"montage", 254.0}});
+}

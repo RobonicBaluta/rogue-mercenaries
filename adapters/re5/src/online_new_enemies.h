@@ -233,6 +233,26 @@ inline bool Fits(const rm::Content& content, const Extras& e) {
            (e.mod == 0 || ModOf(content, e.mod) != nullptr);
 }
 
+// The placement fields the host's spawn keeps online. RE5's own enemy message (event 6) carries a dynamic enemy's class, its
+// weapon's low 16 bits, its plaga type (packet byte 0x1A) and its look (unit +0x1930, one byte), not the rest of its descriptor,
+// so the host makes it with these alone and both PCs build the same enemy:
+// - its carrier's plaga (`plaga`: what the host's gate left it, 0 for none);
+// - the look its profile names (maps.json "montage"). The descriptor's apply sets it on the unit (0x00CCDD61, through the setter
+//   0x0084DBF0), and the uEm10 look initializer the host runs before announcing (0x0085DAE0) draws a look only for -1, so the
+//   named one is kept and crosses. The megaphone Majini (uEm21, one look: em2100) has montage 0 in every placement of the game's;
+//   online it was drawn at random (1, 8, ...) and came headless on both PCs (2026-12-24, MrPatriot's "Megaphone Majini Is Kinda
+//   Headless Online"). The last one named wins, as in the descriptor; one past the wire's byte (0..254, 255 the unset sentinel)
+//   is left to the draw.
+inline rm::SpawnFields OnlinePlacementFields(const rm::SpawnFields& fields, int plaga) {
+    rm::SpawnFields out;
+    if (plaga > 0) out.emplace_back("plaga", static_cast<double>(plaga));
+    std::optional<double> look;
+    for (const auto& [name, value] : fields)
+        if (name == "montage") look = value;
+    if (look && *look >= 0.0 && *look <= 254.0) out.emplace_back("montage", *look);
+    return out;
+}
+
 // The log's line of Extras ("uEm0d uEm23 variants shield,brute mod shrieker"; "none").
 inline std::string Line(const rm::Content& content, const Extras& e) {
     std::string out;
