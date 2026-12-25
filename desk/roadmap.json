@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T21:38:55+01:00",
+ "updated": "2026-12-25T22:09:38+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -29450,7 +29450,7 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 136,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-25T18:37:28+01:00",
    "links": [
     "https://discord.com/channels/1573994989816381571/1586063270165614725"
@@ -29458,7 +29458,7 @@
    "suggestions": [
     "1586063270165614725"
    ],
-   "updated": "2026-12-25T18:50:17+01:00",
+   "updated": "2026-12-25T22:09:38+01:00",
    "history": [
     {
      "at": "2026-12-25T18:37:28+01:00",
@@ -29477,14 +29477,120 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Five questions on making boss crates worth the trip (MrPatriot's ask; his 25 Dec log: 16 crates in 9 minutes for 43% of Nightmare Jill): how much a crate holds (full stack / a handgun stack's worth for any gun / twice today / sized to the boss), how you take it (instant / 1.5 s moving / as now), where it lands (as now / nearest / away from the boss, on a map of the Monarch Room's 8 chest spots), when it comes (dry / running low / always one standing), which gun (random / in your hands / shared out); quick picks for Sheva's Scavenger, Supply Line in normal arenas, a crate at each boss's start, "
+    },
+    {
+     "at": "2026-12-25T18:55:42+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-25T18:56:52+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Boss crates hold a handgun stack's worth, come when you're running low, land away from the boss; taking stays as now, the gun stays random; Sheva's crates x1.5; Supply Line's normal-arena crates unchanged"
+    },
+    {
+     "at": "2026-12-25T18:57:07+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the crate code (solo and online) to add the boss rules: a stack's worth, running low, away from the boss, Sheva x1.5"
+    },
+    {
+     "at": "2026-12-25T19:05:24+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built the boss crate rules (economy.json supply_crates.boss: a handgun stack's worth, running low under a quarter crate, the free spot 6-20 m away farthest from the boss; Scavenger x1.5) solo and online, with tests; building and testing now"
+    },
+    {
+     "at": "2026-12-25T19:25:14+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "x64 passes every test with the boss crates; the second read caught three things now being fixed: online champions had no boss to land away from, the guest's beaten Mkono copy counted as standing, a low player with a full case got no crate though a stack of their rounds would take it"
+    },
+    {
+     "at": "2026-12-25T19:51:55+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested in a worktree (x64 and Win32, every test; negative controls caught); the second read's three catches fixed; now landing through the gate (queued behind another chat's landing), then the install on all three"
+    },
+    {
+     "at": "2026-12-25T21:31:25+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The gate built and tested it on main (both trees, every test, 1560 s) but could not move main past another chat's unsaved doc lines; landing it by hand under the gate's lock, queued behind a docs landing. Test DLL 566ED3EC92CC127B ready to install after."
+    },
+    {
+     "at": "2026-12-25T22:09:38+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Boss arenas' supply crates (bosses, Nightmares, champion fights, Endless's bosses, the finale): a crate holds a handgun stack's worth for the gun drawn (50 handgun, 100 SMG or machine gun, 20 shells, 17 rifle, 5 magnum, 3 grenade rounds), comes once your guns and case hold under a quarter of a crate, and drops at the free chest spot 6-20 m from you farthest from the boss (the nearer of two); the take stays 3 s standing still and the gun random; Sheva's Scavenger crates hold 1.5 times everywhere; Supply Line's normal-arena crates as before. Solo, split screen and online (each PC its own crate, ",
+     "commit": "f1b6f096"
     }
    ],
-   "progress": "Five questions on making boss crates worth the trip (MrPatriot's ask; his 25 Dec log: 16 crates in 9 minutes for 43% of Nightmare Jill): how much a crate holds (full stack / a handgun stack's worth for any gun / twice today / sized to the boss), how you take it (instant / 1.5 s moving / as now), where it lands (as now / nearest / away from the boss, on a map of the Monarch Room's 8 chest spots), when it comes (dry / running low / always one standing), which gun (random / in your hands / shared out); quick picks for Sheva's Scavenger, Supply Line in normal arenas, a crate at each boss's start, ",
+   "progress": "Boss arenas' supply crates (bosses, Nightmares, champion fights, Endless's bosses, the finale): a crate holds a handgun stack's worth for the gun drawn (50 handgun, 100 SMG or machine gun, 20 shells, 17 rifle, 5 magnum, 3 grenade rounds), comes once your guns and case hold under a quarter of a crate, and drops at the free chest spot 6-20 m from you farthest from the boss (the nearer of two); the take stays 3 s standing still and the gun random; Sheva's Scavenger crates hold 1.5 times everywhere; Supply Line's normal-arena crates as before. Solo, split screen and online (each PC its own crate, ",
    "workshop": {
     "url": "https://claude.ai/artifact/77NqmqfxHk2GfK2FTcGbEo",
     "title": "Better Resupply on Bosses"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Q1 amount: B, a handgun stack's worth for any gun: 50 handgun rounds, or the same worth at the shop's prices: 100 machine gun (SMGs too), 20 shells, 17 rifle, 5 magnum, 3 grenade rounds (about five times today).",
+    "Q2 taking it: C, as now: break the crate, stand still 3 s; a step, a hit or going down cancels it and it stands again (Sheva's Scavenger keeps her half time).",
+    "Q3 where: C, away from the boss: among the free chest spots 6 to 20 m from you, the one farthest from the boss (the nearer boss when there are two); none there: today's fallbacks.",
+    "Q4 when: B, running low: the crate comes once the rounds in your guns and case are worth less than a quarter of a crate (under about 12 handgun, 25 machine gun, 5 shells, 4 rifle or 2 magnum), so you walk to it still shooting.",
+    "Q5 which gun: A, at random as now (one gun you carry, your 10 Dec rule).",
+    "Quick pick qp-sheva: do. Sheva with Scavenger: her crates hold one and a half times the rounds; since taking stays as now, she also keeps her half-time take (read as both; say if you meant instead).",
+    "Quick pick qp-supplyline: do. Supply Line's crates in normal arenas keep today's amounts and rules (dry, any spot 6-30 m); the new crates are for boss arenas (bosses, Nightmares, champions, Endless, the finale).",
+    "Quick pick qp-start: later (no crate standing at a boss's start for now).",
+    "Quick pick qp-thanks: do. At ship: MrPatriot's name on the changelog line and a reply in his Discord thread.",
+    "No notes, ideas or comments on the page."
+   ],
+   "checks": [
+    {
+     "text": "Solo run to the arena 4 boss: shoot until your guns and case hold only about 10 handgun rounds (or 4 shells) with nothing else: about 2 s later the SUPPLY marker points at a crate 6-20 m away on the side away from the boss, before you are fully dry",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Knife that crate and stand still 3 s: the SUPPLY CRATE card shows HANDGUN AMMO x50 (or x100 machine gun, x20 shells, x17 rifle, x5 magnum, x3 grenade rounds) for one of your guns",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With more than a quarter of a crate left (say 20 handgun rounds) on a boss, no crate comes",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Sheva with Scavenger on a boss: the take is 1.5 s and the card says HANDGUN AMMO x75 (x30 shells, x8 magnum)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A normal arena with the Supply Line perk: still only once fully dry, and x10 handgun as before (Sheva with Scavenger x15)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A Nightmare (two bosses): the crate lands away from the nearer boss; adapter.log says 'supply: seat 0 is low (0.20 of a boss crate left); a crate at chest spot S of N, D m away, B m from the boss'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A full case that still holds a few rounds of one of your guns, on a boss: the crate still comes and tops that stack up (no rounds lost to the storage)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, a boss or a champion fight (host and guest): each player gets their own crate the same way, away from the boss on their own screen; each adapter.log says 'online supply: host: low (...)' or 'online supply: guest: low (...)'",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "f1b6f096"
+   ]
   },
   {
    "id": "los-iluminados-as-a-possibility-on-every",
