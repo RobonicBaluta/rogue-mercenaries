@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T00:21:08+01:00",
+ "updated": "2026-12-25T01:17:07+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -24413,7 +24413,8 @@
     {
      "text": "LEADERBOARDS > CO-OP (and the run's length board): ONE row for the two of you, the host's name first (HOST & GUEST) with both busts. Opening it shows the run's cards, and it counts as yours on either PC.",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.4.0b"
     },
     {
      "text": "BOUNTY: the online run's BOUNTY pays +10% for two players and counts towards the weekly online goal on each PC.",
@@ -27912,7 +27913,8 @@
     {
      "text": "ONLINE CO-OP (either PC): big doors QUICK JOIN (a bolt), BROWSE HOSTS, HOST; small DAILY FOR TWO and A FRIEND'S INVITE; with a saved online run its banner on top (A continues, Y abandons after asking). The D-pad and the mouse move door to door; MENU TEXT small to large: nothing cut or overlapping; no run-length or Ascension rows here any more",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.4.0b"
     },
     {
      "text": "HOST (this PC): under the lobby's title four tiles ARENA, LENGTH, ASCENSION, RANKING; D-pad up into them, left/right change the tile under the cursor, A on ARENA opens the arena list, LB/RB step tiles, the line under them says what the tile does (Ascension: its debuffs). Log: online view: the run's settings published again for the guest: ...",
@@ -28262,9 +28264,9 @@
    "area": "menus",
    "priority": "next",
    "rank": 131,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-24T21:53:45+01:00",
-   "updated": "2026-12-24T23:08:43+01:00",
+   "updated": "2026-12-25T01:17:06+01:00",
    "history": [
     {
      "at": "2026-12-24T21:53:45+01:00",
@@ -28295,9 +28297,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Starting with the server: lone online records shown with the partner named, one player in both seats counted once, ONLINE and SPLIT SCREEN apart; then the game's tabs, the RT length chip and the door"
+    },
+    {
+     "at": "2026-12-25T01:17:06+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built as decided and landed 5b8a3a0d (test DLL 8299726C9CC2CF45, installed on this PC and desktop-rjc1qut; the Deck offline). LEADERBOARDS: ONLINE second after DAILY, DAILY FOR TWO third, SPLIT SCREEN where CO-OP was; RT (C) picks the two-player boards' length; a record whose partner's has not come shows at once with the partner named (not credited to them); one player in both seats is one row with BOTH SEATS. A LEADERBOARDS door in ONLINE CO-OP; DAILY FOR TWO records carry their day (one try a pair, the server checks it is a real day); the server's board_view5, submit v20 and the bot's Monday",
+     "commit": "5b8a3a0d"
     }
    ],
-   "progress": "Starting with the server: lone online records shown with the partner named, one player in both seats counted once, ONLINE and SPLIT SCREEN apart; then the game's tabs, the RT length chip and the door",
+   "progress": "Built as decided and landed 5b8a3a0d (test DLL 8299726C9CC2CF45, installed on this PC and desktop-rjc1qut; the Deck offline). LEADERBOARDS: ONLINE second after DAILY, DAILY FOR TWO third, SPLIT SCREEN where CO-OP was; RT (C) picks the two-player boards' length; a record whose partner's has not come shows at once with the partner named (not credited to them); one player in both seats is one row with BOTH SEATS. A LEADERBOARDS door in ONLINE CO-OP; DAILY FOR TWO records carry their day (one try a pair, the server checks it is a real day); the server's board_view5, submit v20 and the bot's Monday",
    "workshop": {
     "url": "https://claude.ai/artifact/6nfPgj38P1dpLfbMhnbTUn",
     "title": "Online leaderboards"
@@ -28310,6 +28319,56 @@
     "One player in both seats: count it, one row with the name once (BOTH SEATS), BOUNTY once",
     "Quick picks Do: a LEADERBOARDS door in ONLINE CO-OP opening on ONLINE; the week's best online pair on the Discord bot's Monday card; DAILY FOR TWO's own day board; the boards on a web page",
     "Quick pick Later: each player's ONLINE place in the lobby"
+   ],
+   "checks": [
+    {
+     "text": "LEADERBOARDS (Rogue menu): the tabs read DAILY, ONLINE, DAILY FOR TWO, SHORT, LONG, MARATHON, ENDLESS, SPLIT SCREEN, STYLE (no CO-OP). ONLINE, ALL TIME: Doro & God_Wesker 1st (395,828) and OsoLibertoso & Doro 2nd (156,908), each with both busts, the preview's line 'Host Doro, with God_Wesker'. SPLIT SCREEN: only the two-player runs played on one PC.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On ONLINE and SPLIT SCREEN, RT on a pad (C on the keyboard) shows a third chip row under the period: ALL LENGTHS, SHORT, LONG, MARATHON, ENDLESS, round again; the board is asked again for that length and the prompt line reads RT Length (C Length). RT on any other tab does nothing. Log: leaderboards: the two-player boards' length SHORT",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "ONLINE CO-OP: a small LEADERBOARDS door between DAILY FOR TWO and A FRIEND'S INVITE (the D-pad and the mouse reach it; MENU TEXT small to large: nothing cut). A opens LEADERBOARDS on ONLINE, ALL LENGTHS; B comes back to ONLINE CO-OP. Log: online menu: LEADERBOARDS, on ONLINE",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "An online run's end with both PCs as OsoLibertoso: the card's line reads SENT TO THE ONLINE BOARD, <LENGTH> with a BOTH SEATS chip; X opens ONLINE with the chip on the run's length: one row for the run, the name once, the preview's line 'Both seats: OsoLibertoso'. Its place counts once, not twice.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With another player (if one plays with you): the pair's row on ONLINE (host first, both busts); while the partner's record is still on its way the run end says 'Shown with your side only until your partner's record comes.' and the row's line reads '<partner>'s record to come', then it becomes the pair's row.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "DAILY FOR TWO played online: the run end reads SENT TO THE DAILY FOR TWO BOARD; LEADERBOARDS > DAILY FOR TWO, TODAY lists the pair (before anyone plays it: 'No pair has posted today's DAILY FOR TWO yet'); the run is on ONLINE too. A second try that day is not posted (log: run ... there already).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The web page https://152.70.9.24/boards (on the PC and a phone): the same tabs, TODAY/WEEK/ALL TIME and the length chips on ONLINE and SPLIT SCREEN; the same rows as in the game; the home page https://152.70.9.24 links 'The leaderboards'.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rogue Desk's Boards tab, after you restart the desk: ONLINE, DAILY FOR TWO and SPLIT SCREEN tabs, a length picker on the two-player boards, a lone record marked as waiting for its partner and a both-seats row marked BOTH SEATS.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The Discord bot's Monday card (2026-12-28 01:10 UTC): an ONLINE tile with the week's best pair and their score.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "5b8a3a0d"
    ]
   }
  ],
