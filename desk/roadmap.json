@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T13:27:48+01:00",
+ "updated": "2026-12-25T15:15:45+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -28622,9 +28622,54 @@
    "commits": [
     "1a788b85"
    ]
+  },
+  {
+   "id": "countdown",
+   "title": "Countdown",
+   "ask": "lobby countdown to start the game is too small and far away to be undestood",
+   "source": "You, 2026-12-25",
+   "area": "menus",
+   "priority": "next",
+   "rank": 134,
+   "stage": "workshop",
+   "created": "2026-12-25T15:05:01+01:00",
+   "updated": "2026-12-25T15:15:45+01:00",
+   "history": [
+    {
+     "at": "2026-12-25T15:05:01+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-25T15:05:01+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-25T15:15:45+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Where the lobby's STARTING IN count shows and how big (middle dial, gold band, whole screen, bigger corner), how it moves, a sound per second, how long it counts; quick picks: Y STOPS IT on the count, say who stopped it, partner's READY moment, Quick Join's count, host skips"
+    }
+   ],
+   "progress": "Where the lobby's STARTING IN count shows and how big (middle dial, gold band, whole screen, bigger corner), how it moves, a sound per second, how long it counts; quick picks: Y STOPS IT on the count, say who stopped it, partner's READY moment, Quick Join's count, host skips",
+   "workshop": {
+    "url": "https://claude.ai/artifact/AXHePD2PUVzvmPKxF3y6sK",
+    "title": "Countdown"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/AXHePD2PUVzvmPKxF3y6sK",
+   "title": "Countdown",
+   "date": "2026-12-25",
+   "state": "open",
+   "about": "Where the lobby's STARTING IN count shows and how big (middle dial, gold band, whole screen, bigger corner), how it moves, a sound per second, how long it counts; quick picks: Y STOPS IT on the count, say who stopped it, partner's READY moment, Quick Join's count, host skips"
+  },
   {
    "url": "https://claude.ai/artifact/A1yJB66cDyzwditafdXnno",
    "title": "Drone flight modes",
