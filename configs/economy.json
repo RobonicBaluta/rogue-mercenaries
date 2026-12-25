@@ -236,6 +236,20 @@
       "rifle": 3,
       "magnum": 2,
       "launcher": 1
+    },
+    "boss": {
+      "_comment": "A boss arena's crates (the Better Resupply on Bosses workshop, 2026-12-25; MrPatriot's ask: \"at least one full stack of ammo\"; his log: 16 crates in 9 minutes for 43% of Nightmare Jill). rounds: a handgun stack's worth for any gun (the user's B: 50 handgun rounds, 1,000 Naira at the shop's prices, and that worth for the others, rounded up; Sheva's Scavenger 1.5 times). low_share: a crate comes once what the player's guns and case hold is worth less than this many crates (B, running low: under about 12 handgun, 25 machine gun, 5 shells, 4 rifle or 2 magnum rounds), so they walk to it still shooting. max_distance: it drops at the free chest spot between min_distance and this from them that is farthest from the boss (C, away from the boss); none there: a spot as the others'. The take (C, as now) and the gun drawn (A, at random) are the others'. A boss arena is a boss, a Nightmare, a champion fight, Endless's bosses and the finale; normal arenas with Supply Line keep the crates above (quick pick: do).",
+      "rounds": {
+        "handgun": 50,
+        "smg": 100,
+        "machine_gun": 100,
+        "shotgun": 20,
+        "rifle": 17,
+        "magnum": 5,
+        "launcher": 3
+      },
+      "low_share": 0.25,
+      "max_distance": 2000
     }
   },
   "enemy_threat": {

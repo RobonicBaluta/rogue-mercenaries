@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -161,5 +162,84 @@ inline bool CratesHere(bool enabled, bool boss_arena, bool everywhere_perk, bool
 
 // The take's length for a build (SkinBuild::supply_take_mult: Sheva's Scavenger 0.5), never under a quarter second.
 inline double TakeSeconds(double take_seconds, double build_mult) { return std::max(0.25, take_seconds * build_mult); }
+
+// ---- Boss arenas (the Better Resupply on Bosses workshop, 2026-12-25) ----------------------------------------------------
+// MrPatriot's ask (Discord #suggestions): "we really need to get at least one full stack of ammo ... I get 10 handgun ammo ->
+// I shoot it -> Boss suffers 1%-3% damage -> Repeat at least 35 times ... even unfair when you have to risk being still in
+// the middle of the action". His log that day: 16 crates in 9 minutes took 43% of Nightmare Jill. The user's answers: a
+// crate holds a handgun stack's worth for any gun (B: 50 handgun rounds, the same worth at the shop's prices for the others,
+// economy.json supply_crates.boss.rounds); it comes once you're running low (B: what your guns and case hold is worth less
+// than a quarter of a crate); it lands away from the boss (C: among the free spots 6 to 20 m from you, the one farthest from
+// the boss); the take stays 3 s standing still and the gun stays one you carry at random; Sheva's Scavenger crates hold half
+// again as much (SkinBuild::supply_rounds_mult). Normal arenas with Supply Line keep their crates as they were.
+
+// What a player's rounds are worth in crates: for each kind of rounds their guns take, the rounds in those guns' magazines
+// and in the case, over a crate's count of that kind (`crateOf(gun)`: its class's count; the larger when two classes share
+// rounds, SMG and machine gun). A kind no crate gives (0) is left out. None: no gun that takes rounds a crate gives (such a
+// player is never low, as a player with no such gun is never dry).
+template <class AmmoOf, class CrateOf>
+std::optional<double> CratesLeft(const std::vector<Cell>& grid, AmmoOf ammoOf, CrateOf crateOf) {
+    struct Kind {
+        std::uint32_t ammo = 0;
+        int crate = 0;
+        long long rounds = 0;
+    };
+    std::vector<Kind> kinds;
+    for (const Cell& c : grid) {
+        if (!IsGun(c.id)) continue;
+        const std::uint32_t ammo = ammoOf(c.id);
+        const int crate = ammo != 0 ? crateOf(c.id) : 0;
+        if (crate <= 0) continue;
+        auto it = std::find_if(kinds.begin(), kinds.end(), [&](const Kind& k) { return k.ammo == ammo; });
+        if (it == kinds.end()) it = kinds.insert(kinds.end(), Kind{ammo, crate, 0});
+        it->crate = std::max(it->crate, crate);
+        it->rounds += std::max(0, c.count);
+    }
+    if (kinds.empty()) return std::nullopt;
+    for (const Cell& c : grid) {
+        if (IsGun(c.id) || c.count <= 0) continue;
+        for (Kind& k : kinds) {
+            if (k.ammo == c.id) k.rounds += c.count;
+        }
+    }
+    double left = 0.0;
+    for (const Kind& k : kinds) left += static_cast<double>(k.rounds) / static_cast<double>(k.crate);
+    return left;
+}
+
+// Running low: what is left is worth less than `share` of a crate. A share of 0 or less never is (the dry rule stands then).
+inline bool IsLow(const std::optional<double>& left, double share) { return share > 0.0 && left.has_value() && *left < share; }
+
+// Where a boss arena's crate drops: among the free spots between `min_distance` and `max_distance` of the player, the one
+// farthest from the nearest of `bosses` (the arena's boss, a Nightmare's second, a boss's add that is a boss itself). No boss
+// standing, or no free spot in that band: PickSpot's rule out to `fallback_max` (the other crates' 30 m), drawn by `roll`.
+inline std::optional<std::size_t> PickSpotAway(const std::vector<Point>& spots, const std::vector<bool>& taken, const Point& player,
+                                               const std::vector<Point>& bosses, double min_distance, double max_distance,
+                                               double fallback_max, double roll) {
+    std::optional<std::size_t> best;
+    double bestGap = -1.0;
+    if (!bosses.empty()) {
+        for (std::size_t i = 0; i < spots.size(); ++i) {
+            if (i < taken.size() && taken[i]) continue;
+            const double d = Distance(spots[i], player);
+            if (d < min_distance || d > max_distance) continue;
+            double gap = std::numeric_limits<double>::max();
+            for (const Point& b : bosses) gap = std::min(gap, Distance(spots[i], b));
+            if (gap > bestGap) {
+                bestGap = gap;
+                best = i;
+            }
+        }
+    }
+    if (best) return best;
+    return PickSpot(spots, taken, player, min_distance, std::max(fallback_max, min_distance), roll);
+}
+
+// A crate's count for a build (SkinBuild::supply_rounds_mult: Sheva's Scavenger 1.5), rounded up, never under 1.
+inline int GiftCount(int count, double build_mult) {
+    if (count <= 0) return 0;
+    const double m = std::isfinite(build_mult) && build_mult > 0.0 ? build_mult : 1.0;
+    return std::max(1, static_cast<int>(std::ceil(static_cast<double>(count) * m - 1e-9)));
+}
 
 }  // namespace rmre5::supply

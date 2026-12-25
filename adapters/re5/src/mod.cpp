@@ -27311,6 +27311,9 @@ void DriveEmptyAmmo(double now) {
 // amounts); a step away, a hit or going down cancels it, nothing given, and the crate stands again where it was. One crate a
 // player at a time, again whenever they are dry. The screen stays quiet: the crate's marker and the take's bar, nothing when you
 // run dry. Solo and split screen here; online, each PC runs its own player's crate (online_supply_drive.inc, after these).
+// A boss arena's crates since the Better Resupply on Bosses workshop (2026-12-25, supply_crates.h): a handgun stack's worth
+// (economy.json supply_crates.boss.rounds), once the player runs low (boss.low_share), at the free spot farthest from the boss
+// within boss.max_distance (SupplyRules); Sheva's Scavenger crates hold 1.5 times (SkinBuild::supply_rounds_mult).
 struct SupplyCrate {
     int seat = 0;                  // whose crate it is (the marker is on their screen)
     std::array<double, 3> spot{};  // its chest spot
@@ -27320,6 +27323,7 @@ struct SupplyCrate {
     bool stood = false;            // it has stood once (its marker shows from then on)
     bool taking = false;
     int taker = 0;                 // the seat taking it
+    bool boss = false;             // a boss arena's (SupplyRules: its rounds)
     supply::Take take;
 };
 struct SupplyCrates {
@@ -27354,13 +27358,42 @@ void ClearSupplyCrates(const char* why) {
     g_supply.crates.clear();
 }
 
-// This turn's player: dry, and no gun of theirs never runs out (a unique's or the build's infinite ammo).
-// `room`: a grid cell is free for the rounds (dry, none of their rounds are in it to stack on). Online, this PC's player; this
-// PC's own run is no online run's, so its guns' infinite ammo is not asked (a gun that never runs out never empties: never
-// dry).
-bool SupplyDry(bool* room = nullptr) {
+// An arena's crate rules (the Better Resupply on Bosses workshop, 2026-12-25): a boss arena's own (economy.json
+// supply_crates.boss: a handgun stack's worth, once running low, the spot farthest from the boss), the others' everywhere
+// else (Supply Line's normal arenas keep them: the user's quick pick).
+struct SupplyRules {
+    const rm::StringMap<int>* rounds = nullptr;  // gun class -> a crate's rounds
+    double lowShare = 0.0;                       // > 0: a crate once what is left is worth less than this many; else when dry
+    bool away = false;                           // the free spot within awayMax farthest from the boss
+    double awayMax = 0.0;
+    bool boss = false;
+};
+SupplyRules SupplyRulesFor(bool bossArena) {
+    const auto& cfg = g->content->economy().supply_crates;
+    SupplyRules r;
+    r.rounds = &cfg.rounds;
+    if (!bossArena || cfg.boss.rounds.empty()) return r;
+    r.rounds = &cfg.boss.rounds;
+    r.lowShare = cfg.boss.low_share;
+    r.away = true;
+    r.awayMax = cfg.boss.max_distance;
+    r.boss = true;
+    return r;
+}
+
+// A gun's class for the crates (rm::WeaponCategoryName); "" for none.
+std::string SupplyGunCategory(std::uint32_t id) {
+    const rm::WeaponBaseDef* w = WeaponForItem(id);
+    // The grenade launcher's record (0x010C) may name no gun of the content: its rounds are the launcher's.
+    return w != nullptr ? std::string(rm::WeaponCategoryName(w->category))
+                        : RecordItemId(id) == kItemGrenadeLauncher || IsLauncherRoundsItem(id) ? "launcher" : "";
+}
+
+// This turn's player's grid as the crates count it. False: a gun of theirs never runs out (a unique's or the build's infinite
+// ammo: never dry, never low). `room`: a grid cell is free for the rounds. Online, this PC's player; this PC's own run is no
+// online run's, so its guns' infinite ammo is not asked (a gun that never runs out never empties).
+bool SupplyCells(std::vector<supply::Cell>& cells, bool* room) {
     const bool online = OnlineArenaOwnsMatch();
-    std::vector<supply::Cell> cells;
     const auto grid = ReadGrid();
     if (room) *room = std::any_of(grid.begin(), grid.end(), [](const GridCell& c) { return c.record == 0; });
     for (const GridCell& c : grid) {
@@ -27368,32 +27401,139 @@ bool SupplyDry(bool* room = nullptr) {
         if (!online && supply::IsGun(c.id) && AmmoItemForGun(c.id) != 0 && InfiniteForRecord(c.record)) return false;
         cells.push_back({c.id, c.count});
     }
+    return true;
+}
+
+// This turn's player: dry, and no gun of theirs never runs out. `room`: a grid cell is free for the rounds (dry, none of their
+// rounds are in it to stack on).
+bool SupplyDry(bool* room = nullptr) {
+    std::vector<supply::Cell> cells;
+    if (!SupplyCells(cells, room)) return false;
     return supply::IsDry(cells, [](std::uint32_t id) { return AmmoItemForGun(id); });
 }
 
+// What this turn's player's rounds are worth in crates of `rules` (supply::CratesLeft); none: no gun a crate feeds, or one that
+// never runs out. `room`: a free grid cell, or a stack of rounds a gun of theirs takes (a crate's rounds top it up first,
+// GiveItem; a low player's stacks are never full: a full one is worth more than a quarter of a crate).
+std::optional<double> SupplyCratesLeft(const SupplyRules& rules, bool* room = nullptr) {
+    std::vector<supply::Cell> cells;
+    if (!SupplyCells(cells, room) || rules.rounds == nullptr) return std::nullopt;
+    const auto crateOf = [&](std::uint32_t id) {
+        const auto it = rules.rounds->find(SupplyGunCategory(id));
+        return it != rules.rounds->end() ? it->second : 0;
+    };
+    if (room && !*room) {
+        for (const supply::Cell& gun : cells) {
+            if (!supply::IsGun(gun.id) || crateOf(gun.id) <= 0) continue;
+            const std::uint32_t ammo = AmmoItemForGun(gun.id);
+            *room = *room || std::any_of(cells.begin(), cells.end(), [&](const supply::Cell& c) { return ammo != 0 && c.id == ammo && c.count > 0; });
+        }
+    }
+    return supply::CratesLeft(cells, [](std::uint32_t id) { return AmmoItemForGun(id); }, crateOf);
+}
+
+// This turn's player wants a crate: running low in a boss arena (what is left worth less than rules.lowShare of a crate),
+// dry anywhere else. `left`: what was counted (-1: not counted, the dry rule).
+bool SupplyWanted(const SupplyRules& rules, bool* room, double* left = nullptr) {
+    if (left) *left = -1.0;
+    if (rules.lowShare <= 0.0) return SupplyDry(room);
+    const auto worth = SupplyCratesLeft(rules, room);
+    if (left && worth) *left = *worth;
+    return supply::IsLow(worth, rules.lowShare);
+}
+
+// The bosses standing now, where they stand (a boss arena's crate drops away from them): the arena's boss, a Nightmare's
+// second, a boss's adds that are bosses themselves (the finale's Uroboros Mkono, not its Majini); online the host's boss or the
+// guest's copy and the online boss adds. Only those with health left.
+bool SupplyBossClass(const std::string& cls) {
+    if (cls.empty()) return false;
+    for (const std::vector<rm::MapDef>* list : {&g->content->maps(), &g->content->hidden_maps()}) {
+        for (const rm::MapDef& m : *list) {
+            if (m.boss && m.boss->unit_class == cls) return true;
+        }
+    }
+    return false;
+}
+std::vector<supply::Point> SupplyBossPoints() {
+    std::vector<std::uintptr_t> units;
+    const auto add = [&](std::uintptr_t u) {
+        if (u != 0 && std::find(units.begin(), units.end(), u) == units.end()) units.push_back(u);
+    };
+    if (OnlineArenaOwnsMatch()) {
+        add(OnlineBossUnit());
+        add(OnlineBossCopy());
+        add(OnlineChampionUnit());  // a champion's fight (the host's own or the guest's copy): no OnlineBossUnit then
+        for (const std::uintptr_t u : OnlineBossAddUnits()) {
+            if (g_onlineBeatenAddCopies.count(u) == 0) add(u);  // the guest's beaten ones stand at 1 until the host's word
+        }
+    } else {
+        if (!g->boss.dead) add(g->boss.unit);
+        for (const std::uintptr_t u : g_bossAddUnits) {
+            if (SupplyBossClass(engine::ClassName(u))) add(u);
+        }
+    }
+    add(NightmareSecondUnit());
+    std::vector<supply::Point> out;
+    for (const std::uintptr_t u : units) {
+        const auto hp = engine::ReadHp(u);
+        if (!hp || hp->hp <= 0 || BossIsDown(u)) continue;
+        float p[3] = {};
+        UnitPosition(u, p);
+        out.push_back({p[0], p[1], p[2]});
+    }
+    return out;
+}
+
+// The free chest spot for a crate of `rules` for a player at `from`: a boss arena's farthest from the boss within
+// rules.awayMax, the others' a walk away at random (supply_crates.h). `bossMeters`: the nearest boss from it (-1: none).
+std::optional<std::size_t> PickSupplySpot(const SupplyRules& rules, const std::vector<supply::Point>& spots, const std::vector<bool>& taken,
+                                          const supply::Point& from, double* bossMeters = nullptr) {
+    const auto& cfg = g->content->economy().supply_crates;
+    if (bossMeters) *bossMeters = -1.0;
+    if (!rules.away) return supply::PickSpot(spots, taken, from, cfg.min_distance, cfg.max_distance, SupplyRoll());
+    const auto bosses = SupplyBossPoints();
+    const auto pick = supply::PickSpotAway(spots, taken, from, bosses, cfg.min_distance, rules.awayMax, cfg.max_distance, SupplyRoll());
+    if (pick && bossMeters && !bosses.empty()) {
+        double gap = -1.0;
+        for (const supply::Point& b : bosses) {
+            const double d = supply::Distance(spots[*pick], b);
+            if (gap < 0.0 || d < gap) gap = d;
+        }
+        *bossMeters = gap / 100.0;
+    }
+    return pick;
+}
+
 // A crate's rounds for this turn's player (online: this PC's): one of their guns (each kind of rounds once, as Aheri's),
-// drawn at random, by its class. `kinds`: the kinds of rounds they carry guns for.
-std::optional<supply::Gift> DrawSupplyGift(std::size_t& kinds) {
-    std::vector<supply::Gun> guns;
-    for (const GridCell& c : ReadGrid()) {
+// drawn at random, by its class's count in `rules`, times `mult` (their build's supply_rounds_mult: Scavenger 1.5). With no
+// free cell, among the guns whose rounds have a stack in the grid to top up (none such: all of them, the rest to the storage
+// as before). `kinds`: the kinds of rounds they carry guns for.
+std::optional<supply::Gift> DrawSupplyGift(std::size_t& kinds, const SupplyRules& rules, double mult) {
+    const auto grid = ReadGrid();
+    const bool freeCell = std::any_of(grid.begin(), grid.end(), [](const GridCell& c) { return c.record == 0; });
+    std::vector<supply::Gun> guns, stacked;
+    for (const GridCell& c : grid) {
         if (!c.record || !supply::IsGun(c.id)) continue;
         const std::uint32_t ammo = AmmoItemForGun(c.id);
         if (ammo == 0 || std::any_of(guns.begin(), guns.end(), [&](const supply::Gun& g2) { return g2.ammo == ammo; })) continue;
-        const rm::WeaponBaseDef* w = WeaponForItem(c.id);
-        // The grenade launcher's record (0x010C) may name no gun of the content: its rounds are the launcher's.
-        const std::string category = w != nullptr ? std::string(rm::WeaponCategoryName(w->category))
-                                     : RecordItemId(c.id) == kItemGrenadeLauncher || IsLauncherRoundsItem(c.id) ? "launcher" : "";
-        guns.push_back({ammo, category});
+        guns.push_back({ammo, SupplyGunCategory(c.id)});
+        if (std::any_of(grid.begin(), grid.end(), [&](const GridCell& s) { return s.record && s.id == ammo && s.count > 0; }))
+            stacked.push_back(guns.back());
     }
     kinds = guns.size();
-    return supply::PickGift(guns, g->content->economy().supply_crates.rounds, SupplyRoll());
+    if (rules.rounds == nullptr) return std::nullopt;
+    if (!freeCell && !stacked.empty() && supply::PickGift(stacked, *rules.rounds, 0.0)) guns = std::move(stacked);
+    auto gift = supply::PickGift(guns, *rules.rounds, SupplyRoll());
+    if (gift) gift->count = supply::GiftCount(gift->count, mult);
+    return gift;
 }
 
-// The take's end: the rounds of one of the taker's guns (DrawSupplyGift) into the grid or the run's storage.
-void GiveSupplyCrate(int seat) {
+// The take's end: the rounds of one of the taker's guns (DrawSupplyGift) into the grid or the run's storage. `boss`: a boss
+// arena's crate (its rounds).
+void GiveSupplyCrate(int seat, bool boss) {
     SeatTurn turn(seat);
     std::size_t kinds = 0;
-    const auto gift = DrawSupplyGift(kinds);
+    const auto gift = DrawSupplyGift(kinds, SupplyRulesFor(boss), g->run->state().character.build.supply_rounds_mult);
     if (!gift) {
         RM_LOGW("supply: seat %d took a crate, but carries no gun the crates have rounds for (%zu kinds of rounds)", seat, kinds);
         return;
@@ -27501,8 +27641,11 @@ void DriveSupplyCrates(double now) {
             if (d >= 0.0) d += paused;
         }
     }
-    const bool boss = director->map().boss.has_value();
-    // Each player: dry long enough with no crate of theirs, a crate drops at a free chest spot a walk away.
+    // A champion's fight is a boss arena's too, as online's (online_supply_drive.inc's `fight`).
+    const bool boss = director->map().boss.has_value() || run.Champion() != nullptr;
+    const SupplyRules rules = SupplyRulesFor(boss);
+    // Each player: dry long enough with no crate of theirs (a boss arena: running low), a crate drops at a free chest spot a
+    // walk away (a boss arena: away from the boss).
     ForEachSeatTurn([&] {
         const int seat = std::clamp(g_adapterSeat, 0, 3);
         double& since = g_supply.drySince[static_cast<std::size_t>(seat)];
@@ -27513,7 +27656,8 @@ void DriveSupplyCrates(double now) {
         const std::uintptr_t player = engine::LocalPlayer();
         const auto hp = player ? engine::ReadHp(player) : std::nullopt;
         bool room = false;
-        if (!here || has || !player || !hp || hp->hp <= 0 || !SupplyDry(&room)) {
+        double left = -1.0;
+        if (!here || has || !player || !hp || hp->hp <= 0 || !SupplyWanted(rules, &room, &left)) {
             since = -1.0;
             return;
         }
@@ -27521,7 +27665,7 @@ void DriveSupplyCrates(double now) {
             since = -1.0;
             if (!g_supply.fullLogged[static_cast<std::size_t>(seat)]) {
                 g_supply.fullLogged[static_cast<std::size_t>(seat)] = true;
-                RM_LOGI("supply: seat %d is dry with a full grid: no crate until a cell is free", seat);
+                RM_LOGI("supply: seat %d is %s with a full grid: no crate until a cell is free", seat, left >= 0.0 ? "low" : "dry");
             }
             return;
         }
@@ -27541,7 +27685,8 @@ void DriveSupplyCrates(double now) {
             for (const auto& glass : director->hourglasses()) taken[i] = taken[i] || supply::Distance(spots[i], glass) < 1.0;
         }
         const supply::Point from = {at[0], at[1], at[2]};
-        const auto pick = supply::PickSpot(spots, taken, from, cfg.min_distance, cfg.max_distance, SupplyRoll());
+        double bossMeters = -1.0;
+        const auto pick = PickSupplySpot(rules, spots, taken, from, &bossMeters);
         if (!pick) {
             if (!g_supply.noSpotLogged) {
                 g_supply.noSpotLogged = true;
@@ -27554,9 +27699,16 @@ void DriveSupplyCrates(double now) {
         crate.seat = seat;
         crate.spot = spots[*pick];
         crate.placeAt = now;
+        crate.boss = rules.boss;
         g_supply.crates.push_back(crate);
-        RM_LOGI("supply: seat %d is dry; a crate at chest spot %zu of %zu, %.0f m away", seat, *pick, spots.size(),
-                supply::Distance(from, crate.spot) / 100.0);
+        if (left >= 0.0) {
+            RM_LOGI("supply: seat %d is low (%.2f of a boss crate left); a crate at chest spot %zu of %zu, %.0f m away, %s", seat, left,
+                    *pick, spots.size(), supply::Distance(from, crate.spot) / 100.0,
+                    bossMeters >= 0.0 ? (std::to_string(std::lround(bossMeters)) + " m from the boss").c_str() : "no boss standing");
+        } else {
+            RM_LOGI("supply: seat %d is dry; a crate at chest spot %zu of %zu, %.0f m away", seat, *pick, spots.size(),
+                    supply::Distance(from, crate.spot) / 100.0);
+        }
     });
     // The crates that are to stand (new, or back after a cancelled take); one that never stands is given up (the player gets
     // another, at a spot drawn again).
@@ -27605,8 +27757,9 @@ void DriveSupplyCrates(double now) {
         }
         if (step == supply::Step::Done) {
             const int taker = c.taker;
+            const bool bossCrate = c.boss;
             it = g_supply.crates.erase(it);
-            GiveSupplyCrate(taker);
+            GiveSupplyCrate(taker, bossCrate);
             continue;
         }
         c.taking = false;
@@ -27617,6 +27770,7 @@ void DriveSupplyCrates(double now) {
     }
 }
 
+std::optional<rm::SkinBuild> OnlineOwnBuild();  // online_traits_drive.inc, far below: this PC's player's build online
 #include "online_supply_drive.inc"
 
 // The starting guns a supply perk's gun of their kind replaced (g_startGunSwaps): once the new gun is in the grid

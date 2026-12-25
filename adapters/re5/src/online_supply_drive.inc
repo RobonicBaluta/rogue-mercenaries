@@ -7,7 +7,9 @@
 // break it, stand still), its rounds go into its own grid through the chests' guarded grant (OnlineArenaChests::Grant), and it
 // shows the partner's crate as a statue of its own that stands again when broken. What only the host's run knows (a fight
 // arena, each seat's Supply Line and take length, the Quartermaster's Bet) rides in the host's message. Every step logs a
-// line beginning "online supply:".
+// line beginning "online supply:". A fight arena's crate follows solo's boss rules (the Better Resupply on Bosses workshop,
+// 2026-12-25: SupplyRules, running low, away from the boss, a handgun stack's worth); its rounds times this PC's player's
+// supply_rounds_mult (OnlineOwnBuild: the host's seat, the guest's shadow run; Scavenger 1.5).
 struct OnlineSupply {
     using State = online_supply::State;
     std::uint64_t epoch = 0;
@@ -170,15 +172,20 @@ struct OnlineSupply {
             mine = {};
             drySince = now - cfg.wait_seconds;
         }
-        // Dry long enough with no crate: one drops at a free chest spot a walk away.
+        // Dry long enough with no crate (a fight arena: running low): one drops at a free chest spot a walk away (a fight
+        // arena: away from the boss).
         if (mine.state == State::None && !gift) {
             const bool here = heard && online_supply::CratesOnline(cfg.enabled, fight, line, noAmmo);
+            const SupplyRules rules = SupplyRulesFor(fight);
             bool room = false;
-            if (!here || !player || !hp || hp->hp <= 0 || !SupplyDry(&room)) {
+            double left = -1.0;
+            if (!here || !player || !hp || hp->hp <= 0 || !SupplyWanted(rules, &room, &left)) {
                 drySince = -1.0;
             } else if (!room) {
                 drySince = -1.0;
-                if (!std::exchange(fullLogged, true)) RM_LOGI("online supply: %s: dry with a full grid: no crate until a cell is free", Side());
+                if (!std::exchange(fullLogged, true)) {
+                    RM_LOGI("online supply: %s: %s with a full grid: no crate until a cell is free", Side(), left >= 0.0 ? "low" : "dry");
+                }
             } else if (drySince < 0.0) {
                 drySince = now;
             } else if (now - drySince >= cfg.wait_seconds) {
@@ -186,7 +193,8 @@ struct OnlineSupply {
                 float at[3] = {};
                 UnitPosition(player, at);
                 const supply::Point from = {at[0], at[1], at[2]};
-                const auto pick = supply::PickSpot(map.chests, TakenSpots(map), from, cfg.min_distance, cfg.max_distance, SupplyRoll());
+                double bossMeters = -1.0;
+                const auto pick = PickSupplySpot(rules, map.chests, TakenSpots(map), from, &bossMeters);
                 if (!pick) {
                     if (!std::exchange(noSpotLogged, true)) {
                         RM_LOGW("online supply: %s: dry, but no chest spot of the map is free (%zu spots)", Side(), map.chests.size());
@@ -197,8 +205,14 @@ struct OnlineSupply {
                             {static_cast<float>(spot[0]), static_cast<float>(spot[1]), static_cast<float>(spot[2])}};
                     placeAt = now;
                     failures = 0;
-                    RM_LOGI("online supply: %s: dry; your crate at chest spot %zu of %zu, %.0f m away", Side(), *pick, map.chests.size(),
-                            supply::Distance(from, spot) / 100.0);
+                    if (left >= 0.0) {
+                        RM_LOGI("online supply: %s: low (%.2f of a boss crate left); your crate at chest spot %zu of %zu, %.0f m away, %s",
+                                Side(), left, *pick, map.chests.size(), supply::Distance(from, spot) / 100.0,
+                                bossMeters >= 0.0 ? (std::to_string(std::lround(bossMeters)) + " m from the boss").c_str() : "no boss standing");
+                    } else {
+                        RM_LOGI("online supply: %s: dry; your crate at chest spot %zu of %zu, %.0f m away", Side(), *pick, map.chests.size(),
+                                supply::Distance(from, spot) / 100.0);
+                    }
                 }
             }
         }
@@ -231,7 +245,8 @@ struct OnlineSupply {
                 mine.progress = static_cast<std::uint8_t>(std::clamp(std::lround(supply::TakeShare(take, now) * 100.0), 0L, 100L));
             } else if (step == supply::Step::Done) {
                 ++taken;
-                gift = DrawSupplyGift(giftKinds);
+                const auto own = OnlineOwnBuild();
+                gift = DrawSupplyGift(giftKinds, SupplyRulesFor(fight), own ? own->supply_rounds_mult : 1.0);
                 giftSince = now;
                 giftCrate = {State::Standing, mine.spot, 0, mine.at};
                 mine = {};

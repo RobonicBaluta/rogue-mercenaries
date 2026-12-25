@@ -333,6 +333,15 @@ struct EconomyConfig {
         double min_distance = 600.0;
         double max_distance = 3000.0;
         StringMap<int> rounds;
+        /// A boss arena's crates (the Better Resupply on Bosses workshop, 2026-12-25): `rounds` (gun class -> rounds: a
+        /// handgun stack's worth at the shop's prices); one comes once what the player's guns and case hold is worth less
+        /// than `low_share` of a crate (0: when dry, as elsewhere), at the free chest spot between min_distance and
+        /// `max_distance` of the player farthest from the boss. No `rounds`: a boss arena's crates are the others'.
+        struct Boss {
+            StringMap<int> rounds;
+            double low_share = 0.0;
+            double max_distance = 2000.0;
+        } boss;
     } supply_crates;
 
     /// Local co-op (M10, 2026-11-17): with two players an arena's enemy budget is enemy_mult times

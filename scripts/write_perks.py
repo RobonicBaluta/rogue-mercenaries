@@ -161,11 +161,13 @@ perks += [
     # get ammo based on the weapon type (the bigger the class the more you have to wait and less ammo you get)").
     # Its pickups-into-ammo rule went (the user, 2026-11-24: "killing enemies refills current weapon (not completely) on
     # chance"): herbs and sprays stay herbs and sprays.
-    # Supply crates (the Ammo on Bosses workshop, 2026-12-10, the user's pick A for her): she takes one twice as fast.
-    perk('sheva_scavenger', 'Scavenger', 'Sheva. Kills may refill a third of her magazine. Dry, rounds trickle back. '
-         'Supply crates take half as long.', 'style',
+    # Supply crates (the Ammo on Bosses workshop, 2026-12-10, the user's pick A for her): she takes one twice as fast; and
+    # (the Better Resupply on Bosses workshop, 2026-12-25, quick pick "her crates hold half again as much": do) each of her
+    # crates holds one and a half times the rounds.
+    perk('sheva_scavenger', 'Scavenger', 'Sheva. Kills may refill a third of her magazine. Dry, ammo trickles back. '
+         'Crates twice as fast, 1.5x ammo.', 'style',
          [], ['sheva'], cost=150, rarity='rare', tags=['items'],
-         build={'kill_refill': {'chance': 0.3, 'fraction': 0.34}, 'supply_take_mult': 0.5,
+         build={'kill_refill': {'chance': 0.3, 'fraction': 0.34}, 'supply_take_mult': 0.5, 'supply_rounds_mult': 1.5,
                 'empty_ammo_regen': {'handgun': [6, 10], 'smg': [8, 30], 'machine_gun': [10, 20], 'shotgun': [12, 4],
                                      'rifle': [15, 3], 'magnum': [18, 2], 'launcher': [25, 1]}}),
     perk('sheva_sharpshooter', 'Sharpshooter', 'Sheva. Rifles hit 35 percent harder, rifle rounds stack twice as high. Machine guns 20 percent less.', 'style',
@@ -849,7 +851,9 @@ stop_perks = [
          [{'kind': 'shop_discount', 'value': 0.25}], rarity='rare', tags=['supplies']),
     # The Ammo on Bosses workshop (2026-12-10, the user's pick B for "where": "Boss fights for everyone, plus a new run-only
     # perk you can find that makes it work in every arena"; "it should be rare").
-    perk('stop_supply_line', 'Supply Line', 'Run dry in any arena and a supply crate drops for you, as on a boss.', 'support',
+    # Normal arenas keep the crates as they were (the Better Resupply on Bosses workshop, 2026-12-25, quick pick: do): a boss's
+    # are bigger and come sooner, so "as on a boss" went from the text.
+    perk('stop_supply_line', 'Supply Line', 'Run dry in any arena and a supply crate drops for you.', 'support',
          [{'kind': 'supply_crates_everywhere'}], rarity='rare', tags=['items']),
     # Wesker's Test's prize (the Next Improvements workshop, 2026-12-10, "Prove him wrong": "a new run-only perk, Wesker's
     # Approval (a melee kill reloads the gun in your hands)"): only his test gives it (stop_prize), never a random one.

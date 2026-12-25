@@ -633,7 +633,7 @@ void ParsePerks(const Diag& file, const json& doc, std::vector<PerkDef>& out) {
                                    "headshot_refund", "melee_execute_below", "melee_kill_heal", "clear_items", "kill_supplies",
                                    "shop_price_mult", "chain_items", "overcharge", "special", "bow_arrows", "gun_elements",
                                    "chest_keys_exempt", "regen", "knockback", "special_refund_per_kill", "special_burns",
-                                   "special_sure_crits", "bow_laser", "supply_take_mult"});
+                                   "special_sure_crits", "bow_laser", "supply_take_mult", "supply_rounds_mult"});
                 SkinBuild build;
                 ParseBuild(bd, *b, build);
                 if (build.kill_refill_chance > 0.0) build.kill_refill_source = p.name;  // its card's title (ApplyPerkBuild)
@@ -1539,7 +1539,7 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
                      "free_shop_rerolls", "rarity_shift", "uncapped_upgrades", "starting_weapon",
                      "starting_weapon_rarity", "starting_weapon_level", "starting_items", "starting_supplies", "max_health_mult", "stack_max", "ammo_stack_mult", "extra_weapons",
                      "melee_damage", "melee_kill_stats", "melee_kill_caps", "melee_kill_gains_by_length", "heal_mult", "heal_buff_fraction", "heal_invulnerable_seconds",
-                     "supply_take_mult",
+                     "supply_take_mult", "supply_rounds_mult",
                      "heal_damage_bonus", "heal_damage_seconds", "drops_as", "chest_keys_exempt", "extra_chests", "special",
                      "special_2", "special_3", "special_4", "stack_mult", "never_offered", "drops_as_held_ammo", "pickup_as", "break_grabs",
                      "shop_weapon", "shop_weapon_price", "gun_elements", "arena_element", "refine_every_shop",
@@ -1638,6 +1638,9 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
     if (GetNumber(d, b, "heal_mult", out.heal_mult, false)) CheckRange(d, "heal_mult", out.heal_mult, 0.1, 10.0);
     if (GetNumber(d, b, "supply_take_mult", out.supply_take_mult, false)) {
         CheckRange(d, "supply_take_mult", out.supply_take_mult, 0.1, 10.0);
+    }
+    if (GetNumber(d, b, "supply_rounds_mult", out.supply_rounds_mult, false)) {
+        CheckRange(d, "supply_rounds_mult", out.supply_rounds_mult, 0.1, 10.0);
     }
     if (GetNumber(d, b, "heal_buff_fraction", out.heal_buff_fraction, false)) CheckRange(d, "heal_buff_fraction", out.heal_buff_fraction, 0.0, 1.0);
     if (GetNumber(d, b, "heal_invulnerable_seconds", out.heal_invulnerable_seconds, false)) {
@@ -4777,7 +4780,7 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
             const Diag sd = d.Sub(": supply_crates");
             auto& sc = eco.supply_crates;
             CheckKeys(sd, *s, {"_comment", "enabled", "wait_seconds", "take_seconds", "still_radius", "reach", "min_distance",
-                               "max_distance", "rounds"});
+                               "max_distance", "rounds", "boss"});
             GetBool(sd, *s, "enabled", sc.enabled, false);
             const auto num = [&](const char* key, double& v, double lo, double hi) {
                 if (GetNumber(sd, *s, key, v, false)) CheckRange(sd, key, v, lo, hi);
@@ -4789,22 +4792,46 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
             num("min_distance", sc.min_distance, 0.0, 20000.0);
             num("max_distance", sc.max_distance, 0.0, 50000.0);
             if (sc.max_distance < sc.min_distance) sd.Error("max_distance must be >= min_distance");
-            if (const json* r = Get(*s, "rounds")) {
+            const auto rounds = [](const Diag& rd, const json& obj, StringMap<int>& out) {
+                const json* r = Get(obj, "rounds");
+                if (r == nullptr) return;
                 if (!r->is_object()) {
-                    sd.Error("field 'rounds' must be an object of weapon categories");
+                    rd.Error("field 'rounds' must be an object of weapon categories");
+                    return;
+                }
+                for (const auto& [category, v] : r->items()) {
+                    if (!ParseWeaponCategory(category)) {
+                        rd.Error("rounds: unknown weapon category " + Q(category));
+                    } else if (!v.is_number_integer() || v.get<std::int64_t>() < 1 || v.get<std::int64_t>() > 999) {
+                        rd.Error("rounds " + Q(category) + " must be a whole number 1..999");
+                    } else {
+                        out[category] = static_cast<int>(v.get<std::int64_t>());
+                    }
+                }
+            };
+            rounds(sd, *s, sc.rounds);
+            if (sc.enabled && sc.rounds.empty()) sd.Error("enabled supply crates need rounds for at least one gun class");
+            // A boss arena's own (the Better Resupply on Bosses workshop, 2026-12-25).
+            if (const json* b = Get(*s, "boss")) {
+                const Diag bd = sd.Sub(": boss");
+                if (!b->is_object()) {
+                    bd.Error("must be an object");
                 } else {
-                    for (const auto& [category, v] : r->items()) {
-                        if (!ParseWeaponCategory(category)) {
-                            sd.Error("rounds: unknown weapon category " + Q(category));
-                        } else if (!v.is_number_integer() || v.get<std::int64_t>() < 1 || v.get<std::int64_t>() > 999) {
-                            sd.Error("rounds " + Q(category) + " must be a whole number 1..999");
-                        } else {
-                            sc.rounds[category] = static_cast<int>(v.get<std::int64_t>());
+                    CheckKeys(bd, *b, {"_comment", "rounds", "low_share", "max_distance"});
+                    rounds(bd, *b, sc.boss.rounds);
+                    if (GetNumber(bd, *b, "low_share", sc.boss.low_share, false)) CheckRange(bd, "low_share", sc.boss.low_share, 0.0, 1.0);
+                    if (GetNumber(bd, *b, "max_distance", sc.boss.max_distance, false)) {
+                        CheckRange(bd, "max_distance", sc.boss.max_distance, 0.0, 50000.0);
+                    }
+                    if (sc.boss.max_distance < sc.min_distance) bd.Error("max_distance must be >= the crates' min_distance");
+                    // Every class the other crates give, so a gun that gets a crate elsewhere gets one on a boss too.
+                    if (!sc.boss.rounds.empty()) {
+                        for (const auto& entry : sc.rounds) {
+                            if (sc.boss.rounds.count(entry.first) == 0) bd.Error("rounds: no count for " + Q(entry.first) + " (the crates' rounds have one)");
                         }
                     }
                 }
             }
-            if (sc.enabled && sc.rounds.empty()) sd.Error("enabled supply crates need rounds for at least one gun class");
         }
     }
     if (Get(doc, "chests") != nullptr) {

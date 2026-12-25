@@ -442,7 +442,7 @@
     {
       "id": "sheva_scavenger",
       "name": "Scavenger",
-      "description": "Sheva. Kills may refill a third of her magazine. Dry, rounds trickle back. Supply crates take half as long.",
+      "description": "Sheva. Kills may refill a third of her magazine. Dry, ammo trickles back. Crates twice as fast, 1.5x ammo.",
       "category": "style",
       "rarity": "rare",
       "tags": [
@@ -460,6 +460,7 @@
           "fraction": 0.34
         },
         "supply_take_mult": 0.5,
+        "supply_rounds_mult": 1.5,
         "empty_ammo_regen": {
           "handgun": [
             6,
@@ -2530,7 +2531,7 @@
     {
       "id": "stop_supply_line",
       "name": "Supply Line",
-      "description": "Run dry in any arena and a supply crate drops for you, as on a boss.",
+      "description": "Run dry in any arena and a supply crate drops for you.",
       "category": "support",
       "rarity": "rare",
       "tags": [

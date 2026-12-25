@@ -7,6 +7,7 @@
 #include <string>
 
 #include "../adapters/re5/src/supply_crates.h"
+#include "rm/characters.h"
 #include "rm/content.h"
 #include "rm/perks.h"
 #include "rm/stops.h"
@@ -143,4 +144,110 @@ TEST_CASE("the shipped supply crates: on, Scavenger's amounts, Supply Line rare 
     REQUIRE(line->effects.size() == 1);
     CHECK(line->effects[0].kind == rm::EffectKind::SupplyCratesEverywhere);
     CHECK(rm::PerkWorksOnline(*line));  // crates are online since 31ab404c: Supply Line joins the online stops' perks (2026-12-20)
+}
+
+// ---- Boss arenas (the Better Resupply on Bosses workshop, 2026-12-25) ----
+
+namespace {
+// A boss crate's counts: a handgun stack's worth (50 handgun, 20 shells, 5 magnum).
+int BossCrateOf(std::uint32_t gun) {
+    switch (gun) {
+        case kM92F: return 50;
+        case kIthaca: return 20;
+        case kM29: return 5;
+        default: return 0;
+    }
+}
+}  // namespace
+
+TEST_CASE("boss crates: what a player's rounds are worth in crates, and running low under a quarter of one", "[economy][supply]") {
+    // 12 handgun rounds in the gun and the case, 5 shells: 12/50 + 5/20 = 0.49 of a crate.
+    const auto some = CratesLeft({{kM92F, 7}, {kHandgunAmmo, 5}, {kIthaca, 5}}, AmmoOf, BossCrateOf);
+    REQUIRE(some);
+    CHECK(*some == Catch::Approx(0.49));
+    CHECK_FALSE(IsLow(some, 0.25));
+    // 10 handgun rounds and an empty shotgun: 0.2 of a crate: low, the crate comes before they are dry.
+    const auto few = CratesLeft({{kM92F, 10}, {kIthaca, 0}}, AmmoOf, BossCrateOf);
+    REQUIRE(few);
+    CHECK(*few == Catch::Approx(0.2));
+    CHECK(IsLow(few, 0.25));
+    // Dry is low.
+    CHECK(IsLow(CratesLeft({{kM92F, 0}, {kM29, 0}}, AmmoOf, BossCrateOf), 0.25));
+    // A full magnum (6 rounds) alone is worth more than a crate: never low.
+    CHECK_FALSE(IsLow(CratesLeft({{kM29, 6}}, AmmoOf, BossCrateOf), 0.25));
+    // Rounds no gun of theirs takes count for nothing; two guns of one kind count once per round.
+    CHECK(*CratesLeft({{kM92F, 0}, {kShells, 40}}, AmmoOf, BossCrateOf) == Catch::Approx(0.0));
+    CHECK(*CratesLeft({{kM92F, 10}, {kM92F, 10}, {kHandgunAmmo, 5}}, AmmoOf, BossCrateOf) == Catch::Approx(0.5));
+    // No gun a crate feeds (the rocket, the knife): none, never low; a share of 0 keeps the dry rule.
+    CHECK_FALSE(CratesLeft({{kRocket, 1}, {kKnife, 1}}, AmmoOf, BossCrateOf));
+    CHECK_FALSE(IsLow(std::nullopt, 0.25));
+    CHECK_FALSE(IsLow(0.0, 0.0));
+}
+
+TEST_CASE("boss crates: the free spot 6 to 20 m away that is farthest from the boss", "[economy][supply]") {
+    // The player at 0; spots at 5 m (too near), 10 m east, 15 m west, 18 m north, 40 m east (too far).
+    const std::vector<Point> spots = {{500, 0, 0}, {1000, 0, 0}, {-1500, 0, 0}, {0, 0, 1800}, {4000, 0, 0}};
+    const Point player = {0, 0, 0};
+    // The boss 30 m east: the spot 15 m west is the farthest from him (45 m), whatever the roll.
+    const std::vector<Point> east = {{3000, 0, 0}};
+    CHECK(PickSpotAway(spots, {}, player, east, 600, 2000, 3000, 0.0) == 2u);
+    CHECK(PickSpotAway(spots, {}, player, east, 600, 2000, 3000, 0.99) == 2u);
+    // The boss 20 m west: east's 10 m spot (30 m from him).
+    CHECK(PickSpotAway(spots, {}, player, {{-2000, 0, 0}}, 600, 2000, 3000, 0.5) == 1u);
+    // West taken (a chest of the arena): the next farthest, 18 m north (about 35 m from him).
+    CHECK(PickSpotAway(spots, {false, false, true, false, false}, player, east, 600, 2000, 3000, 0.5) == 3u);
+    // Two bosses (a Nightmare's second): the nearer one counts. One east 30 m, one at the west spot: north is the farthest
+    // from the nearer of the two.
+    CHECK(PickSpotAway(spots, {}, player, {{3000, 0, 0}, {-1500, 0, 100}}, 600, 2000, 3000, 0.5) == 3u);
+    // No boss standing: today's rule (PickSpot out to the fallback's 30 m, by the roll).
+    CHECK(PickSpotAway(spots, {}, player, {}, 600, 2000, 3000, 0.0) == PickSpot(spots, {}, player, 600, 3000, 0.0));
+    CHECK(PickSpotAway(spots, {}, player, {}, 600, 2000, 3000, 0.99) == PickSpot(spots, {}, player, 600, 3000, 0.99));
+    // Nothing free in the 6-20 m band: today's fallbacks (the nearest past the least distance: 40 m).
+    CHECK(PickSpotAway(spots, {false, true, true, true, false}, player, east, 600, 2000, 3000, 0.5) == 4u);
+    CHECK_FALSE(PickSpotAway(spots, std::vector<bool>(5, true), player, east, 600, 2000, 3000, 0.5));
+}
+
+TEST_CASE("boss crates: Scavenger's crates hold one and a half times, rounded up", "[economy][supply]") {
+    CHECK(GiftCount(50, 1.0) == 50);
+    CHECK(GiftCount(50, 1.5) == 75);
+    CHECK(GiftCount(17, 1.5) == 26);  // 25.5 up
+    CHECK(GiftCount(3, 1.5) == 5);    // 4.5 up
+    CHECK(GiftCount(5, 1.5) == 8);
+    CHECK(GiftCount(1, 0.1) == 1);    // never under one
+    CHECK(GiftCount(10, 0.0) == 10);  // a broken multiplier is no multiplier
+    CHECK(GiftCount(0, 1.5) == 0);
+}
+
+TEST_CASE("the shipped boss crates: a handgun stack's worth, running low under a quarter, within 20 m; Scavenger x1.5", "[economy][supply]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(rm::test::ConfigDir());
+    for (const std::string& e : r.errors) UNSCOPED_INFO(e);
+    REQUIRE(r.ok());
+    const auto& s = r.content->economy().supply_crates;
+    // The user's answer (Q1 B): 50 handgun rounds, the same worth at the shop's prices for the others.
+    const std::map<std::string, int> worth = {{"handgun", 50}, {"smg", 100}, {"machine_gun", 100}, {"shotgun", 20},
+                                              {"rifle", 17},   {"magnum", 5},  {"launcher", 3}};
+    REQUIRE(s.boss.rounds.size() == worth.size());
+    for (const auto& [category, count] : worth) {
+        INFO(category);
+        REQUIRE(s.boss.rounds.count(category) == 1);
+        CHECK(s.boss.rounds.at(category) == count);
+        // Every class the normal crates give, the boss crates give, and more of it.
+        REQUIRE(s.rounds.count(category) == 1);
+        CHECK(s.boss.rounds.at(category) > s.rounds.at(category));
+    }
+    CHECK(s.boss.low_share == Catch::Approx(0.25));                 // Q4 B: running low
+    CHECK(s.boss.max_distance == Catch::Approx(2000.0));            // Q3 C: 6 to 20 m from you
+    CHECK(s.boss.max_distance > s.min_distance);
+    CHECK(s.boss.max_distance <= s.max_distance);
+    // Scavenger: crates hold one and a half times (the quick pick), on top of her half-time take.
+    const rm::PerkDef* scavenger = r.content->FindPerk("sheva_scavenger");
+    REQUIRE(scavenger != nullptr);
+    REQUIRE(scavenger->build);
+    CHECK(scavenger->build->supply_rounds_mult == Catch::Approx(1.5));
+    rm::SkinBuild sheva;
+    CHECK(sheva.supply_rounds_mult == Catch::Approx(1.0));
+    rm::ApplyPerkBuild(sheva, *scavenger->build);
+    CHECK(sheva.supply_rounds_mult == Catch::Approx(1.5));
+    CHECK(sheva.supply_take_mult == Catch::Approx(0.5));
+    CHECK(GiftCount(s.boss.rounds.at("handgun"), sheva.supply_rounds_mult) == 75);
 }
