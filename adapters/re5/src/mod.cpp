@@ -22979,7 +22979,7 @@ void SeatActions(nativemenu::LobbyCard& seat, bool invite) {
         post.button = "LB";
         post.label = view.postedAt >= 0.0 ? "POST AGAIN ON DISCORD" : "POST ON DISCORD";
         post.detail = lobbypost::PushLine(view, now);
-        if (post.detail.empty()) post.detail = "A card with JOIN in #co-op-lobbies";
+        if (post.detail.empty()) post.detail = "A card with JOIN in #online-search";
         post.dim = !lobbypost::PushReady(view, now);
         seat.actions.push_back(std::move(post));
     }

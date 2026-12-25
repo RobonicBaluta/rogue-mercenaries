@@ -480,7 +480,7 @@ struct LobbyPerk {
 struct SeatAction {
     std::string button;  // "LB", "RB"
     std::string label;   // "POST ON DISCORD", "INVITE A STEAM FRIEND", "INVITE GRINDIN"
-    std::string detail;  // "A card with JOIN in #co-op-lobbies", "POSTED 0:42 AGO   AGAIN IN 1:18"
+    std::string detail;  // "A card with JOIN in #online-search", "POSTED 0:42 AGO   AGAIN IN 1:18"
     bool dim = false;    // not now (LB's wait)
 };
 struct LobbyCard {
