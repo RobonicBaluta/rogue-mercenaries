@@ -14,10 +14,10 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr std::array<const char*, 19> kGlobalCounters = {
+constexpr std::array<const char*, 20> kGlobalCounters = {
     "kills", "runs", "arenas", "clean_arenas", "s_ratings", "headshot_kills", "melee_kills", "explosive_kills",
     "bosses", "credits", "dailies", "style_runs", "online_arenas", "ascension", "characters", "stops", "bonus_maps",
-    "nightmare_bosses", "random_wins"};
+    "nightmare_bosses", "random_wins", "cult_maps"};
 constexpr std::array<const char*, 5> kCharacterCounters = {"runs_as", "kills_as", "splus_as", "bosses_as", "marathons_as"};
 constexpr std::array<const char*, 25> kFeats = {
     "flawless_short", "chain_30", "grenade_5", "melee_arena", "handgun_short", "no_heal_long", "no_shop", "all_splus",
@@ -734,7 +734,7 @@ std::string NearText(const Near& goal) {
     else if (c == "ascension") word = one ? "LEVEL" : "LEVELS";
     else if (c == "characters") word = one ? "CHARACTER" : "CHARACTERS";
     else if (c == "stops") word = one ? "STOP" : "STOPS";
-    else if (c == "bonus_maps") word = one ? "MAP" : "MAPS";
+    else if (c == "bonus_maps" || c == "cult_maps") word = one ? "MAP" : "MAPS";
     else if (c == "nightmare_bosses") word = one ? "NIGHTMARE" : "NIGHTMARES";
     else if (c == "random_wins") word = one ? "DRAWN CHARACTER" : "DRAWN CHARACTERS";
     else if (c == "marathons_as") word = one ? "MARATHON" : "MARATHONS";

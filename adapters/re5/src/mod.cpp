@@ -2166,6 +2166,8 @@ struct OnlineBingoVerdict {                  // the host's spawn of one of its e
 };
 void ReadyOnlineBingoHost(online_run::HostSession& session);
 OnlineBingoVerdict OnlineBingoGate(std::uint64_t epoch, double now, const std::string& form);
+bool OnlineCultArenaNow();  // Los Iluminados' own arena online now (the host's run, the guest's view)
+bool OnlineCultFought();    // ... this match, their Zealots made here as the mod's own (MISSIONARIES)
 void OnlineBingoRefused(std::uint64_t epoch, const std::string& form, const std::string& why);
 void BingoUnitMade(std::uintptr_t unit, const std::string& form, bool secondBoss, double now, int health,
                    const rm::RunController::NightmareView* nightmare, bool copy, std::uint16_t netId);
@@ -23752,8 +23754,9 @@ void UpdatePreloads() {
             for (const std::string& c : takenClasses) {
                 if (std::optional<rm::MapEnemy> e = rm::GuestEntry(*g->content, c)) enemies.push_back(std::move(*e));
             }
-            if (bingoPart == rm::bingo::kCult) {
-                // A Zealot is uEm10's with Nightmares' Majini's moves; the scythe and the flail take the game's axe and mace arms.
+            if (rm::bingo::FilesOf(bingoPart) == rm::bingo::kCult) {
+                // A Zealot is uEm10's with Nightmares' Majini's moves; the scythe and the flail take the game's axe and mace arms
+                // (their own arena, or a few among the Majini).
                 for (const char* name : {"uEm10", "uEm14"}) addClass(name);
                 for (const std::int64_t arm : {0x7015F, 0x70151, 0x70168}) addArm(arm);
             } else if (bingoPart == rm::bingo::kSisters) {

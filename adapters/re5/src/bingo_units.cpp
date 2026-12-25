@@ -629,7 +629,9 @@ bool GiantSupported() {
     return KnownVersion() && engine::Caps().em45MayHurt;
 }
 
+// The Zealots among the Majini (rm::bingo::kZealots) are the cult's files: each of these asks for those.
 bool Possible(std::string_view part) {
+    part = rm::bingo::FilesOf(part);
     if (!Supported() || g_failed.count(part) != 0) return false;
     if (part == rm::bingo::kGiant && !GiantSupported()) return false;
     if (!plugin::MissingArchives(plugin::Now().root, part).empty()) return false;
@@ -637,6 +639,7 @@ bool Possible(std::string_view part) {
 }
 
 Ready Prepare(std::string_view part) {
+    part = rm::bingo::FilesOf(part);
     if (g_ready.count(part) != 0) return Ready::Yes;
     if (!Supported() || (part == rm::bingo::kGiant && !GiantSupported())) return Ready::NotThere;
     if (g_failed.count(part) != 0) return Ready::Failed;
@@ -678,7 +681,7 @@ Ready Prepare(std::string_view part) {
     return Ready::Yes;
 }
 
-bool InMemory(std::string_view part) { return g_ready.count(part) != 0; }
+bool InMemory(std::string_view part) { return g_ready.count(rm::bingo::FilesOf(part)) != 0; }
 
 bool WentWithout() { return g_wentWithout; }
 

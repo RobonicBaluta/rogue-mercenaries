@@ -26,10 +26,12 @@ bool BossLayer(const Content& content, const std::vector<RunMapNode>& layer) {
     });
 }
 
-// Marks a node, what it had kept beside it (RunMapNode::taken). The cult's arena has none of it, the Sisters' no break-in.
+// Marks a node, what it had kept beside it (RunMapNode::taken). The cult's arena has none of it, the Sisters' no break-in, and
+// the Zealots among the Majini take nothing.
 void Mark(RunMapNode& node, std::string_view part) {
     node.taken = {node.guests, node.break_in, node.plagas, node.variants};
     node.bingo = part;
+    if (part == bingo::kZealots) return;
     node.break_in.clear();
     if (part != bingo::kCult) return;
     node.guests.clear();
@@ -49,23 +51,28 @@ std::string FriendClass(const Content& content, const EconomyConfig::EnemyMod& m
 void PlanCult(const Content& content, std::uint64_t seed, RunMap& map, const ProjectBingoContext& ctx) {
     const EconomyConfig::ProjectBingo::Cult& cfg = content.economy().project_bingo.cult;
     const auto per = static_cast<std::size_t>(std::max(1, cfg.per_arenas));
+    std::size_t last = map.layers.size();  // the layer of the group before's arena (none yet)
     for (std::size_t first = 0; first < map.layers.size(); first += per) {
         // The same draws whatever the arenas hold.
         Rng rng = Rng::Derive(seed, "project_bingo_cult_" + std::to_string(first / per));
         const bool hit = rng.Chance(cfg.chance);
         const std::uint64_t where = rng.Next(), onto = rng.Next(), who = rng.Next();
         const double comes = rng.NextDouble();
+        const double home = rng.NextDouble();  // after the others: they draw as they did before home_chance
         std::vector<std::pair<std::size_t, std::size_t>> open;
         for (std::size_t d = first; d < std::min(first + per, map.layers.size()); ++d) {
             // Never arena 1: its stage loads before the run is made. A choice only where there is another road.
             const std::vector<RunMapNode>& layer = map.layers[d];
             if (d == 0 || static_cast<int>(d) + 1 < cfg.from_arena || layer.size() < 2 || BossLayer(content, layer)) continue;
+            // Never right after the group before's: two of their arenas in a row are the workshop's "loose", not its "more".
+            if (last < map.layers.size() && d == last + 1) continue;
             for (std::size_t n = 0; n < layer.size(); ++n) {
                 if (layer[n].mod_enemy.empty() && Open(content, layer[n])) open.emplace_back(d, n);
             }
         }
         if (!hit || open.empty()) continue;
         const auto [d, n] = open[static_cast<std::size_t>(where % open.size())];
+        last = d;
         RunMapNode& node = map.layers[d][n];
         Mark(node, bingo::kCult);
         // Its own maps, when the run has one that no other node of the layer is on.
@@ -85,7 +92,8 @@ void PlanCult(const Content& content, std::uint64_t seed, RunMap& map, const Pro
                 for (const RunMapNode& o : map.layers[l]) near_it = near_it || (l != d && SharesStage(content, o.map_key, key));
             if (m != nullptr && !m->boss && !taken && !near_it) own.push_back(key);
         }
-        if (!own.empty()) node.map_key = own[static_cast<std::size_t>(onto % own.size())];
+        // The "Los Iluminados on every map" workshop's "coin" (2026-12-25): one of them by home_chance, else the node's own map.
+        if (!own.empty() && home < cfg.home_chance) node.map_key = own[static_cast<std::size_t>(onto % own.size())];
         // A friend breaking in (pq-friends), when its mod is there too.
         std::vector<std::pair<std::string, std::string>> friends;  // mod, class
         for (const std::string& id : cfg.friends) {
@@ -113,6 +121,18 @@ void PlanSisters(const Content& content, std::uint64_t seed, RunMap& map, const 
             Rng rng = Rng::Derive(seed, "project_bingo_sisters_" + std::to_string(d) + "_" + std::to_string(n));
             if (!rng.Chance(cfg.chance)) continue;
             Mark(node, bingo::kSisters);
+        }
+    }
+}
+
+// A few Zealots among the Majini (Cult::mix_share; the "Los Iluminados on every map" workshop's "few", 2026-12-25): every
+// ordinary node from from_arena on that nothing else of the mod's took and no mod's enemy plays in.
+void PlanZealots(const Content& content, RunMap& map) {
+    const EconomyConfig::ProjectBingo::Cult& cfg = content.economy().project_bingo.cult;
+    for (std::size_t d = 1; d < map.layers.size(); ++d) {
+        if (static_cast<int>(d) + 1 < cfg.from_arena) continue;
+        for (RunMapNode& node : map.layers[d]) {
+            if (node.bingo.empty() && node.mod_enemy.empty() && Open(content, node)) Mark(node, bingo::kZealots);
         }
     }
 }
@@ -151,10 +171,12 @@ void PlanProjectBingo(const Content& content, std::uint64_t seed, RunMap& map, c
         };
         if (ctx.cult) mark(1, bingo::kCult);
         if (ctx.sisters) mark(2, bingo::kSisters);
+        if (ctx.zealots && content.economy().project_bingo.cult.mix_share > 0.0) PlanZealots(content, map);  // the rest as ever
         return;
     }
     if (ctx.cult) PlanCult(content, seed, map, ctx);
     if (ctx.sisters) PlanSisters(content, seed, map, ctx);
+    if (ctx.zealots && content.economy().project_bingo.cult.mix_share > 0.0) PlanZealots(content, map);
 }
 
 void GiveBack(RunMapNode& node) {
@@ -184,6 +206,25 @@ std::vector<MapEnemy> CultRoster(const EconomyConfig::ProjectBingo& cfg) {
         out.push_back(std::move(leader));
     }
     return out;
+}
+
+void MixZealots(std::vector<MapEnemy>& roster, const EconomyConfig::ProjectBingo& cfg) {
+    const double share = cfg.cult.mix_share;
+    const bool regular = std::any_of(roster.begin(), roster.end(), [](const MapEnemy& e) { return !e.special && e.form.empty() && e.weight > 0.0; });
+    if (share <= 0.0 || share >= 1.0 || !regular) return;
+    // Its share of the picks the director makes beside the others it may field then (MapEnemy::share), whatever their
+    // weights, the threat level or their caps leave of them.
+    MapEnemy zealot = CultRoster(cfg).front();
+    zealot.weight = 1.0;
+    zealot.share = share;
+    roster.push_back(std::move(zealot));
+}
+
+const std::string& CultLine(const Content& content, int stage) {
+    const EconomyConfig::ProjectBingo::Cult& cfg = content.economy().project_bingo.cult;
+    const MapDef* m = content.FindMapByStage(stage);
+    const bool home = (m != nullptr && m->fan && m->fan->cult) || std::find(cfg.maps.begin(), cfg.maps.end(), stage) != cfg.maps.end();
+    return home || cfg.line_away.empty() ? cfg.line : cfg.line_away;
 }
 
 ArenaThreat::BreakIn SistersBreakIn(const EconomyConfig::ProjectBingo& cfg, double hp_mult) {

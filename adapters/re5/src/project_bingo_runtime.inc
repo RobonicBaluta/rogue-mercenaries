@@ -11,6 +11,7 @@ struct BingoUnits {
     std::uintptr_t giant = 0;
     std::uintptr_t giant2 = 0;  // his Nightmare's second (the Nightmare El Gigante workshop, 2026-12-23)
     std::uint8_t riders = 0;    // the players who climbed one of them this match (GiantNow::riders; online's GIANT SLAYERS)
+    bool cult = false;          // online: Los Iluminados' own arena, their Zealots made here as the mod's own (MISSIONARIES)
 };
 BingoUnits g_bingo;
 
@@ -51,17 +52,21 @@ void ReadyBingo() {
     if (!part.empty()) {
         if (askedGeneration != g->matchGeneration) {
             askedGeneration = g->matchGeneration;
-            answer = bingounits::Prepare(part);
+            answer = bingounits::Prepare(part);  // the Zealots among the Majini: the cult's files
             const auto& cfg = g->content->economy().project_bingo;
-            const std::string name = Plain(part == rm::bingo::kCult ? cfg.cult.name : part == rm::bingo::kSisters ? cfg.sisters.name : cfg.giant.name);
+            const std::string_view files = rm::bingo::FilesOf(part);
+            const std::string name = Plain(files == rm::bingo::kCult ? cfg.cult.name : files == rm::bingo::kSisters ? cfg.sisters.name : cfg.giant.name);
+            // The Zealots among the Majini come to most arenas: their refusal is told once a session (the log says each).
+            static bool mixTold = false;
             if (answer != bingounits::Ready::Yes) {
-                RM_LOGW("project bingo: arena %d goes without %s (%d)", g->run->state().arena_index + 1, name.c_str(), static_cast<int>(answer));
-                g->toasts.Push(name + (answer == bingounits::Ready::NoRoom || answer == bingounits::Ready::NeedsPatch
-                                           ? ": not enough memory this time. MOD SETTINGS says more."
-                                           : " could not come. MOD SETTINGS says more."));
+                RM_LOGW("project bingo: arena %d goes without %s (%s, %d)", g->run->state().arena_index + 1, name.c_str(), part.c_str(), static_cast<int>(answer));
+                if (part != rm::bingo::kZealots || !std::exchange(mixTold, true))
+                    g->toasts.Push(name + (answer == bingounits::Ready::NoRoom || answer == bingounits::Ready::NeedsPatch
+                                               ? ": not enough memory this time. MOD SETTINGS says more."
+                                               : " could not come. MOD SETTINGS says more."));
             }
         }
-        if (answer == bingounits::Ready::Yes) ready.insert(part);
+        if (answer == bingounits::Ready::Yes) ready.insert(std::string(rm::bingo::FilesOf(part)));  // the Zealots': the cult's files
     }
     g->run->SetBingoReady(std::move(ready));
 }
@@ -74,7 +79,9 @@ void BingoArenaBegan() {
         // Before the arena's own second line (a build's element).
         const std::string banner = Upper(Plain(cfg.cult.name)) + " - MOD BY " + Upper(Plain(cfg.author));
         g->noticeNext = g->noticeNext.empty() ? banner : banner + "   " + g->noticeNext;
-        g->toasts.Push(cfg.cult.line);
+        // On one of their own maps "You hear chanting."; elsewhere its line away ("... Far from home.", the "Los Iluminados on
+        // every map" workshop, 2026-12-25).
+        g->toasts.Push(rm::CultLine(*g->content, g->run->PlannedMapKey()));
         NoteBingoMet(cfg.cult.name);
     }
 }
@@ -104,6 +111,7 @@ void RegisterBingo(std::uintptr_t unit, const rm::SpawnRequest& r, double now, i
     if (r.form == rm::bingo::kZealot || r.form == rm::bingo::kLeader) {
         g_bingo.zealots[unit] = r.form == rm::bingo::kLeader;
         NoteNewEnemy("bingo:" + r.form);
+        NoteBingoMet(cfg.cult.name);  // among the Majini too (the run's end credits them)
     } else if (r.form == rm::bingo::kSisterA || r.form == rm::bingo::kSisterB) {
         const bool first = g_bingo.sisters[0] == 0 && g_bingo.sisters[1] == 0;
         g_bingo.sisters[r.form == rm::bingo::kSisterA ? 0 : 1] = unit;

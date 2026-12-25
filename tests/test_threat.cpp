@@ -154,6 +154,43 @@ TEST_CASE("a map with nothing that mild fields its mildest enemies", "[threat]")
     CHECK(d.complete());
 }
 
+// The Zealots among the Majini (rm::MixZealots; the "Los Iluminados on every map" workshop, 2026-12-25): a share of the
+// picks of their own, whatever the map's weights and the level leave of its others; never the map's mildest (the second
+// read: their bare hands at 1 dropped a soldiers-only map to level 2, and every spawn was a Zealot).
+TEST_CASE("an entry with a share of its own is that share of the picks, and never makes the map milder", "[threat]") {
+    MapEnemy zealot{"uEm10", {0x52453501, 0x70100}, {}, 1, 1.0};
+    zealot.form = "zealot";
+    zealot.share = 0.125;
+    const auto shareOf = [&](MapDef map, int level, int* pick) {
+        map.roster.push_back(zealot);
+        Director d(map, 2000, 1, 5, Threat(level));
+        if (pick != nullptr) *pick = d.pick_level();
+        int z = 0;
+        const auto spawns = RunArena(d);
+        for (const SpawnRequest& r : spawns) z += r.form.empty() ? 0 : 1;
+        return spawns.empty() ? 0.0 : static_cast<double>(z) / static_cast<double>(spawns.size());
+    };
+    // Soldiers with stun rods (3) alone, at level 2: they still fight, a Zealot an eighth of them.
+    MapDef soldiers = Map();
+    soldiers.roster = {MapEnemy{"uEm14", {}, {Armed(0x70165)}, 1, 1.0}};
+    int pick = 0;
+    double share = shareOf(soldiers, 2, &pick);
+    CHECK(pick == 3);
+    CHECK(share == Catch::Approx(0.125).margin(0.04));
+    // Whatever the others' weights, and with some of them above the level.
+    MapDef heavy = Map();
+    for (MapEnemy& e : heavy.roster) e.weight *= 40.0;
+    for (const int level : {2, 3, 4}) {
+        INFO("level " << level);
+        CHECK(shareOf(heavy, level, nullptr) == Catch::Approx(0.125).margin(0.04));
+        CHECK(shareOf(Map(), level, nullptr) == Catch::Approx(0.125).margin(0.04));
+    }
+    // With none of the others to stand beside (a roster of its own alone): none of it.
+    MapDef alone = Map();
+    alone.roster.clear();
+    CHECK(shareOf(alone, 2, nullptr) == 0.0);
+}
+
 TEST_CASE("specials join only from the threat's specials level, one more per level above it", "[threat]") {
     MapDef map = Map();
     map.special_after = 0.0;

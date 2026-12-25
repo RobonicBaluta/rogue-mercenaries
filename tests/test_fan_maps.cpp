@@ -857,7 +857,17 @@ TEST_CASE("fan maps: Los Iluminados are at home on the RE4 ones", "[fan_maps]") 
         }
     }
     CHECK(cults > 50);
-    CHECK(home * 10 > cults * 8);  // but where both are near already
+    // A coin toss (the "Los Iluminados on every map" workshop, 2026-12-25, maps "coin"): about half at home, but where both
+    // are near already; the others on the map their fork had.
+    INFO(home << " of " << cults << " at home");
+    CHECK(home * 10 > cults * 3);
+    CHECK(home * 10 < cults * 7);
+    // Their arena's line says which (rm::CultLine).
+    const auto& cult = content->economy().project_bingo.cult;
+    for (const MapDef& m : content->maps()) {
+        if (m.fan && m.fan->cult) CHECK(CultLine(*content, m.stage) == cult.line);
+    }
+    CHECK(CultLine(*content, 0) == cult.line_away);
 }
 
 // The seven downloads the workshop's answers name, where they are unpacked on the PC they were studied on: RM_FAN_MAPS_DIR.

@@ -222,6 +222,7 @@ json Body(const Profile& p) {
             if (arena.boss >= 0) row["boss"] = arena.boss;  // real bosses online (2026-12-09)
             if (arena.nightmare) row["nightmare"] = true;  // NIGHTMARE online (2026-12-23); absent in older saves
             if (arena.both_climbed) row["both_climbed"] = true;  // GIANT SLAYERS (2026-12-25); absent in older saves
+            if (arena.cult) row["cult"] = true;  // MISSIONARIES (2026-12-25); absent in older saves
             if (arena.cut) row["cut"] = true;  // END THIS ARENA online (2026-12-09); absent in older saves
             if (arena.plus) row["plus"] = true;  // achievements (2026-12-10); absent in older saves
             if (arena.own_kills >= 0) row["own_kills"] = arena.own_kills;
@@ -572,6 +573,12 @@ Result<ParsedProfile> ParseV1(const json& doc) {
                     err = "invalid online arena both_climbed"; return fail();
                 }
                 a.both_climbed = climbed->get<bool>();
+            }
+            if (const auto cult = row.find("cult"); cult != row.end()) {
+                if (!cult->is_boolean()) {
+                    err = "invalid online arena cult"; return fail();
+                }
+                a.cult = cult->get<bool>();
             }
             if (const auto cut = row.find("cut"); cut != row.end()) {
                 // END THIS ARENA online (2026-12-09): always a C, never with a boss beaten.

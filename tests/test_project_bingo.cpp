@@ -16,6 +16,7 @@
 #include "../adapters/re5/src/bingo_memory.h"
 #include "../adapters/re5/src/bingo_versions.h"
 #include "../adapters/re5/src/run_map_view.h"
+#include "rm/achievements.h"
 #include "rm/director.h"
 #include "rm/profile.h"
 #include "rm/project_bingo.h"
@@ -122,10 +123,15 @@ TEST_CASE("Project Bingo: the shipped numbers are the user's answers", "[project
     CHECK(pb.drop_folder == "Project Bingo");
     CHECK(pb.author == "Cixon64");
     CHECK(pb.credits == std::vector<std::string>{"Cixon64", "Toukii", "iZacky"});
-    // where "arena": from arena 3, at most one per four arenas, pays x1.5.
+    // where "arena": from arena 3, pays x1.5; the "Los Iluminados on every map" workshop (2026-12-25): often "more", at most
+    // one per three arenas; maps "coin", their own maps half the time; mix "few", 1 in 8 among the Majini; extras "line".
     CHECK(pb.cult.from_arena == 3);
-    CHECK(pb.cult.per_arenas == 4);
+    CHECK(pb.cult.per_arenas == 3);
+    CHECK(pb.cult.chance == Catch::Approx(0.75));
     CHECK(pb.cult.reward_mult == Catch::Approx(1.5));
+    CHECK(pb.cult.home_chance == Catch::Approx(0.5));
+    CHECK(pb.cult.mix_share == Catch::Approx(0.125));
+    CHECK(pb.cult.line_away == "You hear chanting. Far from home.");
     // zealots "robes": x1.15 health, the Leader x2, 30% less damage near him.
     CHECK(pb.cult.hp_mult == Catch::Approx(1.15));
     CHECK(pb.cult.leader_hp_mult == Catch::Approx(2.0));
@@ -170,7 +176,7 @@ TEST_CASE("Project Bingo: the shipped numbers are the user's answers", "[project
 TEST_CASE("Project Bingo: without the mod a run is what it was; with it only its own nodes change", "[project-bingo]") {
     Run with(true), without(false);
     for (Run* r : {&with, &without}) r->h.rc.SetInstalledEnemyMods({"salvador", "nemesis"});
-    int cults = 0, sisters = 0;
+    int cults = 0, sisters = 0, zealots = 0;
     for (std::uint64_t seed = 1; seed <= 120; ++seed) {
         const char* length = seed % 2 != 0 ? "endless" : "long";
         REQUIRE(with.Start(seed, length));
@@ -196,11 +202,13 @@ TEST_CASE("Project Bingo: without the mod a run is what it was; with it only its
             for (const RunMapNode& n : layer) {
                 cults += n.bingo == bingo::kCult;
                 sisters += n.bingo == bingo::kSisters;
+                zealots += n.bingo == bingo::kZealots;
             }
         }
     }
     CHECK(cults > 20);
     CHECK(sisters > 20);
+    CHECK(zealots > 200);
 }
 
 TEST_CASE("Project Bingo: a game without the room for the Zealots plans the others only", "[project-bingo]") {
@@ -213,6 +221,7 @@ TEST_CASE("Project Bingo: a game without the room for the Zealots plans the othe
         for (const auto& layer : some.Layers()) {
             for (const RunMapNode& n : layer) {
                 CHECK(n.bingo != bingo::kCult);
+                CHECK(n.bingo != bingo::kZealots);  // the cult's files: no Zealots among the Majini either
                 sisters += n.bingo == bingo::kSisters;
                 giants += Shipped()->economy().project_bingo.IsGiant(n.map_key);
             }
@@ -248,10 +257,12 @@ TEST_CASE("Project Bingo: the test switch puts the cult in arena 2, the Sisters 
     }
 }
 
-TEST_CASE("Project Bingo: Los Iluminados at most once per four arenas, on a fork, never with a boss, champion or stop", "[project-bingo]") {
+TEST_CASE("Project Bingo: Los Iluminados at most once per three arenas, on a fork, never with a boss, champion or stop", "[project-bingo]") {
     const auto c = Shipped();
     Run run(true);
     int groups = 0, hits = 0;
+    const auto per3 = static_cast<std::size_t>(c->economy().project_bingo.cult.per_arenas);
+    REQUIRE(per3 == 3);
     for (std::uint64_t seed = 1; seed <= 120; ++seed) {
         REQUIRE(run.Start(seed, "long"));
         const auto& layers = run.Layers();
@@ -266,13 +277,16 @@ TEST_CASE("Project Bingo: Los Iluminados at most once per four arenas, on a fork
                 CHECK_FALSE(n.stop);
                 CHECK(d >= 1);
                 if (n.bingo == bingo::kCult) {
-                    ++per[d / 4];
+                    ++per[d / per3];
                     CHECK(d + 1 >= 3);
                     CHECK(layers[d].size() > 1);
                     CHECK(n.guests.empty());
                     CHECK(n.plagas.empty());
                     CHECK(n.variants.empty());
                     CHECK(n.break_in.empty());  // no friend's mod is here
+                } else if (n.bingo == bingo::kZealots) {
+                    CHECK(d + 1 >= 3);
+                    CHECK(n.mod_enemy.empty());
                 } else {
                     CHECK(n.bingo == bingo::kSisters);
                     CHECK(n.break_in.empty());
@@ -281,7 +295,13 @@ TEST_CASE("Project Bingo: Los Iluminados at most once per four arenas, on a fork
             }
         }
         for (const auto& [group, count] : per) CHECK(count == 1);
-        groups += 2;
+        // Never two in a row (the second read: groups of three let arenas 6 and 7 both be theirs).
+        std::vector<std::size_t> at;
+        for (std::size_t d = 0; d < layers.size(); ++d)
+            for (const RunMapNode& n : layers[d]) if (n.bingo == bingo::kCult) at.push_back(d);
+        for (std::size_t i = 1; i < at.size(); ++i) CHECK(at[i] > at[i - 1] + 1);
+        // A long run's 8 arenas: 1-3 (arena 3 may), 4-6 (5 and 6: 4 is a boss's), 7-8 (7).
+        groups += static_cast<int>((layers.size() + per3 - 1) / per3);
         hits += static_cast<int>(per.size());
     }
     CHECK(hits > groups / 2);
@@ -317,6 +337,283 @@ TEST_CASE("Project Bingo: a friend whose mod is there may break into the cult's 
     }
     CHECK(seen == std::set<std::string>{"salvador", "garrador"});  // found and a friend; Nemesis is none, Verdugo is not here
     CHECK(alone > 0);
+}
+
+// The "Los Iluminados on every map" workshop (2026-12-25, https://claude.ai/artifact/NQx2A3e9WmiVB43HPyNAfu), mix "few": "From
+// arena 3, about 1 enemy in 8 in ordinary arenas is a Zealot, like the Shield Majini and the Bombers."
+TEST_CASE("Los Iluminados on every map: Zealots among the Majini in every ordinary arena from arena 3, nothing of it taken", "[project-bingo]") {
+    const auto c = Shipped();
+    Run with(true), without(false);
+    for (Run* r : {&with, &without}) r->h.rc.SetInstalledEnemyMods({"salvador"});
+    const int giantArena = c->economy().ladder.Find(c->economy().project_bingo.giant.length)->arenas;
+    int zealots = 0, rich = 0;
+    for (std::uint64_t seed = 1; seed <= 60; ++seed) {
+        REQUIRE(with.Start(seed, "long"));
+        REQUIRE(without.Start(seed, "long"));
+        const auto& a = with.Layers();
+        const auto& b = without.Layers();
+        REQUIRE(a.size() == b.size());
+        for (std::size_t d = 0; d < a.size(); ++d) {
+            if (static_cast<int>(d) + 1 == giantArena) continue;  // its bosses are drawn with El Gigante among them
+            for (std::size_t n = 0; n < a[d].size(); ++n) {
+                const RunMapNode& node = a[d][n];
+                const MapDef* m = c->FindMapByStage(node.map_key);
+                REQUIRE(m != nullptr);
+                if (node.bingo == bingo::kZealots) {
+                    ++zealots;
+                    CHECK(d + 1 >= 3);
+                    CHECK_FALSE(m->boss);
+                    CHECK_FALSE(node.champion);
+                    CHECK_FALSE(node.stop);
+                    CHECK(node.mod_enemy.empty());
+                    // The arena it would have been, its guests, break-in, plagas and variants with it.
+                    CHECK(NodeText(node) == NodeText(b[d][n]) + "!zealots");
+                    rich += !node.guests.empty() || !node.break_in.empty() || !node.plagas.empty() || !node.variants.empty();
+                } else if (node.bingo.empty()) {
+                    // Unmarked: before arena 3, a boss's, a champion's, a stop or a mod's enemy's.
+                    CHECK((d + 1 < 3 || m->boss || node.champion || node.stop || !node.mod_enemy.empty()));
+                }
+            }
+        }
+    }
+    CHECK(zealots > 100);
+    CHECK(rich > 20);
+    // Where a mod's enemy plays (the mods folder's, or a friend of the cult's) none come: its files are enough.
+    {
+        REQUIRE(with.Start(3, "long"));
+        RunMap map = with.h.rc.state().run_map;
+        const std::optional<Place> open = Find(map.layers, bingo::kZealots);
+        REQUIRE(open);
+        map.layers[open->layer][open->node].mod_enemy = "salvador";
+        ProjectBingoContext ctx;
+        ctx.zealots = true;
+        PlanProjectBingo(*c, 3, map, ctx);
+        CHECK(map.layers[open->layer][open->node].bingo.empty());
+        int others = 0;
+        for (const auto& layer : map.layers)
+            for (const RunMapNode& n : layer) others += n.bingo == bingo::kZealots;
+        CHECK(others > 3);
+        ctx.zealots = false;  // the part not there (the cult's files cannot come): none
+        PlanProjectBingo(*c, 3, map, ctx);
+        CHECK_FALSE(Find(map.layers, bingo::kZealots));
+    }
+    // A Zealots node saved and gone on with without the mod: the arena it was.
+    REQUIRE(with.Start(7, "long"));
+    REQUIRE(Find(with.Layers(), bingo::kZealots));
+    REQUIRE(with.h.rc.SaveResumePoint("").ok());
+    test::Harness h(Shipped(), with.h.rc.profile());
+    h.rc.SetArenaPool(Pool(*Shipped()), 0);
+    h.rc.SetInstalledEnemyMods({"salvador"});
+    REQUIRE(h.rc.ResumeRun().ok());
+    CHECK_FALSE(Find(h.rc.state().run_map.layers, bingo::kZealots));
+}
+
+TEST_CASE("Los Iluminados on every map: about 1 in 8 of an ordinary arena's enemies a Zealot, never an elite, plaga or variant", "[project-bingo]") {
+    const auto c = Shipped();
+    const auto& cfg = c->economy().project_bingo;
+    Run run(true, nullptr, {"short:easy", "short:hard", "long:easy", "long:hard", "boss:uEm82"});  // elites unlocked
+    int zealots = 0, others = 0, elites = 0, plagas = 0, variants = 0, arenas = 0;
+    for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+        for (std::size_t layer = 2; layer < 7; ++layer) {
+            REQUIRE(run.Start(seed, "long"));
+            const auto& layers = run.Layers();
+            if (layer >= layers.size()) continue;
+            std::optional<std::size_t> at;
+            for (std::size_t n = 0; n < layers[layer].size() && !at; ++n)
+                if (layers[layer][n].bingo == bingo::kZealots) at = n;
+            if (!at) continue;
+            RunController& rc = run.h.rc;
+            GoTo(rc, layer, *at);
+            CHECK(rc.PlannedBingo() == bingo::kZealots);
+            run.h.sink.events.clear();
+            REQUIRE(rc.BeginArena(10.0).ok());
+            ++arenas;
+            CHECK_FALSE(rc.CultArena());  // the arena's own pay, no name of theirs
+            std::string used;
+            for (const Event& e : run.h.sink.events) {
+                if (e.type != EventType::ArenaStarted) continue;
+                if (const FieldValue* v = e.Find("project_bingo")) used = std::get<std::string>(*v);
+            }
+            CHECK(used == "zealots");
+            std::vector<std::string> who;
+            double now = 11.0;
+            int id = 0;
+            while (!rc.director()->complete() && now < 900.0) {
+                for (const SpawnRequest& r : rc.DirectorTick(now, std::array<double, 3>{0, 0, 0})) {
+                    if (r.form.empty()) {
+                        ++others;
+                        elites += !r.elite.empty();
+                        plagas += r.plaga > 0;
+                        variants += !r.variant.empty();
+                    } else {
+                        ++zealots;
+                        CHECK(r.form == bingo::kZealot);  // never their Leader
+                        CHECK(r.unit_class == cfg.cult.unit_class);
+                        CHECK(r.elite.empty());
+                        CHECK(r.variant.empty());
+                        CHECK(r.plaga == -1);
+                        CHECK(r.mod_enemy.empty());
+                        CHECK(r.hp_mult == Catch::Approx(cfg.cult.hp_mult));
+                        CHECK(std::find(cfg.cult.arms.begin(), cfg.cult.arms.end(), r.arm) != cfg.cult.arms.end());
+                    }
+                    const std::string unit = "u" + std::to_string(id++);
+                    rc.DirectorSpawned(r.ticket, unit);
+                    who.push_back(unit);
+                }
+                if (!who.empty()) {
+                    KillEvent kill;
+                    kill.now = now;
+                    kill.by_player = true;
+                    kill.enemy_id = who.front();
+                    (void)rc.OnEnemyKilled(kill);
+                    who.erase(who.begin());
+                }
+                now += 1.0;
+            }
+        }
+    }
+    REQUIRE(arenas > 20);
+    const double share = static_cast<double>(zealots) / static_cast<double>(zealots + others);
+    INFO(zealots << " Zealots of " << zealots + others << " in " << arenas << " arenas");
+    CHECK(share > 0.08);
+    CHECK(share < 0.18);
+    // The others still have theirs.
+    CHECK(elites > 0);
+    CHECK(plagas + variants > 0);
+
+    // Their files could not be read: the arena as it was, no Zealot.
+    Run plain(true);
+    plain.h.rc.SetBingoReady({});
+    REQUIRE(plain.Start(3, "long"));
+    const std::optional<Place> where = Find(plain.Layers(), bingo::kZealots);
+    REQUIRE(where);
+    GoTo(plain.h.rc, where->layer, where->node);
+    REQUIRE(plain.h.rc.BeginArena(10.0).ok());
+    for (double t = 11.0; t < 40.0; t += 1.0)
+        for (const SpawnRequest& r : plain.h.rc.DirectorTick(t, std::array<double, 3>{0, 0, 0})) CHECK(r.form.empty());
+}
+
+TEST_CASE("Los Iluminados on every map: their arena says it is far from home on any map not theirs", "[project-bingo]") {
+    const auto c = Shipped();
+    const auto& cfg = c->economy().project_bingo.cult;
+    CHECK(CultLine(*c, 0) == "You hear chanting. Far from home.");
+    CHECK(CultLine(*c, 109) == cfg.line_away);
+    // A map of its own (Cult::maps) has the plain line; so does every map when no line away is set.
+    const auto with = [](const std::function<void(json&)>& edit) {
+        ContentSources src = ReadContentSources(test::ConfigDir());
+        json eco = json::parse(src.economy);
+        edit(eco["project_bingo"]["cult"]);
+        src.economy = eco.dump();
+        return test::Load(src);
+    };
+    const auto own = with([](json& cult) { cult["maps"] = {0}; });
+    CHECK(CultLine(*own, 0) == "You hear chanting.");
+    CHECK(CultLine(*own, 2) == "You hear chanting. Far from home.");
+    const auto none = with([](json& cult) { cult.erase("line_away"); });
+    CHECK(CultLine(*none, 2) == "You hear chanting.");
+}
+
+// ... extras "feat": "Clear Los Iluminados' arena (Project Bingo) on 5 different maps", solo and online, each player's own.
+TEST_CASE("Los Iluminados on every map: MISSIONARIES counts each map their arena was cleared on once", "[project-bingo][achievements]") {
+    const auto c = Shipped();
+    std::vector<achievements::CharacterName> names;
+    for (const CharacterDef& ch : c->characters())
+        if (ch.enabled && !ch.tester_only) names.push_back({ch.id, ch.name, ch.short_name});
+    std::string error;
+    auto cat = achievements::LoadCatalogue(test::ReadText(test::ConfigDir() / "achievements.json"), names, &error);
+    INFO(error);
+    REQUIRE(cat);
+    const auto it = std::find_if(cat->list.begin(), cat->list.end(), [](const auto& d) { return d.id == "feat-missionaries"; });
+    REQUIRE(it != cat->list.end());
+    CHECK(it->name == "Missionaries");
+    CHECK(it->target == 5);
+    Profile p;
+    p.achievements.counters["cult_maps"] = 4;
+    CHECK(achievements::ProgressOf(*cat, *it, p, {}).count == 4);
+    CHECK(achievements::NearText({"feat-missionaries", "Missionaries", "cult_maps", 1}) == "1 MAP TO GO");
+    CHECK(achievements::Award(*cat, p, {}, {}, "").empty());
+    p.achievements.counters["cult_maps"] = 5;
+    const auto earned = achievements::Award(*cat, p, {}, {}, "");
+    REQUIRE(earned.size() == 1);
+    CHECK(earned[0].id == "feat-missionaries");
+    const auto shared = std::make_shared<const achievements::Catalogue>(*cat);
+
+    // Solo: each cult arena cleared counts its map, once; an ordinary arena (the Zealots among the Majini's too) none.
+    Run run(true);
+    run.h.rc.SetAchievements(shared);
+    run.h.rc.SetReceiptContext(ReceiptContext{"test", false});
+    const auto fight = [](RunController& rc) {
+        std::vector<std::string> who;
+        double now = 11.0;
+        int id = 0;
+        while (!rc.director()->complete() && now < 900.0) {
+            for (const SpawnRequest& r : rc.DirectorTick(now, std::array<double, 3>{0, 0, 0})) {
+                const std::string unit = "u" + std::to_string(id++);
+                rc.DirectorSpawned(r.ticket, unit);
+                who.push_back(unit);
+            }
+            if (!who.empty()) {
+                KillEvent kill;
+                kill.now = now;
+                kill.by_player = true;
+                kill.enemy_id = who.front();
+                (void)rc.OnEnemyKilled(kill);
+                who.erase(who.begin());
+            }
+            now += 1.0;
+        }
+        REQUIRE(rc.director()->complete());
+        REQUIRE(rc.CompleteArena(now + 1.0).ok());
+    };
+    std::map<std::string, int> cleared;  // map id -> cult arenas cleared there
+    for (std::uint64_t seed = 1; seed <= 16; ++seed) {
+        for (const std::string_view part : {bingo::kCult, bingo::kZealots}) {
+            REQUIRE(run.Start(seed, "short"));
+            const std::optional<Place> at = Find(run.Layers(), part);
+            if (!at) continue;
+            GoTo(run.h.rc, at->layer, at->node);
+            REQUIRE(run.h.rc.BeginArena(10.0).ok());
+            CHECK(run.h.rc.CultArena() == (part == bingo::kCult));
+            const MapDef* m = c->FindMapByStage(run.Layers()[at->layer][at->node].map_key);
+            REQUIRE(m != nullptr);
+            fight(run.h.rc);
+            if (part == bingo::kCult) ++cleared[m->id];
+        }
+    }
+    REQUIRE(cleared.size() > 1);
+    const auto& counters = run.h.rc.profile().achievements.counters;
+    CHECK(counters.at("cult_maps") == static_cast<std::int64_t>(cleared.size()));
+    for (const auto& [id, n] : cleared) CHECK(counters.at("cult_map:" + id) == n);
+
+    // Online: this PC's record of the arena says it was theirs (OnlineArenaEarnings::cult); a wipe counts nothing.
+    test::Harness h(c);
+    h.rc.SetAchievements(shared);
+    h.rc.SetClockHour([] { return 12; });
+    const auto& credits = c->economy().credits;
+    const auto paid = static_cast<std::int64_t>(std::llround(static_cast<double>(credits.per_kill) * 6 +
+                                                             static_cast<double>(credits.per_arena_clear) * credits.rating_mult[RatingIndex(Rating::A)]));
+    OnlineArenaEarnings a{30, 6, paid, Rating::A, false};
+    a.own_kills = 3;
+    a.stage = 0;
+    a.cult = true;
+    const std::string who = names.front().id;
+    const auto online = [&] { return h.rc.profile().achievements.counters.count("cult_maps") ? h.rc.profile().achievements.counters.at("cult_maps") : 0; };
+    REQUIRE(h.rc.RecordOnlineEarnings(9, who, 1, a).ok());
+    CHECK(online() == 1);
+    REQUIRE(h.rc.RecordOnlineEarnings(9, who, 2, a).ok());  // the same map again
+    CHECK(online() == 1);
+    auto plain = a;
+    plain.stage = 2;
+    plain.cult = false;  // an ordinary arena on another map
+    REQUIRE(h.rc.RecordOnlineEarnings(9, who, 3, plain).ok());
+    CHECK(online() == 1);
+    OnlineArenaEarnings wipe{30, 2, static_cast<std::int64_t>(std::llround(static_cast<double>(credits.per_kill) * 2)), std::nullopt, false};
+    wipe.stage = 3;
+    wipe.cult = true;
+    const Status wiped = h.rc.RecordOnlineEarnings(9, who, 4, wipe);
+    INFO(wiped.message);
+    REQUIRE(wiped.ok());
+    CHECK(online() == 1);
 }
 
 TEST_CASE("Project Bingo: the cult's arena is all Zealots with one Leader at a time, and pays x1.5", "[project-bingo]") {
@@ -372,6 +669,8 @@ TEST_CASE("Project Bingo: the cult's arena is all Zealots with one Leader at a t
     REQUIRE(pays.size() > 10);
     CHECK(most <= 1);
     REQUIRE(rc.CompleteArena(now + 1.0).ok());
+    // MISSIONARIES (the "Los Iluminados on every map" workshop, 2026-12-25): its map counted once (achievements below).
+    CHECK(rc.profile().achievements.counters.count("cult_maps") == 0);  // no catalogue here: nothing counts
 
     // The same arena where the mod's files could not be read: an ordinary one, at its ordinary pay.
     Run plain(true);
@@ -884,8 +1183,8 @@ TEST_CASE("Project Bingo: online the host's run plans what both PCs run; never i
     plan(kAllParts, both);
     CHECK(both.count(std::string(bingo::kCult)) == 1);
     CHECK(both.count(std::string(bingo::kSisters)) == 1);
-    plan({std::string(bingo::kCult)}, cultOnly);  // the partner's PC may not run the Sisters: only the cult
-    CHECK(cultOnly == std::set<std::string>{std::string(bingo::kCult)});
+    plan({std::string(bingo::kCult)}, cultOnly);  // the partner's PC may not run the Sisters: only the cult (and its Zealots)
+    CHECK(cultOnly == std::set<std::string>{std::string(bingo::kCult), std::string(bingo::kZealots)});
     plan({}, none);  // the partner runs none of it (or another version): an online run without it
     CHECK(none.empty());
     // The host's test switch (adapter.json "test_project_bingo") plans as solo's: the cult in arena 2, the Sisters in 3.
@@ -1023,6 +1322,13 @@ TEST_CASE("Project Bingo: the loader refuses what would not work", "[project-bin
     CHECK(with([](json& p) { p["cult"]["arms"] = {"scythe"}; }).find("no hex id") != std::string::npos);
     CHECK(with([](json& p) { p["cult"]["from_arena"] = 1; }).find("from_arena") != std::string::npos);
     CHECK(with([](json& p) { p["cult"]["friends"] = {"bob"}; }).find("'bob'") != std::string::npos);
+    CHECK(with([](json& p) { p["cult"]["home_chance"] = 1.5; }).find("home_chance") != std::string::npos);
+    CHECK(with([](json& p) { p["cult"]["mix_share"] = 0.6; }).find("mix_share") != std::string::npos);  // their arena by another name
+    CHECK(with([](json& p) { p["cult"]["mix_shares"] = 0.1; }).find("mix_shares") != std::string::npos);
+    // Without the new keys: their arena always at home, no Zealots among the Majini, the one line.
+    CHECK(with([](json& p) {
+              for (const char* key : {"home_chance", "mix_share", "line_away"}) p["cult"].erase(key);
+          }).empty());
     CHECK(with([](json& p) { p["sisters"].erase("hp"); }).find("hp") != std::string::npos);
     CHECK(with([](json& p) { p.erase("mod"); }).find("'mod'") != std::string::npos);
 }

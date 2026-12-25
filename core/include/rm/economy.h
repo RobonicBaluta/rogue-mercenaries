@@ -942,6 +942,12 @@ struct EconomyConfig {
             double chance = 0.0;        // each such group of arenas has its node by this chance
             double reward_mult = 1.0;
             std::vector<int> maps;      // the maps it is fought on when the run's pool holds one (the RE4 fan maps, once in); else its node's
+            // The "Los Iluminados on every map" workshop (2026-12-25, https://claude.ai/artifact/NQx2A3e9WmiVB43HPyNAfu): its
+            // arena goes to one of those by this chance ("coin": 0.5), else it stays on its node's map; 1: always.
+            double home_chance = 1.0;
+            // ... "few": in ordinary arenas from from_arena on, this share of the regular enemies a Zealot (0: none).
+            double mix_share = 0.0;
+            std::string line_away;      // said instead of `line` when its arena is on none of its own maps ("": `line` there too)
             std::string unit_class;     // the game's class the mod builds a Zealot on ("uEm10")
             std::vector<std::int64_t> arms;  // what they carry, drawn alike (one listed twice comes twice as often)
             int max_alive = 0;          // > 0: at most this many at once, whatever the map and the threat allow

@@ -894,7 +894,8 @@ bool RunController::BingoRuns() const {
            (!run_.active || (run_.daily_date.empty() && !run_.style));
 }
 
-bool RunController::BingoHas(std::string_view part) const { return bingo_parts_.count(std::string(part)) != 0 && BingoRuns(); }
+// The Zealots among the Majini come with the cult's files (bingo::FilesOf).
+bool RunController::BingoHas(std::string_view part) const { return bingo_parts_.count(std::string(bingo::FilesOf(part))) != 0 && BingoRuns(); }
 
 int RunController::BossWidth(const RunMapPlan& plan) const {
     const auto& bingo = content_->economy().project_bingo;
@@ -912,6 +913,7 @@ void RunController::PlanBingo(std::uint64_t seed) {
     ProjectBingoContext ctx;
     ctx.cult = BingoHas(bingo::kCult);
     ctx.sisters = BingoHas(bingo::kSisters);
+    ctx.zealots = BingoHas(bingo::kZealots);
     ctx.test = bingo_test_;
     ctx.threat_add = Ascension().threat_add;
     ctx.installed_mods = installed_enemy_mods_;
@@ -933,7 +935,7 @@ const RunMapNode::Taken* RunController::PlannedTaken() const {
 
 std::string RunController::GiveBackUnready() {
     const RunMapNode* now = NodeNow();
-    if (now == nullptr || now->bingo.empty() || (BingoRuns() && bingo_ready_.count(now->bingo) != 0)) return {};
+    if (now == nullptr || now->bingo.empty() || (BingoRuns() && BingoReady(now->bingo))) return {};
     RunMapNode& node = run_.run_map.layers[static_cast<std::size_t>(run_.map_layer)][static_cast<std::size_t>(run_.map_node)];
     std::string part = node.bingo;
     GiveBack(node);
@@ -2899,7 +2901,7 @@ Status RunController::BeginArena(double now) {
             // other kind's plaga, variant or elite (the Leader is theirs).
             const EconomyConfig::ProjectBingo& bingoCfg = content_->economy().project_bingo;
             const std::string bingoPart = planned != nullptr && !swarm ? PlannedBingo() : std::string();
-            const bool cult = bingoPart == bingo::kCult && bingo_ready_.count(bingoPart) != 0 && !arena.boss && stopMods.fight != "champion";
+            const bool cult = bingoPart == bingo::kCult && BingoReady(bingoPart) && !arena.boss && stopMods.fight != "champion";
             if (cult) {
                 arena.roster = CultRoster(bingoCfg);
                 if (bingoCfg.cult.max_alive > 0) arena.max_alive = std::min(arena.max_alive, bingoCfg.cult.max_alive);
@@ -2908,6 +2910,10 @@ Status RunController::BeginArena(double now) {
                 threat.elite_chance = 0.0;
                 run_.arenas.back().cult = true;
             }
+            // A few Zealots among its own enemies (Cult::mix_share; the "Los Iluminados on every map" workshop's "few",
+            // 2026-12-25): one more regular kind, never an elite, plaga or variant (the director's); its pay as it was.
+            const bool zealots = bingoPart == bingo::kZealots && BingoReady(bingoPart) && !arena.boss && stopMods.fight != "champion";
+            if (zealots) MixZealots(arena.roster, bingoCfg);
             // A champion fight (online, where a boss would be): the map's own heavyweight alone, as the arena's boss.
             const auto& layers = run_.run_map.layers;
             const auto layer = static_cast<std::size_t>(run_.map_layer);
@@ -3042,7 +3048,7 @@ Status RunController::BeginArena(double now) {
             }
             // The Bella Sisters in its place (EconomyConfig::ProjectBingo::Sisters): both of them, unless a stop, a curse or a
             // loan sent another big one here.
-            const bool sisters = bingoPart == bingo::kSisters && bingo_ready_.count(bingoPart) != 0 && !arena.boss && !threat.break_in;
+            const bool sisters = bingoPart == bingo::kSisters && BingoReady(bingoPart) && !arena.boss && !threat.break_in;
             if (sisters) {
                 threat.break_in = SistersBreakIn(bingoCfg, together ? coop.boss_hp_mult : 1.0);
                 breakIn = std::string(bingo::kSisters);
@@ -3141,9 +3147,9 @@ Status RunController::BeginArena(double now) {
             }
             // A boss arena: the boss alone, or both of a Nightmare's two.
             run_.arenas.back().budget = director_->budget() + (director_->second_boss() != Director::SecondBoss::None ? 1 : 0);
-            if (cult || sisters || bingoPart == bingo::kGiant) bingoUsed = bingoPart;
+            if (cult || sisters || zealots || bingoPart == bingo::kGiant) bingoUsed = bingoPart;
             // El Gigante could not be made ready: the map's own heavyweight in his place, which beats no boss.
-            if (bingoPart == bingo::kGiant && bingo_ready_.count(bingoPart) == 0) {
+            if (bingoPart == bingo::kGiant && !BingoReady(bingoPart)) {
                 bingoUsed = "giant_not_ready";
                 if (const auto* instead = content_->economy().champions.For(*map, online_run_)) {
                     (void)BossToChampion(instead->unit_class, map->roster, now);

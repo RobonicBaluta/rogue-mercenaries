@@ -160,6 +160,30 @@ TEST_CASE("Project Bingo online: the next arena's part goes in its extras, and t
     CHECK(ne::Both(hostHeld, guestHeld).bingo == ob::kSisters);
     const ne::Extras held = ne::Held(*c, [](const std::string&) { return false; }, [](std::int64_t) { return false; }, 0, ob::kGiant);
     CHECK(held.bingo == ob::kGiant);
+    // The Zealots among the Majini (the "Los Iluminados on every map" workshop, 2026-12-25): their own bit in the view, the
+    // cult's classes and weapons with the stage; the lobby's word and the guest's pulse stay the cult's (their files).
+    CHECK(ob::BitOf(bingo::kZealots) == ob::kZealots);
+    CHECK(ob::PartOf(ob::kZealots) == bingo::kZealots);
+    CHECK((ob::kZealots & ob::kAll) == 0);
+    CHECK(ob::Names(ob::kZealots) == "zealots");
+    const StringSet lobby = ob::Parts(ob::kAll | ob::kZealots);  // never a lobby part
+    CHECK(lobby.size() == 3);
+    CHECK(lobby.count(std::string(bingo::kZealots)) == 0);
+    ne::Extras mix;
+    mix.bingo = ob::kZealots;
+    ne::Put(bytes.data(), mix);
+    CHECK(bytes[6] == ob::kZealots);
+    const auto mixBack = ne::Get(bytes.data());
+    REQUIRE(mixBack);
+    CHECK(*mixBack == mix);
+    CHECK(ne::Fits(*c, *mixBack));
+    const ne::Loads ml = ne::LoadsOf(*c, mix);
+    for (const char* cls : {"uEm10", "uEm14"}) CHECK(std::count(ml.classes.begin(), ml.classes.end(), std::string(cls)) == 1);
+    for (const std::int64_t arm : {0x7015F, 0x70151, 0x70168}) CHECK(std::count(ml.arms.begin(), ml.arms.end(), arm) == 1);
+    CHECK(std::count(ml.classes.begin(), ml.classes.end(), std::string("uEm22")) == 0);
+    CHECK(ne::Line(*c, mix).find("project bingo zealots") != std::string::npos);
+    CHECK(bingo::FilesOf(bingo::kZealots) == bingo::kCult);
+    CHECK(bingo::FilesOf(bingo::kSisters) == bingo::kSisters);
 }
 
 TEST_CASE("Project Bingo online: El Gigante's arena rides the carrier row and fits the wire", "[online][online_bingo]") {

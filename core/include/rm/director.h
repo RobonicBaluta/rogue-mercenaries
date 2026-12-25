@@ -66,6 +66,10 @@ struct MapEnemy {
     /// (SpawnRequest::form). Empty: the game's.
     std::string form;
     double hp_mult = 1.0;  // its health, times its class's (SpawnRequest::hp_mult)
+    /// > 0: this share of the regular picks beside the others the director may field at the moment, whatever their weights,
+    /// threat level and caps (the Zealots among the Majini, rm::MixZealots); `weight` then only has to be above 0. An entry
+    /// added to the map's own: the map's lowest threat (ThreatTable::Lowest) leaves it out.
+    double share = 0.0;
 };
 
 /// Enemies a boss calls in (MapBoss phases): `count` of `unit_class`.

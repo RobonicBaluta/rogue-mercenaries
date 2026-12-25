@@ -166,7 +166,8 @@ std::optional<Catalogue> LoadCatalogue(std::string_view json_text, const std::ve
 /// .counters): "arenas", "headshot_kills", "melee_kills", "explosive_kills", "bosses", "dailies", "online_arenas",
 /// "stops", "bonus_maps" (maps a Bonus Time card was done on; which: "bonus_map:<map id>"), "nightmare_bosses" (the Nightmare
 /// bosses beaten, each once: ProfileStats::bosses_beaten's "nightmare:<class>"), "random_wins" (the characters a run was won
-/// as after RANDOM drew them, each once; which: "random_win:<character>"), and per character "kills_as:<id>", "splus_as:<id>", "bosses_as:<id>", "marathons_as:<id>".
+/// as after RANDOM drew them, each once; which: "random_win:<character>"), "cult_maps" (the maps Los Iluminados' arena was
+/// cleared on, Project Bingo's; which: "cult_map:<map id>"), and per character "kills_as:<id>", "splus_as:<id>", "bosses_as:<id>", "marathons_as:<id>".
 bool KnownCounter(std::string_view name);
 bool KnownFeat(std::string_view feat);
 

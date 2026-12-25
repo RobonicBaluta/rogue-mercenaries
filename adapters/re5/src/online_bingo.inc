@@ -119,15 +119,18 @@ void ReadyOnlineBingoHost(online_run::HostSession& session) {
     const std::string part = session.PlannedBingo();
     rm::StringSet ready;
     if (!part.empty()) {
-        const bingounits::Ready answer = bingounits::Prepare(part);
+        const bingounits::Ready answer = bingounits::Prepare(part);  // the Zealots among the Majini: the cult's files
         const auto& cfg = g->content->economy().project_bingo;
-        const std::string name = Plain(part == rm::bingo::kCult ? cfg.cult.name : part == rm::bingo::kSisters ? cfg.sisters.name : cfg.giant.name);
+        const std::string_view files = rm::bingo::FilesOf(part);
+        const std::string name = Plain(files == rm::bingo::kCult ? cfg.cult.name : files == rm::bingo::kSisters ? cfg.sisters.name : cfg.giant.name);
+        static bool mixTold = false;  // the Zealots among the Majini come to most arenas: their refusal told once a session
         if (answer == bingounits::Ready::Yes) {
-            ready.insert(part);
-            RM_LOGI("online bingo: host: %s is in memory here for the next arena", name.c_str());
+            ready.insert(std::string(files));  // the Zealots': the cult's files (RunController::BingoReady)
+            RM_LOGI("online bingo: host: %s (%s) is in memory here for the next arena", name.c_str(), part.c_str());
         } else {
-            RM_LOGW("online bingo: host: the next arena goes without %s (%d): not in memory on this PC", name.c_str(), static_cast<int>(answer));
-            g->toasts.Push(name + " could not come on your PC (" + online_lobby::ShowableName(SteamName(), "the host") + "): this arena is a plain one.");
+            RM_LOGW("online bingo: host: the next arena goes without %s (%s, %d): not in memory on this PC", name.c_str(), part.c_str(), static_cast<int>(answer));
+            if (part != rm::bingo::kZealots || !std::exchange(mixTold, true))
+                g->toasts.Push(name + " could not come on your PC (" + online_lobby::ShowableName(SteamName(), "the host") + "): this arena is a plain one.");
         }
     }
     session.SetBingoReady(std::move(ready));
@@ -191,8 +194,27 @@ void OnlineBingoRefused(std::uint64_t epoch, const std::string& form, const std:
     const char* instead = part == rm::bingo::kCult ? "plain Majini in their place" : part == rm::bingo::kSisters ? "the arena goes on without them"
                                                                                                                : "a champion fight instead";
     RM_LOGW("online bingo: host: %s (%s) come as the game's own or not at all: %s; %s", name.c_str(), form.c_str(), why.c_str(), instead);
-    g->toasts.Push(name + ": " + why + "; " + instead + ".");
+    // The Zealots among the Majini come to most arenas: their refusal is told once a session (the log says each).
+    static bool mixTold = false;
+    const bool mix = part == rm::bingo::kCult && !OnlineCultArenaNow();
+    if (!mix || !std::exchange(mixTold, true)) g->toasts.Push(name + ": " + why + "; " + instead + ".");
 }
+
+// Los Iluminados' own arena now (not the Zealots among the Majini): the host's run built it so (RunController::CultArena);
+// the guest's view of this arena named it.
+bool OnlineCultArenaNow() {
+    if (!OnlineArenaOwnsMatch() || !g->content) return false;
+    if (g->onlineWave.isHost) {
+        const auto* session = OnlineHostSpecialsSession();
+        const auto* run = session != nullptr ? session->controller() : nullptr;
+        return run != nullptr && run->CultArena();
+    }
+    return g_onlineNextExtras && g_onlineNextExtras->stage == host::OnlineStageKey() && (g_onlineNextExtras->extras.bingo & online_bingo::kCult) != 0;
+}
+
+// MISSIONARIES online (the "Los Iluminados on every map" workshop, 2026-12-25): this match was Los Iluminados' arena and
+// their Zealots were made here as the mod's own (BingoUnitMade).
+bool OnlineCultFought() { return g_bingo.generation == g->matchGeneration && g_bingo.cult; }
 
 // A unit of the mod's, just made on the host (RegisterBingo's online twin) or found on the guest (its copy): KILL FIRST, the
 // Sisters' fury, El Gigante's fight (the host's) and the arena's words on both PCs.
@@ -202,13 +224,15 @@ void BingoUnitMade(std::uintptr_t unit, const std::string& form, bool secondBoss
     const auto& cfg = g->content->economy().project_bingo;
     if (form == rm::bingo::kZealot || form == rm::bingo::kLeader) {
         g_bingo.zealots[unit] = form == rm::bingo::kLeader;
-        // The cult's banner and line once an arena, on both PCs (solo's is its arena's own: BingoArenaBegan).
+        NoteBingoMet(cfg.cult.name);
+        // The cult's banner and line once their own arena, on both PCs (solo's is its arena's own: BingoArenaBegan); the
+        // Zealots among the Majini come with neither.
         static int bannerGeneration = -1;
-        if (bannerGeneration != g->matchGeneration) {
+        if (bannerGeneration != g->matchGeneration && OnlineCultArenaNow()) {
             bannerGeneration = g->matchGeneration;
+            g_bingo.cult = true;
             OnlinePickupNotice(Upper(Plain(cfg.cult.name)) + " - MOD BY " + Upper(Plain(cfg.author)), now);
-            g->toasts.Push(cfg.cult.line);
-            NoteBingoMet(cfg.cult.name);
+            g->toasts.Push(rm::CultLine(*g->content, host::OnlineStageKey()));
         }
     } else if (form == rm::bingo::kSisterA || form == rm::bingo::kSisterB) {
         const bool first = g_bingo.sisters[0] == 0 && g_bingo.sisters[1] == 0;
@@ -327,15 +351,17 @@ void DriveOnlineBingoGuest(double now) {
     if (g_onlineNextExtras && g_onlineNextExtras->extras.bingo && g_onlineNextExtras->epoch != readyFor &&
         g_onlineNextExtras->stage == host::OnlineStageKey() && g->match.inMatch) {
         readyFor = g_onlineNextExtras->epoch;
-        for (const std::uint8_t bit : {online_bingo::kCult, online_bingo::kSisters, online_bingo::kGiant}) {
+        for (const std::uint8_t bit : {online_bingo::kCult, online_bingo::kSisters, online_bingo::kGiant, online_bingo::kZealots}) {
             if (!(g_onlineNextExtras->extras.bingo & bit)) continue;
             const std::string_view part = online_bingo::PartOf(bit);
-            const bingounits::Ready answer = bingounits::Prepare(part);
+            const bingounits::Ready answer = bingounits::Prepare(part);  // the Zealots among the Majini: the cult's files
+            static bool mixTold = false;  // the Zealots among the Majini come to most arenas: their refusal told once a session
             if (answer == bingounits::Ready::Yes) {
                 RM_LOGI("online bingo: guest: %s is in memory here for this arena", std::string(part).c_str());
             } else {
                 RM_LOGW("online bingo: guest: %s could not be read here (%d): the host makes plain ones", std::string(part).c_str(), static_cast<int>(answer));
-                g->toasts.Push("Project Bingo could not come on your PC this arena (MOD SETTINGS says more).");
+                if (bit != online_bingo::kZealots || !std::exchange(mixTold, true))
+                    g->toasts.Push("Project Bingo could not come on your PC this arena (MOD SETTINGS says more).");
             }
         }
     }

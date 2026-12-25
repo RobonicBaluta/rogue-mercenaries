@@ -125,6 +125,9 @@ struct OnlineArenaEarnings {
     /// GIANT SLAYERS (Project Bingo online, 2026-12-25, desk project-bingo-online): both players climbed El Gigante in this
     /// arena, whose boss (`boss`, his arena) they beat, as the host's clear says it. Only with `boss`. Set by name.
     bool both_climbed = false;
+    /// MISSIONARIES (2026-12-25, the "Los Iluminados on every map" workshop): Los Iluminados' arena, its Zealots made as the
+    /// mod's own on this PC (online_bingo.inc), on the map `stage`. Set by name.
+    bool cult = false;
     [[nodiscard]] static OnlineArenaEarnings Stop() {
         OnlineArenaEarnings a;
         a.stop = true;

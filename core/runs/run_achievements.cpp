@@ -239,6 +239,14 @@ void RunController::CountBonusMap(const MapDef* map) {
     AwardAchievementsNow({});
 }
 
+void RunController::CountCultMap(const MapDef* map) {
+    if (!AchievementsCount() || map == nullptr) return;
+    const std::string here = "cult_map:" + map->id;
+    const bool first = profile_.achievements.counters.count(here) == 0;
+    CountAchievement(here);
+    if (first) CountAchievement("cult_maps");
+}
+
 void RunController::AchievementArenaEnd(const ArenaResult& result, const ArenaMetrics& a, const std::string& boss_key, double par_seconds) {
     if (!AchievementsCount()) return;
     StringSet feats;
@@ -253,6 +261,7 @@ void RunController::AchievementArenaEnd(const ArenaResult& result, const ArenaMe
             if (!boss_key.empty()) CountAchievement("bosses_as:" + who);
         }
         if (!boss_key.empty()) CountAchievement("bosses");
+        if (a.cult) CountCultMap(content_->FindMapByStage(map_stage_));  // MISSIONARIES (Project Bingo)
         achievements::ArenaFacts f;
         f.character = SeatCharacter(0);
         f.boss = !boss_key.empty();
@@ -370,6 +379,7 @@ void RunController::AchievementOnlineArena(std::string_view character, const Onl
         CountAchievement("explosive_kills", award.own_explosive);
     }
     if (award.plus) CountAchievement("splus_as:" + who);
+    if (award.cult) CountCultMap(content_->FindMapByStage(award.stage));  // MISSIONARIES: each PC's own count
     std::string boss_key;
     if (award.boss >= 0) {
         if (const MapDef* map = content_->FindMapByStage(award.boss); map != nullptr && map->boss) boss_key = map->boss->Key();  // solo's

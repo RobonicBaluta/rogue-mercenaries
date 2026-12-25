@@ -556,7 +556,9 @@ public:
     [[nodiscard]] int NemesisArena() const;
     /// What of it the arena about to begin can make (bingo::kCult, kSisters, kGiant): the adapter's, once their files are in
     /// memory. A planned part that is not ready leaves its arena an ordinary one (El Gigante's: the map's champion instead).
+    /// The Zealots among the Majini (bingo::kZealots) are ready with the cult's files.
     void SetBingoReady(StringSet parts) { bingo_ready_ = std::move(parts); }
+    [[nodiscard]] bool BingoReady(std::string_view part) const { return bingo_ready_.count(std::string(bingo::FilesOf(part))) != 0; }
     /// Whether this run (or with none active, an offline one) may have them.
     [[nodiscard]] bool BingoRuns() const;
     /// ... and this part of it.
@@ -1619,6 +1621,9 @@ private:
     /// A Bonus Time card done: the map counts once toward "bonus_maps" (Hourglass Hunter).
     void NoteAchievementBonusMap();
     void CountBonusMap(const MapDef* map);
+    /// Los Iluminados' arena cleared on `map`: it counts once toward "cult_maps" (MISSIONARIES, the "Los Iluminados on every
+    /// map" workshop, 2026-12-25).
+    void CountCultMap(const MapDef* map);
     void AchievementArenaEnd(const ArenaResult& result, const ArenaMetrics& a, const std::string& boss_key, double par_seconds);
     void AchievementRunEnd(const RunSummary& s);
     void AchievementOnlineArena(std::string_view character, const OnlineArenaEarnings& award);

@@ -95,7 +95,7 @@ int ThreatTable::Lowest(const MapDef& map) const {
     if (map.boss) return 0;
     int lowest = 0, lowestAny = 0;
     for (const MapEnemy& e : map.roster) {
-        if (e.weight <= 0.0) continue;
+        if (e.weight <= 0.0 || e.share > 0.0) continue;
         const int t = Lowest(e);
         if (t <= 0) continue;
         if (lowestAny == 0 || t < lowestAny) lowestAny = t;
@@ -139,6 +139,8 @@ double Director::Share(const MapEnemy& enemy) const {
 }
 
 void Director::RollPlagaAndVariant(const MapEnemy& enemy, SpawnRequest& r) {
+    // A mod's own enemy (a Zealot among the Majini, rm/project_bingo.h) is as its mod made it.
+    if (!enemy.form.empty()) return;
     // Two draws each whatever the outcome, so one spawn's plaga never moves the next one's variant.
     if (!threat_.plaga_forms.empty() && threat_.plaga_carriers.count(enemy.unit_class) != 0) {
         const bool carries = plaga_rng_.NextDouble() < threat_.plaga_chance;
@@ -192,6 +194,7 @@ const MapEnemy* Director::PickEnemy(bool skipGround) {
     constexpr std::pair<bool, bool> kPasses[] = {{true, false}, {false, false}, {true, true}, {false, true}};
     for (const auto& [tierGate, withSpecial] : kPasses) {
         if (skipGround && withSpecial) break;  // in a dog's place a regular one only, never an uncapped special
+        double others = 0.0;  // the weight of those without a share of their own (MapEnemy::share)
         for (const MapEnemy& e : map_.roster) {
             if ((tierGate && e.min_tier > tier_) || e.weight <= 0.0 || (e.special && !withSpecial)) continue;
             if (unavailable_.count(e.unit_class) != 0 || (skipGround && e.ground)) continue;
@@ -201,6 +204,19 @@ const MapEnemy* Director::PickEnemy(bool skipGround) {
             if (share <= 0.0) continue;
             pool.push_back(&e);
             weights.push_back(e.weight * share * threat_.table.ClassWeight(e.unit_class, threat_.level));
+            if (e.share <= 0.0) others += weights.back();
+        }
+        // One with a share of its own: that share of the picks beside the others; with none of them to stand beside, none.
+        for (std::size_t i = 0; i < pool.size();) {
+            const double s = std::min(pool[i]->share, 0.9);
+            if (pool[i]->share <= 0.0) {
+                ++i;
+            } else if (others > 0.0) {
+                weights[i++] = others * s / (1.0 - s);
+            } else {
+                pool.erase(pool.begin() + static_cast<std::ptrdiff_t>(i));
+                weights.erase(weights.begin() + static_cast<std::ptrdiff_t>(i));
+            }
         }
         if (!pool.empty()) break;
     }
@@ -671,8 +687,9 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
             for (const auto& [id, ticket] : alive_) elitesNow += elite_tickets_.count(ticket) ? 1 : 0;
             for (const auto& [ticket, at] : pending_) elitesNow += elite_tickets_.count(ticket) ? 1 : 0;
         }
-        // Ascension's bands: some specials may be elites too (ArenaThreat::elite_specials).
-        const bool eliteable = !enemy->special || threat_.elite_specials.count(enemy->unit_class) != 0;
+        // Ascension's bands: some specials may be elites too (ArenaThreat::elite_specials). A mod's own enemy never (a Zealot
+        // among the Majini, rm/project_bingo.h).
+        const bool eliteable = (!enemy->special || threat_.elite_specials.count(enemy->unit_class) != 0) && enemy->form.empty();
         if (!map_.boss && eliteable && threat_.elite_chance > 0.0 && !eliteKinds.empty() &&
             (threat_.elite_max_alive <= 0 || elitesNow < threat_.elite_max_alive) && rng_.NextDouble() < threat_.elite_chance) {
             r.elite = eliteKinds[rng_.Index(eliteKinds.size())];
@@ -688,7 +705,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
         last_point_ = point;
         ++requested_;
         // A boss of that class is his fight's own numbers (Nemesis: EconomyConfig::Nemesis), the mod only his look.
-        if (!r.boss && threat_.mod_classes.count(r.unit_class) != 0) r.mod_enemy = threat_.mod_enemy;  // ArenaThreat::mod_enemy
+        if (!r.boss && r.form.empty() && threat_.mod_classes.count(r.unit_class) != 0) r.mod_enemy = threat_.mod_enemy;  // ArenaThreat::mod_enemy
         out.push_back(std::move(r));
         // The first fill comes at once; refills are spaced out.
         if (requested_ > cap) next_spawn_time_ = now + kSpawnInterval;

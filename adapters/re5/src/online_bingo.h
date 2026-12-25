@@ -24,12 +24,23 @@ namespace rmre5::online_bingo {
 
 // ---- the parts as bits (the lobby's value, the intermission view's extras, the readiness pulse) ------------------------
 inline constexpr std::uint8_t kCult = 1, kSisters = 2, kGiant = 4, kAll = 7;
+// The Zealots among the Majini (rm::bingo::kZealots; the "Los Iluminados on every map" workshop, 2026-12-25): the view's
+// extras only, the next arena's part. They are the cult's files: the lobby and the guest's pulse say those (kCult).
+inline constexpr std::uint8_t kZealots = 8;
 
 inline std::uint8_t BitOf(std::string_view part) {
-    return part == rm::bingo::kCult ? kCult : part == rm::bingo::kSisters ? kSisters : part == rm::bingo::kGiant ? kGiant : 0;
+    return part == rm::bingo::kCult      ? kCult
+           : part == rm::bingo::kSisters ? kSisters
+           : part == rm::bingo::kGiant   ? kGiant
+           : part == rm::bingo::kZealots ? kZealots
+                                         : 0;
 }
 inline std::string_view PartOf(std::uint8_t bit) {
-    return bit == kCult ? rm::bingo::kCult : bit == kSisters ? rm::bingo::kSisters : bit == kGiant ? rm::bingo::kGiant : std::string_view();
+    return bit == kCult      ? rm::bingo::kCult
+           : bit == kSisters ? rm::bingo::kSisters
+           : bit == kGiant   ? rm::bingo::kGiant
+           : bit == kZealots ? rm::bingo::kZealots
+                             : std::string_view();
 }
 inline rm::StringSet Parts(std::uint8_t bits) {
     rm::StringSet out;
@@ -42,10 +53,10 @@ inline std::uint8_t Bits(const rm::StringSet& parts) {
     for (const std::string& p : parts) out = static_cast<std::uint8_t>(out | BitOf(p));
     return out;
 }
-// "cult sisters giant"; "none".
+// "cult sisters giant"; "zealots"; "none".
 inline std::string Names(std::uint8_t bits) {
     std::string out;
-    for (const std::uint8_t b : {kCult, kSisters, kGiant})
+    for (const std::uint8_t b : {kCult, kSisters, kGiant, kZealots})
         if (bits & b) out += (out.empty() ? "" : " ") + std::string(PartOf(b));
     return out.empty() ? std::string("none") : out;
 }
@@ -229,15 +240,16 @@ inline std::uint32_t RestoreArm(std::uint32_t arm) {
 // ---- what a part needs loaded with its stage (both PCs; solo's UpdatePreloads too) ----------------------------------------
 // A Zealot is uEm10's with Nightmares' Majini's moves (uEm14); the scythe and the flail take the game's axe and mace arms
 // (0x7015F, 0x70151, 0x70168). The Sisters are uEm22's. El Gigante is his arena's boss (uEm45, loaded as its boss).
+// The Zealots among the Majini (kZealots) need the cult's.
 inline std::vector<std::string> StageClasses(std::uint8_t bits) {
     std::vector<std::string> out;
-    if (bits & (kCult | kSisters)) out.push_back("uEm10");
-    if (bits & kCult) out.push_back("uEm14");
+    if (bits & (kCult | kSisters | kZealots)) out.push_back("uEm10");
+    if (bits & (kCult | kZealots)) out.push_back("uEm14");
     if (bits & kSisters) out.push_back("uEm22");
     return out;
 }
 inline std::vector<std::int64_t> StageArms(std::uint8_t bits) {
-    if (!(bits & kCult)) return {};
+    if (!(bits & (kCult | kZealots))) return {};
     return {0x7015F, 0x70151, 0x70168};
 }
 

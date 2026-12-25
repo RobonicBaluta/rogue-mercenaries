@@ -157,7 +157,7 @@ TEST_CASE("Online new enemies: what an arena brings crosses in 8 bytes, a stray 
     REQUIRE(back);
     CHECK(*back == e);
     auto stray = bytes;
-    stray[6] = 8;  // past Project Bingo's three parts
+    stray[6] = 16;  // past Project Bingo's three parts and the Zealots among the Majini
     CHECK_FALSE(ne::Get(stray.data()));
     stray = bytes;
     stray[7] = 1;
@@ -333,7 +333,7 @@ TEST_CASE("Online new enemies: the next arena's extras cross with the destinatio
     bad[im::wire::kExtrasOffset] = 2;
     CHECK_FALSE(im::wire::DecodeBody(bad, 10, 1, got));
     bad = body;
-    bad[im::wire::kExtrasOffset + 1 + 6] = 8;  // past Project Bingo's three parts
+    bad[im::wire::kExtrasOffset + 1 + 6] = 16;  // past Project Bingo's three parts and the Zealots among the Majini
     CHECK_FALSE(im::wire::DecodeBody(bad, 10, 1, got));
     bad = body;
     bad[im::wire::kExtrasOffset + 1 + 7] = 1;
@@ -382,7 +382,7 @@ TEST_CASE("Online new enemies: a readiness pulse says what the sender's PC holds
     REQUIRE(aw::Decode(withBingo.data(), withBingo.size(), got));
     REQUIRE(got.loads);
     CHECK(got.loads->bingo == 5);
-    withBingo[aw::kLoadsAt + 4 + 6] = 8;
+    withBingo[aw::kLoadsAt + 4 + 6] = 16;  // past the three parts and the Zealots among the Majini (8: their bit, never in a pulse)
     CHECK_FALSE(aw::Decode(withBingo.data(), withBingo.size(), got));
 }
 

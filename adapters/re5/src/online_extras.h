@@ -12,7 +12,7 @@ constexpr std::size_t kMaxClasses = 32;  // a bit each in Extras::classes
 constexpr std::size_t kMaxVariants = 8;  // a bit each in Extras::variants
 constexpr std::size_t kMaxMods = 31;     // Extras::mod: its place in economy.json's enemy_mods from 1
 constexpr std::size_t kBytes = 8;        // on the wire: classes 4, variants, mod, Project Bingo's parts, 0
-constexpr std::uint8_t kBingoBits = 7;   // Extras::bingo (online_bingo.h: cult 1, the Sisters 2, El Gigante 4)
+constexpr std::uint8_t kBingoBits = 15;  // Extras::bingo (online_bingo.h: cult 1, the Sisters 2, El Gigante 4, Zealots among the Majini 8)
 
 struct Extras {
     std::uint32_t classes = 0;  // bit i: Classes(content)[i]

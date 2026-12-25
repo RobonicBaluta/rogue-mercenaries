@@ -3541,11 +3541,15 @@ void ParseProjectBingo(const Diag& d, const json& s, EconomyConfig::ProjectBingo
     if (const json* j = part("cult")) {
         const Diag cd = d.Sub(".cult");
         auto& c = pb.cult;
-        CheckKeys(cd, *j, {"_comment", "name", "line", "from_arena", "per_arenas", "chance", "reward_mult", "maps", "class", "arms", "max_alive",
-                           "zealot_name", "leader_name", "hp_mult", "leader_hp_mult", "leader_weight", "guard_radius", "guard_cut", "friends",
-                           "friend_chance"});
+        CheckKeys(cd, *j, {"_comment", "name", "line", "line_away", "from_arena", "per_arenas", "chance", "reward_mult", "maps", "home_chance",
+                           "mix_share", "class", "arms", "max_alive", "zealot_name", "leader_name", "hp_mult", "leader_hp_mult", "leader_weight",
+                           "guard_radius", "guard_cut", "friends", "friend_chance"});
         GetString(cd, *j, "name", c.name, true);
         GetString(cd, *j, "line", c.line, true);
+        GetString(cd, *j, "line_away", c.line_away, false);
+        if (GetNumber(cd, *j, "home_chance", c.home_chance, false)) CheckRange(cd, "home_chance", c.home_chance, 0.0, 1.0);
+        // A Zealot in every arena would be their arena without its name or pay.
+        if (GetNumber(cd, *j, "mix_share", c.mix_share, false)) CheckRange(cd, "mix_share", c.mix_share, 0.0, 0.5);
         GetIntRange(cd, *j, "from_arena", c.from_arena, true, 2, 100);  // arena 1's stage loads before the run is made
         GetIntRange(cd, *j, "per_arenas", c.per_arenas, true, 1, 100);
         number(cd, *j, "chance", c.chance, 0.0, 1.0);

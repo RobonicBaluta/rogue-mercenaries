@@ -459,6 +459,9 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
     }
     if (!award) return;
     award->stage = host::OnlineStageKey();  // the map it was played on (the boards' row, L)
+    // MISSIONARIES (Project Bingo; the "Los Iluminados on every map" workshop, 2026-12-25): Los Iluminados' arena, its Zealots
+    // made as the mod's own on this PC. Counted only for a clear (AchievementOnlineArena).
+    award->cult = OnlineCultFought();
     // A "?" stop's Credits (2026-12-20): with the arena after it, a fight's prize only if that arena was cleared.
     if (const auto stopCredits = std::exchange(g_onlineStopCredits, {});
         stopCredits.run == startup.firstEpoch && (stopCredits.now > 0 || stopCredits.onClear > 0)) {
