@@ -87,6 +87,9 @@ struct WeaponProc {
     int targets = 0;         // Shock, Arc: enemies reached (0: every one in the radius)
     std::string element;     // the element ("incendiary"; empty: a legendary effect's), for its look
     bool evolved = false;    // its evolved form (a Legendary gun's)
+    /// The element is the gun's own (WeaponInstance::elements), not the character build's or the arena's: what it kills is an
+    /// elemental gun's kill to the missions (KillEvent::by_element), as the gun's own kills are.
+    bool gun_own = false;
     int chain = 0;           // Explode: the blast's kills blow up too, this many times over
     double freeze_seconds = 0.0;  // Shatter: those it hits freeze this long
     /// Poison from Plague (evolved Toxic): when the poisoned enemy dies, however, a cloud of
@@ -128,6 +131,10 @@ struct KillEvent {
     bool knee = false;
     bool grenade = false;
     std::optional<double> killer_hp_fraction;
+    /// The mod's own elemental damage killed it, no gun's hit (an elemental gun's burn or poison, its jump or blast, Plague's
+    /// cloud): an elemental gun's kill to the missions (MissionKill::elemental) whatever weapon_id names (a tester's Plague
+    /// flamethrower, 2026-12-26: its poison's kills never counted for "kills with an elemental gun").
+    bool by_element = false;
     unsigned hurt_by = 0;  // two players: the seats whose hits hurt it, a bit each (Tag Team)
     /// Online, what the host saw of the kill for the Bonus Time card alone: the fields above, the guest's gun unknown, go on
     /// deciding the score, the perks and the achievements. Each one adds to its field.

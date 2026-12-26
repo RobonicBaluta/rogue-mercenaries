@@ -237,6 +237,62 @@ TEST_CASE("rarity remake: a hit's element procs scale with its damage; a boss ta
     CHECK(r.procs.empty());  // melee carries no gun
 }
 
+// Only a gun's own element (WeaponInstance::elements) makes it an elemental gun to the missions, not a character build's
+// (gun_elements) nor the arena's: each proc says which it is (WeaponProc::gun_own), and the adapter marks what it kills by it
+// (KillEvent::by_element; a tester's Plague flamethrower, 2026-12-26, and the second read of its fix).
+TEST_CASE("rarity remake: a proc says whether its element is the gun's own or a build's", "[weapons][rarity]") {
+    const ContentSources src = test::EditFixture([](nlohmann::json&, nlohmann::json& weapons, nlohmann::json& characters, nlohmann::json&,
+                                                    nlohmann::json&) {
+        weapons["elements"] = nlohmann::json::parse(R"([
+          {"element": "incendiary", "name": "Incendiary", "description": "hits set enemies on fire", "seconds": 3,
+           "dps_fraction": 0.25, "boss_bonus": 0.15},
+          {"element": "shock", "name": "Shock", "chance": 1.0, "damage_fraction": 0.6, "radius": 500, "targets": 2,
+           "boss_bonus": 0.15},
+          {"element": "cryo", "name": "Cryo", "chance": 1.0, "seconds": 3, "taken_mult": 1.5, "damage_fraction": 0.4,
+           "damage_cap": 1200, "radius": 300, "boss_bonus": 0.15}])");
+        characters["characters"][0]["skins"] = nlohmann::json::array({
+            nlohmann::json{{"id", "alpha_base"}, {"name", "Base"}, {"costume_index", 0}},
+            nlohmann::json{{"id", "alpha_build"}, {"name", "Build"}, {"costume_index", 1}, {"build", {{"gun_elements", {"shock"}}}}},
+        });
+    });
+    test::Harness h(test::Load(src));
+    REQUIRE(h.rc.StartRun("alpha", 1, "alpha_build").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    REQUIRE(h.rc.DevGrantWeapon(Gun("shotgun", "w_fire", Rarity::Epic, {Element::Incendiary})).ok());
+    HitContext hit;
+    hit.now = 1.0;
+    hit.weapon_id = "shotgun";
+    hit.base_damage = 200.0;
+    OutgoingResult r = h.rc.ComputeOutgoingMultiplier(hit);
+    const WeaponProc* burn = FindProc(r.procs, ProcKind::Burn);
+    const WeaponProc* shock = FindProc(r.procs, ProcKind::Shock);
+    REQUIRE(burn != nullptr);
+    REQUIRE(shock != nullptr);
+    CHECK(burn->gun_own);         // the shotgun's own Incendiary
+    CHECK_FALSE(shock->gun_own);  // the build's Shock on every gun
+    // A plain pistol: the build's Shock only, no gun's own.
+    hit.weapon_id = "pistol";
+    r = h.rc.ComputeOutgoingMultiplier(hit);
+    REQUIRE(FindProc(r.procs, ProcKind::Shock) != nullptr);
+    CHECK_FALSE(FindProc(r.procs, ProcKind::Shock)->gun_own);
+    // A frozen enemy killed by a gun with no Cryo of its own shatters, no gun's own; by one with its own Cryo, the gun's.
+    KillEvent k;
+    k.by_player = true;
+    k.weapon_id = "shotgun";
+    k.target_frozen = true;
+    k.target_hp_max = 1000.0;
+    k.now = 2.0;
+    KillOutcome out = h.rc.OnEnemyKilled(k);
+    REQUIRE(FindProc(out.procs, ProcKind::Shatter) != nullptr);
+    CHECK_FALSE(FindProc(out.procs, ProcKind::Shatter)->gun_own);
+    REQUIRE(h.rc.DevGrantWeapon(Gun("pistol", "w_ice", Rarity::Epic, {Element::Cryo})).ok());
+    k.weapon_id = "pistol";
+    k.now = 3.0;
+    out = h.rc.OnEnemyKilled(k);
+    REQUIRE(FindProc(out.procs, ProcKind::Shatter) != nullptr);
+    CHECK(FindProc(out.procs, ProcKind::Shatter)->gun_own);
+}
+
 TEST_CASE("rarity remake: Execute, Last Word, Chain Lightning and Dragons Breath", "[weapons][rarity]") {
     test::Harness h(test::Load(RemakeSources()));
     REQUIRE(h.rc.StartRun("alpha", 1).ok());

@@ -14978,6 +14978,20 @@ std::map<std::uintptr_t, double> g_meleeSpecialVictims;
 // M11b B6 (2026-11-29): online, whose special last hit an arena enemy on the host (seat, when): the host's death scan
 // credits that seat's kill, as solo's g_specialVictims credits the player.
 std::map<std::uintptr_t, std::pair<int, double>> g_onlineSpecialCredit;
+// What the mod's own damage being dealt now is (kill_credit.h ModDamage), set around it: the flamethrower's flame (DriveFlameStream),
+// an element's proc (ApplyProc), a burn's or a poison's tick (DriveElements). A burn or poison set while it says elemental is an
+// elemental gun's (ElementStatus), whatever deals its ticks later.
+killcredit::ModDamage g_modDamage;
+struct ModDamageScope {
+    explicit ModDamageScope(killcredit::ModDamage damage) : before(std::exchange(g_modDamage, std::move(damage))) {}
+    ~ModDamageScope() { g_modDamage = std::move(before); }
+    ModDamageScope(const ModDamageScope&) = delete;
+    ModDamageScope& operator=(const ModDamageScope&) = delete;
+    killcredit::ModDamage before;
+};
+// The blow of the mod's own damage that took each enemy to zero (ElementDamage), until its death is counted: ReportEnemyDeath
+// and the online host's death scan name its gun and its element in the kill (TakeModBlow).
+std::map<std::uintptr_t, killcredit::ModBlow> g_modBlows;
 
 // Piers's Overcharge (DriveOvercharge, far below): a charged gun hit's bolt, flown on the next tick. `seat`: online, on the host,
 // whose shot it was; -1 offline.
@@ -15003,6 +15017,14 @@ void QueueProcs(std::uintptr_t enemy, const std::vector<rm::WeaponProc>& procs, 
 bool PoisonedNow(std::uintptr_t enemy, double now);  // below, with the element statuses
 void PlagueOnDeath(std::uintptr_t enemy, int maxHp, double now);
 constexpr double kSpecialKillCredit = 6.0;
+std::optional<killcredit::ModBlow> TakeModBlow(std::uintptr_t enemy, double now, bool byPlayer, bool held) {
+    const auto it = g_modBlows.find(enemy);
+    if (it == g_modBlows.end()) return std::nullopt;
+    killcredit::ModBlow blow = std::move(it->second);
+    g_modBlows.erase(it);
+    if (!killcredit::BlowKilled(blow, now, kSpecialKillCredit, byPlayer, held)) return std::nullopt;
+    return blow;
+}
 void BuildKillNotice(const rm::KillOutcome& outcome, double now);
 
 std::uintptr_t EquippedGunSlot();             // below
@@ -15214,6 +15236,21 @@ void ReportEnemyDeath(std::uintptr_t enemy, int maxHp, double now, const char* h
     }
     kill.target_is_boss = enemy == g->boss.unit;
     kill.hurt_by = TakeHurtBy(enemy);
+    // The mod's own damage that killed it (ElementDamage): the flamethrower's flame names its gun, as the game's flame's kills do
+    // (its kind for the missions and the style gauge, its element's kill effects); an elemental gun's burn, poison, jump or blast
+    // makes it an elemental gun's kill to the missions.
+    if (const auto blow = TakeModBlow(enemy, now, kill.by_player, hold.held)) {
+        if (!blow->damage.gun.empty()) {
+            kill.weapon_id = blow->damage.gun;
+            kill.weapon_instance_id = blow->damage.instance;
+        }
+        kill.by_element = blow->damage.elemental;
+        // Ten of each kind a match: "the flamethrower's own flame", an element's, neither (a perk's, a build's element).
+        const std::string what = !blow->damage.gun.empty() ? "the " + blow->damage.gun + "'s own flame"
+                                 : kill.by_element      ? std::string("an element's burn, poison, jump or blast (an elemental gun's kill)")
+                                                        : std::string("the mod's own damage, no gun's own element");
+        if (LevelLog("kill_by_mod:" + what)) RM_LOGI("kill: %s by %s", engine::ClassName(enemy).c_str(), what.c_str());
+    }
     if (g_bossAddUnits.erase(enemy) > 0) QueueAddFall(enemy, now);  // an add that is a boss falls as one
     kill.enemy_id = EnemyKillId(enemy, maxHp);
     if (countedHere) {
@@ -26411,6 +26448,11 @@ struct ElementStatus {
     int stacks = 0;
     double stackDps = 0.0, lastStackAt = -100.0, nextStackTick = 0.0;
     int seat = -1;  // online (M11b B6): the seat whose proc set its burn, poison or chill
+    // Until when its burn, its poison are an elemental gun's (g_modDamage elemental: a proc of a gun's own element, the
+    // flamethrower's; kill_credit.h ElementUntil): a kill of their ticks is an elemental gun's (the missions). A skill's burn, a
+    // gun level's, an incendiary grenade's top them up as theirs. The flame's burn and stacks: whether its own element set them.
+    double burnElementUntil = 0.0, poisonElementUntil = 0.0;
+    bool flameBurnElement = false, stacksElement = false;
 };
 std::map<std::uintptr_t, ElementStatus> g_elementStatus;
 
@@ -26688,6 +26730,8 @@ bool ElementDamage(std::uintptr_t enemy, double amount, double now, Reaction onK
         PanelHit(std::min(dmg, hp->hp), dmg >= hp->hp, now);
         const auto after = engine::ReadHp(enemy);  // what came off: one that lets nothing through costs nothing
         ChargeModShot(combathud::HealthRemoved(hp->hp, after ? after->hp : 0, dmg));
+        // Its killing blow: what it was (g_modDamage), for the kill its death makes (TakeModBlow).
+        if (dmg >= hp->hp) g_modBlows[enemy] = killcredit::ModBlow{now, g_modDamage};
     }
     return done;
 }
@@ -27903,6 +27947,7 @@ bool Ignite(std::uintptr_t enemy, double dps, double seconds, double now) {
     ElementStatus& st = g_elementStatus[enemy];
     if (g_procSeat >= 0) st.seat = g_procSeat;
     const bool fresh = now >= st.burnUntil;
+    st.burnElementUntil = killcredit::ElementUntil(st.burnElementUntil, now, seconds, g_modDamage.elemental);
     st.burnDps = fresh ? dps : std::max(st.burnDps, dps);
     st.burnUntil = std::max(st.burnUntil, now + seconds);
     if (!fresh) return false;
@@ -27917,6 +27962,7 @@ bool FlameBurn(std::uintptr_t enemy, double dps, double total, double now) {
     if (enemy == 0 || dps <= 0.0 || total <= 0.0) return false;
     ElementStatus& st = g_elementStatus[enemy];
     const bool fresh = st.flameBurnLeft <= 0.0;
+    st.flameBurnElement = (!fresh && st.flameBurnElement) || g_modDamage.elemental;
     st.flameBurnDps = fresh ? dps : std::max(st.flameBurnDps, dps);
     st.flameBurnLeft = std::max(st.flameBurnLeft, total);
     if (!fresh) return false;
@@ -27935,6 +27981,7 @@ bool PoisonStack(std::uintptr_t enemy, double dps, double every, int maxStacks, 
     if (now - st.lastStackAt < every) return false;
     st.lastStackAt = now;
     const bool first = st.stacks <= 0;
+    st.stacksElement = (!first && st.stacksElement) || g_modDamage.elemental;
     if (st.stacks < std::max(1, maxStacks)) ++st.stacks;
     st.stackDps = std::max(st.stackDps, dps);
     if (cloudFraction > 0.0) {
@@ -28111,6 +28158,7 @@ bool PoisonEnemy(std::uintptr_t enemy, double dps, double seconds, double now, d
     ElementStatus& st = g_elementStatus[enemy];
     if (g_procSeat >= 0) st.seat = g_procSeat;
     const bool fresh = now >= st.poisonUntil;
+    st.poisonElementUntil = killcredit::ElementUntil(st.poisonElementUntil, now, seconds, g_modDamage.elemental);
     st.poisonDps = fresh ? dps : std::max(st.poisonDps, dps);
     st.poisonUntil = std::max(st.poisonUntil, now + seconds);
     if (cloudFraction > 0.0) {
@@ -28631,6 +28679,10 @@ void ApplyProc(const QueuedProc& q, double now) {
         LocalSeat(int seat) { g_procLocalSeat = seat; }
         ~LocalSeat() { g_procLocalSeat = -1; }
     } localSeat(q.seat < 0 && g->run->SeatCount() > 1 ? q.localSeat : -1);
+    // A gun's own element's (its burn, poison, jump, blast, shatter, Plague's cloud; WeaponProc::gun_own): the kills it makes, and
+    // those of the burns and poisons it sets, are an elemental gun's. Not a character build's or the arena's element (the gun is
+    // no elemental gun to the missions), nor a unique's (Overkill).
+    const ModDamageScope source(killcredit::ModDamage{std::string(), std::nullopt, q.proc.gun_own});
     const rm::WeaponProc& p = q.proc;
     const std::string kind(rm::ProcKindName(p.kind));
     int reached = 0;
@@ -28814,6 +28866,7 @@ void PlagueOnDeath(std::uintptr_t enemy, int maxHp, double now) {
     q.proc.source = "plague";
     q.proc.element = "toxic";
     q.proc.evolved = true;
+    q.proc.gun_own = true;  // evolved: a gun's own (GunElements adds a build's and the arena's unevolved)
     q.proc.dps = st.cloudFraction * std::max(1, maxHp);
     q.proc.seconds = std::max(1.0, st.cloudSeconds);
     q.proc.radius = st.cloudRadius;
@@ -28965,6 +29018,8 @@ bool BossFlameDamage(std::uintptr_t boss, double amount, double now) {
         // What came off: a champion guarded by his men, or one whose health stands for more, takes less than the damage.
         const auto after = engine::ReadHp(boss);
         ChargeModShot(giant ? dmg : combathud::HealthRemoved(hp->hp, after ? after->hp : 0, dmg));
+        // Its last point (it counts dead at 1): this blow's kill (TakeModBlow), as ElementDamage's of anyone else.
+        if (after && after->hp <= 1 && hp->hp > 1) g_modBlows[boss] = killcredit::ModBlow{now, g_modDamage};
     }
     return done;
 }
@@ -29346,6 +29401,11 @@ void DriveFlameStream(double now) {
     if (now >= nextStreamHit) {
         nextStreamHit = now + kStreamHitEvery;
         const ModShotScope stream(seat, "flamethrower");  // its damage is the gun's own; its burns below are free
+        // Its kills are the flamethrower's, as the game's flame's are (the gun in the hands is it): the core takes its element from
+        // the gun (a tester's Plague flamethrower, 2026-12-26: the game's flame is off under its look, so none of its kills named
+        // it). Split screen: what it hurts, its player hurt (ElementDamage's victim seat: a burn's later kill, Tag Team).
+        const ModDamageScope source(killcredit::ModDamage{std::string("flamethrower"), HeldGunInstance(), false});
+        const int localBefore = std::exchange(g_procLocalSeat, g->run->SeatCount() > 1 ? seat : g_procLocalSeat);
         for (const auto& [enemy, dist] : inFlame) {
             (void)dist;
             const double amount = StreamDpsOf(enemy) * kStreamHitEvery * StreamMultiplier(enemy, now);
@@ -29382,13 +29442,27 @@ void DriveFlameStream(double now) {
             }
             if (lookInPlace && g_flameStreamElement == rm::Element::Shock && hp && hp->hp > 0) ShockReact(enemy, now);
         }
+        g_procLocalSeat = localBefore;
+    }
+    // The gun's own elements (not a build's or the arena's): their burns, poisons, freezes and arcs are an elemental gun's.
+    std::vector<rm::Element> own;
+    {
+        const auto instance = HeldGunInstance();
+        const rm::WeaponInstance* gun = instance ? RunGunById(g->run->state(), *instance) : nullptr;
+        for (const rm::WeaponInstance& w : g->run->state().weapons) {
+            if (gun == nullptr && w.base_id == "flamethrower") gun = &w;
+        }
+        if (gun != nullptr) own = gun->elements;
     }
     for (const auto& [el, evolved] : elements) {
         const rm::ElementDef* d = g->content->FindElement(el, evolved);
         if (d == nullptr) continue;
+        const bool gunOwn = std::find(own.begin(), own.end(), el) != own.end();
+        const ModDamageScope elemental(killcredit::ModDamage{std::string(), std::nullopt, gunOwn});  // the burns and poisons it sets
         rm::WeaponProc look;
         look.element = std::string(rm::ElementName(el));
         look.evolved = evolved;
+        look.gun_own = gunOwn;
         switch (el) {
             case rm::Element::Incendiary:
                 look.kind = d->spread_radius > 0.0 ? rm::ProcKind::IgniteAround : rm::ProcKind::Burn;
@@ -29444,6 +29518,7 @@ void DriveFlameStream(double now) {
                     q.proc.source = d->name + " (flamethrower)";
                     q.proc.element = look.element;
                     q.proc.evolved = evolved;
+                    q.proc.gun_own = gunOwn;
                     q.proc.seconds = d->seconds;
                     g_queuedProcs.push_back(std::move(q));
                 }
@@ -29459,6 +29534,7 @@ void DriveFlameStream(double now) {
                     q.proc.source = d->name + " (flamethrower)";
                     q.proc.element = look.element;
                     q.proc.evolved = evolved;
+                    q.proc.gun_own = gunOwn;
                     q.proc.damage = kStreamHitDamage * d->damage_fraction;
                     q.proc.radius = d->radius;
                     q.proc.targets = d->targets;
@@ -29646,6 +29722,7 @@ void DriveElements(double now) {
             const double whole = std::floor(st.owed);
             if (whole >= 1.0) {
                 st.owed -= whole;
+                const ModDamageScope source(killcredit::ModDamage{std::string(), std::nullopt, st.flameBurnElement});  // the flame's Incendiary
                 DotDamage(it->first, whole, now, Reaction::Fire);
             }
         }
@@ -29655,6 +29732,7 @@ void DriveElements(double now) {
             const double whole = std::floor(st.owed);
             if (whole >= 1.0) {
                 st.owed -= whole;
+                const ModDamageScope source(killcredit::ModDamage{std::string(), std::nullopt, st.stacksElement});  // the flame's Toxic
                 DotDamage(it->first, whole, now, kPoisonKillReaction);
             }
         }
@@ -29664,6 +29742,8 @@ void DriveElements(double now) {
             const double whole = std::floor(st.owed);
             if (whole >= 1.0) {
                 st.owed -= whole;
+                const bool elemental = killcredit::TickElemental(burning, poisoned, now, st.burnElementUntil, st.poisonElementUntil);
+                const ModDamageScope source(killcredit::ModDamage{std::string(), std::nullopt, elemental});
                 DotDamage(it->first, whole, now, burning ? Reaction::Fire : kPoisonKillReaction);
             }
         }
@@ -38589,6 +38669,7 @@ void DriveSpecial(double now) {
         EndSpecialMove("arena over");
         std::erase_if(g_skillBlasts, [&](const SkillBlast& b) { return b.seat == run.ActiveSeat(); });
         g_specialVictims.clear();
+        g_modBlows.clear();
         g_meleeSpecialVictims.clear();
         g_victimSeat.clear();
         g_hurtBy.clear();
@@ -43797,6 +43878,7 @@ private:
         const killcredit::KillSeat killer = killcredit::KillerSeat(r.attackerIsLocal ? SeatTurn::OfUnit(r.attacker) : -1, bombSeat,
                                                                    thrownSeat, split ? VictimSeat(r.enemy, at) : -1, split);
         SeatTurn turn(killer.seat);
+        g_modBlows.erase(r.enemy);  // the hit's kill: a record of the mod's damage left is no later unit's at this address
         auto kill = NativeKillEvent(r, Now());
         kill.by_player = r.attackerIsLocal || bombSeat >= 0 || thrownSeat >= 0;
         kill.grant_seat_effects = killer.perks;

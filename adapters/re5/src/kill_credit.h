@@ -5,9 +5,48 @@
 // but neither as melee nor from behind ("melee from behind doesn't count (like neck snapper)").
 #pragma once
 
+#include <algorithm>
+#include <optional>
+#include <string>
 #include <string_view>
 
 namespace rmre5::killcredit {
+
+/// The mod's own damage, dealt outside any hit of the game's (mod.cpp ElementDamage), as its kill says it (rm::KillEvent): the
+/// gun whose own damage it is (the flamethrower's flame: its kill is the flamethrower's, as the game's flame's are), or an
+/// elemental gun's burn, poison, jump or blast (an elemental gun's kill to the missions). Neither: a perk's or a skill's.
+/// A tester's Plague flamethrower (Discord, 2026-12-26: "Flametrower with plague not counting for clock challenge - 'kills with
+/// elemental weapons'"): with an element's look in its place the game's flame is off, and every kill of its flame and poison
+/// came in with no gun named (a 0.3.8 tester's logs, 2026-12-13: 79 kills the flamethrower's while its flame was plain, none in
+/// two hours of a Cryo one), so the missions saw no elemental gun.
+struct ModDamage {
+    std::string gun;                      // a weapon's base id, empty none
+    std::optional<std::string> instance;  // the run's gun of it that dealt it (two of one base), nullopt the base's plain one
+    bool elemental = false;
+};
+
+/// The blow that killed an enemy, when the mod's own damage dealt it.
+struct ModBlow {
+    double at = 0.0;
+    ModDamage damage;
+};
+
+/// Whether `blow` made the kill counted at `now`: a player's kill (`byPlayer`), not one held in a player's move (`held`: the
+/// move's), within `window` s of it.
+inline bool BlowKilled(const ModBlow& blow, double now, double window, bool byPlayer, bool held) {
+    return byPlayer && !held && now >= blow.at && now - blow.at < window;
+}
+
+/// A burn or a poison another source may top up (a skill's burn, a gun level's poison, an incendiary grenade's): until when it is
+/// an elemental gun's (`until`), after one more of `seconds` set at `now`, by an element (`elemental`) or not.
+inline double ElementUntil(double until, double now, double seconds, bool elemental) {
+    return elemental ? std::max(until, now + seconds) : until;
+}
+
+/// A burn's or a poison's tick at `now` kills as an elemental gun's while the one burning or poisoning is still the element's.
+inline bool TickElemental(bool burning, bool poisoned, double now, double burnElementUntil, double poisonElementUntil) {
+    return (burning && now < burnElementUntil) || (poisoned && now < poisonElementUntil);
+}
 
 /// A player's thrown or placed explosive: a hand grenade (uWp06, item 0x0106), an incendiary (uWp07), a flash grenade
 /// (uWp08), a proximity bomb (uWp0a). Only players have them; a Majini's dynamite is another class (uWp6d), and so are the

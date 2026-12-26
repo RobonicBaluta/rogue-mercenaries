@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include "rm/missions.h"
+#include "rm/weapons.h"
 #include "test_support.h"
 
 using namespace rm;
@@ -63,6 +64,15 @@ ContentSources Sources(const json& list, const json& bonus = BonusSection()) {
     if (!bonus.is_null()) doc["bonus_time"] = bonus;
     src.missions = doc.dump();
     return src;
+}
+
+// Alpha's shotgun with an evolved Toxic (Plague): the elemental gun the run carries, so an Elemental card can come up
+// (FillMissionContext's `element`).
+void GrantPlagueGun(test::Harness& h) {
+    WeaponInstance toxic = MakeStartingWeapon("shotgun", "w_toxic");
+    toxic.elements = {Element::Toxic};
+    toxic.element_evolved = true;
+    REQUIRE(h.rc.DevGrantWeapon(toxic).ok());
 }
 
 KillEvent Melee(double now) {
@@ -252,6 +262,83 @@ TEST_CASE("an Untouchable card fails on a hit in a normal arena", "[missions]") 
     h.rc.OnPlayerDamaged(hit);
     CHECK(h.rc.BonusMission(3.0)->state.failed);
     CHECK(h.rc.state().stop_next.enemy_mult == Catch::Approx(1.15));
+}
+
+// A tester's Plague flamethrower (Discord, 2026-12-26, "Flametrower with plague not counting for clock challenge - 'kills with
+// elemental weapons'"): the adapter's kills of the mod's own damage came in with no gun, so the card never counted them. Now the
+// flame's own kill names the flamethrower, and a kill of an element's burn, poison, jump or blast says so (KillEvent::by_element).
+TEST_CASE("an Elemental card counts an element's burn or poison and an elemental gun's own kills, not another death", "[missions]") {
+    const json list = json::array({{{"id", "m_element"}, {"name", "Elemental"}, {"kind", "element"}, {"ask", "{n} kills with an elemental gun"},
+                                    {"count", 3}, {"seconds", 35}, {"bonus", 5}}});
+    test::Harness h(test::Load(Sources(list)));
+    REQUIRE(h.rc.StartRun("alpha", 7).ok());
+    GrantPlagueGun(h);
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    REQUIRE(h.rc.OnBonusTime(1.0, {}) == 1.0);
+    REQUIRE(h.rc.BonusMission(1.0));
+    REQUIRE(h.rc.BonusMission(1.0)->state.id == "m_element");
+    const auto kill = [](double now) {
+        KillEvent k;
+        k.by_player = true;
+        k.was_melee = false;
+        k.target_hp_max = 1000.0;
+        k.now = now;
+        return k;
+    };
+    // A death the player is credited with but no element made (a fall, a perk's damage): not the card's.
+    h.rc.OnEnemyKilled(kill(2.0));
+    CHECK(h.rc.BonusMission(2.0)->state.progress == 0);
+    // A kill of its poison's tick (no gun named): the card's.
+    KillEvent poison = kill(3.0);
+    poison.by_element = true;
+    h.rc.OnEnemyKilled(poison);
+    CHECK(h.rc.BonusMission(3.0)->state.progress == 1);
+    // A plain gun's kill: not the card's.
+    KillEvent pistol = kill(4.0);
+    pistol.weapon_id = "pistol";
+    h.rc.OnEnemyKilled(pistol);
+    CHECK(h.rc.BonusMission(4.0)->state.progress == 1);
+    // The elemental gun's own kill, as the flame's are now that the adapter names the flamethrower (a gun's named kill counted
+    // before too: the control).
+    KillEvent own = kill(5.0);
+    own.weapon_id = "shotgun";
+    h.rc.OnEnemyKilled(own);
+    CHECK(h.rc.BonusMission(5.0)->state.progress == 2);
+    KillEvent cloud = kill(6.0);
+    cloud.by_element = true;  // Plague's cloud
+    h.rc.OnEnemyKilled(cloud);
+    CHECK(h.rc.BonusMission(6.0)->state.done);
+    // The log says it: enemy_killed's by_element on the two element kills only.
+    int byElement = 0;
+    for (const Event& e : h.sink.events) {
+        if (e.type == EventType::EnemyKilled && e.Find("by_element") != nullptr) ++byElement;
+    }
+    CHECK(byElement == 2);
+}
+
+TEST_CASE("a style stage's Elemental mission counts an element's burn or poison", "[missions]") {
+    const json list = json::array({{{"id", "m_element"}, {"name", "Elemental"}, {"kind", "element"}, {"ask", "{n} kills with an elemental gun"},
+                                    {"count", 2}, {"seconds", 35}, {"bonus", 5}}});
+    test::Harness h(test::Load(Sources(list)));
+    REQUIRE(h.rc.StartStyleRun("alpha", 5).ok());
+    GrantPlagueGun(h);
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    h.rc.MissionTick(10.0, {});
+    REQUIRE(h.rc.Mission(10.0));
+    REQUIRE(h.rc.Mission(10.0)->state.id == "m_element");
+    KillEvent k;
+    k.by_player = true;
+    k.was_melee = false;
+    k.target_hp_max = 1000.0;
+    k.now = 11.0;
+    h.rc.OnEnemyKilled(k);  // nothing elemental about it
+    CHECK(h.rc.Mission(11.0)->state.progress == 0);
+    k.by_element = true;
+    k.now = 12.0;
+    h.rc.OnEnemyKilled(k);
+    k.now = 13.0;
+    h.rc.OnEnemyKilled(k);
+    CHECK(h.rc.Mission(13.0)->state.done);
 }
 
 TEST_CASE("a style stage: Bonus Time +30 s, a mission done its seconds, a miss -5 s, at most +45 s, the rest points", "[missions]") {

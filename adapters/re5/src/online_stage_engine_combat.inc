@@ -813,6 +813,13 @@ struct OnlineStageCombat {
                         event.killer_hp_fraction = f.hp_fraction;
                     }
                 }
+                // An elemental gun's burn, poison, jump or blast killed it (ElementDamage: either seat's proc, applied here): an
+                // elemental gun's kill to the Bonus Time card, as solo's (ReportEnemyDeath; a tester's Plague flamethrower,
+                // 2026-12-26). The flamethrower's own flame is the game's here (the mod's runs solo and split screen only).
+                if (const auto blow = TakeModBlow(enemy.object, now, attacker != 0, event.card && event.card->melee)) {
+                    event.by_element = blow->damage.elemental;
+                    if (event.by_element) evidence = "an element's, an elemental gun's kill";
+                }
                 CountDeath(startup, session, enemy, std::move(event), evidence, attacker, attacker != 0, true, false);
                 if (aborted || cleared) return;
             } else if (recovery == Recovery::Replace && session.RetireMissing(enemy.ticket) && tracker->RetireMissing(enemy)) {
@@ -1889,6 +1896,7 @@ struct OnlineStageCombat {
             ownKill = championOwn;
             evidence = "native hit, counted after its adds";
         }
+        g_modBlows.erase(enemy.object);  // counted: a record of the mod's damage left (a native hit's kill) is no later unit's
         online_combat::Observation observation{};
         observation.epoch = context.epoch;
         observation.generation = context.generation;

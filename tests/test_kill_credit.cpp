@@ -99,3 +99,37 @@ TEST_CASE("online: a thrown grenade is its last holder's, a proximity bomb its o
     CHECK(ExplosiveSeat("uWp6d", both, both, 3) == -1);
     CHECK(ExplosiveSeat("", both, both, 3) == -1);
 }
+
+// A tester's Plague flamethrower (Discord, 2026-12-26): with an element's look the game's flame is off, and every kill of its
+// flame and poison came in with no gun named, so "kills with an elemental gun" never counted them. The mod's own blow that
+// killed it says what it was; a player's kill counted soon after is that blow's, one held in a player's move the move's.
+TEST_CASE("the mod's own killing blow names the kill's gun and element: a player's kill soon after, not a held one", "[missions]") {
+    const ModBlow flame{10.0, ModDamage{"flamethrower", std::string("w_f"), true}};
+    CHECK(BlowKilled(flame, 10.0, 6.0, true, false));
+    CHECK(BlowKilled(flame, 15.9, 6.0, true, false));
+    CHECK_FALSE(BlowKilled(flame, 16.0, 6.0, true, false));  // too long after: something else killed it
+    CHECK_FALSE(BlowKilled(flame, 9.0, 6.0, true, false));   // before it: an older death of a unit at that address
+    CHECK_FALSE(BlowKilled(flame, 11.0, 6.0, false, false)); // nobody's kill
+    CHECK_FALSE(BlowKilled(flame, 11.0, 6.0, true, true));   // held in a player's move: the move's melee kill
+}
+
+// A burn or a poison is an elemental gun's only for the time its element set: a skill's burn, a gun level's poison or an
+// incendiary grenade that tops it up (the same burn, the later end) makes the rest theirs (the second read, 2026-12-26).
+TEST_CASE("a burn or poison is an elemental gun's until its element's own time ends, whoever tops it up", "[missions]") {
+    double burn = 0.0;
+    burn = ElementUntil(burn, 10.0, 5.0, true);   // Plague's poison or an Incendiary proc's burn: 5 s
+    CHECK(burn == 15.0);
+    burn = ElementUntil(burn, 14.5, 5.0, false);  // a gun level's burn on top: the end stays the element's
+    CHECK(burn == 15.0);
+    CHECK(TickElemental(true, false, 14.9, burn, 0.0));
+    CHECK_FALSE(TickElemental(true, false, 15.0, burn, 0.0));  // the rest of the burn is the level's
+    burn = ElementUntil(burn, 16.0, 3.0, true);               // the element again
+    CHECK(burn == 19.0);
+    CHECK(ElementUntil(19.0, 16.0, 1.0, true) == 19.0);       // a shorter one keeps the later end
+    // Either the burn or the poison being the element's makes the tick's kill elemental; neither going, none.
+    CHECK(TickElemental(true, true, 12.0, 0.0, 13.0));
+    CHECK(TickElemental(true, true, 12.0, 13.0, 0.0));
+    CHECK_FALSE(TickElemental(true, true, 12.0, 0.0, 0.0));
+    CHECK_FALSE(TickElemental(false, false, 12.0, 13.0, 13.0));
+    CHECK_FALSE(TickElemental(false, true, 12.0, 13.0, 0.0));  // the burn's time is no poison's
+}

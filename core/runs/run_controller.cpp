@@ -3750,7 +3750,7 @@ void RunController::BonusOnKill(ArenaMetrics& a, KillEvent kill, const WeaponIns
     }
     mk.big = kill.elite || kill.target_is_boss || kill.target_hp_max >= static_cast<double>(content_->economy().style.big_hp);
     mk.frozen = kill.target_frozen;
-    mk.elemental = weapon != nullptr && !weapon->elements.empty();
+    mk.elemental = kill.by_element || (weapon != nullptr && !weapon->elements.empty());
     mk.headshot = kill.headshot;
     mk.behind = kill.from_behind;
     mk.knee = kill.knee;
@@ -3932,7 +3932,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                 }
                 mk.big = big;
                 mk.frozen = kill.target_frozen;
-                mk.elemental = weapon != nullptr && !weapon->elements.empty();
+                mk.elemental = kill.by_element || (weapon != nullptr && !weapon->elements.empty());
                 mk.headshot = kill.headshot;
                 mk.behind = kill.from_behind;
                 mk.knee = kill.knee;
@@ -4206,6 +4206,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
         .Add("supplies", out.supplies_awarded).Add("now", kill.now);
     if (kill.weapon_id) e.Add("weapon_id", *kill.weapon_id);
     if (kill.was_melee) e.Add("melee", *kill.was_melee);
+    if (kill.by_element) e.Add("by_element", true);
     if (kill.enemy_id) e.Add("enemy_id", *kill.enemy_id);
     if (out.heal_fraction_queued > 0.0) e.Add("heal_queued", out.heal_fraction_queued);
     Emit(std::move(e));

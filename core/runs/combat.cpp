@@ -422,6 +422,7 @@ void RunController::AddHitProcs(const WeaponInstance& weapon, double dealt, bool
         p.source = d->name;
         p.element = std::string(ElementName(el));
         p.evolved = evolved;
+        p.gun_own = std::find(weapon.elements.begin(), weapon.elements.end(), el) != weapon.elements.end();
         switch (el) {
             case Element::Incendiary:
             case Element::Toxic:
@@ -489,12 +490,17 @@ void RunController::AddHitProcs(const WeaponInstance& weapon, double dealt, bool
 
 void RunController::AddKillProcs(const KillEvent& kill, const WeaponInstance* weapon, KillOutcome& out) {
     if (!kill.by_player || kill.target_is_boss) return;
+    // The killing gun's own element (WeaponInstance::elements), not the build's or the arena's (WeaponProc::gun_own).
+    const auto own = [weapon](Element e) {
+        return weapon != nullptr && std::find(weapon->elements.begin(), weapon->elements.end(), e) != weapon->elements.end();
+    };
     const auto blast = [&](ProcKind kind, const ElementDef& d, bool evolved) {
         WeaponProc p;
         p.kind = kind;
         p.source = d.name;
         p.element = std::string(ElementName(d.element));
         p.evolved = evolved;
+        p.gun_own = own(d.element);
         p.damage = d.damage_fraction * kill.target_hp_max;
         if (d.damage_cap > 0.0) p.damage = std::min(p.damage, d.damage_cap);
         p.radius = d.radius;
@@ -525,6 +531,7 @@ void RunController::AddKillProcs(const KillEvent& kill, const WeaponInstance* we
             p.source = d->name;
             p.element = std::string(ElementName(el));
             p.evolved = evolved;
+            p.gun_own = own(el);
             p.radius = d->kill_freeze_radius;
             p.seconds = d->seconds;
             p.chance = d->kill_freeze_chance;
