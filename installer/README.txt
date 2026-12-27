@@ -1816,6 +1816,14 @@ ONLINE LEADERBOARDS
       Savanna closes after NIGHTMARE EL GIGANTE; with Plague, Toxic, Shock or Cryo on
       the flamethrower, its flame and its poison kills count for 'kills with an
       elemental gun' (and as flamethrower kills).
+    - New in 0.4.0d: fixed: the weapon packs' guns show their own pictures, also when
+      the pack came from Rogue Launcher: the Chicago Typewriter shows its Thompson, not
+      the AK-74, and the Red9, Striker, Killer7, Blacktail, Matilda, High Roller, Drake,
+      Pale Rider and Muramasa their own.
+    - New in 0.4.0d: fixed: Uroboros Aheri's main core comes out. Once she has waited
+      20 s with it in, her front cores break (they only flinched) and out it comes, on
+      Nightmare too.
+    - New in 0.4.0d: fixed: Arena 13 (the Hangar) no longer starts on a black screen.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
