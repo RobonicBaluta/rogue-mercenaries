@@ -225,6 +225,7 @@
 #include "em_limits.h"
 #include "qol_limits.h"
 #include "late_hooks.h"
+#include "aheri_push.h"
 #include "boss_armor.h"
 #include "boss_entrance.h"
 #include "jill_pair.h"
@@ -20929,17 +20930,21 @@ void WatchAheriCores() {
         for (auto& l : last) l.clear();
         return;
     }
+    // Each core's health is hers (kAheriCoreHealth; the core's own reads -1), her flags beside (aheri_push.h). A line at each
+    // change of a core's action or flags only (its health with it): every hit on an open core changes its health.
     for (int i = 0; i < 4; ++i) {
-        const auto core = ReadOr<std::uintptr_t>(boss + 0x2104 + i * 4, 0);
+        const auto core = ReadOr<std::uintptr_t>(boss + re5::off::kAheriCores + i * 4, 0);
         if (!core || engine::ClassName(core) != "uEm42Core") continue;
-        const auto hp = engine::ReadHp(core);
-        char line[160];
-        std::snprintf(line, sizeof(line), "%s hp %d/%d flags %02X", engine::CurrentActionName(core).c_str(), hp ? hp->hp : -1,
-                      hp ? hp->max : -1, ReadOr<std::uint8_t>(core + 0x18DC, 0));
-        if (last[i] == line) continue;
-        last[i] = line;
+        const std::size_t health = re5::off::kAheriCoreHealth + static_cast<std::size_t>(i) * re5::off::kAheriCoreStride;
+        char key[96];
+        std::snprintf(key, sizeof(key), "%s flags %02X", engine::CurrentActionName(core).c_str(),
+                      ReadOr<std::uint8_t>(core + re5::off::kEnemyHitFlags, 0));
+        if (last[i] == key) continue;
+        last[i] = key;
         const auto bossHp = engine::ReadHp(boss);
-        RM_LOGI("aheri: core %d %s (Aheri %s, hp %d)", i, line, engine::CurrentActionName(boss).c_str(), bossHp ? bossHp->hp : -1);
+        RM_LOGI("aheri: core %d %s health %d/%d (Aheri %s, flags %02X, hp %d)", i, key, ReadOr<std::int16_t>(boss + health, 0),
+                ReadOr<std::int16_t>(boss + health + 2, 0), engine::CurrentActionName(boss).c_str(),
+                ReadOr<std::uint8_t>(boss + re5::off::kEnemyHitFlags, 0), bossHp ? bossHp->hp : -1);
     }
 }
 
@@ -29624,18 +29629,25 @@ std::uintptr_t AheriBoss() {
 // horrible boss choice usually, lets make it more fun"). A tester's fight on 0.3.5 took 6 minutes, 4 of them with her waiting,
 // cores shut and untouchable (1:39, 1:17 and 1:06); breaking her cores (Round2Enter, DeathBeat, the "regenerate" scene) took
 // nothing off her; her slimes and tentacles drop nothing, so ammo came only from the deck's chests. Her map's boss tuning
-// (maps.json campaign_s511) sets each part: her cores come out after core_wait seconds of waiting (the game's own
-// cEm42ActCoreEnter, only while all four cores sit in their wait); each break of her cores takes core_break_damage of her
-// health (never the last of it); a slime's death gives the nearest player slime_ammo of a shop bundle (loadouts.json) of
+// (maps.json campaign_s511) sets each part: her main core comes out after core_wait seconds of her waiting (since 2026-12-27
+// the push, aheri_push.h: the cores her own order needs broken through her own hit check; the cEm42ActCoreEnter started by
+// hand before never took); each break of her cores takes core_break_damage of her health (never the last of it); a slime's death gives the nearest player slime_ammo of a shop bundle (loadouts.json) of
 // ammo, a tentacle's tentacle_ammo, and each break every player round_ammo. The ammo is for a gun the player carries, drawn
 // at random among them, never the one in hand by rule (the user: "more than ammo held, basically ammo, because you can
 // exploit it by having a magnum on while killing the slime").
 struct AheriPace {
     std::uintptr_t boss = 0;
     std::string action;
-    double since = 0.0;
+    int actionId = -1;  // her waits 1, 2 and 5 share a name
+    rmre5::aheri::WaitClock waited;  // in this action, play time (a pause stops it)
     std::set<std::uintptr_t> alive;    // her adds seen alive
     std::set<std::uintptr_t> dropped;  // her adds whose death gave its ammo
+    // The push (aheri_push.h) in this wait: since when (her waited play time; -1 none), each core's next hit, its hits, its
+    // lines.
+    double pushFrom = -1.0;
+    std::array<double, 4> nextHit{};
+    int pushHits = 0;
+    bool countMetLogged = false, lateLogged = false, refusedLogged = false;
 };
 AheriPace g_aheriPace;
 
@@ -29784,10 +29796,99 @@ void DriveAheri(double now) {
     PaceAheri(boss, tune, now, false);
 }
 
+// The cores of `boss` as the push reads them (aheri_push.h), each one's action name kept in `names`.
+std::array<rmre5::aheri::Core, 4> ReadAheriCores(std::uintptr_t boss, std::array<std::string, 4>& names) {
+    std::array<rmre5::aheri::Core, 4> cores{};
+    const auto marks = ReadOr<std::uint32_t>(boss + re5::off::kAheriHitMarks, 0);
+    for (std::size_t i = 0; i < 4; ++i) {
+        const auto core = ReadOr<std::uintptr_t>(boss + re5::off::kAheriCores + i * 4, 0);
+        names[i] = core && engine::ClassName(core) == "uEm42Core" ? engine::CurrentActionName(core) : std::string();
+        if (names[i].empty()) continue;
+        rmre5::aheri::Core& c = cores[i];
+        c.present = true;
+        c.action = names[i];
+        c.flags = ReadOr<std::uint8_t>(core + re5::off::kEnemyHitFlags, 0);
+        c.health = ReadOr<std::int16_t>(boss + re5::off::kAheriCoreHealth + i * re5::off::kAheriCoreStride, 0);
+        c.marked = (marks & (1u << i)) != 0;
+    }
+    return cores;
+}
+
+std::string AheriCoresText(const std::array<rmre5::aheri::Core, 4>& cores) {
+    std::string out;
+    for (std::size_t i = 0; i < cores.size(); ++i) {
+        char part[96];
+        if (!cores[i].present) {
+            std::snprintf(part, sizeof(part), "%s%zu none", i ? ", " : "", i);
+        } else {
+            std::snprintf(part, sizeof(part), "%s%zu %s %d %02X%s", i ? ", " : "", i, std::string(cores[i].action).c_str(), cores[i].health,
+                          cores[i].flags, cores[i].marked ? " marked" : "");
+        }
+        out += part;
+    }
+    return out;
+}
+
+// After core_wait seconds of her waiting with her main core in, the push (aheri_push.h): each core her own order needs, whole,
+// one hit of its health through her own hit check every kPushEvery seconds until it breaks; her order then brings her main
+// core out. Every line begins "aheri:" (" (online host)" on the host's fight online).
+void PushAheriCores(std::uintptr_t boss, double wait, double waited, double now, bool online) {
+    namespace ah = rmre5::aheri;
+    AheriPace& p = g_aheriPace;
+    const char* where = online ? " (online host)" : "";
+    const auto herFlags = ReadOr<std::uint8_t>(boss + re5::off::kEnemyHitFlags, 0);
+    const auto vtable = ReadOr<std::uintptr_t>(boss, 0);
+    const auto check = vtable ? ReadOr<std::uintptr_t>(vtable + re5::off::kVtableMayHurt, 0) : 0;
+    if (!engine::Caps().aheriMayHurt || check != re5::addr::kFnAheriMayHurt) {
+        if (!std::exchange(p.refusedLogged, true)) {
+            RM_LOGW("aheri: no push: her hit check is %08X (%s)%s", static_cast<unsigned>(check),
+                    engine::Caps().aheriMayHurt ? "not the known one" : "its signature did not match", where);
+        }
+        return;
+    }
+    std::array<std::string, 4> names;
+    const auto cores = ReadAheriCores(boss, names);
+    if (p.pushFrom < 0.0) {
+        p.pushFrom = waited;
+        RM_LOGI("aheri: %.0f s of waiting with her main core in (round %d, her flags %02X; cores %s): the push breaks the %d she "
+                "needs through her own hit check%s",
+                wait, (herFlags & ah::kHerSecondRound) ? 2 : 1, herFlags, AheriCoresText(cores).c_str(), ah::CoresNeeded(herFlags), where);
+    }
+    if (ah::CountMet(herFlags, cores)) {
+        if (!std::exchange(p.countMetLogged, true)) {
+            RM_LOGI("aheri: the %d cores she needs are broken (%s): her main core is her order's to bring out%s", ah::CoresNeeded(herFlags),
+                    AheriCoresText(cores).c_str(), where);
+        }
+    } else {
+        for (const int i : ah::CoresToBreak(herFlags, cores)) {
+            const auto n = static_cast<std::size_t>(i);
+            if (now < p.nextHit[n]) continue;
+            p.nextHit[n] = now + ah::kPushEvery;
+            const int amount = ah::PushAmount(cores[n].health);
+            const std::size_t health = re5::off::kAheriCoreHealth + n * re5::off::kAheriCoreStride;
+            const auto answer = engine::EnemyMayHurt(boss, (i + 1) * ah::kCoreRegion, amount);
+            ++p.pushHits;
+            if (p.pushHits <= 16) {
+                const bool marked = (ReadOr<std::uint32_t>(boss + re5::off::kAheriHitMarks, 0) & (1u << n)) != 0;
+                RM_LOGI("aheri: push hit %d on core %d (%s, flags %02X, %s): %d; its health %d -> %d%s%s", p.pushHits, i,
+                        std::string(cores[n].action).c_str(), cores[n].flags, ah::Open(cores[n].flags) ? "open" : "shut: its flinch",
+                        amount, cores[n].health, ReadOr<std::int16_t>(boss + health, 0),
+                        !answer ? ", her check faulted" : marked ? ", marked broken" : "", where);
+            }
+        }
+    }
+    if (waited - p.pushFrom > 15.0 && !std::exchange(p.lateLogged, true)) {
+        std::array<std::string, 4> nowNames;
+        RM_LOGW("aheri: still waiting 15 s into the push, %d hits (her flags %02X; cores %s)%s", p.pushHits,
+                ReadOr<std::uint8_t>(boss + re5::off::kEnemyHitFlags, 0), AheriCoresText(ReadAheriCores(boss, nowNames)).c_str(), where);
+    }
+}
+
 // Her pace on `boss` (solo's, or the online host's: `online`, no rounds given and no panel).
 void PaceAheri(std::uintptr_t boss, const rm::MapBoss& tune, double now, bool online) {
     const std::string action = engine::CurrentActionName(boss);
-    if (boss != g_aheriPace.boss || action != g_aheriPace.action) {
+    const int actionId = engine::CurrentActionId(boss);
+    if (boss != g_aheriPace.boss || action != g_aheriPace.action || actionId != g_aheriPace.actionId) {
         // A break of her cores: her death beat.
         if (boss == g_aheriPace.boss && action == "cEm42ActDeathBeat") {
             const auto hp = engine::ReadHp(boss);
@@ -29802,28 +29903,29 @@ void PaceAheri(std::uintptr_t boss, const rm::MapBoss& tune, double now, bool on
             const double round = online ? 0.0 : tune.Tuning("round_ammo", 0.0);
             if (round > 0.0) ForEachSeatTurn([&] { GiveAheriAmmo(round, "the break of her cores"); });
         }
+        if (boss == g_aheriPace.boss && g_aheriPace.pushFrom >= 0.0) {
+            RM_LOGI("aheri: she left her wait for %s %.1f s into the push (%d hits)%s", action.c_str(), g_aheriPace.waited.waited - g_aheriPace.pushFrom,
+                    g_aheriPace.pushHits, online ? " (online host)" : "");
+        }
         g_aheriPace.boss = boss;
         g_aheriPace.action = action;
-        g_aheriPace.since = now;
+        g_aheriPace.actionId = actionId;
+        g_aheriPace.waited.Reset();
+        g_aheriPace.pushFrom = -1.0;
+        g_aheriPace.nextHit = {};
+        g_aheriPace.pushHits = 0;
+        g_aheriPace.countMetLogged = g_aheriPace.lateLogged = false;
     }
-    // Her cores out after core_wait seconds of her waiting, when all four sit in their own wait (none breaking or growing back).
+    // Her main core out after core_wait seconds of her waiting with it in (play time): the push, until she leaves the wait.
+    const bool paused = GamePaused();
+    const double waited = g_aheriPace.waited.Tick(now, paused);
     const double wait = tune.Tuning("core_wait", 0.0);
-    if (wait <= 0.0 || action != "cEm42ActWait" || now - g_aheriPace.since < wait) return;
-    g_aheriPace.since = now;  // again after another wait, never every tick
-    std::string cores;
-    bool ready = true;
-    for (int i = 0; i < 4; ++i) {
-        const auto core = ReadOr<std::uintptr_t>(boss + 0x2104 + i * 4, 0);
-        const std::string state = core && engine::ClassName(core) == "uEm42Core" ? engine::CurrentActionName(core) : std::string("none");
-        cores += (i ? " " : "") + state;
-        if (state != "cEm42CActWait") ready = false;
-    }
-    if (!ready) {
-        RM_LOGI("aheri: %.0f s of waiting, but her cores are not all waiting (%s): hers to bring out", wait, cores.c_str());
+    if (wait <= 0.0 || waited < wait || !rmre5::aheri::PushableWait(action, ReadOr<std::uint8_t>(boss + re5::off::kEnemyHitFlags, 0))) {
         return;
     }
-    const bool started = StartActionSpec(boss, "cEm42ActCoreEnter");
-    RM_LOGI("aheri: her cores come out after %.0f s of waiting%s: %s", wait, online ? " (online host)" : "", started ? "started" : "refused");
+    const auto hp = engine::ReadHp(boss);
+    if (!rmre5::aheri::MayPush(paused, online, g->onlineWave.displayPhase == 1, hp ? hp->hp : 0)) return;
+    PushAheriCores(boss, wait, waited, now, online);
 }
 
 void AheriFlameHit(std::uintptr_t boss, int region, double amount, double now) {

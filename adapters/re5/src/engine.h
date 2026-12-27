@@ -126,6 +126,7 @@ struct Verified {
     bool hitCheckProbe = false; // developer: the enemy hit check, logged (dev "hitprobe")
     bool enemyDeathMark = false; // the game's own death mark, for a dog killed outside a hit (MarkDead)
     bool bossGunfire = false;   // Uroboros Wesker as a run's boss takes gunfire anywhere (his own check: only his open core)
+    bool aheriMayHurt = false;  // Uroboros Aheri's answer to a hit is the known code (her cores' push: mod.cpp PaceAheri)
     bool em45MayHurt = false;   // the Ndesu's answer to a hit is the known code (Project Bingo's Giant: bingo_units.cpp)
     bool em45Brain = false;     // the Ndesu's brain and move are the known code (the Giant's brain moved with him: bingo_units.cpp)
     bool enemyBrains = false;   // every enemy brain's update and sPlayer::GetPlayer are the known code (a fallen co-op player: director.h)

@@ -406,6 +406,7 @@ if(RM_BUILD_TESTS)
         tests/test_qol_limits.cpp
         tests/test_unranked.cpp
         tests/test_boss_armor.cpp
+        tests/test_aheri_push.cpp
         tests/test_boss_entrance.cpp
         tests/test_jill_pair.cpp
         tests/test_coop_pads.cpp

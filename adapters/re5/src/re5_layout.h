@@ -117,6 +117,10 @@ constexpr std::uintptr_t kFnEm82MayHurt = 0x009217E0;
 // The Ndesu's "may this hit hurt" (uEm45, vtable +0x204: thiscall (region, damage), ret 8): always no; it lowers what is left
 // until it kneels (+0x1F50, a float) by the damage and staggers its parasites. Project Bingo's Giant keeps it (bingo_units.cpp).
 constexpr std::uintptr_t kFnEm45MayHurt = 0x008E19E0;
+// Uroboros Aheri's "may this hit hurt" (uEm42, vtable 0x00F7E5B0 +0x204; off::kAheriCores and aheri_push.h): a core's region
+// takes its health while it is open and marks it broken at 0 (+0x1E2C bit core). Not hooked: the push calls the slot only when
+// it holds this address (verified-static 2026-12-27; its first bytes 56 8B F1 8B 4C 24 08 66 83 F9 3C 72 22).
+constexpr std::uintptr_t kFnAheriMayHurt = 0x008C0CD0;
 // A model part's shader values (vtable +0x64 of the Ndesu's table 0x00F83828 and of uEm4x models' 0x00F6C718; thiscall
 // (draw, arg), ret 8): the base's 0x0059BCB0 builds the skinning palette from the joints (+0x318, count +0x314) into the
 // draw's own scratch, then the model's tint. The renderer asks it for each part, on several threads at once. Project Bingo's
@@ -1313,6 +1317,16 @@ constexpr std::size_t kVtableChangeAction = 0xDC;
 // hits add to +0x2154 instead (over 2000: +0x1E2C |= 0x8000). Any other region is her body: the hit
 // takes health.
 constexpr std::size_t kVtableMayHurt = 0x204;
+// Uroboros Aheri (uEm42, static 2026-12-27, the decompiles in research/re5-engine-map.md "Uroboros Aheri's main core"):
+// her four cores (uEm42Core) at +0x2104 (4 pointers); each core's health a short at +0x1FC4 + core * 8, its max at
+// +0x1FC6 + core * 8 (7000 each from her constructor 0x008BFEB0; a core grown back gets max x a factor, at least 1500,
+// 0x008C9CA0); her hit check's marks at +0x1E2C (bit core: broken, 0x20 << core: a flinch; her order 0x0099FEE0 turns
+// them into the core's cEm42CActBreak / cEm42CActDamage). Her +0x18DC (kEnemyHitFlags) and each core's: aheri_push.h.
+// Her hit check itself, her vtable's kVtableMayHurt slot: the push calls it only when the slot is this one.
+constexpr std::size_t kAheriCores = 0x2104;
+constexpr std::size_t kAheriCoreHealth = 0x1FC4;
+constexpr std::size_t kAheriCoreStride = 8;
+constexpr std::size_t kAheriHitMarks = 0x1E2C;
 constexpr std::size_t kVtableTurnTo = 0x154;
 constexpr std::uint32_t kCollisionMask = 0x3FFFFF00;  // the dodge picker's and the ground snap's
 constexpr std::uint32_t kSegmentBlocked = 4;          // the dodge picker's "blocked" bit
@@ -2211,6 +2225,8 @@ inline constexpr Signature kSignatures[] = {
     // Uroboros Wesker's "may this hit hurt": `cmp ax, 0x3C`, `mov ecx, [esi+0x1F50]`; his getDTI.
     {"em82_may_hurt", addr::kFnEm82MayHurt, "8B 44 24 04 53 33 DB 66 3D 3C 00 56 8B F1 72 38 8B 8E 50 1F 00 00 83 C0 C4 0F B7 C0"},
     {"em45_may_hurt", addr::kFnEm45MayHurt, "0F B7 44 24 04 83 EC 18 57 8B F9 50 8D 8F 90 12 00 00 E8 59 27 36 00 83 C0 FF 83 F8 05 77 20"},
+    // Uroboros Aheri's "may this hit hurt": `mov esi, ecx`, `mov ecx, [esp+8]` (the region), `cmp cx, 0x3C`, then region / 0x3C.
+    {"aheri_may_hurt", addr::kFnAheriMayHurt, "56 8B F1 8B 4C 24 08 66 83 F9 3C 72 22 0F B7 D1 B8 89 88 88 88 F7 E2 C1 EA 05 0F B7 C2"},
     // An enemy brain's update: `mov eax, [esi+0x2C]` (its target), `and eax, 7`, `cmp eax, 2`; uEnemy's move: `mov eax,
     // [esi+0x1BA4]`, `xor ebx, ebx`.
     {"enemy_brain_update", addr::kFnEnemyBrainUpdate, "56 8B F1 8B 46 2C 85 C0 74 17 8B 40 04 83 E0 07 83 F8 02 74 0C 83 F8 01"},
