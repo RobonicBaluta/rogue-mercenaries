@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-25T22:36:15+01:00",
+ "updated": "2026-12-27T14:11:32+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -24977,7 +24977,7 @@
    "rank": 25,
    "stage": "testing",
    "created": "2026-12-20T22:50:31+01:00",
-   "updated": "2026-12-25T22:23:15+01:00",
+   "updated": "2026-12-26T22:17:43+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:31+01:00",
@@ -25069,7 +25069,7 @@
    "checks": [
     {
      "text": "Online shop, on both PCs: a gun for sale is in its tier's colour and its text lists every trait (element, effects, bonuses), as solo's shop does",
-     "result": "",
+     "result": "pass",
      "note": ""
     },
     {
@@ -30548,9 +30548,54 @@
     "39f7f168"
    ],
    "version": "0.4.0b"
+  },
+  {
+   "id": "daily-run",
+   "title": "daily run",
+   "ask": "it should also have modded characters, since now its part of the core identity of the mod",
+   "source": "You, 2026-12-27",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 138,
+   "stage": "workshop",
+   "created": "2026-12-27T13:56:18+01:00",
+   "updated": "2026-12-27T14:11:32+01:00",
+   "history": [
+    {
+     "at": "2026-12-27T13:56:18+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-27T13:56:25+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-27T14:11:32+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Five questions: what the day can draw (the 7 modded characters, and the game characters' mod outfits?), how often a modded day comes, what a player without the day's mod does (get it / get it or play anyway in the costume's own model / a backup character), seeing tomorrow's mod ahead, and DAILY FOR TWO's pair; quick picks: the makers' credit on the card, a missing-mods count, an achievement, the bot naming each day. Real draws for 28 Dec-10 Jan and DAILY RUN mock-ups from the mod's own menu code."
+    }
+   ],
+   "progress": "Five questions: what the day can draw (the 7 modded characters, and the game characters' mod outfits?), how often a modded day comes, what a player without the day's mod does (get it / get it or play anyway in the costume's own model / a backup character), seeing tomorrow's mod ahead, and DAILY FOR TWO's pair; quick picks: the makers' credit on the card, a missing-mods count, an achievement, the bot naming each day. Real draws for 28 Dec-10 Jan and DAILY RUN mock-ups from the mod's own menu code.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/UGqPPeTjwAa1pJn28ZLaF9",
+    "title": "Daily Run with Modded Characters"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/UGqPPeTjwAa1pJn28ZLaF9",
+   "title": "Daily Run with Modded Characters",
+   "date": "2026-12-27",
+   "state": "open",
+   "about": "Five questions: what the day can draw (the 7 modded characters, and the game characters' mod outfits?), how often a modded day comes, what a player without the day's mod does (get it / get it or play anyway in the costume's own model / a backup character), seeing tomorrow's mod ahead, and DAILY FOR TWO's pair; quick picks: the makers' credit on the card, a missing-mods count, an achievement, the bot naming each day. Real draws for 28 Dec-10 Jan and DAILY RUN mock-ups from the mod's own menu code."
+  },
   {
    "url": "https://claude.ai/artifact/77NqmqfxHk2GfK2FTcGbEo",
    "title": "Better Resupply on Bosses",
