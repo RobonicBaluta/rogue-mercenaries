@@ -30586,6 +30586,44 @@
     "title": "Daily Run with Modded Characters"
    },
    "waiting": ""
+  },
+  {
+   "id": "skills-upgrade",
+   "title": "Skills upgrade",
+   "ask": "when you upgrade the skills, they don't just upgrade how fast you get them, you should get more things, also for characters with more than one skill, they should upgrade individually and do something cool.\nExample, Jill Battle suit, upgrading slide should make her get one more charge at lv 3 (as an example doesn't need to be exactly that), but they should get good and interesting buffs so using them and upgrading them feels like something you actually want to do.",
+   "source": "You, 2026-12-27",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 139,
+   "stage": "workshop",
+   "created": "2026-12-27T14:32:56+01:00",
+   "updated": "2026-12-27T14:48:51+01:00",
+   "history": [
+    {
+     "at": "2026-12-27T14:32:56+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-27T14:32:56+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-27T14:48:51+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "5 questions (what a level gives, how many levels, how a several-move character's moves show in the shop, their prices, the level on the HUD), then all 24 moves' two Lv 2 / Lv 3 paths each (Battle Suit Jill's four, Midnight Wesker's, Piers's and Josh's two each, then every other character's one), 3 quick picks and an ideas box"
+    }
+   ],
+   "progress": "5 questions (what a level gives, how many levels, how a several-move character's moves show in the shop, their prices, the level on the HUD), then all 24 moves' two Lv 2 / Lv 3 paths each (Battle Suit Jill's four, Midnight Wesker's, Piers's and Josh's two each, then every other character's one), 3 quick picks and an ideas box",
+   "workshop": {
+    "url": "https://claude.ai/artifact/3spm3n6gZSiznHbz7zTK4R",
+    "title": "Skills Upgrade"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
