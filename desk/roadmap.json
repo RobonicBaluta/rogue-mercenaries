@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-27T15:52:54+01:00",
+ "updated": "2026-12-27T16:03:30+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -30729,9 +30729,54 @@
     "title": "Skills Upgrade"
    },
    "waiting": ""
+  },
+  {
+   "id": "sherry-s-g-virus-surge-rework",
+   "title": "Sherry's G-Virus Surge rework",
+   "ask": "we need to rework completely, she's basically inmortal",
+   "source": "You, 2026-12-27, on the Skills Upgrade workshop's Sherry card: \"we need to rework completely, she's basically inmortal\"",
+   "area": "characters",
+   "priority": "next",
+   "rank": 140,
+   "stage": "workshop",
+   "created": "2026-12-27T15:01:53+01:00",
+   "updated": "2026-12-27T16:03:30+01:00",
+   "history": [
+    {
+     "at": "2026-12-27T15:01:53+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-27T15:49:36+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-27T16:03:30+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Four questions with health traces from one simulated arena: what G-Virus Surge becomes (1A feeds on kills - my pick, 1B surge then crash, 1C same skill at an honest price, 1D Stun Rod Sweep), how strong (lean/middle/generous), how far Regeneration goes (as is / up to 60% / slower), what her G-Virus perk does (as is / gets up with 25% and the surge full / once a run); five quick picks, ideas, decided-without-asking. Why: losing 50% fills the surge, which heals 100%; at Ascension 5+ she has 0 deaths in 11 finished runs."
+    }
+   ],
+   "progress": "Four questions with health traces from one simulated arena: what G-Virus Surge becomes (1A feeds on kills - my pick, 1B surge then crash, 1C same skill at an honest price, 1D Stun Rod Sweep), how strong (lean/middle/generous), how far Regeneration goes (as is / up to 60% / slower), what her G-Virus perk does (as is / gets up with 25% and the surge full / once a run); five quick picks, ideas, decided-without-asking. Why: losing 50% fills the surge, which heals 100%; at Ascension 5+ she has 0 deaths in 11 finished runs.",
+   "workshop": {
+    "url": "https://claude.ai/artifact/F8Fit6bJuosmbNZ3MmBe4U",
+    "title": "Sherry's G-Virus Surge rework"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/F8Fit6bJuosmbNZ3MmBe4U",
+   "title": "Sherry's G-Virus Surge rework",
+   "date": "2026-12-27",
+   "state": "open",
+   "about": "Four questions with health traces from one simulated arena: what G-Virus Surge becomes (1A feeds on kills - my pick, 1B surge then crash, 1C same skill at an honest price, 1D Stun Rod Sweep), how strong (lean/middle/generous), how far Regeneration goes (as is / up to 60% / slower), what her G-Virus perk does (as is / gets up with 25% and the surge full / once a run); five quick picks, ideas, decided-without-asking. Why: losing 50% fills the surge, which heals 100%; at Ascension 5+ she has 0 deaths in 11 finished runs."
+  },
   {
    "url": "https://claude.ai/artifact/UGqPPeTjwAa1pJn28ZLaF9",
    "title": "Daily Run with Modded Characters",
