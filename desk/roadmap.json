@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-27T16:10:59+01:00",
+ "updated": "2026-12-27T17:11:53+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -26294,7 +26294,7 @@
    "rank": 26,
    "stage": "testing",
    "created": "2026-12-21T11:59:45+01:00",
-   "updated": "2026-12-25T22:23:16+01:00",
+   "updated": "2026-12-27T17:02:06+01:00",
    "history": [
     {
      "at": "2026-12-21T11:59:45+01:00",
@@ -30700,9 +30700,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 139,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-27T14:32:56+01:00",
-   "updated": "2026-12-27T14:48:51+01:00",
+   "updated": "2026-12-27T17:11:53+01:00",
    "history": [
     {
      "at": "2026-12-27T14:32:56+01:00",
@@ -30721,14 +30721,139 @@
      "by": "claude",
      "stage": "workshop",
      "text": "5 questions (what a level gives, how many levels, how a several-move character's moves show in the shop, their prices, the level on the HUD), then all 24 moves' two Lv 2 / Lv 3 paths each (Battle Suit Jill's four, Midnight Wesker's, Piers's and Josh's two each, then every other character's one), 3 quick picks and an ideas box"
+    },
+    {
+     "at": "2026-12-27T15:01:05+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-27T15:01:50+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Each level a trick plus today's boost, Lv 3 the top, two moves a shop for several-move characters at cheaper prices, no level on the HUD; my path A on every move but Barry's and Josh's Backup (B); Sherry's skill to be reworked whole"
+    },
+    {
+     "at": "2026-12-27T15:04:43+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Per-move levels in core: every move of a character levels on its own, two of a several-move character's moves per shop, the new prices; then each move's Lv 2 / Lv 3 tricks"
+    },
+    {
+     "at": "2026-12-27T15:29:51+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core done and tested: every move levels on its own (two of Battle Suit Jill's four in each shop, RESTOCK draws again), the prices by move count, and the tricks the run keeps itself (third slide, quarter-cost stream, spin refilling, Claire's two charges, Krauser's arm on kills, Wesker's three dashes, Excella's encore, Ada's mark on kills, Leon's shot back). Now the game side: each move's trick in the fight."
+    },
+    {
+     "at": "2026-12-27T15:35:01+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The game side: each move's tricks in the fight. First the shared pieces (each move's level in the fight, an instant skill blast, the partner's PC told the levels), then Battle Suit Jill"
+    },
+    {
+     "at": "2026-12-27T15:50:47+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The fight side builds: every character's Lv 2 and Lv 3 tricks are in (Chris's shockwave, BSAA Jill's sweep all around and the flip's finish, the Cobra Chain's glide and give-back, Josh's bowling, Excella's pay and encore, Barry's 8 m and fire, HUNK's five blasts and napalm, Rebecca's guard and green mist, Sheva's 8 marks and jumping marks, Piers's chain lightning and dash, Midnight Wesker's floors, 6 m burst and counter, Classic Jill's freeze, Battle Suit Jill's spin finale, shock rounds, second sweep, slide and piercing stream, Claire's shotgun blast, Krauser's 12 m), with the partner's PC to"
+    },
+    {
+     "at": "2026-12-27T15:55:21+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The fight side is written (every move's Lv 2 and Lv 3, online included) and builds. Now the screens: the shop strip's skill square (TWIN FURY 5 OF 12 for a several-move character), the RUN card's levels, the SKINS screen's Lv 2 / Lv 3 lines, then tests."
+    },
+    {
+     "at": "2026-12-27T16:12:24+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Screens done and drawn offline: the shop strip's square (TWIN FURY 5 OF 12; on a move's offer it reads SLIDE LV 2 > 3), the RUN card's new YOUR MOVES row (each move's level, its Lv 2 and Lv 3, what's still in the shop), the SKINS screen's LV 2 / LV 3 line under each move. Tests pass (new ones for the tricks and the online messages). Next: the full test run, the sim, a second read and the online check, then install."
+    },
+    {
+     "at": "2026-12-27T16:35:10+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and reviewed: a second read found 7 things (online Claire/Krauser charges refilled by the host, Lv 3 dashes empty for an arena online, the flip finishing too much, the burst's Lv 3 power, two refunds, Krauser's encore clock), all fixed with tests. Now landing it through the gate (8027a34f), then installing on this PC and rjc1qut."
+    },
+    {
+     "at": "2026-12-27T17:11:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Every move now has its own Lv 2 and Lv 3, each a trick plus today's boost (Lv 2 also 25% faster, Lv 3 also 50% harder), bought in the run's shop: one move 5000/9000, two moves 4000/7000 each, Battle Suit Jill's four 3000/5500 each, two of them a shop (RESTOCK draws again). The shop strip, a new YOUR MOVES row on the RUN card and the SKINS screen show the levels; the HUD doesn't. Online each player buys their own and the partner's PC sees their tricks. Sherry is as before. Installed on this PC and rjc1qut (DLL DA068CA1 + skills.json); not the Deck (its Tailscale asks you to sign in).",
+     "commit": "8027a34f"
     }
    ],
-   "progress": "5 questions (what a level gives, how many levels, how a several-move character's moves show in the shop, their prices, the level on the HUD), then all 24 moves' two Lv 2 / Lv 3 paths each (Battle Suit Jill's four, Midnight Wesker's, Piers's and Josh's two each, then every other character's one), 3 quick picks and an ideas box",
+   "progress": "Every move now has its own Lv 2 and Lv 3, each a trick plus today's boost (Lv 2 also 25% faster, Lv 3 also 50% harder), bought in the run's shop: one move 5000/9000, two moves 4000/7000 each, Battle Suit Jill's four 3000/5500 each, two of them a shop (RESTOCK draws again). The shop strip, a new YOUR MOVES row on the RUN card and the SKINS screen show the levels; the HUD doesn't. Online each player buys their own and the partner's PC sees their tricks. Sherry is as before. Installed on this PC and rjc1qut (DLL DA068CA1 + skills.json); not the Deck (its Tailscale asks you to sign in).",
    "workshop": {
     "url": "https://claude.ai/artifact/3spm3n6gZSiznHbz7zTK4R",
     "title": "Skills Upgrade"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "What a level gives: B, its own trick plus today's boost (Lv 2 also charges 25% faster, Lv 3 also hits 50% harder; a move with nothing to charge or hit gets only the trick)",
+    "Levels: A, Lv 3 is the top (two buys a move)",
+    "Several moves in the shop: B, two of the moves with a level to go a shop, drawn at random; RESTOCK draws again",
+    "Prices: B, cheaper the more moves: one move 5,000 then 9,000; two moves 4,000 then 7,000 each; four moves 3,000 then 5,500 each",
+    "The level in the fight: C, not on the HUD; it shows in the shop, on the RUN card and in the pause screen",
+    "Battle Suit Jill A on all four: Spin feeds itself (a quarter of the meter per 3 kills in it) then a 5 m blast as it ends; Sweep shock rounds then back and forth; Slide untouchable and floors those it hits, then a third charge; Stream costs a quarter of the meter, then piercing",
+    "Midnight Wesker A: Dash floors those it passes, then three dashes in a row; Burst 6 m and throws them, then the counter. Your note on Burst: 'need to make it dash or something like the boss does' (read as: the counter dodges with the boss's dash, then bursts)",
+    "Piers A: Overcharge holds four, then chain lightning; Dash stuns, then each enemy dashed through fills Overcharge by a kill",
+    "Josh: Maximum Straight A (any kill fills it, then bowling); Backup B (she carries your best gun at its level, then every arena)",
+    "Path A for Chris, Sheva, BSAA Jill, Classic Jill, RE4 Wesker, Rebecca, Excella, Leon, Ada, HUNK, Claire and Krauser; Barry B (8 m blast, then it sets them on fire)",
+    "Sherry: no path; your note 'we need to rework completely, she's basically inmortal' (a card of its own; her two levels stay as today until then)",
+    "Quick picks: the SKINS screen shows each move's Lv 2 and Lv 3 (do now); a level as a rare reward (later); Uroboros levels (leave it)"
+   ],
+   "checks": [
+    {
+     "text": "Chris (or any one-move character): the shop's skill tile says 'Lv 2: Holds two; 25% faster' for 5000; bought, the Haymaker holds two charges. At Lv 3 (9000) its last blow's shockwave knocks down everyone within 4 m.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Battle Suit Jill: each shop offers two of her four moves at 3000 / 5500 and RESTOCK draws two again. The YOU CARRY strip reads TWIN FURY, SKILL N OF 12; with the cursor on a move's tile it reads e.g. SLIDE LV 2 > 3 in green.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Battle Suit Jill's moves: Slide Lv 2 untouchable and knocks down who she slides into, Lv 3 a third charge; Sweep Lv 2 shock rounds that stun and arc to two more, Lv 3 sweeps twice; Spin Lv 2 refilled by its kills, Lv 3 ends in a blast; Stream Lv 2 a quarter of the meter, Lv 3 goes through three.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Pause, ROGUE: RUN: under YOUR GUNS AND BONUSES a YOUR MOVES row lists each move as SPIN LV 2 with its Lv 2 and Lv 3 ('(in the shop)' on the ones not bought). SOUND and BACK under it still do what they say.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SKINS screen (e.g. Battle Suit Jill, Midnight Wesker): every move has a gold line under it, LV 2 ... LV 3 ... (at EXTRA LARGE menu text with four moves it falls back to one line each).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Midnight Wesker: Dash Lv 2 knocks down whoever he dashes through, Lv 3 three dashes; Burst Lv 2 reaches 6 m and throws the dead; Lv 3: take a hit while Burst is ready and he dodges back and bursts (COUNTER).",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Josh (BSAA) Backup Lv 2: Sheva arrives with your best gun (log 'backup: Lv 2: ... carries his best gun'); Lv 3: she comes every arena, not every two.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Rebecca's Field Surgery Lv 2 makes both of you untouchable 5 s, Lv 3 leaves a green mist for 15 s that heals you and poisons enemies who walk in. HUNK Lv 3 leaves napalm; Barry Lv 3 sets them on fire.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (both PCs): each buys their own levels; after the shop the guest's log says 'skill: this player's move levels from the host: XX'; a partner's skill shows on your screen with its level (log 'partner look: their skill shown here: ..., Lv N'), shockwaves, mist and napalm included.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "8027a34f"
+   ]
   },
   {
    "id": "sherry-s-g-virus-surge-rework",
@@ -30738,9 +30863,9 @@
    "area": "characters",
    "priority": "next",
    "rank": 140,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-27T15:01:53+01:00",
-   "updated": "2026-12-27T16:03:30+01:00",
+   "updated": "2026-12-27T17:06:18+01:00",
    "history": [
     {
      "at": "2026-12-27T15:01:53+01:00",
@@ -30759,14 +30884,73 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Four questions with health traces from one simulated arena: what G-Virus Surge becomes (1A feeds on kills - my pick, 1B surge then crash, 1C same skill at an honest price, 1D Stun Rod Sweep), how strong (lean/middle/generous), how far Regeneration goes (as is / up to 60% / slower), what her G-Virus perk does (as is / gets up with 25% and the surge full / once a run); five quick picks, ideas, decided-without-asking. Why: losing 50% fills the surge, which heals 100%; at Ascension 5+ she has 0 deaths in 11 finished runs."
+    },
+    {
+     "at": "2026-12-27T16:10:41+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-27T16:10:59+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "1A at middle: G-Virus Surge fills with 10 kills and heals 10% a kill for 10 s (no untouchable); Regeneration up to 60%; G-Virus gets her up with 25% and the surge full; get-ups don't add up; the heal shows on the ring and she glows"
+    },
+    {
+     "at": "2026-12-27T16:11:32+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Starting with what doesn't wait on the Skills Upgrade build (still in its own worktree): the new surge (10 kills, 10 s of 10% a kill), Regeneration up to 60%, G-Virus's 25% + full surge, get-ups that don't add up, the green heal off the ring and her red glow; her Lv 2 / Lv 3 tricks go on top of the per-move levels once that build lands"
+    },
+    {
+     "at": "2026-12-27T16:22:14+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Get-ups done in code, now building and testing: Regeneration stops at 60%, G-Virus gets her up at 25% with her surge full, and two get-up perks give one get-up an arena (the better one; for Sherry G-Virus wins the tie with Second Wind). The new surge itself waits a little longer: Skills Upgrade (nearly done) rewrites the same kill and skill code, so I add the surge on top once it lands"
+    },
+    {
+     "at": "2026-12-27T16:40:31+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Get-ups tested (negative controls fail as they should, whole suite passes). Also written and compiling: her red glow while the surge runs (this PC and the partner's), the green +10% rising off the health ring for each surge heal, the surge's timer per player. Still waiting on Skills Upgrade to land for the surge itself (10 kills, +10% a kill for 10 s, no flinch), her Lv 2 / Lv 3 tricks and the online parts"
+    },
+    {
+     "at": "2026-12-27T16:46:16+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "On top of Skills Upgrade (rebased on its landing commit): the new surge is written (10 kills; for 10 s each kill heals 10% and no flinch; no untouchable; its own kills don't refill it; Lv 2 adds 1 s a kill up to 16 s; Lv 3 heals 15% and her kicks floor everyone), the ring counting it down green, her red glow on both PCs, the green +10% off the ring, and online the guest's get-up filling its surge through the host. Building and testing now"
+    },
+    {
+     "at": "2026-12-27T16:53:03+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The whole rework is written and builds: the surge (10 kills; 10 s of a 10% heal a kill, no flinch, no untouchable), Lv 2 and Lv 3, Regeneration to 60%, G-Virus up at 25% with the surge full (the guest too), get-ups no longer add up, the green number, the tile's seconds and the red glow on both PCs. Now: the whole test suite, negative controls and a second read by a fresh reviewer"
+    },
+    {
+     "at": "2026-12-27T17:06:18+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The whole suite and both sims passed. A second read by a fresh reviewer found 7 things; fixing 6: the pause now holds the surge, an arena's end ends it and its no-flinch, a guest's get-up message can no longer block its later skill hits, Lv 3's kicks floor with no gun in hand (the guest's often), the guest's timer no longer runs a second long (tenths on the wire), and the red glow can't get stuck. Rebuilding and adding tests"
     }
    ],
-   "progress": "Four questions with health traces from one simulated arena: what G-Virus Surge becomes (1A feeds on kills - my pick, 1B surge then crash, 1C same skill at an honest price, 1D Stun Rod Sweep), how strong (lean/middle/generous), how far Regeneration goes (as is / up to 60% / slower), what her G-Virus perk does (as is / gets up with 25% and the surge full / once a run); five quick picks, ideas, decided-without-asking. Why: losing 50% fills the surge, which heals 100%; at Ascension 5+ she has 0 deaths in 11 finished runs.",
+   "progress": "The whole suite and both sims passed. A second read by a fresh reviewer found 7 things; fixing 6: the pause now holds the surge, an arena's end ends it and its no-flinch, a guest's get-up message can no longer block its later skill hits, Lv 3's kicks floor with no gun in hand (the guest's often), the guest's timer no longer runs a second long (tenths on the wire), and the red glow can't get stuck. Rebuilding and adding tests",
    "workshop": {
     "url": "https://claude.ai/artifact/F8Fit6bJuosmbNZ3MmBe4U",
     "title": "Sherry's G-Virus Surge rework"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "What the skill becomes: 1A, it feeds on the fight: fills with kills; while it runs each kill heals her and nothing makes her flinch; no untouchable, no heal for being hurt. Lv 2 trick: each kill during it adds 1 s, up to 16 s; Lv 3 trick: her kicks during it knock down everyone they hit (plus the Skills Upgrade boost: Lv 2 fills 25% faster, Lv 3 x1.5)",
+    "How strong: middle: 10 kills to fill; for 10 s each kill heals 10%",
+    "Regeneration: B, up to 60% (same speed: 2% a second after 5 s without a hit); herbs and sprays still heal her half",
+    "G-Virus perk: B, once per arena she gets up from a lethal hit with 25% health and her G-Virus Surge full; health x0.8 stays",
+    "Quick pick, two get-ups don't add up: do (for everyone: carrying two get-up perks gives one get-up an arena, the better one)",
+    "Quick pick, see the surge heal: do (each heal rises off the health ring in green; her skill tile glows while it runs)",
+    "Quick pick, she glows while it runs: do (a red G-virus glow on Sherry herself; my pick was Later)",
+    "Quick pick, her surge heals her partner too: leave it",
+    "Quick pick, Under Watch loses its 3 s untouchable: leave it (Monitor keeps it)"
+   ]
   },
   {
    "id": "shop",
@@ -30776,9 +30960,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 141,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-27T15:50:49+01:00",
-   "updated": "2026-12-27T16:10:59+01:00",
+   "updated": "2026-12-27T16:46:01+01:00",
    "history": [
     {
      "at": "2026-12-27T15:50:49+01:00",
@@ -30797,14 +30981,50 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Six questions on the Credits crate and what goes in it: what a crate gives (looks only, a head start, a Credits gamble), what happens when it draws a look you own (never twice, Credits back, every drop its own pattern and wear), how dear (crate 400, 1,000 or 5,000 and the shelf's prices), whether the shelf sells the same looks, which gun finishes go to Credits against the season's, and name looks for Credits; five other things to buy (toys for unranked runs, the Merchant's Wager, HUD and menu themes, stage clear poses, run kits) and six quick picks. The testers' logs: 36 of 105 hold more than "
+    },
+    {
+     "at": "2026-12-27T16:19:01+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-27T16:19:50+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "A Credits crate of looks at 5,000, crates only, every finish drop its own pattern and wear; the field finishes and a plain name set; stage clear poses for Credits now; OPEN 5, free crates and a new crate each season"
+    },
+    {
+     "at": "2026-12-27T16:21:17+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Mapping the code: season finishes, the look wire, the SHOP tabs, the loot reel, the clear pose; then the crate model in core with tests"
+    },
+    {
+     "at": "2026-12-27T16:46:01+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The crate model is in core with tests (draws, odds, wear, scrap, free crates, the save); now the SHOP's LOOKS tab, the crate's reel and the WARDROBE's drops"
     }
    ],
-   "progress": "Six questions on the Credits crate and what goes in it: what a crate gives (looks only, a head start, a Credits gamble), what happens when it draws a look you own (never twice, Credits back, every drop its own pattern and wear), how dear (crate 400, 1,000 or 5,000 and the shelf's prices), whether the shelf sells the same looks, which gun finishes go to Credits against the season's, and name looks for Credits; five other things to buy (toys for unranked runs, the Merchant's Wager, HUD and menu themes, stage clear poses, run kits) and six quick picks. The testers' logs: 36 of 105 hold more than ",
+   "progress": "The crate model is in core with tests (draws, odds, wear, scrap, free crates, the save); now the SHOP's LOOKS tab, the crate's reel and the WARDROBE's drops",
    "workshop": {
     "url": "https://claude.ai/artifact/EhZnJ218uo6oJDpfo2M9Dh",
     "title": "Credits Shop and Crate"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "What a crate gives: looks only (gun finishes and name looks in five rarities, Legendaries crate only); nothing that changes a run",
+    "Twice: every drop its own: each finish drop has its own pattern number (1 to 1,000) and wear (mint, field, battered); all kept in the WARDROBE, one worn per gun, the rest scrapped for a quarter of the crate's price; a name look comes only once",
+    "Prices: steep: a crate is 5,000 Credits",
+    "Crates only: no shelf for looks; the crate is the only way to get one",
+    "Finishes for Credits: the field set (Olive Drab, Battle-worn, Desert, Urban, Bone, Kijuju Heat) plus Molten from crates only; the season keeps Gold, Chrome, Night Ops, Arctic, Uroboros and each new season's",
+    "Name looks: a plain set for Credits (flat and striped plates, four colours, four badges, four titles); no metal, shine or banners",
+    "Stage clear poses: do now (buy another character's taunt or a boss's move for the stage clear; the partner sees it online)",
+    "Toys for unranked runs: later. The Merchant's Wager, HUD and menu themes, run kits: leave",
+    "Quick picks now: OPEN 5, a free crate for a Marathon win, a CAREER tier and the first daily of the week, a new crate each season; left out: every 10th crate Epic, try-on, the lobby line",
+    "Decided on the page without asking, no objection: Credits never for money or BOUNTY, the season untouched, odds always shown, the style boxes' reel, a LOOKS tab after VOICES, a FINISHES filter in the WARDROBE, finishes seen by the online partner, name looks as PC-counted looks (not the boards), the unlocked package opens for show"
+   ]
   }
  ],
  "workshops": [
@@ -30812,21 +31032,28 @@
    "url": "https://claude.ai/artifact/EhZnJ218uo6oJDpfo2M9Dh",
    "title": "Credits Shop and Crate",
    "date": "2026-12-27",
-   "state": "open",
+   "state": "answered",
    "about": "Six questions on the Credits crate and what goes in it: what a crate gives (looks only, a head start, a Credits gamble), what happens when it draws a look you own (never twice, Credits back, every drop its own pattern and wear), how dear (crate 400, 1,000 or 5,000 and the shelf's prices), whether the shelf sells the same looks, which gun finishes go to Credits against the season's, and name looks for Credits; five other things to buy (toys for unranked runs, the Merchant's Wager, HUD and menu themes, stage clear poses, run kits) and six quick picks. The testers' logs: 36 of 105 hold more than the whole SHOP costs (16,800), the top 390,790."
   },
   {
    "url": "https://claude.ai/artifact/F8Fit6bJuosmbNZ3MmBe4U",
    "title": "Sherry's G-Virus Surge rework",
    "date": "2026-12-27",
-   "state": "open",
+   "state": "answered",
    "about": "Four questions with health traces from one simulated arena: what G-Virus Surge becomes (1A feeds on kills - my pick, 1B surge then crash, 1C same skill at an honest price, 1D Stun Rod Sweep), how strong (lean/middle/generous), how far Regeneration goes (as is / up to 60% / slower), what her G-Virus perk does (as is / gets up with 25% and the surge full / once a run); five quick picks, ideas, decided-without-asking. Why: losing 50% fills the surge, which heals 100%; at Ascension 5+ she has 0 deaths in 11 finished runs."
+  },
+  {
+   "url": "https://claude.ai/artifact/3spm3n6gZSiznHbz7zTK4R",
+   "title": "Skills Upgrade",
+   "date": "2026-12-27",
+   "state": "answered",
+   "about": "5 questions (what a level gives, how many levels, how a several-move character's moves show in the shop, their prices, the level on the HUD), then all 24 moves' two Lv 2 / Lv 3 paths each (Battle Suit Jill's four, Midnight Wesker's, Piers's and Josh's two each, then every other character's one), 3 quick picks and an ideas box"
   },
   {
    "url": "https://claude.ai/artifact/UGqPPeTjwAa1pJn28ZLaF9",
    "title": "Daily Run with Modded Characters",
    "date": "2026-12-27",
-   "state": "open",
+   "state": "answered",
    "about": "Five questions: what the day can draw (the 7 modded characters, and the game characters' mod outfits?), how often a modded day comes, what a player without the day's mod does (get it / get it or play anyway in the costume's own model / a backup character), seeing tomorrow's mod ahead, and DAILY FOR TWO's pair; quick picks: the makers' credit on the card, a missing-mods count, an achievement, the bot naming each day. Real draws for 28 Dec-10 Jan and DAILY RUN mock-ups from the mod's own menu code."
   },
   {
