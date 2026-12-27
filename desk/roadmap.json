@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-28T00:28:58+01:00",
+ "updated": "2026-12-28T00:50:08+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -32825,9 +32825,54 @@
     "1df76cf0"
    ],
    "version": "0.4.0d"
+  },
+  {
+   "id": "nightmare-u-8-is-just-too-annoying-licke",
+   "title": "Nightmare U-8 is just too annoying, lickers instantly spawn and give you no room to breath",
+   "ask": "Nightmare U-8 is just too annoying, lickers instantly spawn and give you no room to breathe, you are fighting the licker more than you are the U-8 we need to change the approach",
+   "source": "You, 2026-12-28",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 142,
+   "stage": "workshop",
+   "created": "2026-12-28T00:38:05+01:00",
+   "updated": "2026-12-28T00:50:08+01:00",
+   "history": [
+    {
+     "at": "2026-12-28T00:38:05+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-28T00:38:05+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-28T00:50:08+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Asks how the Lickers come (packs at U-8's health marks, packs on a clock, one at a time, or none), how many in a pack, their health (half or as today), whether U-8 climbs and waits on the ceiling while a pack is out, and what else keeps it a Nightmare; plus 3 quick picks (marks on U-8's bar, Lickers drop ammo, a pounce can't finish you). From the logs: 4 tries, 4 deaths; last night 2:24 with U-8 still at 15,000/15,000 and 8 Lickers killed (16,000 health)."
+    }
+   ],
+   "progress": "Asks how the Lickers come (packs at U-8's health marks, packs on a clock, one at a time, or none), how many in a pack, their health (half or as today), whether U-8 climbs and waits on the ceiling while a pack is out, and what else keeps it a Nightmare; plus 3 quick picks (marks on U-8's bar, Lickers drop ammo, a pounce can't finish you). From the logs: 4 tries, 4 deaths; last night 2:24 with U-8 still at 15,000/15,000 and 8 Lickers killed (16,000 health).",
+   "workshop": {
+    "url": "https://claude.ai/artifact/847jB5e5eTQaNwhNpaaDv8",
+    "title": "Nightmare U-8 rework"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/847jB5e5eTQaNwhNpaaDv8",
+   "title": "Nightmare U-8 rework",
+   "date": "2026-12-28",
+   "state": "open",
+   "about": "Asks how the Lickers come (packs at U-8's health marks, packs on a clock, one at a time, or none), how many in a pack, their health (half or as today), whether U-8 climbs and waits on the ceiling while a pack is out, and what else keeps it a Nightmare; plus 3 quick picks (marks on U-8's bar, Lickers drop ammo, a pounce can't finish you). From the logs: 4 tries, 4 deaths; last night 2:24 with U-8 still at 15,000/15,000 and 8 Lickers killed (16,000 health)."
+  },
   {
    "url": "https://claude.ai/artifact/EhZnJ218uo6oJDpfo2M9Dh",
    "title": "Credits Shop and Crate",
