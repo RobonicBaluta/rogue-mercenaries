@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-27T17:46:57+01:00",
+ "updated": "2026-12-27T18:15:37+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -31013,9 +31013,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 141,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-27T15:50:49+01:00",
-   "updated": "2026-12-27T16:46:01+01:00",
+   "updated": "2026-12-27T18:15:37+01:00",
    "history": [
     {
      "at": "2026-12-27T15:50:49+01:00",
@@ -31058,9 +31058,28 @@
      "by": "claude",
      "stage": "building",
      "text": "The crate model is in core with tests (draws, odds, wear, scrap, free crates, the save); now the SHOP's LOOKS tab, the crate's reel and the WARDROBE's drops"
+    },
+    {
+     "at": "2026-12-27T17:22:42+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested in the SHOP: the LOOKS tab (crate with odds and what's inside, OPEN 5 on X, poses), the opening's reel (five lanes for OPEN 5), the WARDROBE's crate finishes (scrap with X twice), the free-crate chips, the poses at the stage clear (and on the partner's copy online); now a second read of the code, then the gate and the installs"
+    },
+    {
+     "at": "2026-12-27T17:39:45+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Second read's fixes in (crate saves wait so a failed save rolls back, ACHIEVEMENTS Y takes a crate look off, a late pose hold can't leave you stuck, the online free crate shows its chip); rebased on the Skills Upgrade, rebuilding and testing, then the gate (held by another landing) and the installs"
+    },
+    {
+     "at": "2026-12-27T18:15:37+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Credits buy looks from a crate: SHOP > LOOKS (after VOICES), the Field Crate at 5,000 (odds shown, Y: WHAT'S INSIDE), OPEN 5 on X; every drop its own (pattern 1-1000, wear) in the WARDROBE (FINISHES, one worn per gun, X twice scraps for 1,250); name looks once, as PC looks; six stage clear poses (7,500: Wesker's Taunt, Jill's Whistle, Thumbs Up, Point Forward; 10,000: the boss Wesker's Hurricane Kick, the boss Jill's Come Here), seen by the partner online; free crates for a Marathon win, CAREER tiers, the week's first daily. On this PC and rjc1qut (DLL DB1ADE63 + crates.json; not the Deck)",
+     "commit": "1df76cf0"
     }
    ],
-   "progress": "The crate model is in core with tests (draws, odds, wear, scrap, free crates, the save); now the SHOP's LOOKS tab, the crate's reel and the WARDROBE's drops",
+   "progress": "Credits buy looks from a crate: SHOP > LOOKS (after VOICES), the Field Crate at 5,000 (odds shown, Y: WHAT'S INSIDE), OPEN 5 on X; every drop its own (pattern 1-1000, wear) in the WARDROBE (FINISHES, one worn per gun, X twice scraps for 1,250); name looks once, as PC looks; six stage clear poses (7,500: Wesker's Taunt, Jill's Whistle, Thumbs Up, Point Forward; 10,000: the boss Wesker's Hurricane Kick, the boss Jill's Come Here), seen by the partner online; free crates for a Marathon win, CAREER tiers, the week's first daily. On this PC and rjc1qut (DLL DB1ADE63 + crates.json; not the Deck)",
    "workshop": {
     "url": "https://claude.ai/artifact/EhZnJ218uo6oJDpfo2M9Dh",
     "title": "Credits Shop and Crate"
@@ -31077,6 +31096,51 @@
     "Toys for unranked runs: later. The Merchant's Wager, HUD and menu themes, run kits: leave",
     "Quick picks now: OPEN 5, a free crate for a Marathon win, a CAREER tier and the first daily of the week, a new crate each season; left out: every 10th crate Epic, try-on, the lobby line",
     "Decided on the page without asking, no objection: Credits never for money or BOUNTY, the season untouched, odds always shown, the style boxes' reel, a LOOKS tab after VOICES, a FINISHES filter in the WARDROBE, finishes seen by the online partner, name looks as PC-counted looks (not the boards), the unlocked package opens for show"
+   ],
+   "checks": [
+    {
+     "text": "SHOP > LOOKS (the tab after VOICES): the Field Crate square says 5,000 and its odds; Y shows WHAT'S INSIDE beside the picture, one line per rarity rarest first with its chance (LEGENDARY 1%: MOLTEN (M92F, L.HAWK)), and the six pose squares with their prices",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Open one crate with A: the reel spins and lands on one drop, the card names it (finish + gun with its pattern # and wear, or a name look); 5,000 Credits gone; open it again in the WARDROBE and it is there (NEW until you look)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "X on the crate: OPEN 5 (25,000 Credits): five reels one under another, each lands on its own drop; all five show in the WARDROBE",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "WARDROBE > FINISHES: A on a crate finish wears it (WEARING; one per gun, a season finish on the same gun comes off); start a run with that gun: it has the finish. X on a drop arms SCRAP, X again within 5 s scraps it for 1,250 Credits",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A name look from a crate (plate, colour, badge or title): wear it, it shows on your name in the lobby and at the run's end; ACHIEVEMENTS Y on a look in the same slot takes it off",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Buy a pose (LOOKS, 7,500 or 10,000) and wear it; clear a stage: your character plays that pose (e.g. Wesker's Taunt, or the boss Wesker's Hurricane Kick) in place of your own taunt, then stands normally; you can always move after it (never stuck)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Free crates: a Marathon win, a new CAREER tier or your first daily of the week shows a FREE CRATE chip at the run's end; LOOKS then says FREE on the crate and A opens it without Credits",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (both PCs): your worn crate finish shows on your gun on the partner's PC, and your bought pose plays on the partner's screen at the stage clear",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "1df76cf0"
    ]
   }
  ],
