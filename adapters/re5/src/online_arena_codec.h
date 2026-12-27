@@ -229,11 +229,21 @@ struct ArenaSkills {
     std::uint8_t level = 0;         // 0..2
     std::uint8_t longLeft = 0;      // seconds
     std::uint8_t healSerial = 0;    // counted on (it may wrap)
-    std::uint8_t healPercent = 0;   // 1..100 once there was one
+    std::uint8_t healPercent = 0;   // 1..100 once there was one; + kHealGuards: the heal keeps the guest untouchable 5 s too
+    // Each move's level (the Skills Upgrade workshop, 2026-12-27): two bits a button, 0..2 (RunController::PackedMoveLevels).
+    std::uint8_t moveLevels = 0;
     bool operator==(const ArenaSkills&) const = default;
+    static constexpr std::uint8_t kHealGuards = 0x80;  // Field Surgery at Lv 2
+    [[nodiscard]] std::uint8_t HealShare() const { return static_cast<std::uint8_t>(healPercent & 0x7F); }
 };
+inline bool MoveLevelsValid(std::uint8_t packed) {
+    for (int slot = 0; slot < 4; ++slot)
+        if (((packed >> (slot * 2)) & 3) > 2) return false;
+    return true;
+}
 inline bool ValidSkills(const ArenaSkills& s) {
-    return s.level <= 2 && s.charges <= 9 && s.healPercent <= 100 && (s.healSerial == 0 || s.healPercent > 0);
+    return s.level <= 2 && s.charges <= 9 && s.HealShare() <= 100 && (s.healSerial == 0 || s.HealShare() > 0) &&
+           (s.healPercent & ArenaSkills::kHealGuards ? s.healSerial != 0 : true) && MoveLevelsValid(s.moveLevels);
 }
 // The "?" stops online (2026-12-20, the Online: Next Moves workshop, "the other 8 '?' stops online"): the arena's stop fight
 // (its kind, its time limit and the time left when sent: the host's clock ends it on both PCs), its contract (the team's melee
@@ -526,7 +536,7 @@ constexpr std::size_t kRoundsSize = 4 + ArenaRounds::kMax * 4;  // flag, count, 
 constexpr std::size_t kElitesAt = kRoundsAt + kRoundsSize;  // 340 until 2026-11-30; then the host's elites (M11b B6):
 constexpr std::size_t kElitesSize = 4 + ArenaElites::kMax * 6;  // flag, count, 0, 0; each enemy 2, kind, health, armor, 0 (6 until 2026-12-20)
 constexpr std::size_t kSkillsAt = kElitesAt + kElitesSize;  // 380 until 2026-12-10 (440 since sixteen elites); then the guest's skill:
-constexpr std::size_t kSkillsSize = 8;                      // flag, charges, fill, level, long seconds, heal serial, percent, 0
+constexpr std::size_t kSkillsSize = 8;                      // flag, charges, fill, level, long seconds, heal serial, percent, move levels
 constexpr std::size_t kStopAt = kSkillsAt + kSkillsSize;    // 388 until 2026-12-20 (448 since sixteen elites); then the stop (ArenaStop):
 constexpr std::size_t kStopSize = 16;  // flag, fight, contract, lost 1 | hunter 2 | gift 4 | no ammo 8 | no herbs 16 | knife 32 | handguns 64; time limit 2, time left 2, melee kills 2, target 2, max health 2 x 2
 constexpr std::size_t kGunsAt = kStopAt + kStopSize;  // 464 until 2026-12-20 (o-looks); then each seat's named guns:
@@ -855,6 +865,7 @@ inline bool Encode(const Message& m, Packet& out) {
             p[4] = h.skills->longLeft;
             p[5] = h.skills->healSerial;
             p[6] = h.skills->healPercent;
+            p[7] = h.skills->moveLevels;
         }
         if (h.stop) {
             const ArenaStop& st = *h.stop;
@@ -1138,8 +1149,8 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         } else if (std::any_of(ep, ep + kElitesSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
-        if (const auto* kp = bytes + kSkillsAt; kp[0] == 1 && !kp[7]) {
-            h.skills = ArenaSkills{kp[1], kp[2], kp[3], kp[4], kp[5], kp[6]};
+        if (const auto* kp = bytes + kSkillsAt; kp[0] == 1) {
+            h.skills = ArenaSkills{kp[1], kp[2], kp[3], kp[4], kp[5], kp[6], kp[7]};
             if (!ValidSkills(*h.skills)) return false;
         } else if (std::any_of(kp, kp + kSkillsSize, [](std::uint8_t b) { return b != 0; })) {
             return false;

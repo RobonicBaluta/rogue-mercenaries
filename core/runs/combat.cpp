@@ -333,9 +333,11 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
     // A perfect dodge's sure crits: the next shots (not a kick) crit whatever the roll. Leon's Lucky Break's crit harder
     // (sure_crit_mult) and are spent even on a hit that rolled a crit of its own.
     double sure_mult = 0.0;
+    bool lucky = false;  // a Lucky Break shot (its crits have their own multiplier)
     if (!no_crits && run_.sure_crits > 0 && hit.weapon_id && !hit.is_melee.value_or(false) && (!b.crit || run_.sure_crit_mult > 0.0)) {
         b.crit = true;
         sure_mult = run_.sure_crit_mult;
+        lucky = sure_mult > 0.0;
         if (--run_.sure_crits <= 0) run_.sure_crit_mult = 0.0;
     }
     b.crit_multiplier = (best_crit_mult > 0.0 ? best_crit_mult : eco.damage.default_crit_multiplier) + crit_extra;
@@ -346,6 +348,15 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
     b.clamped = std::clamp(b.raw, eco.damage.outgoing_min, eco.damage.outgoing_max);
     out.multiplier = b.clamped;
     out.crit = b.crit;
+    // Leon's Lucky Break at Lv 3 (the Skills Upgrade workshop, 2026-12-27, "Lucky streak"): a lucky shot that kills gives that
+    // shot back.
+    if (lucky && hit.target_hp && hit.base_damage * b.clamped + 1e-9 >= *hit.target_hp) {
+        const int slot = run_.character.build.skill_slot;
+        if (slot >= 0 && run_.character.build.Special(slot).kind == "lucky_break" && MoveLevel(slot) >= 2) {
+            run_.sure_crits = std::min(run_.sure_crits + 1, 20);
+            run_.sure_crit_mult = std::max(run_.sure_crit_mult, sure_mult);
+        }
+    }
     if (weapon != nullptr && !hit.target_is_boss) AddHitProcs(*weapon, hit.base_damage * out.multiplier, execute, out.procs);
     if (skill_execute && weapon == nullptr) {  // a gun the run does not track (the game's own): the skill's kill still
         WeaponProc p;

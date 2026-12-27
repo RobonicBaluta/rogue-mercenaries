@@ -13,28 +13,41 @@
 
 namespace rmre5::skillcue {
 
-enum class Kind : std::uint8_t { None, Demolition, Umbrella, Bolt, Mark };
-constexpr std::uint8_t kLastKind = static_cast<std::uint8_t>(Kind::Mark);
-constexpr std::size_t kSize = 20;  // kind, serial, amount, tenths; yaw 2, 0, 0; the place 3 x 4
+// The Skills Upgrade workshop (2026-12-27): each cue carries its move's level (the partner's PC draws Lv 3's five blasts, a
+// wider charge, the jumping marks, the bolt's arcs), and two more kinds: Blast, a blow's shockwave or explosion where it lands
+// (Chris's shockwave, Josh's bowling, the spin's finale, Claire's shotgun blast); Zone, ground that stays (Rebecca's green mist
+// around her, HUNK's napalm where his blasts fell).
+enum class Kind : std::uint8_t { None, Demolition, Umbrella, Bolt, Mark, Blast, Zone };
+constexpr std::uint8_t kLastKind = static_cast<std::uint8_t>(Kind::Zone);
+constexpr std::size_t kSize = 20;  // kind, serial, amount, tenths; yaw 2, level, flags; the place 3 x 4
+// flags: a Blast's explosion (else a ring and the blow alone) and its fire; a Zone's one kind.
+constexpr std::uint8_t kBoom = 1, kBurn = 2, kMist = 4, kNapalm = 8;
 constexpr float kFarthest = 1.0e6f;  // a place farther out than this is none of a stage's
 constexpr float kYawUnits = 10000.0f;  // the yaw's units a radian
 
 struct Cue {
     Kind kind = Kind::None;
     std::uint8_t serial = 0;  // counted on with each use (never 0 once there was one)
-    std::uint8_t amount = 0;  // Mark: how many enemies
-    std::uint8_t tenths = 0;  // Demolition, Umbrella: until it goes off; Mark: how long the marks stay
+    std::uint8_t amount = 0;  // Mark: how many enemies; Blast, Zone: its radius in tenths of a metre
+    std::uint8_t tenths = 0;  // Demolition, Umbrella, Blast: until it goes off; Mark: how long the marks stay; Zone: how long
     std::int16_t yaw = 0;     // Umbrella, Bolt: where it was aimed (kYawUnits a radian)
+    std::uint8_t level = 0;   // its move's level, 0..2
+    std::uint8_t flags = 0;   // Blast: kBoom, kBurn; Zone: kMist or kNapalm
     std::array<float, 3> at{};  // Demolition, Umbrella: where it lands; Bolt: where it was fired from; Mark: where she stood
     bool operator==(const Cue&) const = default;
     [[nodiscard]] float Yaw() const { return static_cast<float>(yaw) / kYawUnits; }
     [[nodiscard]] double Seconds() const { return tenths / 10.0; }
+    [[nodiscard]] float Radius() const { return amount * 10.0f; }  // a Blast's, a Zone's: engine units (cm)
 };
 
 inline bool Valid(const Cue& c) {
     if (c.kind == Kind::None) return c == Cue{};
-    if (static_cast<std::uint8_t>(c.kind) > kLastKind || c.serial == 0) return false;
-    if (c.kind == Kind::Mark ? (c.amount == 0 || c.tenths == 0) : c.amount != 0) return false;
+    if (static_cast<std::uint8_t>(c.kind) > kLastKind || c.serial == 0 || c.level > 2) return false;
+    const bool sized = c.kind == Kind::Mark || c.kind == Kind::Blast || c.kind == Kind::Zone;
+    if (sized ? c.amount == 0 : c.amount != 0) return false;
+    if ((c.kind == Kind::Mark || c.kind == Kind::Zone) && c.tenths == 0) return false;
+    if (c.kind == Kind::Blast ? (c.flags & ~(kBoom | kBurn)) != 0 : c.kind == Kind::Zone ? (c.flags != kMist && c.flags != kNapalm) : c.flags != 0)
+        return false;
     if (c.kind == Kind::Bolt && c.tenths != 0) return false;
     if (c.kind != Kind::Umbrella && c.kind != Kind::Bolt && c.yaw != 0) return false;
     for (const float v : c.at)
@@ -43,16 +56,21 @@ inline bool Valid(const Cue& c) {
 }
 
 /// This player's next cue: `last` counted on.
-inline Cue Next(const Cue& last, Kind kind, const float at[3], float yaw, double seconds, int amount) {
+/// `amount`: Mark's count, a Blast's or a Zone's radius in tenths of a metre; `level` its move's (0..2); `flags` a Blast's or a Zone's.
+inline Cue Next(const Cue& last, Kind kind, const float at[3], float yaw, double seconds, int amount, int level = 0, std::uint8_t flags = 0) {
     Cue c;
     c.kind = kind;
     c.serial = static_cast<std::uint8_t>(last.serial + 1);
     if (c.serial == 0) c.serial = 1;
-    if (kind == Kind::Mark) c.amount = static_cast<std::uint8_t>(amount < 1 ? 1 : amount > 255 ? 255 : amount);
+    c.level = static_cast<std::uint8_t>(level < 0 ? 0 : level > 2 ? 2 : level);
+    if (kind == Kind::Mark || kind == Kind::Blast || kind == Kind::Zone)
+        c.amount = static_cast<std::uint8_t>(amount < 1 ? 1 : amount > 255 ? 255 : amount);
+    if (kind == Kind::Blast) c.flags = static_cast<std::uint8_t>(flags & (kBoom | kBurn));
+    if (kind == Kind::Zone) c.flags = flags == kNapalm ? kNapalm : kMist;
     if (kind != Kind::Bolt) {
         const long t = std::lround(seconds * 10.0);
         c.tenths = static_cast<std::uint8_t>(t < 0 ? 0 : t > 255 ? 255 : t);
-        if (kind == Kind::Mark && c.tenths == 0) c.tenths = 1;
+        if ((kind == Kind::Mark || kind == Kind::Zone) && c.tenths == 0) c.tenths = 1;
     }
     if (kind == Kind::Umbrella || kind == Kind::Bolt) {
         constexpr float kPi = 3.14159265f;
@@ -76,7 +94,8 @@ inline void Write(std::uint8_t* p, const Cue& c) {
     const auto yaw = static_cast<std::uint16_t>(c.yaw);
     p[4] = static_cast<std::uint8_t>(yaw);
     p[5] = static_cast<std::uint8_t>(yaw >> 8);
-    p[6] = p[7] = 0;
+    p[6] = c.level;
+    p[7] = c.flags;
     std::memcpy(p + 8, c.at.data(), 12);  // both ends are the same little-endian game
 }
 /// False on anything Write would not have made.
@@ -87,8 +106,10 @@ inline bool Read(const std::uint8_t* p, Cue& out) {
     c.amount = p[2];
     c.tenths = p[3];
     c.yaw = static_cast<std::int16_t>(static_cast<std::uint16_t>(p[4] | p[5] << 8));
+    c.level = p[6];
+    c.flags = p[7];
     std::memcpy(c.at.data(), p + 8, 12);
-    if (p[6] || p[7] || !Valid(c)) return false;
+    if (!Valid(c)) return false;
     out = c;
     return true;
 }

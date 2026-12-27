@@ -673,6 +673,8 @@ void DriveSteamInvite(double now);
 bool OnlineRunCardOn();
 nativemenu::Screen OnlineRunCardScreen();
 nativemenu::Decision OnlineRunCardDecide(int index);
+// Its YOUR MOVES (MovesCardRow) by the run this PC's player's moves are on (WithSpecialsRun): the host's seat, the guest's shadow.
+std::optional<nativemenu::Item> OnlineMovesCardRow();
 // The RUN cards' THIS ARENA (after hud_modules.inc): the fight's numbers the quiet HUD leaves out; `seat`: whose in split screen.
 nativemenu::Item ThisArenaItem(double now, int seat);
 bool OnlineRunCardSaveBeforeNext(double now);  // SAVE AND LEAVE's save before the next arena on one map
@@ -8127,12 +8129,22 @@ constexpr int kFourthBinding = 7;
 // on PERKS (RunController::EquippedPerks), whose moves a run brings beside the skin's own trait's (2026-12-08, MrPatriot's
 // report "Claire Biker Charge Problem": the character's trait comes with the style slot alone, another style perk takes its
 // place, so its move is listed only while it is there).
-std::vector<nativemenu::MoveLine> SkinMoves(const rm::Content& content, const rm::SkinDef& skin, const std::vector<std::string>& equipped) {
+// A move's Lv 2 and Lv 3 in one line (the Skills Upgrade workshop's quick pick, 2026-12-27: "The SKINS screen shows each
+// move's Lv 2 and Lv 3"): "LV 2  Holds two; 25% faster   LV 3  Shockwave: floors all within 4 m; 50% harder" ("" none).
+std::string MoveLevelsLine(const rm::Content& content, const std::string& character, const rm::SkinSpecial& sp) {
+    const rm::SkillsConfig& sk = content.skills();
+    const rm::MoveUpgrade* u = sk.enabled && sp.Any() ? sk.MoveOf(character, sp.kind) : nullptr;
+    if (u == nullptr) return {};
+    return "LV 2  " + rm::MoveLevelLine(sk, *u, 1) + "     LV 3  " + rm::MoveLevelLine(sk, *u, 2);
+}
+
+std::vector<nativemenu::MoveLine> SkinMoves(const rm::Content& content, const std::string& character, const rm::SkinDef& skin,
+                                            const std::vector<std::string>& equipped) {
     std::vector<nativemenu::MoveLine> out;
     const auto keyName = [](int slot) { return KeyName(SpecialKey(slot)); };
     const auto add = [&](const rm::SkinSpecial& sp, int slot) {
         if (!sp.Any() || sp.text.empty()) return;
-        out.push_back({sp.icon, Upper(Plain(sp.name)), sp.text, SpecialPad(slot), keyName(slot)});
+        out.push_back({sp.icon, Upper(Plain(sp.name)), sp.text, SpecialPad(slot), keyName(slot), MoveLevelsLine(content, character, sp)});
     };
     add(skin.build.special, 0);
     add(skin.build.special_2, 1);
@@ -8177,10 +8189,70 @@ std::vector<nativemenu::MoveLine> SkinMoves(const rm::Content& content, const rm
         if (!names.empty()) {
             std::string text = "While " + Plain(transform->special.name) + ": ";
             for (std::size_t i = 0; i < names.size(); ++i) text += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
-            out.push_back({"fist", "IN THE FORM", text + ".", pad, keys});
+            out.push_back({"fist", "IN THE FORM", text + ".", pad, keys, {}});
         }
     }
     return out;
+}
+
+// The shop strip's skill square (the Skills Upgrade workshop, 2026-12-27: "the strip's skill square counts the levels you
+// have"): one move with levels, its name and "LV 2"; several (Battle Suit Jill's four, Wesker's, Piers's, Josh's two), the
+// build's name and the levels they have of all, "5 OF 12". No move with levels: the skill as before (or none).
+struct ShopMovesChip {
+    std::string name, level, icon;
+    bool several = false;
+};
+ShopMovesChip ShopMoves(const rm::RunController& run) {
+    ShopMovesChip chip;
+    const rm::SkinBuild& build = run.state().character.build;
+    int moves = 0, have = 0, first = -1;
+    for (int slot = 0; slot < rm::kSpecialSlots; ++slot) {
+        if (run.MoveUpgradeOf(slot) == nullptr) continue;
+        if (first < 0) first = slot;
+        ++moves;
+        have += run.MoveLevel(slot) + 1;
+    }
+    if (moves > 1) {
+        chip.name = Upper(Plain(build.name.empty() ? std::string("Moves") : build.name));
+        chip.level = std::to_string(have) + " OF " + std::to_string(moves * 3);
+        chip.icon = build.icon.empty() ? std::string("star") : build.icon;
+        chip.several = true;
+        return chip;
+    }
+    const int slot = first >= 0 ? first : build.skill_slot;
+    if (slot < 0 || slot >= rm::kSpecialSlots || !build.Special(slot).Any()) return chip;
+    const rm::SkinSpecial& sp = build.Special(slot);
+    chip.name = Upper(Plain(sp.name));
+    chip.level = "LV " + std::to_string(run.state().specials[static_cast<std::size_t>(slot)].level + 1);
+    chip.icon = sp.icon.empty() ? std::string("star") : sp.icon;
+    return chip;
+}
+
+// The RUN card's YOUR MOVES (the Skills Upgrade workshop's quick pick, 2026-12-27: what every move becomes "on the RUN card
+// during the run"): a section a move, its level in the title, its Lv 2 and Lv 3 under it, the ones still to buy marked.
+// Nothing when the character has no move with levels.
+std::optional<nativemenu::Item> MovesCardRow(const rm::RunController& run) {
+    if (run.LevelledMoves() == 0) return std::nullopt;
+    nativemenu::Item item{"YOUR MOVES", "", false, 0, "star"};
+    item.key = "moves";
+    const rm::SkillsConfig& sk = run.content().skills();
+    int have = 0, most = 0;
+    for (int slot = 0; slot < rm::kSpecialSlots; ++slot) {
+        const rm::MoveUpgrade* u = run.MoveUpgradeOf(slot);
+        if (u == nullptr) continue;
+        const rm::SkinSpecial& sp = run.state().character.build.Special(slot);
+        const int level = run.MoveLevel(slot);
+        have += level + 1;
+        most += 3;
+        nativemenu::StatSection s{Upper(Plain(sp.name)) + "   LV " + std::to_string(level + 1), {}, {}};
+        for (int l = 1; l <= 2; ++l) {
+            s.text += (l > 1 ? "\n" : "") + std::string("Lv ") + std::to_string(l + 1) + (level >= l ? ": " : " (in the shop): ") +
+                      rm::MoveLevelLine(sk, *u, l) + ".";
+        }
+        item.sections.push_back(std::move(s));
+    }
+    item.help = std::to_string(have) + " of " + std::to_string(most) + " levels. The shop sells the next ones.";
+    return item;
 }
 
 // DAILY RUN (rm/daily.h; the user's pick on the Content Roadmap, 2026-11-30: "one seed a day for everyone, its character
@@ -10122,6 +10194,7 @@ private:
         build.help = std::to_string(snap.weapons.size()) + " guns, " + std::to_string(bonusCount) + " bonuses" +
                      (curses.empty() ? std::string(".") : ", " + std::to_string(curses.size()) + (curses.size() == 1 ? " curse." : " curses."));
         screen.items.push_back(std::move(build));
+        if (auto moves = MovesCardRow(run)) screen.items.push_back(std::move(*moves));  // after it, when there are moves (RunCardRowOf)
         screen.items.push_back(SoundCardRow());  // the SOUND rows in the fight (sound_keys.inc)
         screen.items.push_back(Item{"BACK", "Back to the fight.", false, 0, ""});
         InsertInviteRunCardRows(screen, active);  // a friend's Steam invite on top (steam_invite.inc), the rows below keep their order
@@ -10148,6 +10221,11 @@ private:
             } else {
                 index -= inviteRows;
             }
+        }
+        // YOUR MOVES after YOUR GUNS AND BONUSES (MovesCardRow), when there are moves: it only shows, the rows after it one on.
+        if (run.LevelledMoves() > 0 && index > kBuild) {
+            if (index == kBuild + 1) return d;
+            --index;
         }
         if (index < 0 || index == kRunCardBack) {
             d.outcome = Outcome::Back;
@@ -12253,11 +12331,13 @@ private:
                 const std::vector<int> order = runshop::Order(shelfOffers);
                 shelf->shelves = runshop::ShelfNames();
                 shelf->guns = carry.guns;
-                if (const int slot = run.state().character.build.skill_slot; slot >= 0 && slot < rm::kSpecialSlots) {
-                    const rm::SkinSpecial& sp = run.state().character.build.Special(slot);
-                    shelf->skill = Upper(Plain(sp.name));
-                    shelf->skillLevel = "LV " + std::to_string(run.state().specials[static_cast<std::size_t>(slot)].level + 1);
-                    shelf->skillIcon = intermission::OfferIcon(g->content.get(), "skill", sp.icon.empty() ? std::string("star") : sp.icon);
+                // The moves with levels (the Skills Upgrade workshop, 2026-12-27): one, its name and level; several (Battle
+                // Suit Jill's four), the build's name and the levels they have of all ("5 OF 12").
+                if (const ShopMovesChip chip = ShopMoves(run); !chip.name.empty()) {
+                    shelf->skill = chip.name;
+                    shelf->skillLevel = chip.level;
+                    shelf->skillIcon = intermission::OfferIcon(g->content.get(), "skill", chip.icon);
+                    shelf->skillSeveral = chip.several;
                 }
                 shelf->tokens = s.reroll_tokens;
                 shelf->tokenMax = g->content->economy().run.max_reroll_tokens;
@@ -12860,7 +12940,7 @@ private:
                         if (!progress.empty() || !mod.empty()) item.help += "\n" + progress + (progress.empty() || mod.empty() ? "" : " ") + mod;
                     }
                     item.help = title + "\n" + item.help;  // the strip's title: the skin and its build
-                    if (skinDef != nullptr && def != nullptr) item.moves = SkinMoves(run.content(), *skinDef, run.EquippedPerks(def->id));  // under the tiles
+                    if (skinDef != nullptr && def != nullptr) item.moves = SkinMoves(run.content(), def->id, *skinDef, run.EquippedPerks(def->id));  // under the tiles
                     screen.items.push_back(std::move(item));
                 }
             }); break;
@@ -21667,11 +21747,21 @@ rm::RunController* OnlineGuestShadow(bool make) {
     return gs.shadow.get();
 }
 
+template <class F>
+void WithSpecialsRun(F&& f, bool make = false);
+std::optional<nativemenu::Item> OnlineMovesCardRow() {
+    std::optional<nativemenu::Item> row;
+    WithSpecialsRun([&] {
+        if (SpecialsRun().HasActiveRun()) row = MovesCardRow(SpecialsRun());
+    });
+    return row;
+}
+
 // Runs `f` with SpecialsRun() the run this machine's player's specials belong to now: the local run's (solo, couch), the
 // host session's seat 0 (an online host), the guest's shadow (an online guest; `make` builds it, the tick's job), or the
 // local run's when none of them is.
 template <class F>
-void WithSpecialsRun(F&& f, bool make = false) {
+void WithSpecialsRun(F&& f, bool make) {
     struct Restore {
         ~Restore() { g_specialsRun = nullptr; g_specialsSide = SpecialsSide::Local; }
     };
@@ -25953,6 +26043,57 @@ void DrawInfoPanel(double now) {
 
 // The move in progress.
 struct SkillChain;  // a character skill's chain of the character's own melee motions (below)
+// ---- The Skills Upgrade workshop (2026-12-27): each move's Lv 2 and Lv 3 tricks in the fight (configs/skills.json "moves" says
+// them; the core counts the levels, their charges and clocks, RunController::MoveLevel). The numbers are starting points.
+constexpr float kShockwaveRadius = 400.0f;      // Chris's Haymaker at Lv 3: all within 4 m of its enemy floored
+constexpr float kShockwaveShare = 0.5f;         // ... at half the blow's power
+constexpr float kBowlingRadius = 300.0f;        // Josh's Max Straight at Lv 3: all within 3 m of where its target lands
+constexpr float kBowlingAhead = 250.0f;         // ... that far on along the punch
+constexpr double kBowlingDelay = 0.35;          // ... as it lands
+constexpr float kFlipFinishRadius = 300.0f;     // BSAA Jill's flip at Lv 3: every one her sweep floored within 3 m
+constexpr float kCobraReach = 800.0f;           // RE4 Wesker's Cobra Chain at Lv 2: he glides to the nearest within 8 m
+constexpr double kCobraGlide = 0.15;
+constexpr double kCobraGiveBack = 0.5;          // ... at Lv 3 a kill with its last blow: half the next chain back
+constexpr float kDemolitionWide = 800.0f;       // Barry's charge at Lv 2: 8 m
+constexpr double kSkillBurnShare = 0.08;        // a burn a skill sets: this share of its hit a second
+constexpr double kSkillBurnSeconds = 5.0;
+constexpr double kPartnerBurnDps = 60.0;        // ... the online partner's, set by the host's copy of it (its damage is the guest's)
+constexpr float kUmbrellaWideSpread = 260.0f;   // HUNK's five blasts at Lv 2: the centre and four around it this far
+constexpr double kNapalmSeconds = 6.0;          // ... at Lv 3 the ground burns where each fell
+constexpr double kNapalmShare = 0.06;           // ... this share of a blast's damage a second
+constexpr double kMistSeconds = 15.0;           // Rebecca's green mist at Lv 3
+constexpr float kMistRadius = 400.0f;
+constexpr double kMistHealShare = 0.03;         // ... of a player's health a second
+constexpr double kMistPoisonDps = 40.0;         // ... and an enemy who walks in is poisoned
+constexpr double kMistPoisonSeconds = 6.0;
+constexpr double kGuardSeconds = 5.0;           // Rebecca's Field Surgery at Lv 2: both untouchable after it
+constexpr int kMarkCountLv2 = 8;                // Sheva's Scout's Mark at Lv 2
+constexpr double kMarkSecondsLv2 = 14.0;
+constexpr float kDiscoReach = 500.0f;           // Excella's Disco Spin at Lv 2: 5 m all around
+constexpr int kArcTargets = 2;                  // Piers's bolt at Lv 3, the sweep's shock rounds: each hit arcs to two more
+constexpr float kArcReach = 500.0f;
+constexpr float kArcShare = 0.5f;
+constexpr double kShockEvery = 1.2;             // a shock round stuns one enemy at most this often
+constexpr float kSlideFloorRadius = 160.0f;     // Battle Suit Jill's slide at Lv 2: anyone she slides into goes down
+constexpr int kSlideFloorDamage = 150;
+constexpr float kSpinFinaleRadius = 500.0f;     // her spin at Lv 3 ends in a blast: all within 5 m floored
+constexpr int kSpinFinaleDamage = 700;
+constexpr int kStreamPierce = 3;                // her stream at Lv 3: each bullet goes through to three more behind
+constexpr float kBurstWide = 600.0f;            // Midnight Wesker's burst at Lv 2: 6 m, the bodies thrown
+constexpr float kChargeBlastRadius = 400.0f;    // Claire's charge at Lv 3 ends in a shotgun blast: all within 4 m
+constexpr float kChargeBlastShare = 0.7f;
+constexpr float kArmRideLong = 1200.0f;         // Krauser's arm at Lv 2 rides 12 m
+constexpr ImU32 kNapalmRing = IM_COL32(255, 120, 30, 235);
+constexpr ImU32 kMistRing = IM_COL32(110, 220, 90, 225);
+constexpr ImU32 kShockwaveRing = IM_COL32(236, 214, 160, 235);
+
+// The PC whose game owns the arena's enemies: solo, split screen, an online host. Burns, poisons and stuns a skill sets are set
+// only there (an online guest's hits go to the host as hits; its effects the host's copy of the skill sets).
+bool EnemiesAreOurs() { return !OnlineArenaOwnsMatch() || g->onlineWave.isHost; }
+std::string ShockStrike(std::uintptr_t enemy, int damage, double now);  // with the skill blasts, below
+int ArcOn(std::uintptr_t from, int most, int damage, std::set<std::uintptr_t>& struck, double now, std::string* results = nullptr);
+bool FreezeEnemy(std::uintptr_t enemy, double seconds, double now);  // with the elements, below
+
 struct SpecialMove {
     std::string kind;  // empty: none
     std::string move;  // a dash special's move: "dash" or "lunge"
@@ -26002,6 +26143,15 @@ struct SpecialMove {
     float chainLast[3] = {};
     bool chainLastSet = false;
     int chainHeld = 0;
+    // Its level (the Skills Upgrade workshop, 2026-12-27: 0..2, RunController::MoveLevel) and the tricks that keep something
+    // over the move: the enemies the slide floored or the BSAA sweep struck, each one's last shock round, the sweep's second
+    // pass still to play, the Cobra Chain's glide to its enemy.
+    int level = 0;
+    std::set<std::uintptr_t> floored;
+    std::map<std::uintptr_t, double> shockedAt;
+    bool again = false;
+    double glideStart = -1.0;
+    float glideFrom[3] = {}, glideTo[3] = {};
 };
 SpecialMove g_move;
 // A move of his playing: not Backup's covering fire, which lasts the arena while he plays on (desk josh-online, 2026-12-20:
@@ -26284,6 +26434,7 @@ void ReloadHeldGunFromGrid(const char* why) {
     }
 }
 
+void SpinFinale(double now);  // with Twin Fury, below
 void EndSpecialMove(const char* why) {
     if (g_move.kind.empty()) return;
     RM_LOGI("special: %s%s%s over (%s): %d pulses, %d hits%s%s", g_move.kind.c_str(), g_move.move.empty() ? "" : " ",
@@ -26304,6 +26455,8 @@ void EndSpecialMove(const char* why) {
     if (g_move.twinGuns) DisarmTwinGuns(g_twinGuns, "Twin Fury is over");
     const std::string_view reason(why);
     const bool lasting = reason != "arena over" && reason != "no player" && reason != "transformed";
+    // Battle Suit Jill's spin at Lv 3 (the Skills Upgrade workshop, 2026-12-27) ends in a blast: all within 5 m floored.
+    if (g_move.kind == "smg_spin" && g_move.level >= 2 && (reason == "done" || reason == "its time")) SpinFinale(Now());
     // Twin Fury's end (2026-12-14): her own gun back in sight and, the move played (the workshop's quick pick "her own gun
     // reloaded after"), reloaded from the rounds she carries (ReloadHeldGunFromGrid; it was filled for free: "it should take
     // from the ammo of the inventory, right now its infinite ammo cheat").
@@ -28492,7 +28645,10 @@ const char* SpecialsMoveName(online_specials::Move move) {
 }
 // The Majini reactions a use may ask for (the host plays them on its own enemy); anything else is none.
 int OnlineSpecialReaction(int reaction) {
-    return reaction == re5::off::kEm10DmgHead || reaction == re5::off::kEm10DmgFlyoff || reaction == re5::off::kEm10DmgYoroke ? reaction : -1;
+    return reaction == re5::off::kEm10DmgHead || reaction == re5::off::kEm10DmgFlyoff || reaction == re5::off::kEm10DmgYoroke ||
+                   reaction == online_specials::kShock
+               ? reaction
+               : -1;
 }
 
 // M11b B3: the guest's big heal, sent to the host as a use of its own (the host's seat 1 takes it, OnlineHeal's window).
@@ -28601,9 +28757,28 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             RM_LOGI("charms: seat 1 carries%s (online, the guest's grid)", list.empty() ? " none" : list.c_str());
         }
     });
+    // The guest's move levels (the Skills Upgrade workshop, 2026-12-27): what its hits do here beyond their damage.
+    struct GuestLevels {
+        int burst = -1, dodge = -1, skill = -1, dashSlot = -1, dash = -1, bolt = -1;
+        std::string skillKind, dashTrick;
+    } lv;
+    session.WithSeatRun(1, [&](rm::RunController& run) {
+        if (const int s = run.MoveSlotOf("burst"); s >= 0) lv.burst = run.MoveLevel(s);
+        if (const int s = run.MoveSlotOf("perfect_dodge"); s >= 0) lv.dodge = run.MoveLevel(s);
+        if (const int s = run.SkillSlot(); s >= 0 && run.MoveUpgradeOf(s) != nullptr) {
+            lv.skill = run.MoveLevel(s);
+            lv.skillKind = run.MoveTrick(s);
+        }
+        if (const int s = run.MoveSlotOf("piers_dash"); s >= 0) {
+            lv.dashSlot = s;
+            lv.dash = run.MoveLevel(s);
+        }
+        lv.bolt = run.MoveSlotOf("overcharge");
+    });
     for (std::size_t n = 0; n < online_specials::kActions && in && in->next; ++n) {
         const online_specials::Action use = *in->next;
         int applied = 0, refused = 0, kills = 0, held = 0, reacted = 0;
+        int lastKills = 0, floored = 0;  // a skill use's kills by its last blow (Cobra Chain) and its knockdowns (Disco Spin)
         const char* why = "";
         std::string results;
         for (std::size_t k = 0; k < use.count; ++k) {
@@ -28624,7 +28799,11 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
                 continue;
             }
             if ((use.flags & online_specials::kHoldHits) && !IsArenaBoss(*unit)) {  // a boss is never held, as in solo
-                HoldStill(*unit, now + use.holdTenths / 10.0, "the guest's perfect dodge");
+                // (Its perfect dodge at Lv 3 freezes them: a frozen one shatters on the kill.)
+                const int seatBefore = std::exchange(g_procSeat, 1);
+                if (!(use.move == online_specials::Move::Dodge && lv.dodge >= 2 && FreezeEnemy(*unit, use.holdTenths / 10.0, now)))
+                    HoldStill(*unit, now + use.holdTenths / 10.0, "the guest's perfect dodge");
+                g_procSeat = seatBefore;
                 ++held;
             }
             if (!hit.damage) continue;  // held only
@@ -28637,8 +28816,19 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
                 continue;
             }
             const int reaction = OnlineSpecialReaction(hit.reaction);
-            const bool reacts = !lethal && reaction >= 0 && engine::StartAction(*unit, reaction, ReactionClass(reaction));
+            bool reacts = !lethal && reaction >= 0 && engine::StartAction(*unit, reaction, ReactionClass(reaction));
+            if (!lethal && reaction == online_specials::kShock && !IsArenaBoss(*unit)) reacts = ShockReact(*unit, now);  // a stun
             if (reacts) ++reacted;
+            if (use.move == online_specials::Move::Skill && reaction == re5::off::kEm10DmgFlyoff) {
+                lastKills += lethal ? 1 : 0;
+                floored += lethal || reacts ? 1 : 0;
+            }
+            // Midnight Wesker's burst at Lv 2 throws the bodies it kills.
+            if (use.move == online_specials::Move::Burst && lethal && lv.burst >= 1) {
+                float from[3] = {};
+                if (const auto guest = combat.context.actors[1].object) UnitPosition(guest, from);
+                ThrowBody(*unit, from, kThrowNear, now);
+            }
             // His Uroboros form's (the Uroboros Wesker Oomph workshop, 2026-12-10): its kills thrown from where the guest stands
             // (the arm dance's 20 m and more), its big ones that live and have no reaction knocked down (held).
             if (online_specials::FormMove(use.move)) {
@@ -28667,6 +28857,24 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             }
         }
         if (use.crits) session.WithSeatRun(1, [&](rm::RunController& run) { run.GrantSureCrits(use.crits); });
+        // The guest's levels in its seat's run here: Cobra Chain's last blow killing (half the next back, Lv 3), Disco Spin's
+        // knockdowns paying (Lv 2), Piers's dash filling Overcharge (Lv 3).
+        if (use.move == online_specials::Move::Skill && (lastKills > 0 || floored > 0)) {
+            session.WithSeatRun(1, [&](rm::RunController& run) {
+                const int s = run.SkillSlot();
+                if (lv.skillKind == "cobra_chain" && lv.skill >= 2 && lastKills > 0) {
+                    run.MoveRefund(now, s, 0.0, kCobraGiveBack);
+                    results += " (half the next chain back)";
+                }
+                if (lv.skillKind == "disco_spin" && lv.skill >= 1 && floored > 0) {
+                    if (const auto paid = run.MovePays(now, s, floored)) results += " (+" + std::to_string(paid) + " Naira)";
+                }
+            });
+        }
+        if (use.move == online_specials::Move::Dash && lv.dash >= 2 && lv.bolt >= 0 && applied > 0) {
+            session.WithSeatRun(1, [&](rm::RunController& run) { run.MoveRefund(now, lv.bolt, applied); });
+            results += " (Overcharge +" + std::to_string(applied) + ")";
+        }
         if (use.move == online_specials::Move::Transform || use.move == online_specials::Move::End) {
             // 2026-11-30: its stacks as the guest left them (spent on turning; END IT's seconds back), none gained until it is
             // over (its length, or its end's).
@@ -30670,6 +30878,36 @@ TwinShotResult TwinShotHit(const float muzzle[3], const float dir[3], const floa
     r.killed = hp && damage >= hp->hp;
     // Online the host blows it away as it applies the hit (StrikeEnemy, or ApplyGuestSpecials for the guest's).
     if (r.killed && !SpecialsOnline()) engine::StartAction(r.enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
+    // The levels (the Skills Upgrade workshop, 2026-12-27). The stream at Lv 3 pierces: the bullet goes on through the next
+    // kStreamPierce on its line.
+    if (g_move.kind == "smg_stream" && g_move.level >= 2) {
+        std::vector<std::pair<float, std::uintptr_t>> behind;
+        for (const auto& [enemy, d] : EnemiesNear(muzzle, kSmgRange, r.enemy)) {
+            (void)d;
+            float p[3];
+            UnitPosition(enemy, p);
+            if (p[1] > muzzle[1] + 100.0f || p[1] < muzzle[1] - 300.0f) continue;
+            const float vx = p[0] - muzzle[0], vz = p[2] - muzzle[2];
+            const float t = vx * dir[0] + vz * dir[2];
+            if (t <= best || std::fabs(vx * dir[2] - vz * dir[0]) > kTwinShotWidth) continue;
+            behind.emplace_back(t, enemy);
+        }
+        std::sort(behind.begin(), behind.end());
+        for (std::size_t i = 0; i < behind.size() && static_cast<int>(i) < kStreamPierce; ++i) StrikeEnemy(behind[i].second, damage, -1, now);
+    }
+    // The sweep at Lv 2 fires shock rounds: an enemy it hits is stunned (at most every kShockEvery) and the shock arcs to two more.
+    if (g_move.kind == "dual_smg" && g_move.level >= 1 && !r.killed) {
+        double& shocked = g_move.shockedAt[r.enemy];
+        if (now - shocked >= kShockEvery) {
+            shocked = now;
+            const std::string result = ShockStrike(r.enemy, damage, now);
+            std::set<std::uintptr_t> reached{r.enemy};
+            ArcOn(r.enemy, kArcTargets, damage, reached, now);
+            for (const std::uintptr_t other : reached) g_move.shockedAt[other] = now;
+            if (result == "missed") r.enemy = 0;
+            return r;
+        }
+    }
     int reaction = -1;
     if (!r.killed) {
         double& at = g_move.reeledAt[r.enemy];
@@ -32704,6 +32942,11 @@ struct Partner {
     double nextLogAt = 0.0;
     int logs = 0;
     std::uintptr_t beside = 0;  // the player he stands beside (online the one who called her; 0: this PC's)
+    // Josh's Backup at Lv 2 (ArmBackupPartner): the caller's best gun, its damage share for her hits, given to her yet.
+    std::string gunBase;
+    std::uint32_t gunItem = 0;
+    double gunShare = 0.0;
+    bool gunGiven = false;
 };
 // 0: Josh's backup Sheva (or a stop's radio partner), the first call's; 1: the second call's while she is out (the Two Joshes
 // workshop, 2026-12-23: "a second partner, right now", "Jill"), in the slot after hers. g_partner is the first.
@@ -33031,6 +33274,58 @@ void DriveOnePartner(Partner& partner, int which, double now) {
         const bool ok = engine::RestorePlayerArea(partner.saveCopy);
         RM_LOGI("partner%s: the save's player entries put back: %s", which == 1 ? " 2" : "", ok ? "ok" : "FAILED");
     }
+    // Josh's Backup at Lv 2: once she is set up, his best gun and some of its rounds in her hands (not online: ArmBackupPartner).
+    if (partner.gunItem && !partner.gunGiven && partner.restoreSaveAt < 0.0 && now >= partner.addedAt + 1.5 && partner.unit &&
+        g->match.inMatch && g->matchGeneration == partner.generation) {
+        partner.gunGiven = true;
+        if (OnlineArenaOwnsMatch() || !engine::ReadHp(partner.unit)) return;
+        if (!WeaponModelLoaded(partner.gunItem)) {
+            RM_LOGW("partner%s: his best gun %04X is not loaded here: she keeps her own (her hits still take its level)", which == 1 ? " 2" : "",
+                    partner.gunItem);
+            return;
+        }
+        engine::ActingPlayerScope acting(partner.unit);
+        const int gave = GiveItem("backup: his best gun for her", partner.gunItem, 1, true);
+        int rounds = 0;
+        if (const std::uint32_t ammo = AmmoItemForGun(partner.gunItem); gave && ammo) {
+            const auto record = ItemRecord(partner.gunItem);
+            const int magazine = record ? std::max(1, ReadOr<std::int32_t>(record + 8, 1)) : 10;
+            rounds = GiveItem("backup: its rounds for her", ammo, std::clamp(magazine * 3, 10, 150));
+        }
+        RM_LOGI("partner%s: his best gun (%s, %04X) %s, %d rounds; her hits with it x%.2f", which == 1 ? " 2" : "", partner.gunBase.c_str(),
+                partner.gunItem, gave ? "in her hands" : "NOT given (see the line before)", rounds, partner.gunShare);
+    }
+}
+
+// Josh's Backup at Lv 2 (the Skills Upgrade workshop, 2026-12-27: "Sheva carries your best gun at its level"): the caller's best
+// gun (RunController::BestGun) goes with her: solo and on a split screen in her hands (DriveOnePartner; the game's partner AI
+// chooses when she fires it), online not (the other PC's copy of her could not show a gun its game never gave her). Her hits
+// deal its level's damage (BackupGunShare): with it in her hands, online with whatever she holds.
+void ArmBackupPartner(int which, rm::RunController& run) {
+    Partner& p = g_partners[which & 1];
+    p.gunBase.clear();
+    p.gunItem = 0;
+    p.gunShare = 0.0;
+    p.gunGiven = false;
+    const int slot = run.MoveSlotOf("backup");
+    if (slot < 0 || run.MoveLevel(slot) < 1) return;
+    const rm::WeaponInstance* w = run.BestGun();
+    const rm::WeaponBaseDef* base = w != nullptr ? g->content->FindWeapon(w->base_id) : nullptr;
+    if (base == nullptr || base->game_item < 0) return;
+    p.gunBase = w->base_id;
+    p.gunItem = static_cast<std::uint32_t>(base->game_item);
+    p.gunShare = run.GunShare(*w);
+    RM_LOGI("backup: Lv 2: %s carries his best gun, %s level %d (x%.2f)", AllyName(which), w->base_id.c_str(), w->level, p.gunShare);
+}
+// The Outgoing hook: a backup partner's hit with the caller's gun (online any of hers), at its level.
+double BackupGunShare(const OutgoingHit& hit) {
+    for (int which = 0; which < 2; ++which) {
+        const Partner& p = g_partners[which];
+        if (!PartnerOut(which) || p.unit != hit.attacker || p.gunShare <= 0.0 || engine::InMeleeAction(hit.attacker)) continue;
+        if (!OnlineArenaOwnsMatch() && EquippedWeaponBaseIdOf(hit.attacker) != std::optional<std::string>(p.gunBase)) return 1.0;
+        return p.gunShare;
+    }
+    return 1.0;
 }
 
 // Each tick: both partners; when the match is over, game work's slot fields go back, the later add's first (its copy of them
@@ -33197,6 +33492,7 @@ std::string HostAddsAlly(int seat, double now, int& which) {
     if (!netprobe::ValidAllySlot(static_cast<std::uint8_t>(slot))) {
         RM_LOGW("online backup: host: %s took slot %d, which the heartbeat cannot name: the guest's PC will not see her", AllyName(next), slot);
     }
+    if (auto* session = OnlineHostSpecialsSession()) session->WithSeatRun(seat, [&](rm::RunController& run) { ArmBackupPartner(next, run); });
     OnlineAlly& a = g_onlineAllies[next];
     a = {};
     a.epoch = g_onlineStageStartup->epoch;
@@ -34833,7 +35129,11 @@ void StartDashMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
         FacePoint(local, toward);
     } else {
         g_move.until = now + kDashSeconds;
-        // Everyone on the line he runs through is hit as he passes.
+        // Everyone on the line he runs through is hit as he passes. Their levels (the Skills Upgrade workshop, 2026-12-27):
+        // Midnight Wesker's floors them at Lv 2, Piers's stuns them (Shock) and at Lv 3 each fills his Overcharge by a kill.
+        const std::string trick = run.MoveTrick(slot);
+        const int level = run.MoveLevel(slot);
+        const bool floors = trick == "wesker_dash" && level >= 1, shocks = trick == "piers_dash" && level >= 1;
         std::string results;
         const float len = Horizontal(g_move.origin, g_move.end);
         if (len > 1.0f) {
@@ -34846,7 +35146,8 @@ void StartDashMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
                 const float along = ex * ux + ez * uz;
                 const float off = std::fabs(ex * uz - ez * ux);
                 if (along < 0.0f || along > len + kDashHitRadius || off > kDashHitRadius || std::fabs(ey) > kMaxStep) continue;
-                results += " " + StrikeEnemy(e.object, kDashDamage, re5::off::kEm10DmgYoroke, now);
+                results += " " + (shocks ? ShockStrike(e.object, kDashDamage, now)
+                                         : StrikeEnemy(e.object, kDashDamage, floors && !IsArenaBoss(e.object) ? re5::off::kEm10DmgFlyoff : re5::off::kEm10DmgYoroke, now));
                 ++struck;
             }
         } else {
@@ -34854,6 +35155,13 @@ void StartDashMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
             PlayerFacing(local, fx, fz);
             toward[0] = g_move.origin[0] + fx * 300.0f;
             toward[2] = g_move.origin[2] + fz * 300.0f;
+        }
+        // (An online guest's: the host fills it as it applies the dash's hits.)
+        if (trick == "piers_dash" && level >= 2 && struck > 0 && g_specialsSide != SpecialsSide::OnlineGuest) {
+            if (const int bolt = run.MoveSlotOf("overcharge"); bolt >= 0) {
+                run.MoveRefund(now, bolt, struck);
+                results += " (Overcharge +" + std::to_string(struck) + ", Lv 3)";
+            }
         }
         RM_LOGI("special: dash %.1f of %.1f m (%s)%s%s [%s]", plan.distance / 100.0f, dashDistance / 100.0f, plan.why.c_str(),
                 results.empty() ? "" : ", hits:", results.c_str(), source);
@@ -34917,6 +35225,9 @@ void StartCharge(double now, const rm::SkinSpecial& sp, std::uintptr_t local, in
     }
     // Claire's Biker Charge is her character skill (skills.json own_special): the shop's second level hits harder.
     const int damage = static_cast<int>(std::lround((sp.power > 0.0 ? sp.power : 300.0) * run.SkillPower(slot)));
+    g_move.slot = slot;
+    g_move.level = run.MoveLevel(slot);  // Lv 3: it ends in a shotgun blast (StepSpecial)
+    g_move.damage = damage;
     const bool burns = run.state().character.build.special_burns;
     // The guest's Shotgun Rush: her next shots are the host's to make critical, so the crits go with the charge, hits or none.
     if (const int crits = slot == 0 ? run.state().character.build.special_sure_crits : 0;
@@ -34968,24 +35279,29 @@ void StartBurst(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int
     }
     BeginBusy(slot, false, "burst", now, kBurstBusy, false);
     g_burstUntil = now + kBurstSeconds;
-    const int damage = static_cast<int>(sp.power > 0.0 ? sp.power : kBurstDamage);
+    // Lv 2 (the Skills Upgrade workshop, 2026-12-27): 6 m, and the bodies it kills thrown like Uroboros's Eruption; Lv 3 also
+    // hits harder (its counter's burst too).
+    const int damage = static_cast<int>(std::lround((sp.power > 0.0 ? sp.power : kBurstDamage) * run.SkillPower(slot)));
+    const int level = run.MoveLevel(slot);
+    const float radius = level >= 1 ? kBurstWide : kBurstRadius;
     float at[3];
     UnitPosition(local, at);
     std::string results;
     int struck = 0, down = 0;
-    for (const auto& [enemy, d] : EnemiesAround(local, kBurstRadius, -1.0f, 0.0f, 1.0f)) {
+    for (const auto& [enemy, d] : EnemiesAround(local, radius, -1.0f, 0.0f, 1.0f)) {
         (void)d;
         if (std::fabs(ReadOr<float>(enemy + re5::off::kUnitPosition + 4, 0.0f) - at[1]) > kMaxStep) continue;
         const std::string result = StrikeEnemy(enemy, damage, re5::off::kEm10DmgFlyoff, now);
+        if (result == "killed" && level >= 1) ThrowBody(enemy, at, kThrowNear, now);  // (an online guest's: the host throws it)
         results += " " + result;
         ++struck;
         if (result == "killed" || result == "reacts") ++down;
     }
-    RM_LOGI("special: burst:%s [%s]", results.empty() ? " nobody in reach" : results.c_str(), source);
+    RM_LOGI("special: burst (Lv %d, %.0f m):%s [%s]", level + 1, radius / 100.0f, results.empty() ? " nobody in reach" : results.c_str(), source);
     // The boss Wesker's kick plays it (none before: user playtest 2026-11-03), online too since 2026-11-30 (StartDashMove's
     // note); its ring on the floor, on both screens (the user, 2026-11-30: "the burst doesn't do anything").
     StartBossMove(local, "burst", now);
-    AddFloorRing(at, now, kBurstRadius, IM_COL32(224, 65, 44, 235));
+    AddFloorRing(at, now, radius, IM_COL32(224, 65, 44, 235));
     ++g_look.bursts;
     std::string what = Upper(Plain(sp.name));
     if (struck == 0) what += "   NOBODY IN REACH";
@@ -36986,12 +37302,15 @@ void StartPerfectDodge(double now, const rm::SkinSpecial& sp, std::uintptr_t loc
     const float toward[3] = {at[0] + away[0] * kDodgeAway, at[1], at[2] + away[1] * kDodgeAway};
     const bool dodged = engine::StartDodge(local, toward);
     int held = 0;
-    const int crits = static_cast<int>(sp.power > 0.0 ? sp.power : 3.0);
+    // Its levels (the Skills Upgrade workshop, 2026-12-27): Lv 2 the next 6 shots crit; Lv 3 those held are frozen (a frozen
+    // one shatters on whoever's kill, the core's Cryo rule; an online guest's the host freezes).
+    const int level = run.MoveLevel(slot);
+    const int crits = std::max(static_cast<int>(sp.power > 0.0 ? sp.power : 3.0), level >= 1 ? 6 : 0);
     if (attacker) {
         for (const auto& [enemy, d] : EnemiesAround(local, kPerfectHoldRadius, -1.0f, 0.0f, 1.0f)) {
             (void)d;
             if (IsArenaBoss(enemy)) continue;
-            HoldStill(enemy, now + kPerfectHoldSeconds, "a perfect dodge");
+            if (level < 2 || !EnemiesAreOurs() || !FreezeEnemy(enemy, kPerfectHoldSeconds, now)) HoldStill(enemy, now + kPerfectHoldSeconds, "a perfect dodge");
             ++held;
         }
         run.GrantSureCrits(crits);
@@ -37009,7 +37328,7 @@ void StartPerfectDodge(double now, const rm::SkinSpecial& sp, std::uintptr_t loc
                 }
             }
         }
-        g->notice = "PERFECT DODGE   " + std::to_string(crits) + " SURE CRITS";
+        g->notice = "PERFECT DODGE   " + std::to_string(crits) + " SURE CRITS" + (level >= 2 ? "   FROZEN" : "");
         g->noticeUntil = now + 1.8;
     } else {
         g->notice = "DODGE";
@@ -37061,6 +37380,8 @@ bool SkillMarked(std::uintptr_t enemy, double now) {
     const auto it = g_skillMarks.find(enemy);
     return it != g_skillMarks.end() && now < it->second;
 }
+// Sheva's Scout's Mark at Lv 3: until then a dead one's mark jumps to the nearest unmarked enemy (its time with it).
+double g_skillMarksJumpUntil = -1.0;
 // Marks of the dead and the expired go (4 times a second): the game may put a new enemy at a dead one's address.
 void PruneSkillMarks(double now) {
     static double prunedAt = -1.0;
@@ -37069,7 +37390,29 @@ void PruneSkillMarks(double now) {
     std::set<std::uintptr_t> alive;
     for (const engine::EnemyState& e : engine::ReadEnemyStates())
         if (e.hp > 0) alive.insert(e.object);
+    std::vector<std::pair<std::uintptr_t, double>> jumps;  // a dead one's mark, its time
+    if (g_skillMarksGeneration == g->matchGeneration && now < g_skillMarksJumpUntil) {
+        for (const auto& [enemy, until] : g_skillMarks)
+            if (now < until && !alive.count(enemy)) jumps.emplace_back(enemy, until);
+    }
     std::erase_if(g_skillMarks, [&](const auto& m) { return now >= m.second || !alive.count(m.first); });
+    for (const auto& [dead, until] : jumps) {
+        float at[3];
+        UnitPosition(dead, at);
+        std::uintptr_t next = 0;
+        for (const auto& [enemy, d] : EnemiesNear(at, kScoutMarkRange, dead)) {
+            (void)d;
+            if (!g_skillMarks.count(enemy) && alive.count(enemy)) {
+                next = enemy;
+                break;
+            }
+        }
+        if (!next) continue;
+        g_skillMarks[next] = until;
+        AddArc(dead, next, now, 0.35);
+        static int told = 0;
+        if (told++ < 12) RM_LOGI("skill: a dead one's mark jumps to %s (%.1f s left)", engine::ClassName(next).c_str(), until - now);
+    }
 }
 int MarkNearest(std::uintptr_t around, int count, double until) {
     if (g_skillMarksGeneration != g->matchGeneration) {
@@ -37090,7 +37433,10 @@ int MarkNearest(std::uintptr_t around, int count, double until) {
 }
 
 // The delayed blasts: Barry's charge, HUNK's three. Each rings the floor every half second until it goes off. The online
-// partner's (kPartnerBlast, 2026-12-21) are shown the same and hurt nobody: their PC's hits are the host's.
+// partner's (kPartnerBlast, 2026-12-21) are shown the same and hurt nobody: their PC's hits are the host's. The Skills Upgrade
+// workshop (2026-12-27) adds a blow's shockwave (no explosion: a ring and the blow; Chris's, Josh's bowling, Claire's shotgun
+// blast), a blast that sets those it reaches burning (Barry's at Lv 3: on the host its copy of the guest's sets them burning,
+// the guest's own hits came as hits) and one whose ground burns after it (HUNK's napalm, SkillZone below).
 constexpr int kPartnerBlast = -2;  // SkillBlast::seat: the online partner's, only shown
 struct SkillBlast {
     float at[3] = {};
@@ -37100,32 +37446,198 @@ struct SkillBlast {
     int seat = 0;
     int generation = -1;
     const char* what = "";
+    bool boom = true;     // the game's explosion where it goes off (else a shockwave: its ring and the blow)
+    bool burn = false;    // those it reaches burn
+    bool napalm = false;  // the ground burns after it
+    double burnDps = 0.0;  // its fire's (and its napalm's) a second: the move's damage's share, a fixed one for the partner's copy
+    int reaction = re5::off::kEm10DmgFlyoff;
+    ImU32 ring = kSkillBlastRing;
+    std::set<std::uintptr_t> spare;  // not these (the punch's own target)
 };
 std::vector<SkillBlast> g_skillBlasts;
+
+// Ground that stays (the Skills Upgrade workshop, 2026-12-27): HUNK's napalm where his blasts fell (those in it burn), Rebecca's
+// green mist around her (players in it heal a little a second, an enemy who walks in is poisoned once). Every PC draws its own
+// and the partner's; the enemies' burns and poisons are set where the enemies are ours (EnemiesAreOurs), each PC heals its own
+// players.
+struct SkillZone {
+    float at[3] = {};
+    float radius = 0.0f;
+    double until = 0.0, nextTick = 0.0;
+    std::uint8_t kind = skillcue::kMist;  // or skillcue::kNapalm
+    std::uintptr_t follows = 0;           // the mist: her player here, or the partner's copy of her
+    int seat = 0;                         // whose (kPartnerBlast: the online partner's)
+    int generation = -1;
+    double dps = 0.0;                     // the napalm's burn, the mist's poison, a second
+    std::set<std::uintptr_t> poisoned;
+};
+std::vector<SkillZone> g_skillZones;
+constexpr double kZoneTick = 0.5;
+
+void AddSkillZone(const float at[3], std::uint8_t kind, float radius, double seconds, double dps, int seat, std::uintptr_t follows, double now) {
+    if (g_skillZones.size() >= 12) g_skillZones.erase(g_skillZones.begin());
+    SkillZone z;
+    for (int k = 0; k < 3; ++k) z.at[k] = at[k];
+    z.kind = kind;
+    z.radius = radius;
+    z.until = now + seconds;
+    z.nextTick = now;
+    z.dps = dps;
+    z.seat = seat;
+    z.follows = follows;
+    z.generation = g->matchGeneration;
+    g_skillZones.push_back(z);
+}
+
+int SkillHeal(std::uintptr_t unit, double share);  // with the character skills, below
+// The burns and poisons a skill sets: online the seat whose skill it was (its kills), solo the run's.
+int SkillProcSeat(int seat) { return !OnlineArenaOwnsMatch() ? -1 : seat == kPartnerBlast ? (g->onlineWave.isHost ? 1 : 0) : (g->onlineWave.isHost ? 0 : 1); }
+
+// Each seat's turn: its zones (kPartnerBlast: the partner's, StepPartnerSkillBlasts).
+void StepSkillZones(double now, int seat) {
+    for (auto it = g_skillZones.begin(); it != g_skillZones.end();) {
+        SkillZone& z = *it;
+        if (z.generation != g->matchGeneration || now >= z.until) {
+            it = g_skillZones.erase(it);
+            continue;
+        }
+        if (z.seat != seat) {
+            ++it;
+            continue;
+        }
+        if (z.follows) {
+            if (const auto hp = engine::ReadHp(z.follows); hp && hp->hp > 0) UnitPosition(z.follows, z.at);
+        }
+        if (now < z.nextTick) {
+            ++it;
+            continue;
+        }
+        z.nextTick = now + kZoneTick;
+        AddFloorRing(z.at, now, z.radius, z.kind == skillcue::kNapalm ? kNapalmRing : kMistRing);
+        if (EnemiesAreOurs()) {
+            const int before = std::exchange(g_procSeat, SkillProcSeat(z.seat));
+            for (const auto& [enemy, d] : EnemiesNear(z.at, z.radius, 0)) {
+                (void)d;
+                float e[3];
+                UnitPosition(enemy, e);
+                if (std::fabs(e[1] - z.at[1]) > kMaxStep) continue;
+                if (z.kind == skillcue::kNapalm) Ignite(enemy, z.dps, 1.5, now);
+                else if (z.poisoned.insert(enemy).second) PoisonEnemy(enemy, z.dps, kMistPoisonSeconds, now);
+            }
+            g_procSeat = before;
+        }
+        if (z.kind == skillcue::kMist) {
+            // Each PC its own players: here both of a split screen's, online this one's.
+            std::vector<std::uintptr_t> players;
+            if (OnlineArenaOwnsMatch() || g->run->SeatCount() < 2) {
+                if (const auto local = engine::LocalPlayer()) players.push_back(local);
+            } else {
+                for (int s = 0; s < 2; ++s)
+                    if (const auto unit = engine::HumanPlayerInSlot(s)) players.push_back(unit);
+            }
+            for (const std::uintptr_t unit : players) {
+                float p[3];
+                UnitPosition(unit, p);
+                if (Horizontal(p, z.at) <= z.radius && std::fabs(p[1] - z.at[1]) <= kMaxStep) SkillHeal(unit, kMistHealShare * kZoneTick);
+            }
+        }
+        ++it;
+    }
+}
 
 void LandSkillBlast(const SkillBlast& b, double now) {
     const online_specials::Move before = g_specialsMove;
     g_specialsMove = online_specials::Move::Skill;  // an online guest's hits are its skill's
-    const bool shown = RealBlast(b.at, std::max(0, b.seat), b.what, now);
-    AddFloorRing(b.at, now, b.radius, kSkillBlastRing);
+    const bool shown = b.boom && RealBlast(b.at, std::max(0, b.seat), b.what, now);
+    AddFloorRing(b.at, now, b.radius, b.ring);
+    if (b.napalm) AddSkillZone(b.at, skillcue::kNapalm, b.radius, kNapalmSeconds, b.burnDps, b.seat, 0, now);
     if (b.seat == kPartnerBlast) {
         g_specialsMove = before;
-        RM_LOGI("skill: the partner's %s goes off here too (%s)", b.what, shown ? "its explosion" : "no explosion");
+        // The host's copy of the guest's: its fire is the host's to set (the hits came from the guest's PC).
+        int lit = 0;
+        if (b.burn && EnemiesAreOurs() && b.burnDps > 0.0) {
+            const int seatBefore = std::exchange(g_procSeat, SkillProcSeat(kPartnerBlast));
+            for (const auto& [enemy, d] : EnemiesNear(b.at, b.radius, 0)) {
+                (void)d;
+                Ignite(enemy, b.burnDps, kSkillBurnSeconds, now);
+                ++lit;
+            }
+            g_procSeat = seatBefore;
+        }
+        RM_LOGI("skill: the partner's %s goes off here too (%s%s)", b.what, shown ? "its explosion" : b.boom ? "no explosion" : "a shockwave",
+                lit ? (", " + std::to_string(lit) + " set burning here").c_str() : "");
         return;
     }
     std::string results;
+    int lit = 0;
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
-        if (e.hp <= 0) continue;
+        if (e.hp <= 0 || b.spare.count(e.object)) continue;
         float at[3];
         UnitPosition(e.object, at);
         const float dx = at[0] - b.at[0], dz = at[2] - b.at[2];
         if (std::sqrt(dx * dx + dz * dz) > b.radius || std::fabs(at[1] - b.at[1]) > kMaxStep) continue;
-        results += " " + StrikeEnemy(e.object, b.damage, IsArenaBoss(e.object) ? -1 : re5::off::kEm10DmgFlyoff, now);
+        const std::string result = StrikeEnemy(e.object, b.damage, IsArenaBoss(e.object) ? -1 : b.reaction, now);
+        results += " " + result;
+        if (b.burn && EnemiesAreOurs() && result != "killed" && result != "missed") {
+            const int seatBefore = std::exchange(g_procSeat, SkillProcSeat(b.seat));
+            Ignite(e.object, b.burnDps, kSkillBurnSeconds, now);
+            g_procSeat = seatBefore;
+            ++lit;
+        }
     }
     g_specialsMove = before;
-    Rumble(PadUserOfSeat(b.seat), 0.7f, 0.25, now);
-    RM_LOGI("skill: %s goes off (%d each, %.0f m, %s):%s", b.what, b.damage, b.radius / 100.0f, shown ? "its explosion" : "no explosion",
+    Rumble(PadUserOfSeat(b.seat), b.boom ? 0.7f : 0.5f, 0.25, now);
+    RM_LOGI("skill: %s goes off (%d each, %.0f m, %s%s):%s", b.what, b.damage, b.radius / 100.0f,
+            shown ? "its explosion" : b.boom ? "no explosion" : "a shockwave", lit ? (", " + std::to_string(lit) + " burning").c_str() : "",
             results.empty() ? " nobody in reach" : results.c_str());
+}
+
+// A blow's shockwave or a blast `delay` seconds on at `at` (0: at once): the move's own, its PC's hits.
+void AddShockwave(const float at[3], double delay, int damage, float radius, int seat, const char* what, double now, bool boom = false,
+                  std::set<std::uintptr_t> spare = {}) {
+    SkillBlast b;
+    for (int k = 0; k < 3; ++k) b.at[k] = at[k];
+    b.when = now + delay;
+    b.nextPulse = now + 1.0e9;  // no warning rings: it is the blow's own
+    b.damage = std::max(seat == kPartnerBlast ? 0 : 1, damage);
+    b.radius = radius;
+    b.seat = seat;
+    b.generation = g->matchGeneration;
+    b.what = what;
+    b.boom = boom;
+    b.ring = boom ? kSkillBlastRing : kShockwaveRing;
+    b.spare = std::move(spare);
+    if (delay <= 0.0) {
+        LandSkillBlast(b, now);
+        return;
+    }
+    g_skillBlasts.push_back(std::move(b));
+}
+
+// A stun with the hit (Battle Suit Jill's shock rounds, Piers's dash at Lv 2, his bolt's chain lightning at Lv 3): an online
+// guest's goes to the host as a shock (online_specials::kShock: it stuns there); here after the damage, if it lives.
+std::string ShockStrike(std::uintptr_t enemy, int damage, double now) {
+    if (IsArenaBoss(enemy)) return StrikeEnemy(enemy, damage, -1, now);
+    if (g_specialsSide == SpecialsSide::OnlineGuest) return StrikeEnemy(enemy, damage, online_specials::kShock, now);
+    const std::string result = StrikeEnemy(enemy, damage, -1, now);
+    if (result == "hit" && ShockReact(enemy, now)) return "shocked";
+    return result;
+}
+// ... and its lightning on: the `most` nearest within kArcReach of `from` not in `struck` take `damage` and a stun.
+int ArcOn(std::uintptr_t from, int most, int damage, std::set<std::uintptr_t>& struck, double now, std::string* results) {
+    float at[3];
+    UnitPosition(from, at);
+    int arced = 0;
+    for (const auto& [enemy, d] : EnemiesNear(at, kArcReach, from)) {
+        (void)d;
+        if (arced >= most) break;
+        if (!struck.insert(enemy).second) continue;
+        AddArc(from, enemy, now, 0.35);
+        const std::string r = ShockStrike(enemy, damage, now);
+        if (results != nullptr) *results += " arc:" + r;
+        ++arced;
+    }
+    return arced;
 }
 
 // Piers's bolt: `p` is on its line, from `from` along the level direction (ux, uz).
@@ -37135,7 +37647,7 @@ bool OnBoltLine(const float from[3], float ux, float uz, float range, float widt
     return along >= 0.0f && along <= range && std::fabs(ex * uz - ez * ux) <= width && std::fabs(p[1] - from[1]) <= kMaxStep * 2.0f;
 }
 
-// Each seat's turn: its blasts that are due (their kills that seat's), the others' wait.
+// Each seat's turn: its blasts that are due (their kills that seat's), the others' wait; and its zones.
 void StepSkillBlasts(double now, int seat) {
     for (auto it = g_skillBlasts.begin(); it != g_skillBlasts.end();) {
         SkillBlast& b = *it;
@@ -37155,37 +37667,47 @@ void StepSkillBlasts(double now, int seat) {
             ++it;
             continue;
         }
-        const SkillBlast due = b;
+        const SkillBlast due = *it;
         it = g_skillBlasts.erase(it);
         LandSkillBlast(due, now);
     }
+    StepSkillZones(now, seat);
 }
 
-// Barry's charge at `at`, or HUNK's three blasts around the spot he aimed at (`yaw`: across it the second and third).
-void AddDemolitionBlast(const float at[3], double when, int damage, int seat, double now) {
+// Barry's charge at `at` (8 m at Lv 2, setting them burning at Lv 3), or HUNK's blasts around the spot he aimed at (`yaw`):
+// three across it, five in a wider ring at Lv 2, the ground burning after each at Lv 3.
+void AddDemolitionBlast(const float at[3], double when, int damage, int seat, double now, int level = 0) {
     SkillBlast b;
     for (int k = 0; k < 3; ++k) b.at[k] = at[k];
     b.when = when;
     b.nextPulse = now;
     b.damage = damage;
-    b.radius = kDemolitionRadius;
+    b.radius = level >= 1 ? kDemolitionWide : kDemolitionRadius;
+    b.burn = level >= 2;
+    b.burnDps = seat == kPartnerBlast ? kPartnerBurnDps : damage * kSkillBurnShare;
     b.seat = seat;
     b.generation = g->matchGeneration;
     b.what = "Demolition Charge";
     g_skillBlasts.push_back(b);
 }
-void AddUmbrellaBlasts(const float spot[3], float yaw, double first, int damage, int seat, double now) {
+void AddUmbrellaBlasts(const float spot[3], float yaw, double first, int damage, int seat, double now, int level = 0) {
     const float ux = std::sin(yaw), uz = std::cos(yaw);
-    for (int n = 0; n < 3; ++n) {
+    // (across, along) of each: three across the spot; at Lv 2 the centre and four around it.
+    const float wide = kUmbrellaWideSpread;
+    const std::vector<std::array<float, 2>> places = level >= 1 ? std::vector<std::array<float, 2>>{{0, 0}, {wide, 0}, {-wide, 0}, {0, wide}, {0, -wide}}
+                                                                : std::vector<std::array<float, 2>>{{0, 0}, {kUmbrellaSpread, 0}, {-kUmbrellaSpread, 0}};
+    for (std::size_t n = 0; n < places.size(); ++n) {
         SkillBlast b;
-        const float side = n == 0 ? 0.0f : n == 1 ? kUmbrellaSpread : -kUmbrellaSpread;
-        b.at[0] = spot[0] + uz * side;
+        const float side = places[n][0], along = places[n][1];
+        b.at[0] = spot[0] + uz * side + ux * along;
         b.at[1] = spot[1];
-        b.at[2] = spot[2] - ux * side;
-        b.when = first + n * kUmbrellaEvery;
+        b.at[2] = spot[2] - ux * side + uz * along;
+        b.when = first + static_cast<double>(n) * kUmbrellaEvery;
         b.nextPulse = n == 0 ? now : b.when;  // the first rings the spot until they come
         b.damage = damage;
         b.radius = kUmbrellaRadius;
+        b.napalm = level >= 2;
+        b.burnDps = seat == kPartnerBlast ? kPartnerBurnDps : std::max(20.0, damage * kNapalmShare);
         b.seat = seat;
         b.generation = g->matchGeneration;
         b.what = "Umbrella Strike";
@@ -37193,36 +37715,57 @@ void AddUmbrellaBlasts(const float spot[3], float yaw, double first, int damage,
     }
 }
 
-// Online: this player's skill said to the partner's PC, which shows it (skill_cues.h).
-void ShowSkillToPartner(skillcue::Kind kind, const float at[3], float yaw, double seconds, int amount) {
+// Online: this player's skill said to the partner's PC, which shows it (skill_cues.h). `level` its move's; `amount` a Mark's count,
+// a Blast's or a Zone's radius (engine units: sent in tenths of a metre).
+void ShowSkillToPartner(skillcue::Kind kind, const float at[3], float yaw, double seconds, int amount, int level = 0, std::uint8_t flags = 0) {
     if (!SpecialsOnline()) return;
-    g_skillCue = skillcue::Next(g_skillCue, kind, at, yaw, seconds, amount);
+    if (kind == skillcue::Kind::Blast || kind == skillcue::Kind::Zone) amount = static_cast<int>(std::lround(amount / 10.0));
+    g_skillCue = skillcue::Next(g_skillCue, kind, at, yaw, seconds, amount, level, flags);
     if (g_specialsSide == SpecialsSide::OnlineHost) g_onlineStageCombat.nextSnapshot = 0.0;  // the next heartbeat at once
 }
 
 // The partner's skill on this screen: the same rings and explosions where it lands, Piers's bolt from their copy, Sheva's marks
-// (the host has marked its enemies already as it applied the guest's use: HostAppliesGuestSkill).
+// (the host has marked its enemies already as it applied the guest's use: HostAppliesGuestSkill), their level's tricks.
 void ShowPartnerSkill(const skillcue::Cue& cue, std::uintptr_t unit, double now) {
     const float* at = cue.at.data();
     std::string what;
     switch (cue.kind) {
         case skillcue::Kind::Demolition:
-            AddDemolitionBlast(at, now + cue.Seconds(), 0, kPartnerBlast, now);
+            // (Its damage only for the fire the host sets: the guest's hits were its own.)
+            AddDemolitionBlast(at, now + cue.Seconds(), 0, kPartnerBlast, now, cue.level);
             what = "Demolition Charge";
             break;
         case skillcue::Kind::Umbrella:
-            AddUmbrellaBlasts(at, cue.Yaw(), now + cue.Seconds(), 0, kPartnerBlast, now);
+            AddUmbrellaBlasts(at, cue.Yaw(), now + cue.Seconds(), 0, kPartnerBlast, now, cue.level);
             what = "Umbrella Strike";
             break;
         case skillcue::Kind::Bolt: {
             const float ux = std::sin(cue.Yaw()), uz = std::cos(cue.Yaw());
             int struck = 0;  // (at the skill's own reach and width: a build that changes them hits by its own on the host)
+            std::set<std::uintptr_t> line;
             for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
                 float p[3];
                 UnitPosition(e.object, p);
                 if (e.hp <= 0 || !OnBoltLine(at, ux, uz, kSkillBoltRange, kSkillBoltWidth, p)) continue;
                 AddArc(unit, e.object, now, 0.45);
+                line.insert(e.object);
                 ++struck;
+            }
+            if (cue.level >= 2) {  // its chain lightning, drawn (the host's hits stun them)
+                std::set<std::uintptr_t> seen = line;
+                for (const std::uintptr_t e : line) {
+                    float p[3];
+                    UnitPosition(e, p);
+                    int arcs = 0;
+                    for (const auto& [other, d] : EnemiesNear(p, kArcReach, e)) {
+                        (void)d;
+                        if (arcs >= kArcTargets) break;
+                        if (seen.insert(other).second) {
+                            AddArc(e, other, now, 0.35);
+                            ++arcs;
+                        }
+                    }
+                }
             }
             what = "Overcharge, " + std::to_string(struck) + " on its line";
             break;
@@ -37230,18 +37773,32 @@ void ShowPartnerSkill(const skillcue::Cue& cue, std::uintptr_t unit, double now)
         case skillcue::Kind::Mark: {
             int marked = 0;
             if (!g->onlineWave.isHost) marked = MarkNearest(unit, cue.amount, now + cue.Seconds());
+            if (cue.level >= 2) g_skillMarksJumpUntil = std::max(g_skillMarksJumpUntil, now + cue.Seconds());
             AddFloorRing(at, now, 300.0f, kSkillMarkRing);
             what = "Scout's Mark" + (g->onlineWave.isHost ? std::string() : ", " + std::to_string(marked) + " marked");
             break;
         }
+        case skillcue::Kind::Blast:
+            AddShockwave(at, cue.Seconds(), 0, cue.Radius(), kPartnerBlast, "the partner's blow", now, (cue.flags & skillcue::kBoom) != 0);
+            what = (cue.flags & skillcue::kBoom) ? "a blast" : "a shockwave";
+            break;
+        case skillcue::Kind::Zone:
+            // The mist follows their copy here; the napalm stays where it fell.
+            AddSkillZone(at, cue.flags, cue.Radius(), cue.Seconds(), cue.flags == skillcue::kNapalm ? kPartnerBurnDps : kMistPoisonDps, kPartnerBlast,
+                         cue.flags == skillcue::kMist ? unit : 0, now);
+            what = cue.flags == skillcue::kNapalm ? "napalm" : "the green mist";
+            break;
         case skillcue::Kind::None: return;
     }
     static int told = 0;
-    if (told++ < 40) RM_LOGI("partner look: their skill shown here: %s (cue %u)", what.c_str(), static_cast<unsigned>(cue.serial));
+    if (told++ < 40) RM_LOGI("partner look: their skill shown here: %s, Lv %d (cue %u)", what.c_str(), cue.level + 1, static_cast<unsigned>(cue.serial));
 }
 void StepPartnerSkillBlasts(double now, bool fighting) {
     if (fighting) StepSkillBlasts(now, kPartnerBlast);
-    else std::erase_if(g_skillBlasts, [](const SkillBlast& b) { return b.seat == kPartnerBlast; });
+    else {
+        std::erase_if(g_skillBlasts, [](const SkillBlast& b) { return b.seat == kPartnerBlast; });
+        std::erase_if(g_skillZones, [](const SkillZone& z) { return z.seat == kPartnerBlast; });
+    }
 }
 
 // The chain's enemy `enemy`, alive, on his floor and within kSkillChaseRange: how far (cm); else -1.
@@ -37275,15 +37832,67 @@ std::uintptr_t NearestChainEnemy(std::uintptr_t local, float& distance) {
     return nearest;
 }
 
-// As each of a chain's motions begins (BossStepBegins): he turns to its enemy, or to the nearest ahead once it is down or gone.
+// The nearest enemy on his floor within `reach`, whichever way (RE4 Wesker's Cobra Chain at Lv 2), 0 none.
+std::uintptr_t NearestEnemyAround(std::uintptr_t local, float reach, float& distance) {
+    float at[3], e[3];
+    UnitPosition(local, at);
+    std::uintptr_t nearest = 0;
+    distance = reach + 1.0f;
+    for (const auto& [enemy, d] : EnemiesAround(local, reach, -1.0f, 0.0f, 1.0f)) {
+        UnitPosition(enemy, e);
+        if (d < distance && std::fabs(e[1] - at[1]) <= kMaxStep) {
+            distance = d;
+            nearest = enemy;
+        }
+    }
+    return nearest;
+}
+// The Cobra Chain at Lv 2 never misses: he glides (kCobraGlide) to his fist's reach of `enemy`, short of a wall.
+void StartCobraGlide(std::uintptr_t local, std::uintptr_t enemy, double now) {
+    float from[3], e[3];
+    UnitPosition(local, from);
+    UnitPosition(enemy, e);
+    const float len = Horizontal(from, e);
+    if (len <= kSkillStopAt + 40.0f) return;
+    const float ux = (e[0] - from[0]) / len, uz = (e[2] - from[2]) / len;
+    std::string why;
+    float to[3];
+    const float reach = ClearDistance(from, ux, uz, len - kSkillStopAt, to, why);
+    if (reach <= 20.0f) return;
+    for (int k = 0; k < 3; ++k) {
+        g_move.glideFrom[k] = from[k];
+        g_move.glideTo[k] = to[k];
+    }
+    g_move.glideStart = now;
+    FacePoint(local, e);
+    RM_LOGI("skill: the cobra chain glides %.1f m to %s (%s)", reach / 100.0f, engine::ClassName(enemy).c_str(), why.c_str());
+}
+void StepCobraGlide(std::uintptr_t local, double now) {
+    if (g_move.glideStart < 0.0) return;
+    const float t = static_cast<float>(std::min(1.0, (now - g_move.glideStart) / kCobraGlide));
+    float to[3];
+    for (int k = 0; k < 3; ++k) to[k] = g_move.glideFrom[k] + (g_move.glideTo[k] - g_move.glideFrom[k]) * t;
+    engine::WarpUnit(local, to);
+    if (t >= 1.0f) {
+        g_move.glideStart = -1.0;
+        for (int k = 0; k < 3; ++k) g_move.chainLast[k] = to[k];  // HoldChainAtEnemy's place: where the glide left him
+        g_move.chainLastSet = true;
+    }
+}
+
+// As each of a chain's motions begins (BossStepBegins): he turns to its enemy, or to the nearest ahead once it is down or gone
+// (the Cobra Chain at Lv 2: the nearest within 8 m whichever way, and he glides to it).
 void SkillChainStepBegins(std::uintptr_t local) {
     if (g_move.chain == nullptr || g_boss.move != g_move.chain->kind) return;
     float d = ChainEnemyDistance(local, g_move.chainEnemy);
     const char* which = "its enemy";
+    const bool cobra = std::string_view(g_move.chain->kind) == "cobra_chain" && g_move.level >= 1;
     if (d < 0.0f) {
         which = g_move.chainEnemy != 0 ? "the nearest ahead, its enemy down or gone" : "the nearest ahead";
-        g_move.chainEnemy = NearestChainEnemy(local, d);
+        g_move.chainEnemy = cobra ? NearestEnemyAround(local, kCobraReach, d) : NearestChainEnemy(local, d);
+        if (cobra && g_move.chainEnemy) which = "the nearest within 8 m (Lv 2), its enemy down or gone";
     }
+    if (cobra && g_move.chainEnemy && d > kSkillStopAt + 80.0f) StartCobraGlide(local, g_move.chainEnemy, Now());
     char toward[64];
     if (g_move.chainEnemy != 0) {
         float e[3];
@@ -37317,12 +37926,78 @@ void HoldChainAtEnemy(std::uintptr_t local) {
     g_move.chainLastSet = true;
 }
 
+// A chain blow's level tricks (the Skills Upgrade workshop, 2026-12-27), as it lands: `hit` what it struck (`kills` of them dead,
+// `floored` knocked down or sent to the host), `at` and (fx, fz) where he stood and faced.
+void LandStrikeTricks(std::uintptr_t local, std::string_view kind, std::size_t index, bool last, int damage, const std::set<std::uintptr_t>& hit,
+                      const std::set<std::uintptr_t>& downed, int kills, int floored, const float at[3], float fx, float fz, double now,
+                      std::string& results) {
+    rm::RunController& run = SpecialsRun();
+    const int seat = run.ActiveSeat();
+    const bool guest = g_specialsSide == SpecialsSide::OnlineGuest;
+    const int level = g_move.level;
+    // BSAA Jill: the enemies her sweep floored (not those it only hit: an elite that shrugs it off stays), for the flip's
+    // finish at Lv 3 (every one of them within 3 m it ends; an online guest's "sent" ones count, the host's reaction unknown).
+    if (kind == "sweep_flip" && index == 0) g_move.floored.insert(downed.begin(), downed.end());
+    if (kind == "sweep_flip" && index == 1 && level >= 2) {
+        int finished = 0;
+        for (const std::uintptr_t enemy : g_move.floored) {
+            if (hit.count(enemy) || IsArenaBoss(enemy)) continue;
+            const auto hp = engine::ReadHp(enemy);
+            if (!hp || hp->hp <= 0) continue;
+            float e[3];
+            UnitPosition(enemy, e);
+            if (Horizontal(e, at) > kFlipFinishRadius || std::fabs(e[1] - at[1]) > kMaxStep) continue;
+            results += " finish:" + StrikeEnemy(enemy, std::clamp(hp->hp, 1, static_cast<int>(online_specials::kMaxDamage)), re5::off::kEm10DmgFlyoff, now);
+            ++finished;
+        }
+        if (finished) results += " (" + std::to_string(finished) + " finished, Lv 3)";
+    }
+    // Chris's Haymaker at Lv 3: its last blow's shockwave floors all within 4 m of its enemy.
+    if (kind == "haymaker" && last && level >= 2) {
+        float spot[3] = {at[0] + fx * kSkillStopAt, at[1], at[2] + fz * kSkillStopAt};
+        if (g_move.chainEnemy && engine::ReadHp(g_move.chainEnemy)) UnitPosition(g_move.chainEnemy, spot);
+        AddShockwave(spot, 0.0, static_cast<int>(std::lround(g_move.damage * kShockwaveShare)), kShockwaveRadius, seat, "the Haymaker's shockwave", now,
+                     false, hit);
+        ShowSkillToPartner(skillcue::Kind::Blast, spot, 0.0f, 0.0, static_cast<int>(kShockwaveRadius), level);
+    }
+    // Josh's Max Straight at Lv 3: bowling, all within 3 m of where its target lands floored.
+    if ((kind == "max_straight" || kind == "max_straight_own") && level >= 2 && !hit.empty()) {
+        float e[3];
+        UnitPosition(*hit.begin(), e);
+        const float spot[3] = {e[0] + fx * kBowlingAhead, e[1], e[2] + fz * kBowlingAhead};
+        AddShockwave(spot, kBowlingDelay, static_cast<int>(std::lround(g_move.damage * kShockwaveShare)), kBowlingRadius, seat, "the bowling", now, false,
+                     hit);
+        ShowSkillToPartner(skillcue::Kind::Blast, spot, 0.0f, kBowlingDelay, static_cast<int>(kBowlingRadius), level);
+    }
+    // RE4 Wesker's Cobra Chain at Lv 3: a kill with its last blow gives half the next chain back (an online guest's: the host,
+    // ApplyGuestSpecials).
+    if (kind == "cobra_chain" && last && level >= 2 && kills > 0 && !guest) {
+        run.MoveRefund(now, g_move.slot, 0.0, kCobraGiveBack);
+        results += " (half the next chain back, Lv 3)";
+    }
+    // Excella's Disco Spin at Lv 2: each one floored pays (an online guest's: the host).
+    if (kind == "disco_spin" && level >= 1 && floored > 0 && !guest) {
+        if (const std::int64_t paid = run.MovePays(now, g_move.slot, floored); paid > 0) {
+            results += " (+" + std::to_string(paid) + " Naira)";
+            g->notice = "DISCO SPIN   +" + std::to_string(paid) + " ₦";
+            g->noticeUntil = now + 1.5;
+        }
+    }
+    (void)damage;
+    (void)local;
+}
+
 // One blow of a chain: the enemies in its reach, the chain's enemy first, then the nearest.
 void LandSkillStrike(std::uintptr_t local, std::size_t index, double now) {
     const SkillChain* chain = g_move.chain;
     if (chain == nullptr || index >= chain->strikes.size() || index < g_move.landed) return;
     g_move.landed = index + 1;
-    const SkillStrike& k = chain->strikes[index];
+    SkillStrike k = chain->strikes[index];
+    const std::string_view kind(chain->kind);
+    const bool last = index + 1 == chain->strikes.size();
+    // The levels' reach (the Skills Upgrade workshop, 2026-12-27): BSAA Jill's sweep all around her at Lv 2, Excella's spin 5 m.
+    if (kind == "sweep_flip" && index == 0 && g_move.level >= 1) k.cone = -1.0f;
+    if (kind == "disco_spin" && g_move.level >= 1) k.reach = std::max(k.reach, kDiscoReach);
     const int damage = std::max(1, static_cast<int>(std::lround(g_move.damage * k.share)));
     float at[3];
     UnitPosition(local, at);
@@ -37336,8 +38011,9 @@ void LandSkillStrike(std::uintptr_t local, std::size_t index, double now) {
     const float mineAt = ChainEnemyDistance(local, mine);
     const online_specials::Move before = g_specialsMove;
     g_specialsMove = online_specials::Move::Skill;
-    int struck = 0;
+    int struck = 0, kills = 0, floored = 0;
     std::string results;
+    std::set<std::uintptr_t> hit, downed;
     for (const auto& [enemy, d] : in) {
         float e[3];
         UnitPosition(enemy, e);
@@ -37345,9 +38021,16 @@ void LandSkillStrike(std::uintptr_t local, std::size_t index, double now) {
         const float dx = e[0] - at[0], dz = e[2] - at[2];
         const bool ahead = d <= k.reach && (k.cone <= -1.0f || d < 1.0f || (dx * fx + dz * fz) / d >= k.cone);
         if (!ahead && !(k.behind > 0.0f && d <= k.behind)) continue;
-        results += " " + StrikeEnemy(enemy, damage, IsArenaBoss(enemy) ? -1 : k.reaction, now);
+        const std::string result = StrikeEnemy(enemy, damage, IsArenaBoss(enemy) ? -1 : k.reaction, now);
+        results += " " + result;
+        hit.insert(enemy);
+        if (result == "killed") ++kills;
+        if (result == "killed" || result == "reacts" || result == "sent") ++floored;
+        if (result == "reacts" || result == "sent") downed.insert(enemy);
         if (++struck >= k.most) break;
     }
+    // ... and their tricks: what the blow struck carries on.
+    LandStrikeTricks(local, kind, index, last, damage, hit, downed, kills, floored, at, fx, fz, now, results);
     g_specialsMove = before;
     if (struck > 0) Rumble(PadUserOfSeat(SpecialsRun().ActiveSeat()), index + 1 == chain->strikes.size() ? 0.6f : 0.35f, 0.12, now);
     char where[32] = "";
@@ -37366,6 +38049,7 @@ bool SkillChainLands(std::uintptr_t local, double now) {
 // blows land on the clock.
 void StepSkillChain(double now, std::uintptr_t local) {
     const SkillChain& c = *g_move.chain;
+    StepCobraGlide(local, now);
     if (g_move.borrowed) {
         if (g_boss.move == c.kind && now - g_move.start <= kBossMoveLimit) {
             if (g_boss.playing) HoldChainAtEnemy(local);
@@ -37393,10 +38077,11 @@ bool GuestSkillCanSend(double now, const rm::SkinSpecial& sp) {
     return false;
 }
 
-void QueueGuestSkillUse(const std::string& kind, int healPercent, double now) {
+void QueueGuestSkillUse(const std::string& kind, int healPercent, double now, std::uint8_t flags = 0) {
     if (g_specialsSide != SpecialsSide::OnlineGuest) return;
     if (auto* use = g_onlineGuest.out.Open(online_specials::Move::Skill)) {
         use->stacks = 1;
+        use->flags = flags;  // online_specials::kGuards: Field Surgery at Lv 2
         use->heal = static_cast<std::uint16_t>(std::clamp(healPercent, 0, static_cast<int>(online_specials::kMaxSkillHeal)));
         if (g_onlineGuest.waitingSince < 0.0) g_onlineGuest.waitingSince = now;
     } else {
@@ -37437,6 +38122,16 @@ void StartSkillChain(double now, const rm::SkinSpecial& sp, std::uintptr_t local
     PlayerFacing(local, g_move.dirX, g_move.dirZ);
     g_move.chain = chain;
     g_move.chainEnemy = target;
+    g_move.slot = slot;
+    g_move.level = run.MoveLevel(slot);
+    // RE4 Wesker's Cobra Chain at Lv 2 never misses: the nearest within 8 m whichever way, and he glides to it.
+    if (sp.kind == "cobra_chain" && g_move.level >= 1) {
+        float d = 0.0f;
+        if (const std::uintptr_t nearby = NearestEnemyAround(local, kCobraReach, d)) {
+            g_move.chainEnemy = nearby;
+            StartCobraGlide(local, nearby, now);
+        }
+    }
     g_move.move = chain->kind;
     g_move.borrowed = StartBossMove(local, chain->kind, now);
     if (!g_move.borrowed && own != nullptr && chain != own) {
@@ -37494,7 +38189,7 @@ void ForgetPartnerHeals() { g_skillPartnerHeal.seen = 0; }
 std::uint64_t HostHealEpoch() { return g_onlineStageStartup ? g_onlineStageStartup->epoch : 0; }
 
 // Piers's bolt on the button: along where he aims, through everyone on its line.
-int FireSkillBolt(std::uintptr_t local, int damage, double now, std::string& results) {
+int FireSkillBolt(std::uintptr_t local, int damage, double now, std::string& results, int level = 0) {
     const rm::SkinBuild& b = SpecialsRun().state().character.build;
     const float range = b.overcharge.range_m > 0.0 ? static_cast<float>(b.overcharge.range_m * 100.0) : kSkillBoltRange;
     const float width = b.overcharge.width_m > 0.0 ? static_cast<float>(b.overcharge.width_m * 100.0) : kSkillBoltWidth;
@@ -37502,10 +38197,11 @@ int FireSkillBolt(std::uintptr_t local, int damage, double now, std::string& res
     UnitPosition(local, from);
     const float yaw = AimYaw(local);
     const float ux = std::sin(yaw), uz = std::cos(yaw);
-    ShowSkillToPartner(skillcue::Kind::Bolt, from, yaw, 0.0, 0);
+    ShowSkillToPartner(skillcue::Kind::Bolt, from, yaw, 0.0, 0, level);
     const online_specials::Move before = g_specialsMove;
     g_specialsMove = online_specials::Move::Skill;
     int struck = 0;
+    std::set<std::uintptr_t> line;
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
         if (e.hp <= 0) continue;
         float at[3];
@@ -37513,7 +38209,15 @@ int FireSkillBolt(std::uintptr_t local, int damage, double now, std::string& res
         if (!OnBoltLine(from, ux, uz, range, width, at)) continue;
         results += " " + StrikeEnemy(e.object, damage, IsArenaBoss(e.object) ? -1 : re5::off::kEm10DmgYoroke, now);
         AddArc(0, e.object, now, 0.45);
+        line.insert(e.object);
         ++struck;
+    }
+    // Lv 3 (the Skills Upgrade workshop, 2026-12-27): chain lightning, each one on its line arcs to the two nearest beside it.
+    if (level >= 2) {
+        std::set<std::uintptr_t> reached = line;
+        int arced = 0;
+        for (const std::uintptr_t e : line) arced += ArcOn(e, kArcTargets, std::max(1, static_cast<int>(std::lround(damage * kArcShare))), reached, now, &results);
+        if (arced) results += " (" + std::to_string(arced) + " by its chain lightning)";
     }
     g_specialsMove = before;
     return struck;
@@ -37530,22 +38234,29 @@ void StartSkillEffect(double now, const rm::SkinSpecial& sp, std::uintptr_t loca
     }
     const double power = run.SkillPower(slot);
     const int seat = run.ActiveSeat();
+    const int level = run.MoveLevel(slot);  // the Skills Upgrade workshop (2026-12-27): each level's trick
     std::string notice = Upper(Plain(sp.name));
     std::string detail;
     // Field Surgery's share of health, for her, her partner here and (online) the partner's PC.
     const double share = std::clamp((sp.power > 0.0 ? sp.power : 0.4) * power, 0.0, 1.0);
     const int healPercent = sp.kind == "field_surgery" ? std::clamp(static_cast<int>(std::lround(share * 100.0)), 1, 100) : 0;
     // The use goes out first, so the hits it makes now (Piers's bolt) ride in it.
-    QueueGuestSkillUse(sp.kind, healPercent, now);
+    QueueGuestSkillUse(sp.kind, healPercent, now, sp.kind == "field_surgery" && level >= 1 ? online_specials::kGuards : 0);
     if (sp.kind == "scout_mark") {
-        // The nearest `power` (more at level 2) for duration_seconds: every hit on them crits.
-        const int count = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * power)));
-        const double seconds = sp.duration_seconds > 0.0 ? sp.duration_seconds : 10.0;
+        // The nearest `power` (more at level 2) for duration_seconds: every hit on them crits. Lv 2: 8 of them for 14 s; Lv 3: a
+        // dead one's mark jumps to the next.
+        int count = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * power)));
+        double seconds = sp.duration_seconds > 0.0 ? sp.duration_seconds : 10.0;
+        if (level >= 1) {
+            count = std::max(count, kMarkCountLv2);
+            seconds = std::max(seconds, kMarkSecondsLv2);
+        }
         const int marked = MarkNearest(local, count, now + seconds);
+        if (level >= 2) g_skillMarksJumpUntil = std::max(g_skillMarksJumpUntil, now + seconds);
         float at[3];
         UnitPosition(local, at);
         AddFloorRing(at, now, 300.0f, kSkillMarkRing);
-        ShowSkillToPartner(skillcue::Kind::Mark, at, 0.0f, seconds, count);
+        ShowSkillToPartner(skillcue::Kind::Mark, at, 0.0f, seconds, count, level);
         notice += "   " + std::to_string(marked) + " MARKED";
         detail = std::to_string(marked) + " of " + std::to_string(count) + " marked for " + std::to_string(static_cast<int>(seconds)) + " s";
     } else if (sp.kind == "demolition") {
@@ -37553,9 +38264,9 @@ void StartSkillEffect(double now, const rm::SkinSpecial& sp, std::uintptr_t loca
         UnitPosition(local, at);
         const double delay = sp.duration_seconds > 0.0 ? sp.duration_seconds : 3.0;
         const int damage = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * power)));
-        AddDemolitionBlast(at, now + delay, damage, seat, now);
-        ShowSkillToPartner(skillcue::Kind::Demolition, at, 0.0f, delay, 0);
-        detail = "a charge at his feet, " + std::to_string(damage) + " in 5 m";
+        AddDemolitionBlast(at, now + delay, damage, seat, now, level);
+        ShowSkillToPartner(skillcue::Kind::Demolition, at, 0.0f, delay, 0, level);
+        detail = "a charge at his feet, " + std::to_string(damage) + " in " + (level >= 1 ? "8" : "5") + " m" + (level >= 2 ? ", setting them on fire" : "");
     } else if (sp.kind == "umbrella_strike") {
         // The spot where he aims, up to kUmbrellaReach (short of a wall); three blasts there after duration_seconds.
         float from[3], spot[3];
@@ -37569,13 +38280,14 @@ void StartSkillEffect(double now, const rm::SkinSpecial& sp, std::uintptr_t loca
         }
         const double delay = sp.duration_seconds > 0.0 ? sp.duration_seconds : 2.0;
         const int damage = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * power)));
-        AddUmbrellaBlasts(spot, yaw, now + delay, damage, seat, now);
-        ShowSkillToPartner(skillcue::Kind::Umbrella, spot, yaw, delay, 0);
-        detail = "three blasts " + std::to_string(static_cast<int>(reach / 100.0f)) + " m ahead (" + why + "), " + std::to_string(damage) + " each";
+        AddUmbrellaBlasts(spot, yaw, now + delay, damage, seat, now, level);
+        ShowSkillToPartner(skillcue::Kind::Umbrella, spot, yaw, delay, 0, level);
+        detail = std::string(level >= 1 ? "five" : "three") + " blasts " + std::to_string(static_cast<int>(reach / 100.0f)) + " m ahead (" + why + "), " +
+                 std::to_string(damage) + " each" + (level >= 2 ? ", napalm after" : "");
     } else if (sp.kind == "overcharge") {
         const int damage = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * power)));
         std::string results;
-        const int struck = FireSkillBolt(local, damage, now, results);
+        const int struck = FireSkillBolt(local, damage, now, results, level);
         Rumble(PadUserOfSeat(seat), 0.5f, 0.15, now);
         notice += struck > 0 ? "   " + std::to_string(struck) + " HIT" : std::string("   NOBODY IN LINE");
         detail = std::to_string(damage) + " each:" + (results.empty() ? std::string(" nobody") : results);
@@ -37596,12 +38308,28 @@ void StartSkillEffect(double now, const rm::SkinSpecial& sp, std::uintptr_t loca
             }
             ++g_skillPartnerHeal.serial;
             if (g_skillPartnerHeal.serial == 0) g_skillPartnerHeal.serial = 1;  // 0 is "none yet"
-            g_skillPartnerHeal.percent = static_cast<std::uint8_t>(healPercent);
+            g_skillPartnerHeal.percent = static_cast<std::uint8_t>(healPercent | (level >= 1 ? netprobe::ArenaSkills::kHealGuards : 0));
+        }
+        // Lv 2 (the Skills Upgrade workshop, 2026-12-27): both untouchable 5 s after it (her own the core's; a split screen's
+        // partner here; online the partner's PC, the heal's word).
+        if (level >= 1 && !SpecialsOnline() && run.SeatCount() > 1) {
+            for (int other = 0; other < run.SeatCount(); ++other) {
+                if (other == seat) continue;
+                rm::SeatScope scope(*g->run, other);
+                if (scope.ok()) g->run->GuardUntil(now + kGuardSeconds);
+            }
+        }
+        // Lv 3: a green mist around her for 15 s (players in it heal, enemies who walk in are poisoned), on the partner's PC too.
+        if (level >= 2) {
+            float at[3];
+            UnitPosition(local, at);
+            AddSkillZone(at, skillcue::kMist, kMistRadius, kMistSeconds, kMistPoisonDps, seat, local, now);
+            ShowSkillToPartner(skillcue::Kind::Zone, at, 0.0f, kMistSeconds, static_cast<int>(kMistRadius), level, skillcue::kMist);
         }
         ClearPlayerAilments();
         notice += "   +" + std::to_string(healPercent) + "%";
         detail = "she +" + std::to_string(self) + (SpecialsOnline() ? ", the partner's on their PC" : ", partner +" + std::to_string(partner)) +
-                 ", burns and chills cleared";
+                 ", burns and chills cleared" + (level >= 1 ? ", both untouchable 5 s" : "") + (level >= 2 ? ", the green mist" : "");
     } else if (sp.kind == "g_surge") {
         const int healed = SkillHeal(local, 1.0);
         ClearPlayerAilments(seat);
@@ -37611,34 +38339,45 @@ void StartSkillEffect(double now, const rm::SkinSpecial& sp, std::uintptr_t loca
         notice += "   " + std::to_string(run.SureCrits()) + " SHOTS x3";
         detail = std::to_string(run.SureCrits()) + " sure crits";
     } else if (sp.kind == "assassin_mark") {
-        notice += "   " + std::to_string(static_cast<int>(std::lround(sp.duration_seconds * power))) + " S";
+        notice += "   " + std::to_string(static_cast<int>(std::lround(std::max(0.0, run.state().execute_until - now)))) + " S";
         detail = "shots kill under " + std::to_string(static_cast<int>(std::lround((sp.power > 0.0 ? sp.power : 0.5) * 100.0))) + "% health";
     }
     g->notice = notice;
     g->noticeUntil = now + 1.8;
-    RM_LOGI("skill: %s used (level %d, x%.2f): %s [%s]", sp.kind.c_str(), run.SkillLevel(), power, detail.c_str(), source);
+    RM_LOGI("skill: %s used (Lv %d, x%.2f): %s [%s]", sp.kind.c_str(), level + 1, power, detail.c_str(), source);
 }
 
 // The host: the guest's use of its skill (Move::Skill with stacks 1) on its seat, and what it does on the host's side.
 std::string HostAppliesGuestSkill(online_run::HostSession& session, const online_specials::Action& use, double now) {
     std::string kind;
     bool spent = false;
-    int marks = 0;
+    int marks = 0, level = 0;
     double seconds = 0.0;
     session.WithSeatRun(1, [&](rm::RunController& run) {
         const int slot = run.SkillSlot();
         if (slot < 0) return;
         const rm::SkinSpecial& sp = run.state().character.build.Special(slot);
         kind = sp.kind;
+        level = run.MoveLevel(slot);
         spent = run.HostUsesSkill(now);
         marks = std::max(1, static_cast<int>(std::lround(std::max(1.0, sp.power) * run.SkillPower(slot))));
         seconds = sp.duration_seconds > 0.0 ? sp.duration_seconds : 10.0;
+        if (level >= 1) {
+            marks = std::max(marks, kMarkCountLv2);
+            seconds = std::max(seconds, kMarkSecondsLv2);
+        }
     });
-    std::string out = " skill " + (kind.empty() ? std::string("none") : kind) + (spent ? "" : " (nothing to spend here)");
+    std::string out = " skill " + (kind.empty() ? std::string("none") : kind) + " Lv " + std::to_string(level + 1) + (spent ? "" : " (nothing to spend here)");
     if (kind == "scout_mark") {
         // The marks the host's hits read (OnlineHostOutgoing): the nearest around the guest's player here.
         const auto guest = g_onlineStageCombat.context.actors[1].object;
         if (guest) out += ", " + std::to_string(MarkNearest(guest, marks, now + seconds)) + " marked";
+        if (level >= 2) g_skillMarksJumpUntil = std::max(g_skillMarksJumpUntil, now + seconds);
+    }
+    // Field Surgery at Lv 2: this player untouchable 5 s too.
+    if (use.flags & online_specials::kGuards) {
+        session.WithSeatRun(0, [&](rm::RunController& run) { run.GuardUntil(now + kGuardSeconds); });
+        out += ", this player untouchable 5 s";
     }
     if (use.heal > 0) {
         const int healed = SkillHeal(engine::LocalPlayer(), use.heal / 100.0);
@@ -37656,6 +38395,9 @@ std::optional<netprobe::ArenaSkills> HostGuestSkills(online_run::HostSession& se
     const std::uint8_t heals = g_skillPartnerHeal.epoch == HostHealEpoch() ? g_skillPartnerHeal.serial : 0;  // this arena's
     bool any = heals != 0;
     session.WithSeatRun(1, [&](rm::RunController& run) {
+        // Each of its moves' levels (the Skills Upgrade workshop, 2026-12-27): its shop is the host's, its moves its own PC's.
+        s.moveLevels = run.PackedMoveLevels();
+        if (s.moveLevels) any = true;
         const int slot = run.SkillSlot();
         if (slot < 0) return;
         const rm::SpecialState st = run.Special(now, slot);
@@ -37666,7 +38408,8 @@ std::optional<netprobe::ArenaSkills> HostGuestSkills(online_run::HostSession& se
         if (st.charge == "long") s.longLeft = static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::ceil(st.cooldown_left)), 0, 255));
     });
     s.healSerial = heals;
-    s.healPercent = heals ? std::max<std::uint8_t>(1, g_skillPartnerHeal.percent) : 0;
+    s.healPercent = heals ? static_cast<std::uint8_t>(std::max(1, g_skillPartnerHeal.percent & 0x7F) | (g_skillPartnerHeal.percent & netprobe::ArenaSkills::kHealGuards))
+                          : 0;
     if (!any) return std::nullopt;
     return s;
 }
@@ -37678,15 +38421,22 @@ void GuestMirrorsSkill(rm::RunController& shadow, const netprobe::ArenaSkills& s
         const auto& a = g_onlineGuest.out.waiting[i];
         if (a.move == online_specials::Move::Skill && a.stacks == 1) pending = true;
     }
-    shadow.MirrorSkill(now, s.charges, s.fill / 255.0, s.level, s.longLeft, pending);
+    if (shadow.PackedMoveLevels() != s.moveLevels) {
+        shadow.MirrorMoveLevels(s.moveLevels);
+        RM_LOGI("skill: this player's move levels from the host: %02X", static_cast<unsigned>(s.moveLevels));
+    }
+    if (shadow.SkillSlot() >= 0) shadow.MirrorSkill(now, s.charges, s.fill / 255.0, s.level, s.longLeft, pending);
     SkillPartnerHeal& h = g_skillPartnerHeal;
     if (s.healSerial == h.seen) return;  // the arena's count (0 at its start, ForgetPartnerHeals)
     h.seen = s.healSerial;
-    const int healed = SkillHeal(engine::LocalPlayer(), s.healPercent / 100.0);
+    const int healed = SkillHeal(engine::LocalPlayer(), s.HealShare() / 100.0);
     ClearPlayerAilments();
-    g->notice = "FIELD SURGERY   +" + std::to_string(s.healPercent) + "%";
+    const bool guards = (s.healPercent & netprobe::ArenaSkills::kHealGuards) != 0;  // Field Surgery at Lv 2
+    if (guards) shadow.GuardUntil(now + kGuardSeconds);
+    g->notice = "FIELD SURGERY   +" + std::to_string(s.HealShare()) + "%" + (guards ? "   UNTOUCHABLE" : "");
     g->noticeUntil = now + 1.8;
-    RM_LOGI("skill: the host's Field Surgery heals this player +%d (%d%%), burns and chills cleared", healed, s.healPercent);
+    RM_LOGI("skill: the host's Field Surgery heals this player +%d (%d%%), burns and chills cleared%s", healed, s.HealShare(),
+            guards ? ", untouchable 5 s" : "");
 }
 
 // ---- Twin Fury rebuilt: starting and playing her four moves (2026-12-14) --------------------------------------------------------
@@ -37768,10 +38518,24 @@ void SteerTwinFury(double now, std::uintptr_t local, const TwinMove* tm) {
 // plays the move on its copy of her with two SMGs of its own (StepPartnerTwin). Unstoppable while it plays (the core's no_reaction_until: her
 // hits hurt without a reaction, every grab broken), the stick turns her (not in the spin or the slide), the pause holds it
 // (HoldSpecialsThroughPause), her own gun is out of sight for it and full after (EndSpecialMove).
+// Battle Suit Jill's spin at Lv 3 (the Skills Upgrade workshop, 2026-12-27): its end, a blast all around her (EndSpecialMove).
+void SpinFinale(double now) {
+    const auto local = engine::LocalPlayer();
+    if (!local) return;
+    float at[3];
+    UnitPosition(local, at);
+    rm::RunController& run = SpecialsRun();
+    const int damage = static_cast<int>(std::lround(kSpinFinaleDamage * run.SkillPower(g_move.slot)));
+    AddShockwave(at, 0.0, damage, kSpinFinaleRadius, run.ActiveSeat(), "the spin's finale", now, true);
+    ShowSkillToPartner(skillcue::Kind::Blast, at, 0.0f, 0.0, static_cast<int>(kSpinFinaleRadius), g_move.level, skillcue::kBoom);
+}
+
 void StartTwinFury(double now, const rm::SkinSpecial& sp, std::uintptr_t local, int slot, const char* source) {
     rm::RunController& run = SpecialsRun();
     const TwinMove* tm = TwinMoveOf(sp.kind);
-    const double seconds = tm != nullptr ? tm->Seconds() : 2.0;
+    // The sweep at Lv 3 (the Skills Upgrade workshop, 2026-12-27) sweeps a second time: twice as long.
+    const bool twice = sp.kind == "dual_smg" && run.MoveLevel(slot) >= 2;
+    const double seconds = (tm != nullptr ? tm->Seconds() : 2.0) * (twice ? 2.0 : 1.0);
     // Its deadline (below) as the core's: unstoppable and busy to it (a move played again after a grab ends by then); the move's
     // real end tells the core sooner (StepBusy: SpecialMoveOver).
     const double busy = std::max(seconds + 0.6, sp.duration_seconds);
@@ -37787,7 +38551,9 @@ void StartTwinFury(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
     g_move.start = now;
     for (int k = 0; k < 3; ++k) g_move.origin[k] = ReadOr<float>(local + re5::off::kUnitPosition + k * 4, 0.0f);
     PlayerFacing(local, g_move.dirX, g_move.dirZ);
-    g_move.damage = static_cast<int>(sp.power > 0.0 ? sp.power : 60.0);
+    g_move.level = run.MoveLevel(slot);
+    g_move.again = twice;
+    g_move.damage = std::max(1, static_cast<int>(std::lround((sp.power > 0.0 ? sp.power : 60.0) * run.SkillPower(slot))));  // Lv 3 harder
     g_move.seconds = seconds;
     g_move.nextPulse = now;
     g_move.from = engine::CurrentActionName(local);
@@ -37821,6 +38587,11 @@ void StepTwinFury(double now, std::uintptr_t local) {
             // Played to its end: over. Cut short (a grab broken, a reaction that got through): played again while it has time,
             // once she is free; while she is held it waits.
             if (g_bossLastEnd == "done") {
+                if (g_move.again && now + 0.3 < g_move.until && StartBossMove(local, g_move.kind, now)) {
+                    g_move.again = false;
+                    RM_LOGI("special: %s sweeps a second time (Lv 3)", g_move.kind.c_str());
+                    return;
+                }
                 EndSpecialMove("done");
                 return;
             }
@@ -37856,6 +38627,16 @@ void StepTwinFury(double now, std::uintptr_t local) {
         firing = true;
     }
     SteerTwinFury(now, local, tm);
+    // The slide at Lv 2 (the Skills Upgrade workshop, 2026-12-27): anyone she slides into goes down.
+    if (g_move.kind == "smg_slide" && g_move.level >= 1) {
+        for (const auto& [enemy, d] : EnemiesAround(local, kSlideFloorRadius, -1.0f, 0.0f, 1.0f)) {
+            (void)d;
+            if (IsArenaBoss(enemy) || !g_move.floored.insert(enemy).second) continue;
+            const std::string result = StrikeEnemy(enemy, kSlideFloorDamage, re5::off::kEm10DmgFlyoff, now);
+            static int told = 0;
+            if (told++ < 12) RM_LOGI("special: the slide floors %s: %s", engine::ClassName(enemy).c_str(), result.c_str());
+        }
+    }
     if (!firing) {
         g_move.twinLastOk[0] = g_move.twinLastOk[1] = false;  // a new aim when it fires again
         return;
@@ -38002,7 +38783,9 @@ void StartSpecial(double now, int slot, const char* source) {
         if (BossMoveActive()) EndBossMove(local, "the arm again");
         // His ride along the clear line (StepSpecial warps him over kArmRideSeconds, striking those he reaches).
         std::string why;
-        const float reach = ClearDistance(g_move.origin, g_move.dirX, g_move.dirZ, kArmRideDistance, g_move.end, why);
+        // Lv 2 (the Skills Upgrade workshop, 2026-12-27): 12 m.
+        const float ride = run.MoveLevel(slot) >= 1 ? kArmRideLong : kArmRideDistance;
+        const float reach = ClearDistance(g_move.origin, g_move.dirX, g_move.dirZ, ride, g_move.end, why);
         g_move.move = "ride";
         g_move.borrowed = StartBossMove(local, kMutatedArmMove, now);
         if (g_move.borrowed) {
@@ -38019,7 +38802,7 @@ void StartSpecial(double now, int slot, const char* source) {
             g_move.until = now + kArmRideSeconds + 0.05;
             g_move.nextPulse = now + kArmRideSeconds;
         }
-        RM_LOGI("special: the mutated arm's ride %.1f of %.1f m (%s), %s", reach / 100.0f, kArmRideDistance / 100.0f, why.c_str(),
+        RM_LOGI("special: the mutated arm's ride %.1f of %.1f m (%s), %s", reach / 100.0f, ride / 100.0f, why.c_str(),
                 g_move.borrowed ? "the thrust playing" : "his dodge without the thrust (see the boss move's line)");
     } else if (sp.kind == "backup") {
         // Sheva comes as a computer partner for the arena: the game's own partner, who follows,
@@ -38033,6 +38816,7 @@ void StartSpecial(double now, int slot, const char* source) {
             const Ally& ally = AllyOf(which);
             std::string refused;
             if (AddPartner(ally.character, ally.costume, which == 1 ? "backup, the second call" : "backup", 0, -1, which, &refused)) {
+                ArmBackupPartner(which, run);
                 g->notice = std::string(AllyCaps(which)) + " JOINS YOU";
                 g->noticeUntil = now + 2.5;
                 RM_LOGI("special: backup used: %s joins for the arena [%s]%s", ally.cls, source, which == 1 ? " (the second call: Sheva is out)" : "");
@@ -38100,6 +38884,25 @@ void StepSpecial(double now) {
             engine::WarpUnit(local, to);
         }
         if (t < 1.0f) return;
+        // Claire's charge at Lv 3 (the Skills Upgrade workshop, 2026-12-27) ends in a shotgun blast: all within 4 m floored.
+        if (g_move.move == "charge" && g_move.level >= 2) {
+            float at[3], fx = g_move.dirX, fz = g_move.dirZ;
+            UnitPosition(local, at);
+            PlayerFacing(local, fx, fz);
+            const float spot[3] = {at[0] + fx * 100.0f, at[1], at[2] + fz * 100.0f};
+            AddShockwave(spot, 0.0, static_cast<int>(std::lround(g_move.damage * kChargeBlastShare)), kChargeBlastRadius, SpecialsRun().ActiveSeat(),
+                         "the charge's shotgun blast", now);
+            ShowSkillToPartner(skillcue::Kind::Blast, spot, 0.0f, 0.0, static_cast<int>(kChargeBlastRadius), g_move.level);
+        }
+        // Midnight Wesker's counter (his burst at Lv 3): the dodge over, the burst.
+        if (g_move.move == "counter") {
+            const int slot = g_move.slot;
+            EndSpecialMove("the counter's dodge is over");
+            rm::RunController& run = SpecialsRun();
+            const rm::SkinSpecial& sp = run.ActiveSpecial(now, slot);
+            if (sp.kind == "burst") StartBurst(now, sp, local, slot, "the counter");
+            return;
+        }
         if (g_move.move == "lunge" && g_move.victim) {
             float at[3];
             for (int k = 0; k < 3; ++k) at[k] = ReadOr<float>(g_move.victim + re5::off::kUnitPosition + k * 4, 0.0f);
@@ -38749,6 +39552,83 @@ void DriveCues(double now) {
     before = remaining;
 }
 
+// Midnight Wesker's burst at Lv 3 (the Skills Upgrade workshop, 2026-12-27; the user's note: "need to make it dash or something
+// like the boss does"): a hit on him while it is ready does nothing (IncomingImpl, BurstCounters), and next tick he dodges away
+// from whoever hit him with the boss Wesker's dash and bursts where he lands (StepSpecial). Each seat's own.
+struct BurstCounter {
+    int generation = -1;
+    std::uintptr_t attacker = 0;
+    double at = -1.0;
+    int slot = -1;
+};
+std::array<BurstCounter, 4> g_burstCounters{};
+// IncomingImpl, the hit player's turn: whether this hit is countered (spent nothing yet: the burst is the counter's).
+bool BurstCounters(std::uintptr_t player, std::uintptr_t attacker, double now) {
+    if (!player || !attacker) return false;
+    if (OnlineArenaOwnsMatch() ? player != engine::LocalPlayer() : engine::HumanPlayerSlot(player) < 0) return false;
+    bool counters = false;
+    WithSpecialsRun([&] {
+        rm::RunController& run = SpecialsRun();
+        if (!run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive) return;
+        const int slot = run.MoveSlotOf("burst");
+        if (slot < 0 || run.MoveLevel(slot) < 2) return;
+        BurstCounter& c = g_burstCounters[static_cast<std::size_t>(std::clamp(run.ActiveSeat(), 0, 3))];
+        if (c.generation == g->matchGeneration && now - c.at < 0.6) {
+            counters = true;  // the counter coming: the hits till it plays do nothing either
+            return;
+        }
+        if (!run.Special(now, slot).ready || MovePlaying() || g_busy.slot >= 0) return;
+        c = {g->matchGeneration, attacker, now, slot};
+        run.GuardUntil(now + 0.6);
+        counters = true;
+    });
+    if (counters) {
+        static int told = 0;
+        if (told++ < 20) RM_LOGI("special: the burst counters a hit by %s (Lv 3)", engine::ClassName(attacker).c_str());
+    }
+    return counters;
+}
+// DriveSpecial: a counter asked for starts (his dodge away, then the burst).
+void DriveBurstCounter(double now, rm::RunController& run, std::uintptr_t local) {
+    BurstCounter& c = g_burstCounters[static_cast<std::size_t>(std::clamp(run.ActiveSeat(), 0, 3))];
+    if (c.generation != g->matchGeneration || c.at < 0.0 || !local) return;
+    const BurstCounter counter = std::exchange(c, BurstCounter{c.generation, 0, -1.0, -1});
+    if (now - counter.at > 0.6 || run.ActiveSpecial(now, counter.slot).kind != "burst") return;
+    float at[3], from[3];
+    UnitPosition(local, at);
+    float ax = 0.0f, az = -1.0f;
+    PlayerFacing(local, ax, az);
+    ax = -ax;
+    az = -az;  // nobody to dodge from: backwards
+    if (const auto hp = engine::ReadHp(counter.attacker); hp && hp->hp > 0) {
+        UnitPosition(counter.attacker, from);
+        const float dx = at[0] - from[0], dz = at[2] - from[2], len = std::sqrt(dx * dx + dz * dz);
+        if (len > 1.0f) {
+            ax = dx / len;
+            az = dz / len;
+        }
+    }
+    std::string why;
+    float end[3];
+    const float reach = ClearDistance(at, ax, az, 300.0f, end, why);
+    EndSpecialMove("replaced: the counter");
+    g_move.kind = "dash";
+    g_move.move = "counter";
+    g_move.slot = counter.slot;
+    g_move.start = now;
+    g_move.until = now + kDashSeconds;
+    for (int k = 0; k < 3; ++k) {
+        g_move.origin[k] = at[k];
+        g_move.end[k] = end[k];
+    }
+    run.GuardUntil(now + kDashSeconds + 0.4);
+    g_move.borrowed = StartBossMove(local, "dash", now);
+    if (!g_move.borrowed) StartDodgeAnimation(local, end);
+    g->notice = "COUNTER";
+    g->noticeUntil = now + 1.0;
+    RM_LOGI("special: the counter: he dodges %.1f m (%s), then bursts", reach / 100.0f, why.c_str());
+}
+
 void DriveSpecial(double now) {
     rm::RunController& run = SpecialsRun();
     const bool arena = run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive && g->match.inMatch;
@@ -38887,6 +39767,7 @@ void DriveSpecial(double now) {
         blocked != kHitBlipClass && !twinHolds) {
         EndSpecialMove(("interrupted: " + blocked).c_str());
     }
+    if (arena) DriveBurstCounter(now, run, engine::LocalPlayer());
     StepSpecial(now);
     StepSkillBlasts(now, run.ActiveSeat());
     PruneSkillMarks(now);
@@ -43857,7 +44738,7 @@ private:
                 if (by == "uWp06" || by == "uWp07") g->run->NoteBonusBossHit("grenade", Now());
                 else if (by == "uWp0a") g->run->NoteBonusBossHit("proximity_bomb", Now());
             }
-            const double mult = MineHit(hit) * GrenadeHit(hit) * PerkTargetGrenadeHit(hit) * explosiveShare;
+            const double mult = MineHit(hit) * GrenadeHit(hit) * PerkTargetGrenadeHit(hit) * explosiveShare * BackupGunShare(hit);
             return static_cast<float>(mult * BingoGuardShare(hit.enemy) * ArmoredShare(hit.enemy, hit.damage * mult, Now()));
         }
         std::lock_guard lock(g->mutex);
@@ -44207,6 +45088,13 @@ private:
                 decision.multiplier = decision.multiplier * cut;
                 if (LevelLog("explosion_cut")) RM_LOGI("incoming: %s's hit %d x%.2f (the build's explosions)", by.c_str(), hit.damage, cut);
             }
+        }
+        // Midnight Wesker's burst at Lv 3 counters a hit while it is ready: it does nothing (DriveBurstCounter plays the counter).
+        if (hit.attacker != 0 && decision.multiplier > 0.0f && !ctx.blast && BurstCounters(hit.player, hit.attacker, ctx.now)) {
+            decision.multiplier = 0.0f;
+            decision.noReaction = true;
+            decision.preventDeath = false;
+            return decision;
         }
         if (hit.attacker != 0 && decision.multiplier > 0.0f) VampiricHit(hit.attacker, hit.damage * decision.multiplier);
         if (!held.hold.empty() && (g->run->HasActiveRun() || online)) {

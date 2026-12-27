@@ -197,6 +197,7 @@ struct PauseShift {
         Ahead(u.ready_at);
         Ahead(u.active_until);
         Ahead(u.charge_at);  // a "charges" skill's next charge
+        Ahead(u.encore_until);  // a free second use's window
         if (u.last_kill_at >= 0.0) Since(u.last_kill_at);  // a streak skill's window
     }
     void Mission(MissionState& m) const {
@@ -218,6 +219,7 @@ int TimedCharges(const SpecialUse& u, const SkillCharge& c, double now, double* 
     const double step = std::max(0.1, c.seconds);
     int charges = std::clamp(u.charges, 0, most);
     double at = u.charge_at;
+    if (c.all_back && charges < most && at >= 0.0 && now + 1e-9 >= at) charges = most;  // every one back at once
     while (charges < most && at >= 0.0 && now + 1e-9 >= at) {
         ++charges;
         at = charges < most ? at + step : -1.0;
@@ -241,7 +243,7 @@ void RunController::PauseClocks(double now, double seconds) {
     // ahead, and the pause moves it on (a time already past would not move, and the charge after it would come in the pause).
     ForEachSeat([&](int) {
         for (int slot = 0; slot < kSpecialSlots; ++slot) {
-            const SkillCharge& c = run_.character.build.Special(slot).charge;
+            const SkillCharge c = MoveCharge(slot);
             if (c.kind == "charges") SettleTimedCharges(run_.specials[static_cast<std::size_t>(slot)], c, p.from);
         }
     });
@@ -260,6 +262,7 @@ void RunController::PauseClocks(double now, double seconds) {
         if (run_.transform_started_at >= 0.0) p.Since(run_.transform_started_at);  // its longest counts play, not the pause
         p.Ahead(run_.no_reaction_until);
         p.Ahead(run_.execute_until);  // Assassin's Mark
+        p.Ahead(run_.execute_most_until);
         for (SpecialUse& u : run_.specials) p.Use(u);
         p.Use(run_.transform_use);
         p.Use(run_.transform_attack_use);
@@ -1346,16 +1349,27 @@ void RunController::AddRefineReward(bool sure) {
 
 void RunController::AddSkillOffer() {
     const SkillsConfig& skills = content_->skills();
-    const int slot = run_.character.build.skill_slot;
-    if (!skills.enabled || slot < 0 || slot >= kSpecialSlots || !run_.character.build.Special(slot).Any()) return;
-    const int level = run_.specials[static_cast<std::size_t>(slot)].level;
-    if (level >= static_cast<int>(skills.prices.size())) return;
-    ShopOffer o;
-    o.kind = ShopOfferKind::SkillUpgrade;
-    o.target_level = level;
-    o.price = skills.prices[static_cast<std::size_t>(level)];
-    o.rarity = level == 0 ? Rarity::Rare : Rarity::Epic;
-    run_.shop_offers.push_back(std::move(o));
+    if (!skills.enabled) return;
+    // Every move its own levels (the Skills Upgrade workshop, 2026-12-27): each one with a level to go, at the price for a
+    // character with this many moves ("Cheaper the more moves").
+    std::vector<int> open;
+    for (int slot = 0; slot < kSpecialSlots; ++slot) {
+        if (MoveUpgradeOf(slot) != nullptr && MoveLevel(slot) < 2) open.push_back(slot);
+    }
+    const std::array<std::int64_t, 2> prices = skills.PricesFor(LevelledMoves());
+    // More than two to go (Battle Suit Jill's four): two of them, drawn from the shop's stream; RESTOCK draws again (the
+    // workshop's "Two moves a shop"). One or two use no draw, so every other character's shop is as it was.
+    while (open.size() > 2) open.erase(open.begin() + static_cast<std::ptrdiff_t>(streams_->shop.Index(open.size())));
+    for (const int slot : open) {
+        const int level = MoveLevel(slot);
+        ShopOffer o;
+        o.kind = ShopOfferKind::SkillUpgrade;
+        o.target_slot = slot;
+        o.target_level = level;
+        o.price = prices[static_cast<std::size_t>(level)];
+        o.rarity = level == 0 ? Rarity::Rare : Rarity::Epic;
+        run_.shop_offers.push_back(std::move(o));
+    }
 }
 
 void RunController::AddRefineOffer() {
@@ -3995,6 +4009,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             NoteAchievementKill(kill);  // CAREER's kinds of kill, a blast's kills, handguns only (rm/achievements.h)
             ApplyBuildKill(kill, out);
             ChargeSkillsOnKill(kill);
+            MoveTricksOnKill(kill, out);
             // The build's kill-chain items (Mr. Death): the arena's chain reaching a step pays it.
             for (const SkinBuild::ChainItem& ci : run_.character.build.chain_items) {
                 if (a.chain != ci.at || !caps_.Has(cap::kInventory)) continue;
@@ -4006,7 +4021,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             }
             // Claire's Harvardville: each kill of hers brings her special (her charge) that much sooner.
             if (const double refund = run_.character.build.special_refund_per_kill; refund > 0.0 && run_.character.build.special.Any()) {
-                run_.specials[0].ready_at -= refund;
+                RefundSpecialClock(refund);
             }
             // Overcharge (Piers): every `every` kills charge the next gun hit; not while his skill holds the bolts (its stock
             // fills with the kills instead and the button fires them).
@@ -4046,7 +4061,7 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             const bool betNoAmmo = StopKeepsItemOut(0x0201);
             if (refillGun && !betNoAmmo && refill.kill_refill_chance > 0.0 && refill.kill_refill_fraction > 0.0 &&
                 (refill.kill_refill_chance >= 1.0 || streams_->combat.NextDouble() < refill.kill_refill_chance)) {
-                out.refill_fraction = refill.kill_refill_fraction;
+                out.refill_fraction = std::max(out.refill_fraction, refill.kill_refill_fraction);  // Ada's Lv 2 whole one stays
             }
             // A named gun's kill reload (Striker's): rounds back to it.
             if (weapon != nullptr && !betNoAmmo) {
@@ -5666,8 +5681,9 @@ SpecialState RunController::Special(double now, int slot) const {
     // account the animations"): the whole of it is still ahead.
     s.active = now < use.active_until;
     s.cooldown_left = s.active ? use.cooldown : std::max(0.0, use.ready_at - now);
-    if (sp.every_arenas > 0 && use.used_arena > 0) {
-        s.arenas_left = std::max(0, use.used_arena + sp.every_arenas - run_.arena_index);
+    if (const int every = slot < kSpecialSlots && &sp == &run_.character.build.Special(slot) ? MoveEveryArenas(slot) : sp.every_arenas;
+        every > 0 && use.used_arena > 0) {
+        s.arenas_left = std::max(0, use.used_arena + every - run_.arena_index);
     }
     s.ready = run_.phase == Phase::ArenaActive && !s.active && s.cooldown_left <= 0.0 && s.arenas_left == 0;
     if (const CharmDef* c = TransformCharm(); c != nullptr && &sp == &c->transform.special) {
@@ -5679,20 +5695,23 @@ SpecialState RunController::Special(double now, int slot) const {
     const SkinBuild& b = run_.character.build;
     const bool own = slot < kSpecialSlots && &sp == &b.Special(slot);
     s.skill = own && slot == b.skill_slot;
-    s.level = s.skill ? use.level : 0;
-    if (s.skill && s.level >= 1 && use.cooldown <= 0.0 && !sp.charge.Counted()) s.cooldown_total *= 1.0 - content_->skills().faster;
-    s.charge = own ? sp.charge.kind : std::string();
+    // Each move's own level (the Skills Upgrade workshop, 2026-12-27): its charge and clock at it (MoveCharge, MoveCooldown).
+    const SkillCharge own_charge = own ? MoveCharge(slot) : SkillCharge{};
+    s.level = own ? MoveLevel(slot) : 0;
+    if (own && use.cooldown <= 0.0) s.cooldown_total = MoveCooldown(slot);
+    s.charge = own ? own_charge.kind : std::string();
+    SkillCharge meter_charge;
     const SkillCharge* meter = nullptr;  // the charge whose charges it holds: its own, or a shared one's button's
     double next_charge_at = -1.0;        // a "charges" one's next charge back
-    if (own && sp.charge.Counted()) {
+    if (own && own_charge.Counted()) {
         // A shared one (Twin Fury's stream) shows and spends its button's charges (the spin's meter).
-        const int from = sp.charge.kind == "shared" ? sp.charge.from : slot;
+        const int from = own_charge.kind == "shared" ? own_charge.from : slot;
         const bool shared = from != slot && from >= 0 && from < kSpecialSlots;
-        const SkinSpecial& msp = shared ? b.Special(from) : sp;
         const RunState::SpecialUse& mu = shared ? run_.specials[static_cast<std::size_t>(from)] : use;
-        const SkillCharge& c = msp.charge;
+        meter_charge = shared ? MoveCharge(from) : own_charge;
+        const SkillCharge& c = meter_charge;
         meter = &c;
-        const double need = SkillNeed(msp, shared ? (from == b.skill_slot ? mu.level : 0) : s.level);
+        const double need = SkillNeed(c, MoveFaster(shared ? from : slot));
         double fill = mu.fill;
         int charges = mu.charges;
         if (c.kind == "streak") {
@@ -5700,7 +5719,7 @@ SpecialState RunController::Special(double now, int slot) const {
             if (s.chain_left <= 0.0) fill = 0.0;  // the run broke: it starts again from the next kill
         }
         s.charges_max = c.kind == "shared" ? 1 : c.Most();
-        s.cost = std::clamp(sp.charge.cost, 1, s.charges_max);
+        s.cost = std::clamp(own_charge.cost, 1, s.charges_max);
         if (c.kind == "charges") {
             charges = TimedCharges(mu, c, now, &next_charge_at);
             s.charge_left = next_charge_at >= 0.0 ? std::max(0.0, next_charge_at - now) : 0.0;
@@ -5717,9 +5736,19 @@ SpecialState RunController::Special(double now, int slot) const {
     } else {
         s.fill = s.active ? 0.0 : s.cooldown_total > 0.0 ? std::clamp(1.0 - s.cooldown_left / s.cooldown_total, 0.0, 1.0) : 1.0;
     }
+    // A free second use's window (Excella's encore, Krauser's second drive at Lv 3): ready now, nothing to spend.
+    if (own && use.encore_until >= 0.0 && !s.active && now >= use.active_until && now <= use.encore_until &&
+        run_.phase == Phase::ArenaActive) {
+        s.encore = true;
+        s.ready = true;
+        s.cooldown_left = 0.0;
+        s.fill = 1.0;
+    }
     // The line under its ring (R8).
     char line[48] = "";
-    if (s.stacks_needed > 0) {
+    if (s.encore) {
+        std::snprintf(line, sizeof(line), "Again!");
+    } else if (s.stacks_needed > 0) {
         std::snprintf(line, sizeof(line), "%d / %d", s.stacks, s.stacks_needed);
     } else if (s.charges_max > 0 && meter != nullptr) {
         const SkillCharge& c = *meter;
@@ -5749,13 +5778,245 @@ int RunController::SkillLevel() const {
 }
 
 double RunController::SkillPower(int slot) const {
-    if (!run_.active || slot < 0 || slot != run_.character.build.skill_slot || slot >= kSpecialSlots) return 1.0;
-    return run_.specials[static_cast<std::size_t>(slot)].level >= 2 ? 1.0 + content_->skills().harder : 1.0;
+    const MoveUpgrade* u = MoveUpgradeOf(slot);
+    return u != nullptr && u->harder && MoveLevel(slot) >= 2 ? 1.0 + content_->skills().harder : 1.0;
 }
 
-double RunController::SkillNeed(const SkinSpecial& sp, int level) const {
-    const SkillCharge& c = sp.charge;
-    const double faster = level >= 1 ? 1.0 - content_->skills().faster : 1.0;
+const MoveUpgrade* RunController::MoveUpgradeOf(int slot) const {
+    if (!run_.active || slot < 0 || slot >= kSpecialSlots || !content_->skills().enabled) return nullptr;
+    const SkinSpecial& sp = run_.character.build.Special(slot);
+    if (!sp.Any()) return nullptr;
+    return content_->skills().MoveOf(run_.character_id, sp.kind);
+}
+
+int RunController::MoveLevel(int slot) const {
+    if (MoveUpgradeOf(slot) == nullptr) return 0;
+    return std::clamp(run_.specials[static_cast<std::size_t>(slot)].level, 0, 2);
+}
+
+std::string RunController::MoveTrick(int slot) const {
+    const MoveUpgrade* u = MoveUpgradeOf(slot);
+    if (u == nullptr) return {};
+    return u->trick.empty() ? run_.character.build.Special(slot).kind : u->trick;
+}
+
+int RunController::LevelledMoves() const {
+    int count = 0;
+    for (int slot = 0; slot < kSpecialSlots; ++slot) count += MoveUpgradeOf(slot) != nullptr ? 1 : 0;
+    return count;
+}
+
+bool RunController::MoveFaster(int slot) const {
+    const MoveUpgrade* u = MoveUpgradeOf(slot);
+    return u != nullptr && u->faster && MoveLevel(slot) >= 1;
+}
+
+SkillCharge RunController::MoveCharge(int slot) const {
+    if (slot < 0 || slot >= kSpecialSlots || !run_.active) return SkillCharge{};
+    const SkinSpecial& sp = run_.character.build.Special(slot);
+    SkillCharge c = sp.charge;
+    if (MoveUpgradeOf(slot) == nullptr) return c;
+    const int level = MoveLevel(slot);
+    const std::string& k = sp.kind;
+    // Lv 2's tricks (the workshop's answers, 2026-12-27).
+    if (level >= 1) {
+        if (k == "haymaker" || k == "overcharge") {
+            c.stock = std::max(1, c.stock) + 1;  // Chris's holds two; Piers's four
+        } else if (k == "smg_stream") {
+            c.cost = std::max(1, c.cost / 2);  // a quarter of the spin's meter, not half
+        } else if (k == "charge") {
+            // Claire: two charges, each back in its clock's seconds.
+            c.kind = "charges";
+            c.stock = 2;
+            c.seconds = sp.cooldown_seconds;
+        } else if (k == "arm_sweep" && (c.kind.empty() || c.kind == "time")) {
+            c.kind = "long";  // Krauser: each kill brings it 2 s nearer
+            c.seconds_per_kill = 2.0;
+        } else if (k == "max_straight" && c.kind == "style") {
+            c.kind = "kills";  // Josh: any kill fills it (5 melee or 10 of any kind; a melee kill counts two)
+            c.kills = 2 * std::max(1, c.kills);
+            c.style.clear();
+        } else if (k == "lucky_break" && c.kind == "streak") {
+            c.window_seconds = std::max(c.window_seconds, 4.0);  // the kills in a row may be 4 s apart
+        }
+    }
+    // Lv 3's.
+    if (level >= 2) {
+        if (k == "smg_slide") {
+            c.stock = std::max(1, c.stock) + 1;  // a third charge
+        } else if (MoveTrick(slot) == "wesker_dash") {
+            // Midnight Wesker: three in a row before its clock starts, then all three back at once.
+            c.kind = "charges";
+            c.stock = 3;
+            c.seconds = sp.cooldown_seconds;
+            c.all_back = true;
+        }
+    }
+    // Lv 2's boost on a "charges" one: each back a quarter sooner (its clock is the charges', not the cooldown).
+    if (c.kind == "charges" && MoveFaster(slot)) c.seconds *= 1.0 - content_->skills().faster;
+    return c;
+}
+
+double RunController::MoveCooldown(int slot) const {
+    if (slot < 0 || slot >= kSpecialSlots || !run_.active) return 0.0;
+    const SkinSpecial& sp = run_.character.build.Special(slot);
+    double cd = sp.cooldown_seconds;
+    if (MoveUpgradeOf(slot) == nullptr) return cd;
+    const int level = MoveLevel(slot);
+    // A move whose clock became charges keeps only a moment between two uses (the slide's own is 1.5 s).
+    if (sp.kind == "charge" && level >= 1) cd = std::min(cd, 1.0);
+    if (MoveTrick(slot) == "wesker_dash" && level >= 2) cd = std::min(cd, 0.25);
+    if (MoveFaster(slot) && !MoveCharge(slot).Counted()) cd *= 1.0 - content_->skills().faster;
+    return cd;
+}
+
+double RunController::EncoreSeconds(int slot) const {
+    if (MoveLevel(slot) < 2) return 0.0;
+    const std::string& k = run_.character.build.Special(slot).kind;
+    if (k == "disco_spin") return 4.0;
+    if (k == "arm_sweep") return 2.0;
+    return 0.0;
+}
+
+std::uint8_t RunController::PackedMoveLevels() const {
+    unsigned packed = 0;
+    for (int slot = 0; slot < kSpecialSlots; ++slot) packed |= static_cast<unsigned>(MoveLevel(slot)) << (2 * slot);
+    return static_cast<std::uint8_t>(packed);
+}
+
+void RunController::MirrorMoveLevels(std::uint8_t packed) {
+    if (!run_.active) return;
+    for (int slot = 0; slot < kSpecialSlots; ++slot) {
+        const int level = (packed >> (2 * slot)) & 3;
+        if (level > 2 || MoveUpgradeOf(slot) == nullptr) continue;
+        SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
+        if (use.level == level) continue;
+        const SkillCharge before = MoveCharge(slot);
+        const bool full = before.kind != "charges" || (use.charges >= before.Most() && use.charge_at < 0.0);
+        use.level = level;
+        const SkillCharge after = MoveCharge(slot);
+        if (after.kind == "charges" && full) {
+            // Its charges as the arena's start gives them at this level (the levels reach a guest's shadow after it: the
+            // heartbeat): Midnight Wesker's three dashes, the third slide.
+            use.charges = after.Most();
+            use.charge_at = -1.0;
+        } else {
+            use.charges = std::clamp(use.charges, 0, after.Most());
+        }
+    }
+}
+
+bool RunController::SkillIsOwnSpecial() const {
+    const SkillsConfig& skills = content_->skills();
+    if (!run_.active || !skills.enabled || SkillSlot() < 0) return false;
+    for (const SkillEntry& e : skills.characters)
+        if (e.character == run_.character_id) return e.enabled && e.own_special;
+    return false;
+}
+
+void RunController::RefundSpecialClock(double seconds) {
+    SpecialUse& use = run_.specials[0];
+    if (MoveCharge(0).kind == "charges") {
+        if (use.charge_at >= 0.0) use.charge_at -= seconds;  // the next charge back that much sooner
+    } else {
+        use.ready_at -= seconds;
+    }
+}
+
+void RunController::MoveRefund(double now, int slot, double kills, double share) {
+    if (!run_.active || slot < 0 || slot >= kSpecialSlots || !std::isfinite(kills) || !std::isfinite(share)) return;
+    kills = std::max(0.0, kills);
+    share = std::clamp(share, 0.0, 1.0);
+    if (kills <= 0.0 && share <= 0.0) return;
+    const SkinSpecial& sp = run_.character.build.Special(slot);
+    const SkillCharge c = MoveCharge(slot);
+    if (!sp.Any() || !(c.kind == "kills" || c.kind == "stock" || c.kind == "style")) return;
+    SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
+    if (use.charges >= c.Most()) return;
+    const double need = SkillNeed(c, MoveFaster(slot));
+    use.fill += std::min(kills + share * need, need * c.Most());
+    int gained = 0;
+    while (use.fill + 1e-9 >= need && use.charges < c.Most()) {
+        use.fill -= need;
+        ++use.charges;
+        ++gained;
+    }
+    if (use.charges >= c.Most()) use.fill = 0.0;
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "skill").Add("trigger", "refund").Add("kind", sp.kind).Add("slot", slot).Add("kills", kills).Add("share", share)
+        .Add("charges", use.charges).Add("now", now);
+    Emit(std::move(e));
+}
+
+void RunController::MoveTricksOnKill(const KillEvent& kill, KillOutcome& out) {
+    if (kill.now >= run_.execute_until) return;
+    // Ada's Assassin's Mark at Lv 3: each kill in it adds a second, up to its most (20 s from its use).
+    if (run_.execute_most_until > 0.0) run_.execute_until = std::min(run_.execute_until + 1.0, run_.execute_most_until);
+    // ... and from Lv 2 each kill in it reloads the gun in her hands (the kill refill's whole magazine; none while the
+    // Quartermaster's Bet keeps ammo out).
+    if (const int slot = MoveSlotOf("assassin_mark"); slot >= 0 && MoveLevel(slot) >= 1 && !StopKeepsItemOut(0x0201)) {
+        out.refill_fraction = 1.0;
+    }
+}
+
+double RunController::GunShare(const WeaponInstance& w) const {
+    const WeaponBaseDef* base = content_->FindWeapon(w.base_id);
+    double bonus = LevelDamageBonus(content_->economy(), w.level);
+    for (const Affix& af : w.affixes)
+        if (af.kind == AffixKind::DamagePct) bonus += af.value / 100.0;
+    return (base != nullptr ? base->base_damage_mult : 1.0) * std::max(0.0, 1.0 + bonus);
+}
+
+const WeaponInstance* RunController::BestGun() const {
+    if (!run_.active) return nullptr;
+    const WeaponInstance* best = nullptr;
+    double share = 0.0;
+    for (const WeaponInstance& w : run_.weapons) {
+        const WeaponBaseDef* base = content_->FindWeapon(w.base_id);
+        if (base == nullptr || base->game_item < 0) continue;
+        const WeaponCategory c = base->category;
+        if (c == WeaponCategory::Launcher || c == WeaponCategory::Bow || c == WeaponCategory::Flamethrower || c == WeaponCategory::Melee) continue;
+        const double s = GunShare(w);
+        if (best == nullptr || s > share + 1e-9) {
+            best = &w;
+            share = s;
+        }
+    }
+    return best;
+}
+
+int RunController::MoveSlotOf(std::string_view trick) const {
+    for (int slot = 0; slot < kSpecialSlots; ++slot) {
+        if (MoveUpgradeOf(slot) != nullptr && MoveTrick(slot) == trick) return slot;
+    }
+    return -1;
+}
+
+int RunController::MoveEveryArenas(int slot) const {
+    if (!run_.active || slot < 0 || slot >= kFormSlots) return 0;
+    const int every = run_.character.build.Special(slot).every_arenas;
+    if (every > 1 && slot < kSpecialSlots && MoveTrick(slot) == "backup" && MoveLevel(slot) >= 2) return 1;
+    return every;
+}
+
+void RunController::GuardUntil(double until) {
+    if (!run_.active || run_.phase != Phase::ArenaActive || !std::isfinite(until)) return;
+    run_.invulnerable_until = std::max(run_.invulnerable_until, until);
+}
+
+std::int64_t RunController::MovePays(double now, int slot, int floored) {
+    if (!run_.active || run_.phase != Phase::ArenaActive || floored <= 0 || slot < 0 || slot >= kSpecialSlots) return 0;
+    if (MoveTrick(slot) != "disco_spin" || MoveLevel(slot) < 1) return 0;
+    const std::int64_t amount = kSpinPaysEach * std::min(floored, 50);
+    if (!CreditTeam(NextSupplyTx("spin_pays"), amount, "skill", false)) return 0;
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "skill").Add("trigger", "spin_pays").Add("floored", floored).Add("naira", amount).Add("now", now);
+    Emit(std::move(e));
+    return amount;
+}
+
+double RunController::SkillNeed(const SkillCharge& c, bool faster_now) const {
+    const double faster = faster_now ? 1.0 - content_->skills().faster : 1.0;
     if (c.kind == "hurt") return c.hurt_share * faster;
     const int kills = std::max(1, c.kills);
     double need = std::round(kills * faster);
@@ -5769,7 +6030,7 @@ void RunController::ChargeSkillsOnKill(const KillEvent& kill, bool skip_skill) {
     for (int slot = 0; slot < kSpecialSlots; ++slot) {
         if (skip_skill && slot == b.skill_slot) continue;
         const SkinSpecial& sp = b.Special(slot);
-        const SkillCharge& c = sp.charge;
+        const SkillCharge c = MoveCharge(slot);  // at its level (the Skills Upgrade workshop, 2026-12-27)
         if (!sp.Any() || c.kind.empty() || c.kind == "time" || c.kind == "hurt" || c.kind == "charges" || c.kind == "shared") continue;
         SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
         if (c.kind == "long") {
@@ -5780,8 +6041,9 @@ void RunController::ChargeSkillsOnKill(const KillEvent& kill, bool skip_skill) {
             continue;
         }
         if (use.charges >= c.Most()) continue;  // full: kills wait for its use
-        const int level = slot == b.skill_slot ? use.level : 0;
-        const double need = SkillNeed(sp, level);
+        double need = SkillNeed(c, MoveFaster(slot));
+        // Battle Suit Jill's spin at Lv 2: its own kills fill it again, a quarter (one of its four) for every 3.
+        if (sp.kind == "smg_spin" && MoveLevel(slot) >= 1 && kill.now <= use.active_until + 0.25) need = std::min(need, 3.0);
         if (c.kind == "streak") {
             const bool keeps = use.last_kill_at >= 0.0 && kill.now - use.last_kill_at <= c.window_seconds;
             use.fill = keeps ? use.fill + 1.0 : 1.0;
@@ -5818,7 +6080,7 @@ void RunController::ChargeSkillsOnHurt(double share, double now) {
         SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
         if (use.charges >= 1) continue;
         use.fill += std::max(0.0, share);
-        const double need = SkillNeed(sp, slot == b.skill_slot ? use.level : 0);
+        const double need = SkillNeed(MoveCharge(slot), MoveFaster(slot));
         if (use.fill + 1e-9 < need) continue;
         use.fill = 0.0;
         use.charges = 1;
@@ -5828,14 +6090,21 @@ void RunController::ChargeSkillsOnHurt(double share, double now) {
     }
 }
 
-void RunController::ApplySkillEffects(const SkinSpecial& sp, double now, double power) {
+void RunController::ApplySkillEffects(const SkinSpecial& sp, double now, double power, int level) {
     if (sp.kind == "lucky_break") {
-        // His next shots crit for three times their damage (the workshop's "critical for triple damage").
+        // His next shots crit for three times their damage (the workshop's "critical for triple damage"); 8 at Lv 2.
         constexpr double kLuckyBreakMult = 3.0;
-        GrantSureCrits(std::max(1, static_cast<int>(std::lround(sp.power * power))), kLuckyBreakMult);
+        const double shots = level >= 1 ? std::max(sp.power, 8.0) : sp.power;
+        GrantSureCrits(std::max(1, static_cast<int>(std::lround(shots * power))), kLuckyBreakMult);
     } else if (sp.kind == "assassin_mark") {
-        run_.execute_until = std::max(run_.execute_until, now + sp.duration_seconds * power);
+        // 12 s at Lv 2; at Lv 3 each kill in it adds a second, up to 20 s (MoveTricksOnKill).
+        const double seconds = (level >= 1 ? std::max(sp.duration_seconds, 12.0) : sp.duration_seconds) * power;
+        run_.execute_until = std::max(run_.execute_until, now + seconds);
         run_.execute_below = sp.power > 0.0 ? std::min(sp.power, 1.0) : 0.5;
+        run_.execute_most_until = level >= 2 ? now + std::max(seconds, 20.0) : -1.0;
+    } else if (sp.kind == "field_surgery" && level >= 1) {
+        // Lv 2: untouchable for 5 s after it (her partner too: the adapter's).
+        run_.invulnerable_until = std::max(run_.invulnerable_until, now + 5.0);
     } else if (sp.kind == "g_surge") {
         // Untouchable, not even a flinch, for its seconds (half again at level 2); the heal is the adapter's (to full).
         run_.invulnerable_until = std::max(run_.invulnerable_until, now + sp.duration_seconds * power);
@@ -5846,18 +6115,22 @@ void RunController::ApplySkillEffects(const SkinSpecial& sp, double now, double 
 void RunController::MirrorSkill(double now, int charges, double fraction, int level, double long_left, bool pending) {
     const int slot = SkillSlot();
     if (slot < 0 || slot >= kSpecialSlots) return;
-    const SkinSpecial& sp = run_.character.build.Special(slot);
     SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
     use.level = std::clamp(level, 0, 2);
     if (pending) return;  // a use of its own still on its way to the host: its charges stay this machine's
-    if (sp.charge.Counted()) {
-        double fill = std::clamp(fraction, 0.0, 1.0) * SkillNeed(sp, use.level);
+    // An own special as the skill (Claire's charge, Krauser's arm): its uses never reach the host (they are the special's,
+    // not a skill use), so the host's count for it says nothing; from Lv 2 it is counted (her two charges) or long (his clock
+    // with kills off), which the host's numbers would refill every heartbeat (the second read, 2026-12-27).
+    if (SkillIsOwnSpecial()) return;
+    const SkillCharge c = MoveCharge(slot);  // at its level
+    if (c.Counted()) {
+        double fill = std::clamp(fraction, 0.0, 1.0) * SkillNeed(c, MoveFaster(slot));
         // Counted in kills, whole: the heartbeat's byte (of 255) brings 5 of 8 back as 4.988.
-        if (sp.charge.kind != "hurt") fill = std::round(fill);
-        if (sp.charge.kind == "streak" && fill > use.fill + 1e-9) use.last_kill_at = now;
-        use.charges = std::clamp(charges, 0, sp.charge.Most());
+        if (c.kind != "hurt") fill = std::round(fill);
+        if (c.kind == "streak" && fill > use.fill + 1e-9) use.last_kill_at = now;
+        use.charges = std::clamp(charges, 0, c.Most());
         use.fill = fill;
-    } else if (sp.charge.kind == "long" && now >= use.active_until) {
+    } else if (c.kind == "long" && now >= use.active_until) {
         use.ready_at = now + std::max(0.0, long_left);  // the host's clock for it, its kills taken off
     }
 }
@@ -5867,17 +6140,26 @@ bool RunController::HostUsesSkill(double now) {
     if (slot < 0 || slot >= kSpecialSlots) return false;
     const SkinSpecial& sp = run_.character.build.Special(slot);
     SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
-    if (sp.charge.Counted()) {
+    // A free second use (Excella's encore, Krauser's second drive at Lv 3) spends nothing: its window as this seat saw the
+    // first use, with room for the move's length and the wire.
+    const bool encore = use.encore_until >= 0.0 && now <= use.encore_until;
+    const SkillCharge c = MoveCharge(slot);
+    if (encore) {
+        use.encore_until = -1.0;
+    } else if (c.Counted()) {
         if (use.charges < 1) return false;
         --use.charges;
     } else {
-        use.cooldown = sp.cooldown_seconds * (use.level >= 1 ? 1.0 - content_->skills().faster : 1.0);
+        use.cooldown = MoveCooldown(slot);
         use.active_until = now;
         use.ready_at = now + use.cooldown;
     }
+    if (!encore) {
+        if (const double w = EncoreSeconds(slot); w > 0.0) use.encore_until = now + w + 3.0;
+    }
     ++use.uses;
     use.used_arena = run_.arena_index;
-    ApplySkillEffects(sp, now, SkillPower(slot));
+    ApplySkillEffects(sp, now, SkillPower(slot), MoveLevel(slot));
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "skill").Add("trigger", "partner_use").Add("kind", sp.kind).Add("slot", slot).Add("charges", use.charges).Add("now", now);
     Emit(std::move(e));
@@ -5921,7 +6203,7 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
     if (state.active) return Fail(op, ErrorCode::NotEligible, sp.name + " still plays");
     if (!transform && state.cooldown_left > 0.0) return Fail(op, ErrorCode::NotEligible, sp.name + " is cooling down");
     if (state.arenas_left > 0) return Fail(op, ErrorCode::NotEligible, sp.name + " is used up for this arena");
-    if (state.charges_max > 0 && state.charges < state.cost) {
+    if (!state.encore && state.charges_max > 0 && state.charges < state.cost) {
         return Fail(op, ErrorCode::NotEligible, sp.name + " is not charged (" + state.line + ")");
     }
     if (!(cooldown_scale > 0.0) || cooldown_scale > 100.0) return Fail(op, ErrorCode::InvalidArgument, "cooldown scale out of range");
@@ -5952,30 +6234,43 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
         Emit(std::move(e));
         return Status::Success();
     }
-    // The skill's first shop upgrade: its clock a quarter shorter (a counted kind's need is, SkillNeed).
-    const bool skill = slot < kSpecialSlots && slot == run_.character.build.skill_slot && &sp == &run_.character.build.Special(slot);
-    const double faster = skill && use.level >= 1 && !sp.charge.Counted() ? 1.0 - content_->skills().faster : 1.0;
-    use.cooldown = sp.cooldown_seconds * cooldown_scale * faster;
-    use.active_until = now + busy_seconds;
-    use.ready_at = use.active_until + use.cooldown;
+    // The move's own level (the Skills Upgrade workshop, 2026-12-27): its clock at it (Lv 2's boost a quarter off; a counted
+    // kind's need is, SkillNeed), and Lv 3's free second use (Excella's encore, Krauser's second drive).
+    const bool own = slot < kSpecialSlots && &sp == &run_.character.build.Special(slot);
+    const bool skill = own && slot == run_.character.build.skill_slot;
+    const bool encore = own && state.encore;
+    if (encore) {
+        // Nothing spent; its recharge as the first use left it.
+        use.active_until = now + busy_seconds;
+        use.ready_at = std::max(use.ready_at, use.active_until);
+        use.encore_until = -1.0;
+    } else {
+        use.cooldown = (own ? MoveCooldown(slot) : sp.cooldown_seconds) * cooldown_scale;
+        use.active_until = now + busy_seconds;
+        use.ready_at = use.active_until + use.cooldown;
+        const double window = own ? EncoreSeconds(slot) : 0.0;
+        use.encore_until = window > 0.0 ? use.active_until + window : -1.0;
+    }
     use.used_arena = run_.arena_index;
     ++use.uses;
     int charges_left = 0;
-    if (state.charges_max > 0) {
+    if (state.charges_max > 0 && !encore) {
         // A counted kind spends its cost (a full stock fills again from here); a shared one its button's (the spin's meter).
-        const int from = sp.charge.kind == "shared" ? sp.charge.from : slot;
+        const SkillCharge oc = MoveCharge(slot);
+        const int from = oc.kind == "shared" ? oc.from : slot;
         const bool shared = from != slot && from >= 0 && from < kSpecialSlots;
         RunState::SpecialUse& meter = shared ? run_.specials[static_cast<std::size_t>(from)] : use;
-        const SkillCharge& mc = shared ? run_.character.build.Special(from).charge : sp.charge;
+        const SkillCharge mc = shared ? MoveCharge(from) : oc;
         if (mc.kind == "charges") SettleTimedCharges(meter, mc, now);
         meter.charges = std::max(0, meter.charges - state.cost);
-        // A "charges" one's clock runs from the move's end (SpecialMoveOver brings it nearer when the move ends sooner).
-        if (mc.kind == "charges" && meter.charge_at < 0.0 && meter.charges < mc.Most()) {
+        // A "charges" one's clock runs from the move's end (SpecialMoveOver brings it nearer when the move ends sooner); one
+        // whose charges come back all at once (Midnight Wesker's dashes at Lv 3) starts it again with each use.
+        if (mc.kind == "charges" && (meter.charge_at < 0.0 || mc.all_back) && meter.charges < mc.Most()) {
             meter.charge_at = use.active_until + std::max(0.1, mc.seconds);
         }
         charges_left = meter.charges;
     }
-    if (skill) ApplySkillEffects(sp, now, SkillPower(slot));
+    if (skill) ApplySkillEffects(sp, now, SkillPower(slot), MoveLevel(slot));
     int spent = 0;
     if (transform) {
         // Untouchable while it lasts; its moves once its scene is over; its cooldown from its end. A transformation that
@@ -6009,6 +6304,8 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
         // Unstoppable while it plays (the Twin Fury rebuilt workshop, 2026-12-14, "armor"): her hits hurt, no reaction, every
         // grab broken (BreaksGrabs); until its move is over (SpecialMoveOver ends it with a move that ends sooner).
         run_.no_reaction_until = std::max(run_.no_reaction_until, use.active_until);
+        // Her slide at Lv 2: untouchable while it plays (the Skills Upgrade workshop, 2026-12-27).
+        if (own && sp.kind == "smg_slide" && MoveLevel(slot) >= 1) run_.invulnerable_until = std::max(run_.invulnerable_until, use.active_until);
     }
     // Claire's Shotgun Rush: her special's use makes the next shots critical.
     if (slot == 0 && !transform && run_.character.build.special_sure_crits > 0) GrantSureCrits(run_.character.build.special_sure_crits);
@@ -6017,7 +6314,9 @@ Status RunController::UseSpecial(double now, double cooldown_scale, int slot, do
         .Add("arena", run_.arena_index).Add("cooldown", use.cooldown).Add("now", now);
     if (busy_seconds > 0.0) e.Add("busy", busy_seconds);
     if (state.charges_max > 0) e.Add("charges", charges_left).Add("cost", state.cost);
-    if (skill) e.Add("skill", true).Add("level", use.level);
+    if (skill) e.Add("skill", true);
+    if (own && MoveUpgradeOf(slot) != nullptr) e.Add("level", MoveLevel(slot));
+    if (encore) e.Add("encore", true);
     if (transform) e.Add("stacks", run_.charm_stacks).Add("spent", spent).Add("until", run_.transformed_until);
     Emit(std::move(e));
     return Status::Success();
@@ -6029,7 +6328,7 @@ Status RunController::GiveBackSpecial(double now, int slot) {
     if (slot < 0 || slot >= kSpecialSlots) return Fail(op, ErrorCode::InvalidArgument, "no special slot " + std::to_string(slot));
     const SkinSpecial& sp = run_.character.build.Special(slot);
     if (!sp.Any()) return Fail(op, ErrorCode::NotEligible, "this build has no special");
-    if (sp.charge.Counted()) return Fail(op, ErrorCode::NotEligible, sp.name + " holds counted charges");
+    if (MoveCharge(slot).Counted()) return Fail(op, ErrorCode::NotEligible, sp.name + " holds counted charges");
     SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
     if (use.uses <= 0 || use.used_arena != run_.arena_index) return Fail(op, ErrorCode::NotEligible, sp.name + " was not used this arena");
     use.used_arena = 0;  // as if never used: its arena limit lets it again now (and in every later arena)
@@ -6051,18 +6350,28 @@ void RunController::SpecialMoveOver(double now, int slot, bool form) {
     if (use == nullptr || use->active_until <= now) return;
     const double was = use->active_until;
     use->active_until = now;
-    use->ready_at = now + use->cooldown;
+    // Its clock from the move's real end, never later than it was: an encore (Krauser's free second drive) keeps the first
+    // use's clock, and the kills a long one took off during it stay off (the second read, 2026-12-27).
+    use->ready_at = std::min(use->ready_at, now + use->cooldown);
     // Its unstoppable seconds end with it (UseSpecial gave them until its estimate).
     if (!form && slot < kSpecialSlots && IsTwinFuryKind(run_.character.build.Special(slot).kind) &&
         std::abs(run_.no_reaction_until - was) < 1e-6) {
         run_.no_reaction_until = now;
     }
+    if (!form && slot < kSpecialSlots && IsTwinFuryKind(run_.character.build.Special(slot).kind) &&
+        std::abs(run_.invulnerable_until - was) < 1e-6) {
+        run_.invulnerable_until = now;  // the slide's untouchable at Lv 2 too
+    }
+    // A free second use's window from the move's real end.
+    if (!form && slot < kSpecialSlots && use->encore_until >= 0.0) {
+        if (const double w = EncoreSeconds(slot); w > 0.0) use->encore_until = now + w;
+    }
     // A "charges" one's clock from the move's real end (UseSpecial started it from its estimate).
     if (!form && slot < kSpecialSlots) {
-        const SkillCharge& c = run_.character.build.Special(slot).charge;
+        const SkillCharge c = MoveCharge(slot);
         const int from = c.kind == "shared" ? c.from : slot;
         if (from >= 0 && from < kSpecialSlots) {
-            const SkillCharge& mc = run_.character.build.Special(from).charge;
+            const SkillCharge mc = MoveCharge(from);
             SpecialUse& meter = run_.specials[static_cast<std::size_t>(from)];
             const double step = std::max(0.1, mc.seconds);
             if (mc.kind == "charges" && meter.charge_at > now + step) meter.charge_at = now + step;
@@ -6180,13 +6489,18 @@ Status RunController::Purchase(std::size_t index, std::optional<HealRequest>* ow
         case ShopOfferKind::Perk: grant = GrantPerk(offer.perk_id, "shop", CursePolicy::Exclude, false); break;
         case ShopOfferKind::Refine: grant = ApplyRefine(offer.target_instance_id, offer.weapon, "shop"); break;
         case ShopOfferKind::SkillUpgrade: {
-            const int slot = run_.character.build.skill_slot;
-            if (slot < 0 || slot >= kSpecialSlots) {
-                grant = Status::Error(ErrorCode::NotEligible, "no skill to upgrade");
-            } else if (run_.specials[static_cast<std::size_t>(slot)].level != offer.target_level) {
-                grant = Status::Error(ErrorCode::GrantFailed, "the skill's level changed since the offer was made");
+            // Its move (ShopOffer::target_slot; an offer saved before 2026-12-27 has none: the skill's).
+            const int slot = offer.target_slot >= 0 ? offer.target_slot : run_.character.build.skill_slot;
+            if (MoveUpgradeOf(slot) == nullptr) {
+                grant = Status::Error(ErrorCode::NotEligible, "no move to upgrade");
+            } else if (run_.specials[static_cast<std::size_t>(slot)].level != offer.target_level || offer.target_level >= 2) {
+                grant = Status::Error(ErrorCode::GrantFailed, "the move's level changed since the offer was made");
             } else {
-                ++run_.specials[static_cast<std::size_t>(slot)].level;
+                SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
+                ++use.level;
+                // A move whose charge changes with the level starts the next arena with what the new one holds: a "charges"
+                // one full (RefillTimedCharges at the arena's start), counted charges kept within its new most.
+                use.charges = std::clamp(use.charges, 0, MoveCharge(slot).Most());
             }
             break;
         }
@@ -7660,7 +7974,7 @@ Status RunController::MirrorOnlineArena(int arena, bool active, double now) {
 
 void RunController::RefillTimedCharges() {
     for (int slot = 0; slot < kSpecialSlots; ++slot) {
-        const SkillCharge& c = run_.character.build.Special(slot).charge;
+        const SkillCharge c = MoveCharge(slot);
         if (c.kind != "charges") continue;
         SpecialUse& u = run_.specials[static_cast<std::size_t>(slot)];
         u.charges = c.Most();
@@ -7674,11 +7988,13 @@ int RunController::FeedSpecials(double now, int kills) {
     KillEvent k;
     k.now = now;
     k.by_player = true;
-    for (int i = 0; i < kills; ++i) ChargeSkillsOnKill(k, true);
+    // The character skill keeps the host's count (MirrorSkill), but an own special's (Claire's charge, Krauser's arm) is this
+    // machine's alone: the host never hears its uses, so its kills come here.
+    for (int i = 0; i < kills; ++i) ChargeSkillsOnKill(k, !SkillIsOwnSpecial());
     // Claire's Harvardville (special_refund_per_kill): her charge that much sooner a kill, as OnEnemyKilled counts it (online
     // the guest's own clock for it is this run's; its kills are the host's; 2026-12-21).
     if (const double refund = run_.character.build.special_refund_per_kill; refund > 0.0 && run_.character.build.special.Any())
-        run_.specials[0].ready_at -= refund * kills;
+        RefundSpecialClock(refund * kills);
     return kills;
 }
 

@@ -105,7 +105,10 @@ TEST_CASE("a skill's cue crosses both ways as it was made", "[skills][online][cu
     REQUIRE(sp::Encode(kGuest, GuestSays(kCues[0]), packet));
     sp::Message back;
     auto stray = packet;
-    stray[sp::kCueAt + 6] = 1;  // reserved
+    stray[sp::kCueAt + 6] = 3;  // a move's level past Lv 3 (the Skills Upgrade workshop, 2026-12-27)
+    CHECK_FALSE(sp::Decode(kHost, stray, back));
+    stray = packet;
+    stray[sp::kCueAt + 7] = cue::kBoom;  // a Demolition cue carries no flags: its blast is its kind's
     CHECK_FALSE(sp::Decode(kHost, stray, back));
     stray = packet;
     stray[sp::kCueAt] = cue::kLastKind + 1;  // a skill this version does not know
@@ -119,6 +122,65 @@ TEST_CASE("a skill's cue crosses both ways as it was made", "[skills][online][cu
     strayBeat = beat;
     strayBeat[aw::kCueAt + 1] = 0;  // a use that never counted
     CHECK_FALSE(aw::Decode(strayBeat.data(), strayBeat.size(), heard));
+}
+
+// The Skills Upgrade workshop (2026-12-27): a cue names its move's level (the partner's copy plays Lv 2's and Lv 3's look:
+// a wider Demolition that burns, Umbrella's napalm, Overcharge's arcs, a mark that jumps), and two new kinds: a Blast (a
+// shockwave, a finale, a bowling ball: its radius, a boom or a burn) and a Zone (Rebecca's mist, HUNK's napalm).
+TEST_CASE("a cue carries its move's level, a blast's and a zone's size and look", "[skills][online][cues][skills_upgrade]") {
+    const cue::Cue kCues[] = {
+        cue::Next({}, cue::Kind::Demolition, kSpot, 0.0f, 3.0, 0, 2),
+        cue::Next({}, cue::Kind::Umbrella, kSpot, 1.5f, 2.0, 0, 2),
+        cue::Next({}, cue::Kind::Bolt, kSpot, 0.5f, 4.0, 0, 2),
+        cue::Next({}, cue::Kind::Mark, kSpot, 0.0f, 14.0, 8, 2),
+        cue::Next({}, cue::Kind::Blast, kSpot, 0.0f, 0.35, 40, 2, cue::kBoom),
+        cue::Next({}, cue::Kind::Blast, kSpot, 0.0f, 0.0, 80, 2, cue::kBurn),
+        cue::Next({}, cue::Kind::Zone, kSpot, 0.0f, 15.0, 40, 2, cue::kMist),
+        cue::Next({}, cue::Kind::Zone, kSpot, 0.0f, 6.0, 30, 2, cue::kNapalm),
+    };
+    for (const cue::Cue& c : kCues) {
+        INFO("kind " << static_cast<int>(c.kind) << " flags " << static_cast<int>(c.flags));
+        REQUIRE(cue::Valid(c));
+        CHECK(c.level == 2);
+        sp::Packet packet{};
+        REQUIRE(sp::Encode(kGuest, GuestSays(c), packet));
+        sp::Message back;
+        REQUIRE(sp::Decode(kHost, packet, back));
+        CHECK(back.cue == c);
+        aw::Packet beat{};
+        REQUIRE(aw::Encode(Heartbeat(c), beat));
+        aw::Message heard;
+        REQUIRE(aw::Decode(beat.data(), beat.size(), heard));
+        REQUIRE(heard.snapshot.hud);
+        CHECK(heard.snapshot.hud->cue == c);
+    }
+    CHECK(kCues[4].Radius() == 400.0f);  // 4 m: Chris's shockwave
+    CHECK(kCues[4].flags == cue::kBoom);
+    CHECK(kCues[6].Radius() == 400.0f);
+    CHECK(kCues[6].Seconds() == 15.0);
+    CHECK(cue::Next({}, cue::Kind::Demolition, kSpot, 0.0f, 3.0, 0, 7).level == 2);  // clamped
+    CHECK(cue::Next({}, cue::Kind::Zone, kSpot, 0.0f, 6.0, 30, 0, cue::kBoom).flags == cue::kMist);  // a zone is one of its two
+    CHECK(cue::Next({}, cue::Kind::Blast, kSpot, 0.0f, 0.0, 0, 0).amount == 1);  // never a blast of nothing
+
+    // What each kind may hold.
+    cue::Cue bad = kCues[4];
+    bad.flags = cue::kMist;  // a blast's looks are a boom and a burn
+    CHECK_FALSE(cue::Valid(bad));
+    bad = kCues[6];
+    bad.flags = cue::kMist | cue::kNapalm;  // a zone is one or the other
+    CHECK_FALSE(cue::Valid(bad));
+    bad = kCues[7];
+    bad.tenths = 0;  // a zone lasts
+    CHECK_FALSE(cue::Valid(bad));
+    bad = kCues[4];
+    bad.amount = 0;  // a blast has a size
+    CHECK_FALSE(cue::Valid(bad));
+    bad = kCues[1];
+    bad.flags = cue::kBurn;  // the Umbrella's napalm is its level's, not a flag
+    CHECK_FALSE(cue::Valid(bad));
+    bad = kCues[0];
+    bad.level = 3;
+    CHECK_FALSE(cue::Valid(bad));
 }
 
 TEST_CASE("a cue is always one the other PC takes, whatever the game's numbers are", "[skills][online][cues]") {

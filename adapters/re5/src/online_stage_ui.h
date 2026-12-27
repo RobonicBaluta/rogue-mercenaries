@@ -1156,7 +1156,9 @@ private:
                                                                 : std::string();
             offers.push_back(ShelfOffer(row, icon));
             identity.push_back(static_cast<int>(identity.size()));
-            // The character's skill, when its upgrade is offered: its name and level (the strip's skill slot).
+            // The character's skill, when its upgrade is offered: its name and level (the strip's skill slot). A second move's
+            // offer (the Skills Upgrade workshop, 2026-12-27) names its own move in the strip while the cursor is on it.
+            if (offers.back().kind == "skill" && !shelf->skill.empty()) shelf->skillSeveral = true;
             if (offers.back().kind == "skill" && shelf->skill.empty()) {
                 if (std::string name, level; intermission::SplitUpgradeTitle(row.title, name, level)) {
                     const auto to = row.title.rfind(" to Lv ");

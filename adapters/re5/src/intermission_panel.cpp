@@ -3046,7 +3046,15 @@ void DrawPortraitMoves(const Canvas& c, const Layout& layout, const intermission
     const float top = g.area.top + static_cast<float>(shownRows) * g.pitch;
     const float size = layout.helpSize * 0.92f;
     const float head = layout.detailSize * 1.7f;
-    const float rowH = std::max(size * 1.75f, 28.0f);
+    // A move with levels (the Skills Upgrade workshop, 2026-12-27) has its Lv 2 and Lv 3 on a second line, while every move
+    // still fits with it; else one line each, as before.
+    const bool levelled = std::any_of(v.moves.begin(), v.moves.end(), [](const nativemenu::MoveLine& m) { return !m.levels.empty(); });
+    const float oneRow = std::max(size * 1.75f, 28.0f);
+    const float room = (g.area.bottom - top - head) / static_cast<float>(v.moves.size());  // each move's share of the room
+    const float tallRow = std::min(std::max(size * 2.9f, 44.0f), room);
+    const bool tall = levelled && tallRow >= size * 1.95f;
+    const float levelsSize = tallRow < size * 2.6f ? size * 0.74f : size * 0.82f;  // smaller when the room is tight (LARGE text)
+    const float rowH = tall ? tallRow : oneRow;
     const int fit = std::min(static_cast<int>((g.area.bottom - top - head) / rowH), static_cast<int>(v.moves.size()));
     if (fit < 1) return;
     const float left = g.area.left + 24.0f, right = g.area.right - 24.0f;
@@ -3061,15 +3069,17 @@ void DrawPortraitMoves(const Canvas& c, const Layout& layout, const intermission
     for (int i = 0; i < fit; ++i) {
         const nativemenu::MoveLine& m = v.moves[static_cast<std::size_t>(i)];
         const float y = top + head + static_cast<float>(i) * rowH;
+        const float lineH = tall ? rowH * 0.56f : rowH;  // its first line: the name, the buttons and the text
         c.Icon(m.icon, left, y + (rowH - iconSize) * 0.5f, iconSize, kPaper);
-        c.Line(m.name, {nameLeft, y, chipsLeft - 8.0f, y + rowH}, size, kPaper);
+        c.Line(m.name, {nameLeft, y, chipsLeft - 8.0f, y + lineH}, size, kPaper);
+        if (tall && !m.levels.empty()) FitLine(c, m.levels, {nameLeft, y + lineH - size * 0.2f, right, y + rowH - size * 0.1f}, levelsSize, kDust);
         // Its buttons: the pad's combo ("LB" "+" "RB"; a stick's click as a cap), or its key.
         float x = chipsLeft;
-        const float chipTop = y + (rowH - chip) * 0.5f;
+        const float chipTop = y + (lineH - chip) * 0.5f;
         if (v.input == prompts::Input::Pad) {
             for (std::size_t b = 0; b < m.pad.size(); ++b) {
                 if (b > 0) {
-                    c.Line("+", {x, y, x + size, y + rowH}, size * 0.9f, kMuted);
+                    c.Line("+", {x, y, x + size, y + lineH}, size * 0.9f, kMuted);
                     x += size * 0.7f;
                 }
                 const prompts::Glyph glyph = prompts::ButtonGlyph(m.pad[b], v.confirmIsB);
@@ -3084,7 +3094,7 @@ void DrawPortraitMoves(const Canvas& c, const Layout& layout, const intermission
         } else if (!m.key.empty()) {
             glyphs::DrawKey(c.draw, c.At(x, chipTop), chip * c.scale, m.key);
         }
-        c.Line(m.text, {textLeft, y, right, y + rowH}, size * 0.95f, kMuted);
+        c.Line(m.text, {textLeft, y, right, y + lineH}, size * 0.95f, kMuted);
         if (i + 1 < fit) c.Fill({nameLeft, y + rowH - 1.0f, right, y + rowH}, IM_COL32(58, 38, 24, 200));
     }
 }
@@ -5300,7 +5310,8 @@ void DrawRunStrip(const Canvas& c, const runshoplayout::Layout& s, const View& v
         if (c.Icon(shop.skillIcon, x, (r.top + r.bottom - icon) * 0.5f, icon, IM_COL32(255, 255, 255, 255))) x += icon + 6.0f;
         const StripLines lines = StripLinesOf(r, x, name, small);
         FitLine(c, shop.skill, lines.top, name, kPaper);
-        if (skillOffer && !cursor->change.empty()) FitLine(c, "SKILL " + cursor->change, lines.low, small, kGreen);
+        if (skillOffer && !cursor->change.empty())
+            FitLine(c, (shop.skillSeveral && !cursor->name.empty() ? cursor->name + " " : std::string("SKILL ")) + cursor->change, lines.low, small, kGreen);
         else c.Line("SKILL " + shop.skillLevel, lines.low, small, kMuted);
     }
     if (shop.tokens >= 0 && slot < s.slots.size()) {

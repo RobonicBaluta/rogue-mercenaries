@@ -1,6 +1,7 @@
 #include "rm/characters.h"
 
 #include <algorithm>
+#include <cstdio>
 
 #include "rm/profile.h"
 
@@ -261,6 +262,19 @@ void ApplySkills(std::vector<CharacterDef>& characters, const SkillsConfig& skil
             b.skill_slot = 0;
         }
     }
+}
+
+std::string MoveLevelLine(const SkillsConfig& skills, const MoveUpgrade& u, int level) {
+    if (level < 1 || level > 2) return {};
+    const std::string& trick = u.text[static_cast<std::size_t>(level - 1)];
+    const bool boost = level == 1 ? u.faster : u.harder;
+    const double share = level == 1 ? skills.faster : skills.harder;
+    char pct[16];
+    std::snprintf(pct, sizeof(pct), "%.0f%%", share * 100.0);
+    const std::string word = level == 1 ? " faster" : " harder";
+    if (!boost || !(share > 0.0)) return trick;
+    if (trick.empty()) return (level == 1 ? "Charges " : "Hits ") + std::string(pct) + word;
+    return trick + "; " + pct + word;
 }
 
 bool AllowedModPage(std::string_view url) {

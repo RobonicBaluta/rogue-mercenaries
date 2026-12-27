@@ -201,7 +201,9 @@ inline const char* OfferIcon(const rm::Content* content, const std::string& kind
     if (kind == "skill") {
         // The character skill's upgrade (2026-12-10): its id is the skill's own icon.
         static const char* const kSkillIcons[] = {"fist", "crosshair", "boot", "explosion", "medkit", "tornado", "star", "rocket",
-                                                  "bolt", "syringe", "dash", "shield", "fire", "flash", "skull", "shockwave"};
+                                                  "bolt", "syringe", "dash", "shield", "fire", "flash", "skull", "shockwave",
+                                                  // every move's own (the Skills Upgrade workshop, 2026-12-27)
+                                                  "dual_smg", "smg_spin", "smg_slide", "smg_stream", "radio"};
         for (const char* icon : kSkillIcons) {
             if (id == icon) return icon;
         }

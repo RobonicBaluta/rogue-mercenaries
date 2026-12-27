@@ -255,6 +255,7 @@ struct MoveLine {
     std::string text;
     std::vector<std::string> pad;
     std::string key;
+    std::string levels;  // what Lv 2 and Lv 3 give it ("" none: the Skills Upgrade workshop, 2026-12-27, "The SKINS screen shows each")
     bool operator==(const MoveLine&) const = default;
 };
 
@@ -842,6 +843,9 @@ struct RunShop {
     std::string skill;                 // the skill's name ("" none), and its level: "LV 1"
     std::string skillLevel;
     std::string skillIcon;
+    // Several moves with levels (the Skills Upgrade workshop, 2026-12-27: Battle Suit Jill's four): `skill` is the build's name,
+    // `skillLevel` the levels they have of all ("5 OF 12"), and a skill offer under the cursor names its move in the strip.
+    bool skillSeveral = false;
     int tokens = -1, tokenMax = 0;     // reroll tokens held and the most (-1: not shown)
     std::vector<Square> squares;       // by item, in order
     int leave = -1;                    // the bar's button that leaves (its item: squares.size() + leave), drawn green with B

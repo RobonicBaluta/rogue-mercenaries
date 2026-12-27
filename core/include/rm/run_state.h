@@ -414,8 +414,11 @@ struct SpecialUse {
     /// A "charges" skill (SkillCharge, Battle Suit Jill's slide): when its next charge is back (-1: none on its way, it is full).
     /// Not saved: each arena begins with it full.
     double charge_at = -1.0;
-    /// The shop's skill upgrades bought (R7): 1 charges faster, 2 also hits harder.
+    /// The shop's levels bought for this move (R7; every move its own since the Skills Upgrade workshop, 2026-12-27): 0 is
+    /// Lv 1, 1 Lv 2 (its trick, and it charges faster), 2 Lv 3 (its trick, and it hits harder).
     int level = 0;
+    /// A free second use until then (Excella's encore and Krauser's second drive at Lv 3; -1 none). Not saved.
+    double encore_until = -1.0;
 };
 
 /// Where a curse a player holds came from, and the arena it was first fought in (the Curse HUD Notification workshop,
@@ -478,6 +481,7 @@ struct PlayerSeat {
     double sure_crit_mult = 0.0;
     double execute_until = -1.0;
     double execute_below = 0.0;
+    double execute_most_until = -1.0;
     double no_reaction_until = -1.0;
     int craft_kills = 0;
     int craft_next = 0;
@@ -658,6 +662,8 @@ struct RunState {
     // Ada's Assassin's Mark (2026-12-10): until then a gun hit on an enemy under execute_below of its health kills it.
     double execute_until = -1.0;
     double execute_below = 0.0;
+    // ... at Lv 3 each kill in it adds a second to it, up to then (the Skills Upgrade workshop, 2026-12-27).
+    double execute_most_until = -1.0;
     double no_reaction_until = -1.0;
     // A crafting charm's (CharmDef::craft_every_kills): kills while carried, and the next item of its list.
     int craft_kills = 0;
@@ -762,6 +768,7 @@ inline void SwapSeat(RunState& run, PlayerSeat& seat) {
     swap(run.sure_crit_mult, seat.sure_crit_mult);
     swap(run.execute_until, seat.execute_until);
     swap(run.execute_below, seat.execute_below);
+    swap(run.execute_most_until, seat.execute_most_until);
     swap(run.no_reaction_until, seat.no_reaction_until);
     swap(run.craft_kills, seat.craft_kills);
     swap(run.craft_next, seat.craft_next);
@@ -832,7 +839,8 @@ struct OfferView {
     /// An upgrade: what it moves, now -> after (rm::UpgradeStats; the adapter adds the game's own tables' lines). A refine:
     /// its bonuses now -> after (refine.grow). The Shop Upgrade workshop, 2026-12-07.
     std::vector<StatChange> stats;
-    int level = 0;          // an upgrade: the gun's level it raises (its target_level)
+    int level = 0;          // an upgrade: the gun's level it raises (its target_level); a move's: its level now (0: Lv 1)
+    int slot = -1;          // a move's upgrade ("skill"): its button (RunState::specials; the Skills Upgrade workshop, 2026-12-27)
     std::string base_id;    // an upgrade or a refine: its gun's base (weapons.json id), for its picture
     /// A refine: its sure and secret parts (rm::DescribeRefine); `detail` keeps the secret (rm::RefineText).
     RefineSummary refine;

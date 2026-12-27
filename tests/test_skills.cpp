@@ -3,11 +3,14 @@
 // only; carried from arena to arena; the shop's two upgrade levels; every switch in the file (the user's idea: "Make it easy
 // to rollback for each character independently").
 #include <algorithm>
+#include <set>
+#include <utility>
 #include <string>
 
 #include <catch_amalgamated.hpp>
 #include <nlohmann/json.hpp>
 
+#include "rm/unlock_all.h"
 #include "test_support.h"
 
 using namespace rm;
@@ -32,10 +35,15 @@ ContentSources Sources(const json& skills) {
     return src;
 }
 
-json Skills(const json& skill, const json& extra = json::object(), bool enabled = true) {
+// Since the Skills Upgrade workshop (2026-12-27) a move has levels only when skills.json's "moves" lists it: the skill's kind
+// is listed (no tricks of its own words), and `moves` adds others.
+json Skills(const json& skill, const json& extra = json::object(), bool enabled = true, const json& moves = json::object()) {
     json entry = {{"character", "alpha"}, {"skill", skill}};
     for (const auto& [k, v] : extra.items()) entry[k] = v;
-    return json{{"schema_version", 1}, {"enabled", enabled}, {"upgrades", {{"prices", {100, 200}}}}, {"characters", json::array({entry})}};
+    json listed = moves;
+    if (skill.contains("kind") && !listed.contains(skill["kind"].get<std::string>())) listed[skill["kind"].get<std::string>()] = json::object();
+    return json{{"schema_version", 1}, {"enabled", enabled}, {"upgrades", {{"prices", {100, 200}}}}, {"moves", listed},
+                {"characters", json::array({entry})}};
 }
 
 json Skill(const char* kind, const json& charge, double power = 600.0) {
@@ -510,4 +518,542 @@ TEST_CASE("the shipped skills.json gives every character theirs, on the skins th
     CHECK(build("piers", "piers_asia").special_2.kind == "dash");
     CHECK(build("sherry", "sherry_asia").special.charge.kind == "hurt");
     CHECK(build("tester", "tester_kit").skill_slot == -1);
+}
+
+// ---- Each move's own levels (the Skills Upgrade workshop, 2026-12-27, https://claude.ai/artifact/3spm3n6gZSiznHbz7zTK4R) ----
+namespace {
+
+json UpTwin() {
+    return json{
+        {"special",
+         {{"kind", "smg_spin"}, {"name", "Spin"}, {"icon", "smg_spin"}, {"cooldown_seconds", 1}, {"power", 450}, {"duration_seconds", 3.5},
+          {"charge", {{"kind", "stock"}, {"stock", 4}, {"kills", 5}, {"cost", 4}}}}},
+        {"special_2",
+         {{"kind", "dual_smg"}, {"name", "Sweep"}, {"icon", "dual_smg"}, {"cooldown_seconds", 20}, {"power", 70}, {"duration_seconds", 2.5},
+          {"charge", {{"kind", "long"}, {"seconds_per_kill", 1}}}}},
+        {"special_3",
+         {{"kind", "smg_slide"}, {"name", "Slide"}, {"icon", "smg_slide"}, {"cooldown_seconds", 1.5}, {"power", 60}, {"duration_seconds", 2},
+          {"charge", {{"kind", "charges"}, {"stock", 2}, {"seconds", 12}}}}},
+        {"special_4",
+         {{"kind", "smg_stream"}, {"name", "Stream"}, {"icon", "smg_stream"}, {"cooldown_seconds", 1}, {"power", 60}, {"duration_seconds", 2.5},
+          {"charge", {{"kind", "shared"}, {"from", 0}, {"cost", 2}}}}},
+    };
+}
+
+// alpha_base (the skill alone), alpha_dash (the skill, and a dash on LB+R3) and alpha_twin (four moves, the skill off).
+ContentSources UpSources(const json& skills) {
+    ContentSources src = test::EditFixture([](json&, json&, json& characters, json&, json& eco) {
+        characters["characters"][0]["skins"] = json::array({
+            json{{"id", "alpha_base"}, {"name", "Base"}, {"costume_index", 0}},
+            json{{"id", "alpha_dash"},
+                 {"name", "Dash"},
+                 {"costume_index", 1},
+                 {"build",
+                  {{"special", {{"kind", "dash"}, {"name", "Dash"}, {"icon", "dash"}, {"cooldown_seconds", 2}, {"power", 5},
+                                {"duration_seconds", 0.5}}}}}},
+            json{{"id", "alpha_twin"}, {"name", "Twin"}, {"costume_index", 2}, {"build", UpTwin()}},
+        });
+        eco["run"]["starting_supplies"] = 100000;
+        eco["shop"]["restock_price"] = 5;
+    });
+    src.skills = skills.dump();
+    return src;
+}
+
+json UpSkills(const json& skill, const json& moves) {
+    return json{{"schema_version", 1},
+                {"enabled", true},
+                {"upgrades",
+                 {{"prices", {100, 200}},
+                  {"prices_by_moves", json::array({json{{"moves", 2}, {"prices", {80, 140}}}, json{{"moves", 4}, {"prices", {60, 110}}}})}}},
+                {"moves", moves},
+                {"characters", json::array({json{{"character", "alpha"}, {"skill", skill}, {"skins", {{"alpha_twin", false}}}}})}};
+}
+
+json TwinMoves() {
+    return json{{"smg_spin", {{"lv2", "Kills in it refill it"}, {"lv3", "Ends in a blast"}}},
+                {"dual_smg", json::object()},
+                {"smg_slide", {{"lv2", "Untouchable"}, {"lv3", "A third charge"}}},
+                {"smg_stream", {{"lv2", "Costs a quarter"}, {"lv3", "Piercing"}, {"faster", false}}}};
+}
+
+std::vector<std::size_t> MoveOffers(const RunController& rc) {
+    std::vector<std::size_t> out;
+    const auto& offers = rc.ShopOffers();
+    for (std::size_t i = 0; i < offers.size(); ++i) {
+        if (offers[i].kind == ShopOfferKind::SkillUpgrade) out.push_back(i);
+    }
+    return out;
+}
+
+// Each move's level, two bits a button (RunController::MirrorMoveLevels).
+std::uint8_t Levels(int a, int b = 0, int c = 0, int d = 0) { return static_cast<std::uint8_t>(a | (b << 2) | (c << 4) | (d << 6)); }
+
+// The levels bought in the first shop, then the next arena begun at 100 s (it fills a "charges" move's new charges).
+void LevelsThenArena(test::Harness& h, std::uint8_t levels) {
+    ToShop(h.rc, 0.0);
+    h.rc.MirrorMoveLevels(levels);
+    REQUIRE(h.rc.LeaveShop().ok());
+    REQUIRE(h.rc.ChooseRoute(0).ok());
+    REQUIRE(h.rc.BeginArena(100.0).ok());
+}
+
+}  // namespace
+
+TEST_CASE("skills upgrade: two moves, each with its own levels, at the two-move prices", "[skills][skills_upgrade]") {
+    test::Harness h(test::Load(UpSources(UpSkills(Skill("haymaker", {{"kind", "kills"}, {"kills", 10}}),
+                                                  json{{"haymaker", {{"lv2", "Holds two"}, {"lv3", "Shockwave"}}},
+                                                       {"dash", {{"trick", "wesker_dash"}, {"lv2", "Floors them"}, {"lv3", "Three in a row"},
+                                                                 {"harder", false}}}}))));
+    REQUIRE(h.rc.StartRun("alpha", 7, "alpha_dash").ok());
+    CHECK(h.rc.LevelledMoves() == 2);
+    ToShop(h.rc, 0.0);
+    std::vector<std::size_t> offers = MoveOffers(h.rc);
+    REQUIRE(offers.size() == 2);  // both moves, no draw
+    const RunSnapshot snap = h.rc.Snapshot(1.0);
+    CHECK(h.rc.ShopOffers()[offers[0]].price == 80);
+    CHECK(h.rc.ShopOffers()[offers[1]].price == 80);
+    CHECK(snap.shop_offers[offers[0]].title == "Skill to Lv 2");
+    CHECK(snap.shop_offers[offers[0]].detail == "Holds two; 25% faster");
+    CHECK(snap.shop_offers[offers[0]].slot == 0);
+    CHECK(snap.shop_offers[offers[1]].title == "Dash to Lv 2");
+    CHECK(snap.shop_offers[offers[1]].slot == 1);
+    CHECK(snap.shop_offers[offers[1]].id == "dash");
+    REQUIRE(h.rc.Purchase(offers[1]).ok());  // the dash alone goes up
+    CHECK(h.rc.MoveLevel(1) == 1);
+    CHECK(h.rc.MoveLevel(0) == 0);
+    CHECK(h.rc.SkillLevel() == 0);
+    REQUIRE(h.rc.RerollShop().ok());
+    offers = MoveOffers(h.rc);
+    REQUIRE(offers.size() == 2);
+    const RunSnapshot again = h.rc.Snapshot(2.0);
+    for (const std::size_t at : offers) {
+        const int slot = again.shop_offers[at].slot;
+        CHECK(h.rc.ShopOffers()[at].price == (slot == 1 ? 140 : 80));
+        if (slot == 1) CHECK(again.shop_offers[at].detail == "Three in a row");  // its harder is off: the trick alone
+    }
+}
+
+TEST_CASE("skills upgrade: four moves, two of them a shop, drawn again by RESTOCK", "[skills][skills_upgrade]") {
+    test::Harness h(test::Load(UpSources(UpSkills(Skill("haymaker", {{"kind", "kills"}, {"kills", 10}}), TwinMoves()))));
+    REQUIRE(h.rc.StartRun("alpha", 7, "alpha_twin").ok());
+    CHECK(h.rc.LevelledMoves() == 4);
+    ToShop(h.rc, 0.0);
+    std::set<int> seen;
+    for (int i = 0; i < 12; ++i) {
+        const std::vector<std::size_t> offers = MoveOffers(h.rc);
+        REQUIRE(offers.size() == 2);
+        CHECK(h.rc.ShopOffers()[offers[0]].target_slot != h.rc.ShopOffers()[offers[1]].target_slot);
+        for (const std::size_t at : offers) {
+            CHECK(h.rc.ShopOffers()[at].price == 60);
+            seen.insert(h.rc.ShopOffers()[at].target_slot);
+        }
+        REQUIRE(h.rc.RerollShop().ok());
+    }
+    CHECK(seen.size() >= 3);
+    // Two moves at Lv 3: the other two are offered, with no draw.
+    h.rc.MirrorMoveLevels(Levels(2, 0, 2, 0));
+    REQUIRE(h.rc.RerollShop().ok());
+    const std::vector<std::size_t> offers = MoveOffers(h.rc);
+    REQUIRE(offers.size() == 2);
+    std::set<int> slots;
+    for (const std::size_t at : offers) slots.insert(h.rc.ShopOffers()[at].target_slot);
+    CHECK(slots == std::set<int>{1, 3});
+}
+
+TEST_CASE("skills upgrade: Battle Suit Jill's tricks in the core: a third slide, a cheaper stream, a spin its kills fill", "[skills][skills_upgrade]") {
+    test::Harness h(test::Load(UpSources(UpSkills(Skill("haymaker", {{"kind", "kills"}, {"kills", 10}}), TwinMoves()))));
+    REQUIRE(h.rc.StartRun("alpha", 7, "alpha_twin").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    CHECK(h.rc.Special(0.1, 2).charges_max == 2);
+    CHECK(h.rc.Special(0.1, 3).cost == 2);
+    test::KillN(h.rc, h.rc.RemainingEnemies(), 1.0);
+    REQUIRE(h.rc.CompleteArena(30.0).ok());
+    REQUIRE(h.rc.ContinueToRewards().ok());
+    REQUIRE(h.rc.ChooseReward(0).ok());
+    h.rc.MirrorMoveLevels(Levels(1, 0, 2, 1));
+    REQUIRE(h.rc.LeaveShop().ok());
+    REQUIRE(h.rc.ChooseRoute(0).ok());
+    REQUIRE(h.rc.BeginArena(100.0).ok());
+    CHECK(h.rc.Special(100.1, 2).charges_max == 3);  // Lv 3: a third charge
+    CHECK(h.rc.Special(100.1, 2).charges == 3);      // full as the arena begins
+    CHECK(h.rc.Special(100.1, 3).cost == 1);         // Lv 2: a quarter of the spin's meter
+    CHECK(h.rc.Special(100.1, 0).fill_need == 4);    // Lv 2's boost: 5 x 0.75
+    // Its charge (9 s, Lv 2's boost on 12) comes back on its own clock, from the move's end.
+    REQUIRE(h.rc.UseSpecial(101.0, 1.0, 2, 1.0).ok());
+    CHECK(h.rc.Special(102.0, 2).charges == 2);
+    CHECK(h.rc.Special(102.0 + 9.0 - 0.01, 2).charges == 2);
+    CHECK(h.rc.Special(102.0 + 9.0 + 0.01, 2).charges == 3);
+    // A full spin, then its own kills fill it a quarter for every 3.
+    const int spin_before = h.rc.Special(119.0, 0).charges;
+    for (int i = 0; i < 4 * (4 - spin_before); ++i) Kill(h.rc, 120.0 + i * 0.01);
+    REQUIRE(h.rc.Special(121.0, 0).charges == 4);
+    REQUIRE(h.rc.UseSpecial(122.0, 1.0, 0, 3.5).ok());
+    for (int i = 0; i < 3; ++i) Kill(h.rc, 123.0 + i * 0.1);
+    CHECK(h.rc.Special(124.0, 0).charges == 1);
+    for (int i = 0; i < 3; ++i) Kill(h.rc, 130.0 + i * 0.1);  // after it: 4 a quarter again
+    CHECK(h.rc.Special(131.0, 0).charges == 1);
+    Kill(h.rc, 131.5);
+    CHECK(h.rc.Special(132.0, 0).charges == 2);
+}
+
+TEST_CASE("skills upgrade: the slide at Lv 2 is untouchable while it plays", "[skills][skills_upgrade]") {
+    test::Harness h(test::Load(UpSources(UpSkills(Skill("haymaker", {{"kind", "kills"}, {"kills", 10}}), TwinMoves()))));
+    REQUIRE(h.rc.StartRun("alpha", 7, "alpha_twin").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    REQUIRE(h.rc.UseSpecial(1.0, 1.0, 2, 2.0).ok());
+    CHECK_FALSE(h.rc.Invulnerable(2.0));  // Lv 1: not
+    h.rc.MirrorMoveLevels(Levels(0, 0, 1, 0));
+    REQUIRE(h.rc.UseSpecial(5.0, 1.0, 2, 2.0).ok());
+    CHECK(h.rc.Invulnerable(6.0));
+    h.rc.SpecialMoveOver(6.5, 2, false);  // the slide over sooner: so is its untouchable
+    CHECK_FALSE(h.rc.Invulnerable(6.6));
+}
+
+TEST_CASE("skills upgrade: Claire's two charges, Krauser's arm on kills, Josh's straight on any kill, Wesker's three dashes", "[skills][skills_upgrade]") {
+    {
+        json skill = Skill("charge", {{"kind", "time"}}, 300.0);
+        skill["cooldown_seconds"] = 10;
+        test::Harness h(test::Load(UpSources(UpSkills(skill, json{{"charge", json::object()}}))));
+        REQUIRE(h.rc.StartRun("alpha", 7, "alpha_base").ok());
+        LevelsThenArena(h, Levels(1));
+        const SpecialState s = h.rc.Special(100.5, 0);
+        CHECK(s.charge == "charges");
+        CHECK(s.charges_max == 2);
+        CHECK(s.charges == 2);
+        REQUIRE(h.rc.UseSpecial(101.0, 1.0, 0, 0.5).ok());
+        REQUIRE(h.rc.UseSpecial(103.0, 1.0, 0, 0.5).ok());  // a moment between, not 10 s
+        CHECK_FALSE(h.rc.UseSpecial(105.0, 1.0, 0, 0.5).ok());
+        CHECK(h.rc.Special(101.5 + 7.5 + 0.01, 0).charges == 1);  // each back in 10 s, a quarter off (Lv 2's boost)
+    }
+    {
+        json skill = Skill("arm_sweep", {{"kind", "time"}}, 2500.0);
+        skill["cooldown_seconds"] = 30;
+        test::Harness h(test::Load(UpSources(UpSkills(skill, json{{"arm_sweep", json::object()}}))));
+        Start(h);
+        h.rc.MirrorMoveLevels(Levels(1));
+        REQUIRE(h.rc.UseSpecial(1.0, 1.0, 0, 1.0).ok());
+        CHECK(h.rc.Special(2.0, 0).cooldown_left == Catch::Approx(22.5));  // 30 x 0.75
+        Kill(h.rc, 3.0);
+        CHECK(h.rc.Special(3.0, 0).cooldown_left == Catch::Approx(19.5));  // 21.5 left, 2 s nearer
+    }
+    {
+        test::Harness h(test::Load(UpSources(UpSkills(Skill("max_straight", {{"kind", "style"}, {"kills", 5}, {"style", "melee"}}),
+                                                      json{{"max_straight", json::object()}}))));
+        Start(h);
+        h.rc.MirrorMoveLevels(Levels(1));
+        CHECK(h.rc.Special(0.5, 0).fill_need == 8);  // 10 of any kind, a quarter off
+        Kill(h.rc, 1.0);                            // a gun's kill counts
+        Kill(h.rc, 1.1, true);                      // a melee kill counts two
+        CHECK(h.rc.Special(1.2, 0).fill_count == 3);
+    }
+    {
+        test::Harness h(test::Load(UpSources(UpSkills(Skill("haymaker", {{"kind", "kills"}, {"kills", 10}}),
+                                                      json{{"dash", {{"trick", "wesker_dash"}}}}))));
+        REQUIRE(h.rc.StartRun("alpha", 7, "alpha_dash").ok());
+        LevelsThenArena(h, Levels(0, 2));
+        CHECK(h.rc.Special(100.5, 1).charges == 3);
+        REQUIRE(h.rc.UseSpecial(101.0, 1.0, 1, 0.5).ok());  // a quarter second between dashes
+        REQUIRE(h.rc.UseSpecial(101.8, 1.0, 1, 0.5).ok());
+        REQUIRE(h.rc.UseSpecial(102.6, 1.0, 1, 0.5).ok());
+        CHECK_FALSE(h.rc.UseSpecial(103.4, 1.0, 1, 0.5).ok());
+        CHECK(h.rc.Special(103.1 + 1.5 - 0.01, 1).charges == 0);
+        CHECK(h.rc.Special(103.1 + 1.5 + 0.01, 1).charges == 3);  // all three back at once, 2 s x 0.75 after the last
+    }
+}
+
+TEST_CASE("skills upgrade: Chris's Haymaker holds two at Lv 2", "[skills][skills_upgrade]") {
+    test::Harness h(test::Load(UpSources(UpSkills(Skill("haymaker", {{"kind", "kills"}, {"kills", 4}}), json{{"haymaker", json::object()}}))));
+    Start(h);
+    h.rc.MirrorMoveLevels(Levels(1));
+    for (int i = 0; i < 6; ++i) Kill(h.rc, 1.0 + i * 0.1);  // 3 a charge with the boost
+    CHECK(h.rc.Special(2.0, 0).charges == 2);
+    CHECK(h.rc.Special(2.0, 0).charges_max == 2);
+}
+
+TEST_CASE("skills upgrade: Excella's encore at Lv 3 is a free second spin within 4 s", "[skills][skills_upgrade]") {
+    test::Harness h(test::Load(UpSources(UpSkills(Skill("disco_spin", {{"kind", "style"}, {"kills", 1}, {"style", "melee"}}),
+                                                  json{{"disco_spin", json::object()}}))));
+    Start(h);
+    h.rc.MirrorMoveLevels(Levels(2));
+    Kill(h.rc, 0.5, true);
+    REQUIRE(h.rc.UseSpecial(1.0, 1.0, 0, 1.0).ok());
+    CHECK_FALSE(h.rc.Special(1.5, 0).encore);  // still spinning
+    const SpecialState s = h.rc.Special(3.0, 0);
+    CHECK(s.encore);
+    CHECK(s.ready);
+    CHECK(s.line == "Again!");
+    REQUIRE(h.rc.UseSpecial(3.0, 1.0, 0, 1.0).ok());  // free: no charge
+    CHECK_FALSE(h.rc.Special(4.5, 0).encore);
+    CHECK_FALSE(h.rc.UseSpecial(4.5, 1.0, 0, 1.0).ok());  // once only
+    // Unused, the window closes.
+    Kill(h.rc, 5.0, true);
+    REQUIRE(h.rc.UseSpecial(6.0, 1.0, 0, 1.0).ok());
+    CHECK(h.rc.Special(7.0 + 3.9, 0).encore);
+    CHECK_FALSE(h.rc.Special(7.0 + 4.1, 0).encore);
+}
+
+TEST_CASE("skills upgrade: Ada's mark longer, then on kills; Leon's lucky shot back on a kill; Rebecca's untouchable", "[skills][skills_upgrade]") {
+    {
+        json skill = Skill("assassin_mark", {{"kind", "style"}, {"kills", 1}, {"style", "headshot"}}, 0.5);
+        skill["duration_seconds"] = 8;
+        test::Harness h(test::Load(UpSources(UpSkills(skill, json{{"assassin_mark", {{"harder", false}}}}))));
+        Start(h);
+        h.rc.MirrorMoveLevels(Levels(1));
+        Kill(h.rc, 1.0, false, true);
+        REQUIRE(h.rc.UseSpecial(2.0).ok());
+        CHECK(h.rc.state().execute_until == Catch::Approx(14.0));  // 12 s at Lv 2
+        Kill(h.rc, 3.0);
+        CHECK(h.rc.state().execute_until == Catch::Approx(14.0));  // kills add nothing yet
+        h.rc.MirrorMoveLevels(Levels(2));
+        Kill(h.rc, 4.0, false, true);
+        REQUIRE(h.rc.UseSpecial(5.0).ok());
+        CHECK(h.rc.state().execute_until == Catch::Approx(17.0));
+        for (int i = 0; i < 12; ++i) Kill(h.rc, 6.0 + i * 0.1);
+        CHECK(h.rc.state().execute_until == Catch::Approx(25.0));  // a second a kill, up to 20 s from its use
+    }
+    {
+        test::Harness h(test::Load(UpSources(UpSkills(Skill("lucky_break", {{"kind", "streak"}, {"kills", 1}, {"window_seconds", 3}}, 2.0),
+                                                      json{{"lucky_break", json::object()}}))));
+        Start(h);
+        h.rc.MirrorMoveLevels(Levels(1));
+        Kill(h.rc, 1.0);
+        REQUIRE(h.rc.UseSpecial(2.0).ok());
+        CHECK(h.rc.SureCrits() == 8);  // 8 shots at Lv 2
+        HitContext hit;
+        hit.now = 3.0;
+        hit.base_damage = 100.0;
+        hit.weapon_id = "pistol";
+        hit.is_melee = false;
+        hit.target_hp = 50.0;
+        hit.target_hp_max = 1000.0;
+        (void)h.rc.ComputeOutgoingMultiplier(hit);
+        CHECK(h.rc.SureCrits() == 7);  // Lv 2: a kill spends it
+        h.rc.MirrorMoveLevels(Levels(2));
+        (void)h.rc.ComputeOutgoingMultiplier(hit);
+        CHECK(h.rc.SureCrits() == 7);  // Lv 3: a lucky shot that kills comes back
+        hit.target_hp = 100000.0;
+        (void)h.rc.ComputeOutgoingMultiplier(hit);
+        CHECK(h.rc.SureCrits() == 6);  // one that does not kill is spent
+    }
+    {
+        json skill = Skill("field_surgery", {{"kind", "time"}}, 0.4);
+        skill["cooldown_seconds"] = 100;
+        test::Harness h(test::Load(UpSources(UpSkills(skill, json{{"field_surgery", json::object()}}))));
+        Start(h);
+        h.rc.MirrorMoveLevels(Levels(1));
+        REQUIRE(h.rc.UseSpecial(1.0).ok());
+        CHECK(h.rc.Invulnerable(5.9));
+        CHECK_FALSE(h.rc.Invulnerable(6.1));
+    }
+}
+
+TEST_CASE("skills upgrade: a refund toward a move's charge (Cobra Chain's half, Piers's dash a kill)", "[skills][skills_upgrade]") {
+    test::Harness h(test::Load(UpSources(UpSkills(Skill("cobra_chain", {{"kind", "kills"}, {"kills", 12}}), json{{"cobra_chain", json::object()}}))));
+    Start(h);
+    h.rc.MirrorMoveLevels(Levels(2));
+    CHECK(h.rc.Special(0.5, 0).fill_need == 9);
+    h.rc.MoveRefund(1.0, 0, 0.0, 0.5);
+    CHECK(h.rc.Special(1.0, 0).fill_count == 4);  // 4.5 of 9
+    h.rc.MoveRefund(1.1, 0, 1.0);
+    h.rc.MoveRefund(1.2, 0, 0.0, 0.5);
+    CHECK(h.rc.Special(1.2, 0).charges == 1);
+}
+
+TEST_CASE("skills upgrade: each move's level and its shop's offers come back with a saved run, and cross online in one byte", "[skills][skills_upgrade]") {
+    test::Harness h(test::Load(UpSources(UpSkills(Skill("haymaker", {{"kind", "kills"}, {"kills", 10}}),
+                                                  json{{"haymaker", json::object()}, {"dash", {{"trick", "wesker_dash"}}}}))));
+    REQUIRE(h.rc.StartRun("alpha", 7, "alpha_dash").ok());
+    ToShop(h.rc, 0.0);
+    const std::vector<std::size_t> offers = MoveOffers(h.rc);
+    REQUIRE(offers.size() == 2);
+    const std::size_t dash = h.rc.ShopOffers()[offers[0]].target_slot == 1 ? offers[0] : offers[1];
+    REQUIRE(h.rc.Purchase(dash).ok());
+    CHECK(h.rc.PackedMoveLevels() == Levels(0, 1));
+    REQUIRE(h.rc.SaveResumePoint("{}").ok());
+    REQUIRE(h.rc.SuspendRun(60.0, "test").ok());
+    REQUIRE(h.rc.ResumeRun().ok());
+    CHECK(h.rc.MoveLevel(1) == 1);
+    CHECK(h.rc.MoveLevel(0) == 0);
+    std::set<int> slots;
+    for (const std::size_t at : MoveOffers(h.rc)) slots.insert(h.rc.ShopOffers()[at].target_slot);
+    CHECK(slots == std::set<int>{0, 1});
+    h.rc.MirrorMoveLevels(Levels(2, 2));
+    CHECK(h.rc.PackedMoveLevels() == Levels(2, 2));
+    h.rc.MirrorMoveLevels(Levels(3, 1));  // no level 3 on the wire: that button stays
+    CHECK(h.rc.MoveLevel(0) == 2);
+    CHECK(h.rc.MoveLevel(1) == 1);
+}
+
+TEST_CASE("skills upgrade: a move's line, and what the file refuses", "[skills][skills_upgrade]") {
+    SkillsConfig sk;
+    MoveUpgrade u;
+    u.text = {"A third charge", "Piercing"};
+    CHECK(MoveLevelLine(sk, u, 1) == "A third charge; 25% faster");
+    CHECK(MoveLevelLine(sk, u, 2) == "Piercing; 50% harder");
+    u.harder = false;
+    CHECK(MoveLevelLine(sk, u, 2) == "Piercing");
+    MoveUpgrade none;
+    CHECK(MoveLevelLine(sk, none, 1) == "Charges 25% faster");
+    CHECK(MoveLevelLine(sk, none, 2) == "Hits 50% harder");
+    CHECK(MoveLevelLine(sk, none, 3).empty());
+    const json skill = Skill("haymaker", {{"kind", "kills"}, {"kills", 10}});
+    const auto errors = [](const json& skills) {
+        const auto loaded = Content::LoadFromStrings(UpSources(skills));
+        for (const std::string& e : loaded.errors) UNSCOPED_INFO("got: " << e);
+        return loaded.errors;
+    };
+    CHECK(Has(errors(UpSkills(skill, json{{"haymaker", {{"lv2", std::string(45, 'x')}}}})), "longer than 44"));
+    CHECK(Has(errors(UpSkills(skill, json{{"haymaker", {{"trick", "spin_twice"}}}})), "unknown trick"));
+    CHECK(errors(UpSkills(skill, TwinMoves())).empty());
+}
+
+TEST_CASE("skills upgrade: the shipped skills.json gives every move its levels and the workshop's prices", "[skills][skills_upgrade]") {
+    const auto content = test::Load(ReadContentSources(test::ConfigDir()));
+    const SkillsConfig& sk = content->skills();
+    // Every character's skill and every skin's own move (not the tester's pick, nor a charm's) has its two levels.
+    for (const CharacterDef& c : content->characters()) {
+        for (const SkinDef& skin : c.skins) {
+            for (int slot = 0; slot < kSpecialSlots; ++slot) {
+                const SkinSpecial& sp = skin.build.Special(slot);
+                if (!sp.Any() || sp.kind == "element_pick") continue;
+                INFO(c.id << " " << skin.id << " " << sp.kind);
+                CHECK(sk.MoveOf(c.id, sp.kind) != nullptr);
+            }
+        }
+    }
+    for (const auto& [character, trait] : {std::pair{"claire", "claire_biker"}, std::pair{"krauser", "krauser_mutated_arm"}}) {
+        const PerkDef* p = content->FindPerk(trait);
+        REQUIRE(p != nullptr);
+        REQUIRE(p->build);
+        CHECK(sk.MoveOf(character, p->build->special.kind) != nullptr);
+    }
+    CHECK(sk.MoveOf("wesker", "dash")->trick == "wesker_dash");
+    CHECK(sk.MoveOf("piers", "dash")->trick == "piers_dash");
+    CHECK(sk.PricesFor(1) == std::array<std::int64_t, 2>{5000, 9000});
+    CHECK(sk.PricesFor(2) == std::array<std::int64_t, 2>{4000, 7000});
+    CHECK(sk.PricesFor(4) == std::array<std::int64_t, 2>{3000, 5500});
+}
+
+TEST_CASE("skills upgrade: the fight's helpers: a move by its trick, a guard, Disco Spin's pay, Ada's reloads", "[skills][skills_upgrade]") {
+    {
+        test::Harness h(test::Load(UpSources(UpSkills(Skill("disco_spin", {{"kind", "style"}, {"kills", 1}, {"style", "melee"}}),
+                                                      json{{"disco_spin", json::object()}}))));
+        REQUIRE(h.rc.StartRun("alpha", 7, "alpha_base").ok());
+        // Out of the fight a guard and the pay do nothing.
+        h.rc.GuardUntil(1.0e9);
+        CHECK_FALSE(h.rc.Invulnerable(1.0e6));
+        h.rc.MirrorMoveLevels(Levels(1));
+        CHECK(h.rc.MovePays(0.5, 0, 3) == 0);
+        h.rc.MirrorMoveLevels(Levels(0));
+        REQUIRE(h.rc.BeginArena(0.0).ok());
+        CHECK(h.rc.MoveSlotOf("disco_spin") == 0);
+        CHECK(h.rc.MoveSlotOf("haymaker") == -1);
+        const std::int64_t before = h.rc.TeamSupplies();
+        CHECK(h.rc.MovePays(1.0, 0, 3) == 0);  // Lv 1 pays nothing
+        h.rc.MirrorMoveLevels(Levels(1));
+        CHECK(h.rc.MovePays(1.0, 0, 3) == 3 * RunController::kSpinPaysEach);  // Lv 2: 100 Naira for each one floored
+        CHECK(h.rc.MovePays(1.1, 0, 0) == 0);
+        CHECK(h.rc.MovePays(1.2, 0, 80) == 50 * RunController::kSpinPaysEach);  // never more than 50 at once
+        CHECK(h.rc.MovePays(1.3, 1, 3) == 0);  // only the spin's own slot
+        CHECK(h.rc.TeamSupplies() == before + 53 * RunController::kSpinPaysEach);
+        // A guard keeps the player untouchable until then, only in the fight, and never shortens one.
+        h.rc.GuardUntil(5.0);
+        CHECK(h.rc.Invulnerable(4.9));
+        CHECK_FALSE(h.rc.Invulnerable(5.1));
+        h.rc.GuardUntil(3.0);
+        CHECK(h.rc.Invulnerable(4.9));
+    }
+    {
+        json skill = Skill("assassin_mark", {{"kind", "style"}, {"kills", 1}, {"style", "headshot"}}, 0.5);
+        skill["duration_seconds"] = 8;
+        test::Harness h(test::Load(UpSources(UpSkills(skill, json{{"assassin_mark", {{"harder", false}}}}))));
+        Start(h);
+        const auto kill = [&](double now, bool headshot = false) {
+            KillEvent k;
+            k.now = now;
+            k.by_player = true;
+            k.was_melee = false;
+            k.headshot = headshot;
+            return h.rc.OnEnemyKilled(k);
+        };
+        kill(1.0, true);
+        REQUIRE(h.rc.UseSpecial(2.0).ok());
+        CHECK(kill(3.0).refill_fraction < 1.0);  // Lv 1: no reload
+        h.rc.MirrorMoveLevels(Levels(1));
+        CHECK(kill(4.0).refill_fraction == 1.0);  // Lv 2: each kill in the mark reloads her gun
+        CHECK(kill(20.0).refill_fraction < 1.0);  // ... in the mark only
+    }
+}
+
+TEST_CASE("skills upgrade: Josh's Backup every arena at Lv 3, and the best gun Sheva carries at Lv 2", "[skills][skills_upgrade]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    Profile p;
+    UnlockEverything(p, *r.content);
+    test::Harness h(r.content, p);
+    REQUIRE(h.rc.StartRun("josh", 7, "josh_bsaa").ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    const int slot = h.rc.MoveSlotOf("backup");
+    REQUIRE(slot >= 0);
+    CHECK(h.rc.MoveEveryArenas(slot) == 2);
+    h.rc.MirrorMoveLevels(static_cast<std::uint8_t>(1 << (slot * 2)));
+    CHECK(h.rc.MoveEveryArenas(slot) == 2);
+    h.rc.MirrorMoveLevels(static_cast<std::uint8_t>(2 << (slot * 2)));
+    CHECK(h.rc.MoveEveryArenas(slot) == 1);
+    // His best gun by its damage share: the Uncommon Lv 2 SIG 556 he starts with, over his handgun.
+    const WeaponInstance* best = h.rc.BestGun();
+    REQUIRE(best != nullptr);
+    CHECK(best->base_id == "sig556");
+    for (const WeaponInstance& w : h.rc.state().weapons) CHECK(h.rc.GunShare(w) <= h.rc.GunShare(*best));
+}
+
+TEST_CASE("skills upgrade: levels that reach an online guest's shadow mid-arena, and an own special's count kept there", "[skills][skills_upgrade][online]") {
+    {
+        // Midnight Wesker's three dashes: the heartbeat's levels come after the arena's start refilled his charges.
+        test::Harness h(test::Load(UpSources(UpSkills(Skill("haymaker", {{"kind", "kills"}, {"kills", 10}}),
+                                                      json{{"dash", {{"trick", "wesker_dash"}}}}))));
+        REQUIRE(h.rc.StartRun("alpha", 7, "alpha_dash").ok());
+        REQUIRE(h.rc.BeginArena(0.0).ok());
+        h.rc.MirrorMoveLevels(Levels(0, 2));
+        CHECK(h.rc.Special(0.5, 1).charges == 3);
+        REQUIRE(h.rc.UseSpecial(1.0, 1.0, 1, 0.5).ok());
+        h.rc.MirrorMoveLevels(Levels(0, 1));  // a level down (never in a run) settles what it has
+        CHECK(h.rc.Special(1.2, 1).charges_max <= 1);
+    }
+    {
+        // An own special as the skill (Claire's charge, Krauser's arm; here the skin's dash with Wesker's three charges): an
+        // online guest's uses of it never reach the host, so the host's count (the heartbeat's) does not refill it.
+        const json skills = {{"schema_version", 1},
+                             {"enabled", true},
+                             {"upgrades", {{"prices", {100, 200}}}},
+                             {"moves", {{"dash", {{"trick", "wesker_dash"}}}}},
+                             {"characters", json::array({json{{"character", "alpha"}, {"own_special", true}}})}};
+        test::Harness h(test::Load(UpSources(skills)));
+        REQUIRE(h.rc.StartRun("alpha", 7, "alpha_dash").ok());
+        REQUIRE(h.rc.BeginArena(0.0).ok());
+        CHECK(h.rc.SkillIsOwnSpecial());
+        REQUIRE(h.rc.SkillSlot() == 0);
+        REQUIRE(h.rc.MoveUpgradeOf(0) != nullptr);
+        h.rc.MirrorMoveLevels(Levels(2));
+        CHECK(h.rc.Special(0.5, 0).charges == 3);
+        REQUIRE(h.rc.UseSpecial(1.0, 1.0, 0, 0.5).ok());
+        CHECK(h.rc.Special(1.2, 0).charges == 2);
+        h.rc.MirrorSkill(1.3, 3, 0.0, 2, 0.0, false);  // the host's seat never spent one
+        CHECK(h.rc.Special(1.4, 0).charges == 2);
+        CHECK(h.rc.SkillLevel() == 2);
+    }
+    {
+        // Chris's Haymaker is a skills.json skill: its count is the host's.
+        const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+        REQUIRE(r.ok());
+        Profile p;
+        UnlockEverything(p, *r.content);
+        test::Harness h(r.content, p);
+        REQUIRE(h.rc.StartRun("chris", 7).ok());
+        REQUIRE(h.rc.BeginArena(0.0).ok());
+        CHECK_FALSE(h.rc.SkillIsOwnSpecial());
+        h.rc.MirrorSkill(1.0, 1, 0.0, 0, 0.0, false);
+        CHECK(h.rc.Special(1.1, h.rc.SkillSlot()).charges == 1);
+    }
 }

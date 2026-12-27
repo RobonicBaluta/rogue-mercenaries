@@ -79,13 +79,19 @@ struct SkillCharge {
     double seconds = 0.0;  // charges: each charge's time back
     int cost = 1;          // the charges a use takes
     int from = -1;         // shared: the button whose charges it spends
+    /// charges: every charge back at once, `seconds` after the last use (Midnight Wesker's three dashes at Lv 3, the Skills
+    /// Upgrade workshop, 2026-12-27); never from the file (RunController::MoveCharge sets it).
+    bool all_back = false;
     /// A kind with charges (kills, style, stock, streak, hurt, charges, shared); the clock's kinds (time, long) have none.
     [[nodiscard]] bool Counted() const {
         return kind == "kills" || kind == "style" || kind == "stock" || kind == "streak" || kind == "hurt" || kind == "charges" ||
                kind == "shared";
     }
-    /// The charges it holds at most (a shared one: those of its button, RunController::Special).
-    [[nodiscard]] int Most() const { return kind == "stock" || kind == "charges" ? std::max(1, stock) : 1; }
+    /// The charges it holds at most (a shared one: those of its button, RunController::Special). The file gives `stock` only to
+    /// the stock and charges kinds; a level may give a kills or style one more (Chris's Haymaker holds two at Lv 2).
+    [[nodiscard]] int Most() const {
+        return kind == "stock" || kind == "charges" || kind == "kills" || kind == "style" ? std::max(1, stock) : 1;
+    }
 };
 
 /// A build's special move, used with a button combo during an arena (the adapter reads the
@@ -130,6 +136,21 @@ struct SkillEntry {
     /// Each skin's switch (false: that skin plays without the skill); a skin not listed has it.
     StringMap<bool> skins;
 };
+/// One move's two shop levels (the Skills Upgrade workshop, 2026-12-27, https://claude.ai/artifact/3spm3n6gZSiznHbz7zTK4R: "when
+/// you upgrade the skills ... you should get more things, also for characters with more than one skill, they should upgrade
+/// individually and do something cool"): each level its own trick (RunController and the adapter do them by the move's
+/// kind) and today's boost with it, Lv 2 `faster` and Lv 3 `harder` where the move has something to charge or hit.
+struct MoveUpgrade {
+    std::string trick;                // whose tricks: "" its kind's; "wesker_dash", "piers_dash" (the two dashes differ)
+    std::array<std::string, 2> text;  // Lv 2's and Lv 3's trick in a few words (the shop's tile, the SKINS screen); "" none
+    bool faster = true;               // Lv 2 also charges it SkillsConfig::faster sooner
+    bool harder = true;               // Lv 3 also hits SkillsConfig::harder harder
+};
+/// A character with several moves pays less for each level (the workshop's "less"): `prices` once it has `moves` or more.
+struct MovePrices {
+    int moves = 2;
+    std::array<std::int64_t, 2> prices{};
+};
 struct SkillsConfig {
     bool enabled = false;  // the file's own switch; off (or no file): no character has a skill of its own
     /// The shop's skill upgrades (R7): level 1 makes it charge `faster` sooner (a quarter: its clock, kills or damage
@@ -137,12 +158,30 @@ struct SkillsConfig {
     double faster = 0.25;
     double harder = 0.5;
     std::array<std::int64_t, 2> prices{2500, 5000};
+    std::vector<MovePrices> prices_by_moves;  // the most moves first that a character has at least
+    /// The moves with levels, by kind, or "kind@character" for one character's (Midnight Wesker's dash is not Piers's): every
+    /// skill and every skin's own move listed here has its own two levels (a move not listed has none).
+    StringMap<MoveUpgrade> moves;
     std::vector<SkillEntry> characters;
     [[nodiscard]] const SkillEntry* Of(std::string_view character) const {
         for (const SkillEntry& e : characters) {
             if (e.character == character) return &e;
         }
         return nullptr;
+    }
+    [[nodiscard]] const MoveUpgrade* MoveOf(std::string_view character, std::string_view kind) const {
+        if (kind.empty()) return nullptr;
+        if (auto it = moves.find(std::string(kind) + "@" + std::string(character)); it != moves.end()) return &it->second;
+        if (auto it = moves.find(kind); it != moves.end()) return &it->second;
+        return nullptr;
+    }
+    /// Each level's price for a character with `count` moves with levels.
+    [[nodiscard]] std::array<std::int64_t, 2> PricesFor(int count) const {
+        const MovePrices* best = nullptr;
+        for (const MovePrices& p : prices_by_moves) {
+            if (count >= p.moves && (best == nullptr || p.moves > best->moves)) best = &p;
+        }
+        return best != nullptr ? best->prices : prices;
     }
 };
 
@@ -538,6 +577,10 @@ void ApplyCharmSpecial(SkinBuild& build);
 /// character's skill on LB+RB (skill_slot 0), its own special moving to LB+R3 (R2 "both"); an own_special entry marks the
 /// skin's LB+RB special as the skill. Problems (no free button, an unknown character or skin) go to `errors`.
 void ApplySkills(std::vector<CharacterDef>& characters, const SkillsConfig& skills, std::vector<std::string>& errors);
+/// A move's level in one line (`level` 1: Lv 2, 2: Lv 3): its trick and that level's boost with it ("A third charge; 25%
+/// faster"), the boost alone for a move without tricks ("Charges 25% faster"). The shop's tile (56 characters online), the
+/// SKINS screen and the RUN card (the Skills Upgrade workshop, 2026-12-27).
+std::string MoveLevelLine(const SkillsConfig& skills, const MoveUpgrade& u, int level);
 /// A page the MOD screen may open in the browser: a Nexus Mods page, or a thread of the RE5 modding forum (Sherry's mod is
 /// there, 2026-11-30). Nothing else.
 bool AllowedModPage(std::string_view url);

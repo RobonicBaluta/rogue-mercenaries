@@ -2359,7 +2359,7 @@ void ParseSkills(const Diag& file, const json& doc, SkillsConfig& out) {
         file.Error("the document must be an object");
         return;
     }
-    CheckKeys(file, doc, {"schema_version", "enabled", "upgrades", "characters"});
+    CheckKeys(file, doc, {"schema_version", "enabled", "upgrades", "moves", "characters"});
     out.enabled = true;
     GetBool(file, doc, "enabled", out.enabled, false);
     if (const json* up = Get(doc, "upgrades")) {
@@ -2367,7 +2367,7 @@ void ParseSkills(const Diag& file, const json& doc, SkillsConfig& out) {
         if (!up->is_object()) {
             d.Error("must be an object");
         } else {
-            CheckKeys(d, *up, {"faster", "harder", "prices"});
+            CheckKeys(d, *up, {"faster", "harder", "prices", "prices_by_moves"});
             if (GetNumber(d, *up, "faster", out.faster, false)) CheckRange(d, "faster", out.faster, 0.0, 0.9);
             if (GetNumber(d, *up, "harder", out.harder, false)) CheckRange(d, "harder", out.harder, 0.0, 5.0);
             if (const json* prices = Get(*up, "prices")) {
@@ -2379,6 +2379,63 @@ void ParseSkills(const Diag& file, const json& doc, SkillsConfig& out) {
                         else out.prices[i] = (*prices)[i].get<std::int64_t>();
                     }
                 }
+            }
+            // A character with several moves: each level's price once it has so many (the Skills Upgrade workshop, 2026-12-27).
+            if (const json* tiers = Get(*up, "prices_by_moves")) {
+                if (!tiers->is_array()) d.Error("field 'prices_by_moves' must be an array");
+                for (std::size_t i = 0; tiers->is_array() && i < tiers->size(); ++i) {
+                    const json& t = (*tiers)[i];
+                    const Diag td = d.Sub(" prices_by_moves[" + std::to_string(i) + "]");
+                    if (!t.is_object()) {
+                        td.Error("must be an object");
+                        continue;
+                    }
+                    CheckKeys(td, t, {"moves", "prices"});
+                    MovePrices mp;
+                    GetIntRange(td, t, "moves", mp.moves, true, 2, kSpecialSlots);
+                    const json* p = Get(t, "prices");
+                    if (p == nullptr || !p->is_array() || p->size() != mp.prices.size()) {
+                        td.Error("field 'prices' must list one price for each of the two levels");
+                        continue;
+                    }
+                    for (std::size_t k = 0; k < mp.prices.size(); ++k) {
+                        if (!(*p)[k].is_number_integer() || (*p)[k].get<std::int64_t>() < 0) td.Error("prices must be whole numbers, 0 or more");
+                        else mp.prices[k] = (*p)[k].get<std::int64_t>();
+                    }
+                    for (const MovePrices& other : out.prices_by_moves) {
+                        if (other.moves == mp.moves) td.Error("moves " + std::to_string(mp.moves) + " is listed twice");
+                    }
+                    out.prices_by_moves.push_back(mp);
+                }
+            }
+        }
+    }
+    // Each move's two levels (rm::MoveUpgrade): its kind, or "kind@character".
+    if (const json* moves = Get(doc, "moves")) {
+        const Diag d = file.Sub(" moves");
+        if (!moves->is_object()) {
+            d.Error("must be an object of move kinds");
+        } else {
+            for (const auto& [key, m] : moves->items()) {
+                if (key.empty() || key[0] == '_') continue;
+                const Diag md = d.Sub(" " + Q(key));
+                if (!m.is_object()) {
+                    md.Error("must be an object");
+                    continue;
+                }
+                CheckKeys(md, m, {"trick", "lv2", "lv3", "faster", "harder"});
+                MoveUpgrade u;
+                GetString(md, m, "trick", u.trick, false);
+                if (!u.trick.empty() && u.trick != "wesker_dash" && u.trick != "piers_dash") md.Error("unknown trick " + Q(u.trick));
+                GetString(md, m, "lv2", u.text[0], false);
+                GetString(md, m, "lv3", u.text[1], false);
+                GetBool(md, m, "faster", u.faster, false);
+                GetBool(md, m, "harder", u.harder, false);
+                // The shop's line online carries 56 characters: the trick, then "; 25% faster" or "; 50% harder".
+                for (const std::string& t : u.text) {
+                    if (t.size() > 44) md.Error("a level's text " + Q(t) + " is longer than 44 characters");
+                }
+                out.moves[key] = std::move(u);
             }
         }
     }

@@ -227,7 +227,8 @@ struct SpecialState {
     int fill_count = 0;          // ... counted (kills, the streak's) ...
     int fill_need = 0;           // ... of these (the shop's first upgrade lowers it)
     double chain_left = 0.0;     // a streak's: seconds the next kill has to keep it going
-    int level = 0;               // the shop's upgrades (R7)
+    int level = 0;               // the shop's levels bought for this move (R7; every move with levels its own, 2026-12-27)
+    bool encore = false;         // a free second use is ready now (Excella's encore, Krauser's second drive)
     std::string line;            // the line under its ring (R8): "7 / 10 kills", "44 s", "2 of 3", "64%", "Ready"
 };
 
@@ -1184,9 +1185,51 @@ public:
     /// The button of the active seat's skill (-1: none) and its shop level (0..2).
     [[nodiscard]] int SkillSlot() const { return run_.active ? run_.character.build.skill_slot : -1; }
     [[nodiscard]] int SkillLevel() const;
-    /// How much harder the special on `slot` hits now: 1, or 1 + SkillsConfig::harder once its skill has level 2. The
-    /// adapter scales the move's damage, heal, length or shots by it.
+    /// How much harder the special on `slot` hits now: 1, or 1 + SkillsConfig::harder once the move is Lv 3 (and its
+    /// levels hit harder, MoveUpgrade::harder). The adapter scales the move's damage, heal, length or shots by it.
     [[nodiscard]] double SkillPower(int slot = 0) const;
+
+    // ---- Each move's own levels (the Skills Upgrade workshop, 2026-12-27) ----
+    /// The levels of the build's own move on `slot` (skills.json "moves": its kind, or kind@character); null: it has none.
+    [[nodiscard]] const MoveUpgrade* MoveUpgradeOf(int slot) const;
+    /// The move on `slot`'s level: 0 (Lv 1) to 2 (Lv 3); 0 for a move without levels.
+    [[nodiscard]] int MoveLevel(int slot) const;
+    /// Whose tricks the move on `slot` has (MoveUpgrade::trick, else its kind; "" without levels): the adapter's switch.
+    [[nodiscard]] std::string MoveTrick(int slot) const;
+    /// How many of the build's moves have levels (the shop's prices go by it, SkillsConfig::PricesFor).
+    [[nodiscard]] int LevelledMoves() const;
+    /// The move on `slot`'s charge at its level: Chris's Haymaker holds two at Lv 2, the slide a third at Lv 3, Claire's
+    /// Biker Charge two charges, Krauser's arm a long clock, Midnight Wesker's dash three in a row; a "charges" one's
+    /// seconds a quarter shorter with Lv 2's boost.
+    [[nodiscard]] SkillCharge MoveCharge(int slot) const;
+    /// Its recharge's seconds at its level, before a use's scale (Lv 2's boost a quarter off a clock).
+    [[nodiscard]] double MoveCooldown(int slot) const;
+    /// Every move's level in one byte, two bits a button (the online heartbeat), and the guest's mirror of it.
+    [[nodiscard]] std::uint8_t PackedMoveLevels() const;
+    void MirrorMoveLevels(std::uint8_t packed);
+    /// The adapter's word that a move's trick paid off in the run: Cobra Chain's last blow killed (`share` 0.5: half the
+    /// next chain back, Lv 3), an enemy dashed through by Piers (`kills` 1 toward Overcharge, Lv 3).
+    void MoveRefund(double now, int slot, double kills, double share = 0.0);
+    /// The first of the active seat's buttons whose move has `trick` (MoveTrick), -1 none.
+    [[nodiscard]] int MoveSlotOf(std::string_view trick) const;
+    /// The character's skill is its own special (skills.json own_special: Claire's charge, Krauser's arm): its uses are the
+    /// special's, never sent to the host as a skill use, so an online guest's shadow keeps its clock and charges itself.
+    [[nodiscard]] bool SkillIsOwnSpecial() const;
+    /// Claire's Harvardville: her special that many seconds sooner (its clock, or from Lv 2 its next charge).
+    void RefundSpecialClock(double seconds);
+    /// How many arenas apart the move on `slot` can be used (SkinSpecial::every_arenas; Josh's Backup every arena at Lv 3).
+    [[nodiscard]] int MoveEveryArenas(int slot) const;
+    /// The partner's skill keeps the active seat's player untouchable until `until` (Rebecca's Field Surgery at Lv 2).
+    void GuardUntil(double until);
+    /// Excella's Disco Spin at Lv 2: `floored` enemies its blow floored pay kSpinPaysEach Naira each (the team's, as a kill's);
+    /// what it paid.
+    std::int64_t MovePays(double now, int slot, int floored);
+    static constexpr std::int64_t kSpinPaysEach = 100;
+    /// A gun's damage away from its player (Josh's Backup at Lv 2: Sheva carries it): its base's share times its level's and its
+    /// damage affixes' bonus, none of the player's own.
+    [[nodiscard]] double GunShare(const WeaponInstance& w) const;
+    /// The active seat's best gun by GunShare (a game gun; no launcher, bow, flamethrower or melee weapon), null none.
+    [[nodiscard]] const WeaponInstance* BestGun() const;
     /// An online guest's skill, mirrored from the host's count for its seat (the host counts its kills and the damage
     /// it takes): charges, the way to the next (`fraction` of what it needs), the shop level and a long clock's seconds
     /// left. While uses of the guest's own wait for the host (`pending`), its charges and clock stay its own.
@@ -1769,8 +1812,13 @@ private:
     bool CreditSupplies(const std::string& tx, std::int64_t amount, std::string_view reason, bool build_mult = true);
     /// A player kill's build effects: a melee-kill stat, a key drop.
     void ApplyBuildKill(const KillEvent& kill, KillOutcome& out);
-    /// The shop's skill upgrade tile (R7) while the seat's skill has a level to go.
+    /// The shop's move upgrade tiles (R7): each of the seat's moves with a level to go; two of them, drawn from the shop's
+    /// stream, for a character with more than two (the Skills Upgrade workshop's "two").
     void AddSkillOffer();
+    /// A free second use's window after a use at Lv 3 (Excella's encore 4 s, Krauser's second drive 2 s; 0 none).
+    [[nodiscard]] double EncoreSeconds(int slot) const;
+    /// A kill's level tricks in the run itself: Ada's mark reloads her gun at Lv 2 and lasts a second longer at Lv 3.
+    void MoveTricksOnKill(const KillEvent& kill, KillOutcome& out);
     /// The active seat's own kill fills its skills' counted charges and shortens a long clock (SkillCharge).
     /// `skip_skill`: all but the character skill (FeedSpecials).
     void ChargeSkillsOnKill(const KillEvent& kill, bool skip_skill = false);
@@ -1778,11 +1826,14 @@ private:
     void RefillTimedCharges();
     /// The damage the active seat's player took fills a hurt charge.
     void ChargeSkillsOnHurt(double share, double now);
-    /// A skill's charge needed now (kills, or the share of health for hurt), the shop's first upgrade taken off.
-    [[nodiscard]] double SkillNeed(const SkinSpecial& sp, int level) const;
+    /// A skill's charge needed now (kills, or the share of health for hurt), the shop's first upgrade taken off (`faster`:
+    /// it charges faster now).
+    [[nodiscard]] double SkillNeed(const SkillCharge& c, bool faster) const;
+    /// The move on `slot` charges faster now (Lv 2 or more, and its levels do, MoveUpgrade::faster).
+    [[nodiscard]] bool MoveFaster(int slot) const;
     /// What a skill does in the run itself as it is used (Lucky Break's crits, Assassin's Mark's window, the heals and
     /// G-Virus Surge's untouchable), at `power` (SkillPower).
-    void ApplySkillEffects(const SkinSpecial& sp, double now, double power);
+    void ApplySkillEffects(const SkinSpecial& sp, double now, double power, int level);
     TxResult DebitSupplies(const std::string& tx, std::int64_t amount, std::string_view reason);
     /// What the players earn together (kills, clears, chests, Bonus Time, a stop's): the purse, or with own wallets an equal
     /// share for each, the odd ones the active player's. As CreditSupplies otherwise.

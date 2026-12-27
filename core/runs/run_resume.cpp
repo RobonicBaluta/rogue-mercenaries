@@ -261,6 +261,7 @@ json ShopOfferToJson(const ShopOffer& o) {
     if (!o.item_id.empty()) j["item_id"] = o.item_id;
     if (!o.target_instance_id.empty()) j["target_instance_id"] = o.target_instance_id;
     if (o.target_level != 0) j["target_level"] = o.target_level;
+    if (o.target_slot >= 0) j["target_slot"] = o.target_slot;
     if (HasWeapon(o.weapon)) j["weapon"] = WeaponToJson(o.weapon);
     if (o.restricted) j["restricted"] = true;
     return j;
@@ -278,6 +279,7 @@ ShopOffer ShopOfferFromJson(const json& j) {
     o.item_id = Get(j, "item_id", std::string());
     o.target_instance_id = Get(j, "target_instance_id", std::string());
     o.target_level = Get(j, "target_level", 0);
+    o.target_slot = std::clamp(Get(j, "target_slot", -1), -1, kSpecialSlots - 1);
     if (const json& w = Get(j, "weapon", json()); w.is_object()) o.weapon = WeaponFromJson(w);
     o.restricted = Get(j, "restricted", false);
     return o;

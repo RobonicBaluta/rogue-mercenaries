@@ -120,6 +120,45 @@ TEST_CASE("an online guest's special uses cross the wire intact, bound to its se
     CHECK(back.actions[0].crits == 3);
     dodge.actions[0].crits = sp::kMaxCrits + 1;
     CHECK_FALSE(sp::Valid(dodge));
+
+    // The Skills Upgrade workshop (2026-12-27): a shock round's hit (Battle Suit Jill's sweep, Piers's dash at Lv 2) asks the
+    // host to stun the enemy after the damage; Field Surgery at Lv 2 (the skill's use, no hits) keeps the host's player
+    // untouchable too.
+    sp::Message upgraded;
+    upgraded.epoch = 77;
+    upgraded.revision = 7;
+    upgraded.count = 2;
+    upgraded.actions[0] = Use(6, sp::Move::Dash, {{0x0102, 120, sp::kShock}, {0x0104, 120, 9}});
+    upgraded.actions[1] = Use(7, sp::Move::Skill, {});
+    upgraded.actions[1].stacks = 1;
+    upgraded.actions[1].flags = sp::kGuards;
+    REQUIRE(sp::Valid(upgraded));
+    REQUIRE(sp::Encode(kGuest, upgraded, packet));
+    REQUIRE(sp::Decode(kHost, packet, back));
+    CHECK(back == upgraded);
+    CHECK(back.actions[0].hits[0].reaction == sp::kShock);
+    bad = upgraded;
+    bad.actions[0].hits[0].reaction = sp::kShock - 1;  // no reaction below the shock
+    CHECK_FALSE(sp::Valid(bad));
+    bad = upgraded;
+    bad.actions[0].flags = sp::kGuards;  // only the skill's own use guards
+    CHECK_FALSE(sp::Valid(bad));
+    bad = upgraded;
+    bad.actions[1].stacks = 2;  // ... its use itself, not its chain's blows
+    CHECK_FALSE(sp::Valid(bad));
+}
+
+TEST_CASE("a shock round's hits gather with the shock kept", "[online][online_specials][skills_upgrade]") {
+    sp::Outbox out;
+    out.Reset(77);
+    REQUIRE(out.Stream(sp::Move::Dash, {0x0102, 50, 9}));
+    REQUIRE(out.Stream(sp::Move::Dash, {0x0102, 50, sp::kShock}));
+    REQUIRE(out.Stream(sp::Move::Dash, {0x0102, 50, 9}));  // a later plain hit leaves the shock
+    REQUIRE(out.count == 1);
+    const sp::Action& use = out.waiting[0];
+    REQUIRE(use.count == 1);
+    CHECK(use.hits[0].damage == 150);
+    CHECK(use.hits[0].reaction == sp::kShock);
 }
 
 TEST_CASE("the host applies each guest use once and in order", "[online][online_specials]") {

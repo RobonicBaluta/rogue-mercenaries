@@ -949,6 +949,7 @@ nativemenu::Screen OnlineRunCardScreen() {
     build.help = std::to_string(gunCount) + " guns" + (session ? ", " + std::to_string(perkCount) + " bonuses" : std::string()) +
                  (curseCount ? ", " + std::to_string(curseCount) + (curseCount == 1 ? " curse." : " curses.") : std::string("."));
     screen.items.push_back(std::move(build));
+    if (auto moves = OnlineMovesCardRow()) screen.items.push_back(std::move(*moves));  // the Skills Upgrade workshop (2026-12-27)
     screen.items.push_back(SoundCardRow());  // this PC's own sound (sound_keys.inc): nothing goes to the partner
     Item back{"BACK", "Back to the fight (it never stopped: online has no pause).", false, 0, ""};
     back.key = "back";
@@ -959,6 +960,11 @@ nativemenu::Screen OnlineRunCardScreen() {
 nativemenu::Decision OnlineRunCardDecide(int index) {
     nativemenu::Decision d;
     using Outcome = nativemenu::Outcome;
+    // YOUR MOVES after YOUR GUNS AND BONUSES, when there are moves (OnlineMovesCardRow): it only shows, the rows after it one on.
+    if (index > kOrcBuild && OnlineMovesCardRow()) {
+        if (index == kOrcBuild + 1) return d;
+        --index;
+    }
     if (index < 0 || index == kOrcBack) {
         d.outcome = Outcome::Back;
         return d;

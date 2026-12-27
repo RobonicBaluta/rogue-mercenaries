@@ -28,7 +28,8 @@ struct ShopOffer {
     std::string perk_id;             // Perk
     std::string item_id;             // Item: loadouts.json equipment id (one bundle)
     std::string target_instance_id;  // WeaponUpgrade, Refine
-    int target_level = 0;            // WeaponUpgrade: level before the upgrade
+    int target_level = 0;            // WeaponUpgrade, SkillUpgrade: level before the upgrade
+    int target_slot = -1;            // SkillUpgrade: the move's button (-1: the skill's, an offer saved before 2026-12-27)
     WeaponInstance weapon;           // Weapon; Refine: the target one tier up (rm::RefineWeapon)
     bool restricted = false;         // Weapon: the skin's build cannot use it (not for sale)
     std::uint64_t purchases = 0;     // consumable bundles stay in stock until restocked

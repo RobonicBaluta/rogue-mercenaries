@@ -139,10 +139,14 @@ TEST_CASE("the guest's skill comes back in the heartbeat's skills block", "[skil
     REQUIRE(copy.snapshot.hud->skills);
     CHECK(*copy.snapshot.hud->skills == *hud.skills);
 
-    // Its reserved byte, a level past the shop's two, a heal over 100 percent, a heal counted with no percent: refused.
+    // A move's level past Lv 3 (its last byte, two bits a button since the Skills Upgrade workshop, 2026-12-27), a level past
+    // the shop's two, a heal over 100 percent, a heal counted with no percent: refused.
     auto stray = packet;
-    stray[aw::kSkillsAt + 7] = 1;
+    stray[aw::kSkillsAt + 7] = 0b0000'1100;  // the second button's two bits at 3
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+    stray[aw::kSkillsAt + 7] = 0b1010'0110;  // 2, 1, 2, 2: each at most Lv 3
+    REQUIRE(aw::Decode(stray.data(), stray.size(), copy));
+    CHECK(copy.snapshot.hud->skills->moveLevels == 0b1010'0110);
     stray = packet;
     stray[aw::kSkillsAt + 3] = 3;
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
@@ -151,6 +155,19 @@ TEST_CASE("the guest's skill comes back in the heartbeat's skills block", "[skil
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
     stray = packet;
     stray[aw::kSkillsAt + 6] = 0;
+    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
+
+    // Field Surgery at Lv 2: the heal's top bit keeps the guest untouchable too; its share is the other seven bits.
+    rmre5::netprobe::ArenaSkills guarded{2, 128, 1, 37, 5, static_cast<std::uint8_t>(40 | rmre5::netprobe::ArenaSkills::kHealGuards), 0b0100};
+    CHECK(guarded.HealShare() == 40);
+    hud.skills = guarded;
+    aw::Message g = Heartbeat(hud);
+    REQUIRE(aw::Encode(g, packet));
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    CHECK(*copy.snapshot.hud->skills == guarded);
+    stray = packet;
+    stray[aw::kSkillsAt + 5] = 0;  // a guard with no heal counted
+    stray[aw::kSkillsAt + 6] = rmre5::netprobe::ArenaSkills::kHealGuards;
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
 
     // None: the block stays zero and comes back as none.

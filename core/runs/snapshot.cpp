@@ -335,14 +335,18 @@ RunSnapshot RunController::Snapshot(double now) const {
                 }
                 break;
             case ShopOfferKind::SkillUpgrade: {
-                // The character's skill one level up (shown as Lv 1 to 3): first it charges faster, then it hits harder.
-                const int slot = run_.character.build.skill_slot;
-                const SkinSpecial& sp = run_.character.build.Special(std::max(0, slot));
+                // A move one level up (shown as Lv 1 to 3): its trick, with Lv 2's faster or Lv 3's harder (the Skills Upgrade
+                // workshop, 2026-12-27; each of a character's moves its own).
+                const int slot = o.target_slot >= 0 ? o.target_slot : run_.character.build.skill_slot;
+                const SkinSpecial& sp = run_.character.build.Special(std::clamp(slot, 0, kSpecialSlots - 1));
                 v.id = sp.icon.empty() ? std::string("star") : sp.icon;
                 v.level = o.target_level;
+                v.slot = slot;
                 v.title = sp.name + " to Lv " + std::to_string(o.target_level + 2);
                 const SkillsConfig& sk = c.skills();
-                v.detail = o.target_level == 0 ? "Your skill charges " + Percent(sk.faster) + " faster"
+                const MoveUpgrade* up = MoveUpgradeOf(slot);
+                v.detail = up != nullptr ? MoveLevelLine(sk, *up, o.target_level + 1)
+                         : o.target_level == 0 ? "Your skill charges " + Percent(sk.faster) + " faster"
                                                : "Your skill hits " + Percent(sk.harder) + " harder";
                 break;
             }

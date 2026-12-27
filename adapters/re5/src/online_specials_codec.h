@@ -57,11 +57,16 @@ constexpr bool FormMove(Move m) {
 constexpr std::uint16_t kMaxSkillHeal = 100;  // Move::Skill's heal: a percent of the partner's health
 constexpr std::uint8_t kHoldAll = 1;   // flags: every arena enemy is held for `holdTenths` (Uroboros's scene)
 constexpr std::uint8_t kHoldHits = 2;  // flags: the hits' enemies are held for `holdTenths` (a perfect dodge; damage may be 0)
+// The Skills Upgrade workshop (2026-12-27): Move::Skill's use itself (stacks 1) with kGuards: Rebecca's Field Surgery at Lv 2,
+// the host's player untouchable 5 s. A hit's reaction kShock: the host shocks the enemy (a stun) after the damage (Battle Suit
+// Jill's shock rounds, Piers's dash at Lv 2).
+constexpr std::uint8_t kGuards = 4;
+constexpr std::int8_t kShock = -2;
 
 struct Hit {
     std::uint16_t enemy = 0;    // its network id (the same on both machines)
     std::uint16_t damage = 0;   // 1..kMaxDamage
-    std::int8_t reaction = -1;  // the Majini's reaction action (re5::off::kEm10Dmg*), -1 none
+    std::int8_t reaction = -1;  // the Majini's reaction action (re5::off::kEm10Dmg*), -1 none, kShock a stun
     bool operator==(const Hit&) const = default;
 };
 struct Action {
@@ -102,12 +107,13 @@ inline bool Valid(const Action& a) {
     if (a.move == Move::Skill && a.heal && a.stacks != 1) return false;  // the heal goes with the use itself
     if (a.move == Move::Vampire && (a.count != 1 || a.flags || a.crits)) return false;  // one hit: the mini-boss, the health
     if ((a.move == Move::Ally || a.move == Move::Flash) && (a.count || a.flags || a.holdTenths || a.crits)) return false;  // the call, the throw alone
-    if (!a.revision || a.move > kLastMove || a.flags > (kHoldAll | kHoldHits) ||
+    if ((a.flags & kGuards) && !(a.move == Move::Skill && a.stacks == 1)) return false;
+    if (!a.revision || a.move > kLastMove || a.flags > (kHoldAll | kHoldHits | kGuards) ||
         (!(a.flags & (kHoldAll | kHoldHits)) && a.holdTenths) || a.count > kHits || a.crits > kMaxCrits) return false;
     for (std::size_t i = 0; i < kHits; ++i) {
         const Hit& h = a.hits[i];
         if (i >= a.count ? !(h == Hit{})
-                         : (!h.enemy || (!h.damage && !(a.flags & kHoldHits)) || h.damage > kMaxDamage || h.reaction < -1)) return false;
+                         : (!h.enemy || (!h.damage && !(a.flags & kHoldHits)) || h.damage > kMaxDamage || h.reaction < kShock)) return false;
     }
     return true;
 }
@@ -291,7 +297,7 @@ struct Outbox {
             if (h.enemy != hit.enemy) continue;
             if (h.damage > kMaxDamage - hit.damage) return false;
             h.damage = static_cast<std::uint16_t>(h.damage + hit.damage);
-            if (h.reaction < 0) h.reaction = hit.reaction;
+            if (h.reaction == -1 || hit.reaction == kShock) h.reaction = hit.reaction;  // a shock wins
             return true;
         }
         if (use.count >= kHits || hit.damage > kMaxDamage) return false;
