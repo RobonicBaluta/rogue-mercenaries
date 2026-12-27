@@ -89,6 +89,11 @@ std::uint64_t DailySeed(std::string_view date) {
     return SplitMix64(state);
 }
 
+bool DailyDrawsMods(const Content& content, std::string_view date) {
+    const std::string& from = content.economy().daily.mods_from;
+    return !from.empty() && ValidDailyDate(date) && date >= from;  // "YYYY-MM-DD" sorts as the days do
+}
+
 DailyPlan PlanDaily(const Content& content, std::string_view date) {
     const EconomyConfig& eco = content.economy();
     const EconomyConfig::Daily& daily = eco.daily;
@@ -96,8 +101,10 @@ DailyPlan PlanDaily(const Content& content, std::string_view date) {
     DailyPlan plan;
     plan.date = std::string(date);
     plan.seed = DailySeed(date);
-    // Who: every playable character outside `exclude` with one of the game's own outfits outside it; the character
-    // first, so each has the same chance whatever its number of outfits.
+    // Who: every playable character outside `exclude` with an outfit outside it: the game's own, and from mods_from on the
+    // mods' too (a modded character's are all mods'); the character first, so each has the same chance whatever its number
+    // of outfits (the workshop's "odds=even").
+    const bool mods = DailyDrawsMods(content, date);
     struct Who {
         const CharacterDef* character;
         std::vector<const SkinDef*> skins;
@@ -107,7 +114,7 @@ DailyPlan PlanDaily(const Content& content, std::string_view date) {
         if (!c.enabled || c.tester_only || daily.exclude.count(c.id) != 0) continue;
         Who who{&c, {}};
         for (const SkinDef& s : c.skins) {
-            if (!s.mod && daily.exclude.count(s.id) == 0) who.skins.push_back(&s);
+            if ((mods || !s.mod) && daily.exclude.count(s.id) == 0) who.skins.push_back(&s);
         }
         if (!who.skins.empty()) pool.push_back(std::move(who));
     }
@@ -128,14 +135,23 @@ DailyPlan PlanDaily(const Content& content, std::string_view date) {
     plan.length_id = daily.lengths[length].first;
     if (daily.fixed_perks) plan.perks = DrawPerks(content, *who.character, plan.seed, streams::kDailyPerks);
     // DAILY FOR TWO: the partner seat, from the same pool less the day's character, on its own dice (the solo draws above
-    // are untouched: the day's solo plan is the same as before for everyone).
-    std::vector<const Who*> partners;
+    // are untouched: the day's solo plan is the same as before for everyone). Never an outfit in the day's outfit's costume
+    // slot: a mod's outfit takes its slot's file, so the two would wear one model (the workshop's "online=same"; the game's
+    // own outfits never share a slot, so the days without mods draw as before).
+    const auto slot = [](const CharacterDef& c, const SkinDef& s) { return s.costume_index >= 0 ? s.costume_index : c.costume_index; };
+    const std::int64_t daySlot = slot(*who.character, *skin);
+    std::vector<Who> partners;
     for (const Who& other : pool) {
-        if (other.character != who.character) partners.push_back(&other);
+        if (other.character == who.character) continue;
+        Who apart{other.character, {}};
+        for (const SkinDef* s : other.skins) {
+            if (daySlot < 0 || slot(*other.character, *s) != daySlot) apart.skins.push_back(s);
+        }
+        if (!apart.skins.empty()) partners.push_back(std::move(apart));
     }
     if (!partners.empty()) {
         Rng pick = Rng::Derive(plan.seed, streams::kDailyPartner);
-        const Who& partner = *partners[pick.Index(partners.size())];
+        const Who& partner = partners[pick.Index(partners.size())];
         plan.partner_character_id = partner.character->id;
         plan.partner_skin_id = partner.skins[pick.Index(partner.skins.size())]->id;
         if (daily.fixed_perks) plan.partner_perks = DrawPerks(content, *partner.character, plan.seed, streams::kDailyPartnerPerks);

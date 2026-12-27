@@ -15,6 +15,7 @@
 #include "rm/rosters.h"
 #include "rm/ascension.h"
 #include "rm/content.h"
+#include "rm/daily.h"
 #include "rm/fan_maps.h"
 #include "rm/version.h"
 #include "rm/common.h"
@@ -4091,13 +4092,17 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
         if (const json* s = Section(d, doc, "daily")) {
             const Diag dd = d.Sub(": daily");
             auto& daily = eco.daily;
-            CheckKeys(dd, *s, {"_comment", "enabled", "fixed_character", "fixed_perks", "retries", "ladder", "lengths", "exclude", "keep_days"});
+            CheckKeys(dd, *s, {"_comment", "enabled", "fixed_character", "fixed_perks", "retries", "ladder", "lengths", "exclude", "keep_days",
+                               "mods_from"});
             GetBool(dd, *s, "enabled", daily.enabled, false);
             GetBool(dd, *s, "fixed_character", daily.fixed_character, false);
             GetBool(dd, *s, "fixed_perks", daily.fixed_perks, false);
             GetBool(dd, *s, "retries", daily.retries, false);
             GetBool(dd, *s, "ladder", daily.ladder, false);
             GetIntRange(dd, *s, "keep_days", daily.keep_days, false, 1, 400);
+            if (GetString(dd, *s, "mods_from", daily.mods_from, false) && !daily.mods_from.empty() && !ValidDailyDate(daily.mods_from)) {
+                dd.Error("field \"mods_from\" must be a day, YYYY-MM-DD");
+            }
             if (const json* lengths = Get(*s, "lengths")) {
                 if (!lengths->is_object()) {
                     dd.Error("field \"lengths\" must be an object of length id: weight");

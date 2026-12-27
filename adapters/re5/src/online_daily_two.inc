@@ -141,7 +141,22 @@ void FillSeatCard(nativemenu::LobbyCard& card, const OnlinePick& seat, const std
     }
 }
 
-// The lobby card for this PC's seat of the day.
+// The lobby card for this PC's seat of the day; MODEL MISSING when its outfit is a mod's whose files are not here (the Daily
+// Run with Modded Characters workshop's "online=same": that player plays it anyway, in the costume slot's own model).
 void FillDailyCard(nativemenu::LobbyCard& card, const rm::DailyPlan& plan, bool host) {
-    if (const auto seat = online_daily::SeatOf(plan, host)) FillSeatCard(card, *seat, &online_daily::SeatPerks(plan, host));
+    const auto seat = online_daily::SeatOf(plan, host);
+    if (!seat) return;
+    FillSeatCard(card, *seat, &online_daily::SeatPerks(plan, host));
+    const rm::CharacterDef* c = g->content->FindCharacter(seat->character);
+    const rm::SkinDef* skin = c != nullptr ? rm::FindSkin(*c, seat->skin) : nullptr;
+    if (const auto gap = skin != nullptr ? MissingModelOf(*c, *skin) : std::nullopt) {
+        if (gap->seenPortrait >= 0) card.portrait = gap->seenPortrait;
+        card.missing = gap->line;
+        if (!gap->seenName.empty()) card.seenAs = "Shown as " + gap->seenName;
+        static std::string logged;
+        if (logged != plan.date + seat->skin) {
+            logged = plan.date + seat->skin;
+            RM_LOGI("online daily: MODEL MISSING on this PC's own card: %s (%s)", gap->line.c_str(), card.seenAs.c_str());
+        }
+    }
 }

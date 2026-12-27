@@ -272,4 +272,21 @@ TEST_CASE("A daily run's end says when the next one comes", "[qol]") {
         CHECK(chip.sub == "Your best daily run: 50,000.  Next daily in 8H 54M.");
     }
     CHECK(found);
+    // A day in a mod's outfit (the Daily Run with Modded Characters workshop's qp-credit): the mod and its makers too.
+    in.dailyMod = "LEON DEFINITIVE EDITION";
+    in.dailyModBy = "kreed, izacky";
+    const nativemenu::RunEnd modded = runend::Build(s, in);
+    found = false;
+    for (std::size_t i = 0; i < modded.badges.size(); ++i) {
+        if (modded.badges[i].title != "MOD   LEON DEFINITIVE EDITION") continue;
+        found = true;
+        CHECK(modded.badges[i].sub == "Made by kreed, izacky.");
+        REQUIRE(i > 0);
+        CHECK(modded.badges[i - 1].title.rfind("DAILY RUN", 0) == 0);  // beside the daily's own chip
+    }
+    CHECK(found);
+    // Not a daily: no MOD chip.
+    rm::RunSummary run = s;
+    run.daily_date.clear();
+    for (const auto& chip : runend::Build(run, in).badges) CHECK(chip.title.rfind("MOD", 0) != 0);
 }

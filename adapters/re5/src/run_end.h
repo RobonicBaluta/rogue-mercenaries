@@ -34,6 +34,9 @@ struct Inputs {
     std::int64_t balance = -1;            // the Credits after it (-1 unknown)
     std::string dailyNext;                // a daily run's: "Next daily in 8H 54M." (daily_clock.h; "" none)
     std::string randomWho;                // a RANDOM pick's (RunSummary::random_seats): "Chris, Safari" ("" none or unknown)
+    // A daily played in a mod's outfit (the Daily Run with Modded Characters workshop's qp-credit, 2026-12-27): the mod's
+    // name as shown ("LEON DEFINITIVE EDITION") and its makers ("kreed, izacky"); "" none.
+    std::string dailyMod, dailyModBy;
 };
 
 // "41:37", "1:28:14".
@@ -218,6 +221,10 @@ inline nativemenu::RunEnd Build(const rm::RunSummary& s, const Inputs& in) {
                                          : "Your best daily run: " + rm::score::FormatPoints(s.daily_best_before) + ".") +
                                     (in.dailyNext.empty() ? std::string() : "  " + in.dailyNext),
                                 "clock", newBest ? kGreen : kGold});
+        if (!in.dailyMod.empty()) {
+            e.badges.push_back(Chip{"MOD   " + in.dailyMod,
+                                    in.dailyModBy.empty() ? std::string("The day's outfit.") : "Made by " + in.dailyModBy + ".", "star", kGold});
+        }
     }
     if (s.style) {
         const bool newBest = s.style_points > s.style_best_before;

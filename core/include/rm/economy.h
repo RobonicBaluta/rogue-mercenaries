@@ -536,6 +536,9 @@ struct EconomyConfig {
     /// every boss of their tier, easy and hard, the same for everyone, and no finale. The profile keeps `keep_days` days.
     /// `fixed_perks` (the user's pick on the leaderboards plan, 2026-12-02: "The day draws the perks too"): the day also
     /// draws one perk a slot for its character (DailyPlan::perks), played whatever the player has equipped or unlocked.
+    /// `mods_from` (the Daily Run with Modded Characters workshop, 2026-12-27, "pool=all"): from that day ("YYYY-MM-DD") on,
+    /// the draw takes the mods' outfits and the modded characters too, each character as likely as another; the days before
+    /// keep the game's own outfits. Empty: never a mod's.
     struct Daily {
         bool enabled = false;
         bool fixed_character = true;
@@ -545,6 +548,7 @@ struct EconomyConfig {
         std::vector<std::pair<std::string, double>> lengths;  // a ladder length's id and its weight
         StringSet exclude;  // character or skin ids never drawn
         int keep_days = 30;
+        std::string mods_from;  // the first day that draws the mods' outfits too ("": never)
     } daily;
 
     /// The style mode (rm/style.h; the user's design, 2026-12-01, on the Content Roadmap's round 2: "you have a couple of

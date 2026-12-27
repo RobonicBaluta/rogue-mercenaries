@@ -2072,10 +2072,11 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     const SkinDef* skin = nullptr;
     const EconomyConfig& eco = content_->economy();
     if (daily != nullptr && eco.daily.fixed_character) {
-        // The day's character and outfit, open or not: everyone plays the same (a tester's or a mod's is never drawn).
+        // The day's character and outfit, open or not, its mod here or not: everyone plays the same (a tester's is never
+        // drawn; a mod's from EconomyConfig::Daily::mods_from on, worn in its costume slot's own model without its files).
         ch = content_->FindCharacter(character_id);
         skin = ch != nullptr ? FindSkin(*ch, skin_id) : nullptr;
-        if (ch == nullptr || skin == nullptr || !ch->enabled || ch->tester_only || skin->mod) {
+        if (ch == nullptr || skin == nullptr || !ch->enabled || ch->tester_only) {
             return Fail(op, ErrorCode::UnknownId, "the daily run's character '" + std::string(character_id) + "' (" + std::string(skin_id) + ") is not playable");
         }
     } else if (Status s = CheckPlayable(op, character_id, skin_id, ch, skin, 0); !s.ok()) {
@@ -2524,10 +2525,10 @@ Status RunController::AddSeatAs(std::string_view op, std::string_view character_
     const CharacterDef* ch = nullptr;
     const SkinDef* skin = nullptr;
     if (coopPartner) {
-        // The day's partner and outfit, opened or not (as StartRunWith takes the day's own): a tester's or a mod's is never drawn.
+        // The day's partner and outfit, opened or not, its mod here or not (as StartRunWith takes the day's own).
         ch = content_->FindCharacter(character_id);
         skin = ch != nullptr ? FindSkin(*ch, skin_id) : nullptr;
-        if (ch == nullptr || skin == nullptr || !ch->enabled || ch->tester_only || skin->mod)
+        if (ch == nullptr || skin == nullptr || !ch->enabled || ch->tester_only)
             return Fail(op, ErrorCode::UnknownId, "the daily run's partner '" + std::string(character_id) + "' (" + std::string(skin_id) + ") is not playable");
     } else if (Status s = CheckPlayable(op, character_id, skin_id, ch, skin, count); !s.ok()) {
         return s;

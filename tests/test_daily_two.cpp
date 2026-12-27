@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -60,7 +61,57 @@ OnlineArenaEarnings ClearAward(const Content& content, std::int64_t score) {
     return a;
 }
 
+// The partner as PlanDaily drew it before the mods' outfits came in (2026-12-27; its loop, copied: the game's own outfits, no
+// costume slot rule): every day before mods_from must draw this, or a past day's pair would change.
+std::pair<std::string, std::string> PartnerAsBefore(const Content& content, const DailyPlan& plan) {
+    const auto& daily = content.economy().daily;
+    std::vector<std::pair<const CharacterDef*, std::vector<const SkinDef*>>> pool;
+    for (const CharacterDef& c : content.characters()) {
+        if (!c.enabled || c.tester_only || daily.exclude.count(c.id) != 0 || c.id == plan.character_id) continue;
+        std::vector<const SkinDef*> skins;
+        for (const SkinDef& s : c.skins) {
+            if (!s.mod && daily.exclude.count(s.id) == 0) skins.push_back(&s);
+        }
+        if (!skins.empty()) pool.emplace_back(&c, std::move(skins));
+    }
+    if (pool.empty()) return {};
+    Rng pick = Rng::Derive(plan.seed, streams::kDailyPartner);
+    const auto& partner = pool[pick.Index(pool.size())];
+    return {partner.first->id, partner.second[pick.Index(partner.second.size())]->id};
+}
+
 }  // namespace
+
+TEST_CASE("DAILY FOR TWO: the days before mods_from draw the pair they drew before", "[daily][daily-two]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const Content& content = *loaded.content;
+    REQUIRE_FALSE(content.economy().daily.mods_from.empty());
+    int before = 0;
+    for (std::int64_t n = 0; n < 400; ++n) {
+        const std::string date = Day(n);
+        if (DailyDrawsMods(content, date)) continue;
+        INFO(date);
+        ++before;
+        const DailyPlan plan = PlanDaily(content, date);
+        const auto [character, skin] = PartnerAsBefore(content, plan);
+        CHECK(plan.partner_character_id == character);
+        CHECK(plan.partner_skin_id == skin);
+    }
+    CHECK(before > 20);  // 30 NOV 2026 to the day before mods_from
+    // Why the slot rule left those days alone: the game's own outfits never share a costume slot.
+    std::map<std::int64_t, std::string> slots;
+    for (const CharacterDef& c : content.characters()) {
+        if (!c.enabled || c.tester_only || content.economy().daily.exclude.count(c.id) != 0) continue;
+        for (const SkinDef& s : c.skins) {
+            if (s.mod) continue;
+            const std::int64_t slot = s.costume_index >= 0 ? s.costume_index : c.costume_index;
+            const auto [at, fresh] = slots.emplace(slot, s.id);
+            INFO(s.id << " shares slot " << slot << " with " << at->second);
+            CHECK(fresh);
+        }
+    }
+}
 
 TEST_CASE("DAILY FOR TWO: the day draws a partner seat, never its own character, on dice of its own", "[daily][daily-two]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
@@ -87,7 +138,7 @@ TEST_CASE("DAILY FOR TWO: the day draws a partner seat, never its own character,
         CHECK(content.economy().daily.exclude.count(partner->id) == 0);
         const SkinDef* skin = FindSkin(*partner, plan.partner_skin_id);
         REQUIRE(skin != nullptr);
-        CHECK_FALSE(skin->mod);
+        CHECK((!skin->mod || DailyDrawsMods(content, date)));  // a mod's outfit only from mods_from on
         // Two seats never share a costume slot (the online lobby tells the two players apart by it).
         const CharacterDef* own = content.FindCharacter(plan.character_id);
         REQUIRE(own != nullptr);

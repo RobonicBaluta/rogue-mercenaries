@@ -33,11 +33,12 @@ struct Options {
     bool ladder = false;
     int keep_days = 30;
     std::vector<std::string> exclude;
+    std::string mods_from;  // "": the mods' outfits never drawn
 };
 
 // The ladder of test_ladder (short: 3 arenas, the Beast, then the Beast or the Giant; long: 4, opened by short's hard
 // boss) with a daily drawing either length; alpha and beta are open, gamma is locked, delta disabled. Alpha also has a
-// mod's outfit, which a day never draws.
+// mod's outfit, which a day draws only from mods_from on.
 ContentSources DailySources(const Options& o = {}) {
     ContentSources src = test::EditFixture([&](nlohmann::json&, nlohmann::json&, nlohmann::json& characters, nlohmann::json&,
                                                nlohmann::json& economy) {
@@ -60,6 +61,7 @@ ContentSources DailySources(const Options& o = {}) {
         economy["daily"] = {{"enabled", true},       {"fixed_character", o.fixed}, {"retries", o.retries},
                             {"ladder", o.ladder},    {"lengths", {{"short", 1}, {"long", 1}}},
                             {"exclude", o.exclude},  {"keep_days", o.keep_days}, {"fixed_perks", o.fixed_perks}};
+        if (!o.mods_from.empty()) economy["daily"]["mods_from"] = o.mods_from;
     });
     src.maps = kMaps;
     return src;
@@ -164,6 +166,116 @@ TEST_CASE("a day draws the same character, outfit and length on every machine, n
     for (std::int64_t day = 0; day < 100; ++day) {
         CHECK(PlanDaily(*excluded, DailyDate(1796042096 + day * 86400)).character_id == "beta");
     }
+}
+
+TEST_CASE("from mods_from on a day draws the mods' outfits too; the days before draw as they did", "[daily]") {
+    // The Daily Run with Modded Characters workshop (2026-12-27): "pool=all" from the day the version ships, "odds=even".
+    const auto before = test::Load(DailySources());
+    Options o;
+    o.mods_from = "2027-01-01";
+    const auto content = test::Load(DailySources(o));
+    CHECK_FALSE(DailyDrawsMods(*content, "2026-12-31"));
+    CHECK(DailyDrawsMods(*content, "2027-01-01"));
+    CHECK(DailyDrawsMods(*content, "2027-06-30"));
+    CHECK_FALSE(DailyDrawsMods(*content, "nonsense"));
+    CHECK_FALSE(DailyDrawsMods(*before, "2027-06-30"));
+    std::set<std::string> outfits;
+    int alpha = 0, days = 0;
+    for (std::int64_t day = 0; day < 600; ++day) {
+        const std::string date = DailyDate(1796042096 + day * 86400);
+        INFO(date);
+        const DailyPlan was = PlanDaily(*before, date);
+        const DailyPlan now = PlanDaily(*content, date);
+        REQUIRE(now.valid());
+        // The same on every machine.
+        CHECK(PlanDaily(*content, date).skin_id == now.skin_id);
+        if (date < o.mods_from) {
+            // The days before: exactly what they drew without mods_from (YOUR DAYS, the boards and a resumed run keep them).
+            CHECK(now.character_id == was.character_id);
+            CHECK(now.skin_id == was.skin_id);
+            CHECK(now.length_id == was.length_id);
+            CHECK(now.partner_character_id == was.partner_character_id);
+            CHECK(now.partner_skin_id == was.partner_skin_id);
+            CHECK(now.skin_id != "alpha_mod");
+            CHECK(now.partner_skin_id != "alpha_mod");
+            continue;
+        }
+        ++days;
+        outfits.insert(now.skin_id);
+        if (now.character_id == "alpha") ++alpha;
+        // The character first, from the same characters as before (alpha had a game outfit): the same one.
+        CHECK(now.character_id == was.character_id);
+    }
+    CHECK(outfits.count("alpha_mod") == 1);
+    CHECK(outfits.count("alpha_plain") == 1);
+    // A character as likely as another, its outfits or not (alpha, beta, gamma: a third each).
+    CHECK(alpha > days / 5);
+    CHECK(alpha < days / 2);
+    // A mod's outfit drawn by the day plays as the day's run, its mod here or not (worn in its costume slot's own model).
+    test::Harness h(test::Load(DailySources(o)));
+    h.rc.SetArenaPool({0, 1, 2, 103, 200, 201}, 0);
+    const std::string day = DayWhere(h.rc, [](const DailyPlan& p) { return p.skin_id == "alpha_mod"; });
+    CHECK(day >= o.mods_from);
+    REQUIRE(h.rc.StartDailyRun(day).ok());
+    CHECK(h.rc.state().character_id == "alpha");
+    CHECK(h.rc.state().skin_id == "alpha_mod");
+    const DailyRecord* record = h.rc.profile().DailyFor(day);
+    REQUIRE(record != nullptr);
+    CHECK(record->skin_id == "alpha_mod");
+    // mods_from must be a day.
+    ContentSources src = DailySources();
+    nlohmann::json eco = nlohmann::json::parse(src.economy);
+    eco["daily"]["mods_from"] = "2027-13-01";
+    src.economy = eco.dump();
+    CHECK_FALSE(Content::LoadFromStrings(src).ok());
+    eco["daily"]["mods_from"] = 20270101;
+    src.economy = eco.dump();
+    CHECK_FALSE(Content::LoadFromStrings(src).ok());
+    eco["daily"]["mods_from"] = "";  // as if it were not there: never a mod's
+    src.economy = eco.dump();
+    const ContentLoadResult never = Content::LoadFromStrings(src);
+    REQUIRE(never.ok());
+    CHECK_FALSE(DailyDrawsMods(*never.content, "2030-01-01"));
+}
+
+TEST_CASE("DAILY FOR TWO's partner never shares the day's costume slot once the mods are drawn", "[daily][daily-two]") {
+    // A mod's outfit takes its slot's file: the day's and the partner's would wear one model (the workshop's "online=same").
+    // Beta's own outfit stands in alpha_plain's slot here, as Claire's Degeneration stands in Sheva's.
+    Options o;
+    o.mods_from = "2026-11-30";
+    ContentSources src = DailySources(o);
+    nlohmann::json chars = nlohmann::json::parse(src.characters);
+    for (auto& c : chars["characters"]) {
+        if (c["id"] == "beta") {
+            c["skins"] = nlohmann::json::array(
+                {{{"id", "beta_mod"},
+                  {"name", "Beta Mod"},
+                  {"costume_index", 0},
+                  {"mod", {{"name", "B Mod"}, {"url", "https://www.nexusmods.com/residentevil5/mods/2"},
+                           {"files", {{{"name", "b.arc"}, {"sizes", {2}}}}}}}},
+                 {{"id", "beta_plain"}, {"name", "Plain"}, {"costume_index", 7}}});
+        }
+    }
+    src.characters = chars.dump();
+    const auto content = test::Load(src);
+    const auto slotOf = [&](const std::string& who, const std::string& skin) {
+        const CharacterDef* c = content->FindCharacter(who);
+        REQUIRE(c != nullptr);
+        const SkinDef* s = FindSkin(*c, skin);
+        REQUIRE(s != nullptr);
+        return s->costume_index >= 0 ? s->costume_index : c->costume_index;
+    };
+    int apart = 0;
+    for (std::int64_t day = 0; day < 400; ++day) {
+        const DailyPlan plan = PlanDaily(*content, DailyDate(1796042096 + day * 86400));
+        REQUIRE(plan.has_partner());
+        CHECK(slotOf(plan.character_id, plan.skin_id) != slotOf(plan.partner_character_id, plan.partner_skin_id));
+        if (plan.character_id == "alpha" && plan.partner_character_id == "beta") {
+            ++apart;
+            CHECK(plan.partner_skin_id == "beta_plain");
+        }
+    }
+    CHECK(apart > 0);
 }
 
 TEST_CASE("the content checks the daily's lengths and that it has someone to draw", "[daily]") {

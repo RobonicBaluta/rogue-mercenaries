@@ -609,6 +609,17 @@ void ServiceOnlineRunEnd() {
         : dailyclock::AfterRun(s.daily_date, DailyToday(), static_cast<std::int64_t>(std::time(nullptr)));
     const auto id = static_cast<std::uint32_t>(std::hash<std::string>{}("online-end/" + std::to_string(startup.firstEpoch)));
     nativemenu::RunEnd end = online_stage_ui::Model::RunEndOf(s, names, *g->content, g->run->profile().credits.balance(), dailyNext, id);
+    if (!s.daily_date.empty()) {
+        // DAILY FOR TWO in a mod's outfit (qp-credit): the mod and its makers beside the daily's chip. The online summary
+        // carries no skin: this PC's seat of that day.
+        const auto seat = online_daily::SeatOf(g->run->Daily(s.daily_date), startup.host);
+        if (const auto mod = seat ? DailyModOf(seat->character, seat->skin) : std::nullopt) {
+            const auto at = std::find_if(end.badges.begin(), end.badges.end(), [](const auto& c) { return c.title.rfind("DAILY RUN", 0) == 0; });
+            end.badges.insert(at == end.badges.end() ? at : at + 1,
+                              nativemenu::RunEnd::Chip{"MOD   " + Upper(mod->name), mod->author.empty() ? std::string("The day's outfit.") : "Made by " + mod->author + ".",
+                                                       "star", 0xFFF08A24u});
+        }
+    }
     AddRunEndUnlocks(end, s, *g->run);  // what the run opened on this PC (solo's chips)
     if (const auto* got = g->run->OnlineRunAchievements(startup.firstEpoch))
         AddAchievementChips(end, *g->run, *got);  // what it earned here (achievements_drive.inc)

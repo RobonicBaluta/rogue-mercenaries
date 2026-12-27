@@ -267,6 +267,7 @@
 #include "send_logs_net.h"
 #include "update_check.h"
 #include "rm/launcher.h"
+#include "rm/mod_downloads.h"
 #include "test_checks.h"
 #include "online_try.h"
 #include "lobby_post.h"
@@ -2817,6 +2818,7 @@ std::optional<qollimits::Line> QolLine() {
 std::map<std::string, std::string> g_modMissing;
 std::map<std::string, bool> g_modInGame;
 std::string g_modSetupSkin;  // the MOD screen's skin
+std::string g_modSetupDaily;  // that skin when DAILY RUN opened it for a day's outfit: no LOCKED (the daily plays it locked or not)
 
 // A mod skin whose mod the last scan did not find (locked or not: the user, 2026-11-23, "this mod thing
 // should also happen when you don't have it unlocked": its mod can be got ready before it opens).
@@ -8427,6 +8429,112 @@ int OutfitPortrait(const std::string& characterId, const std::string& skinId) {
 // The day's outfit's bust (-1: none).
 int DailyPortrait(const rm::DailyPlan& plan) { return OutfitPortrait(plan.character_id, plan.skin_id); }
 
+// ---- A day in a mod's outfit (the Daily Run with Modded Characters workshop, 2026-12-27,
+// https://claude.ai/artifact/UGqPPeTjwAa1pJn28ZLaF9; daily_menu.h) --------------------------------------------------------
+// Rogue Launcher's downloads (rm/mod_downloads.h: characters.json, economy.json and downloads.json), read once: a costume
+// mod's size and where it comes from.
+const rm::moddl::List& ModDownloadList() {
+    static const rm::moddl::List list = [] {
+        const auto text = [](const wchar_t* name) {
+            std::ifstream in(g->paths.configDir / name, std::ios::binary);
+            std::ostringstream all;
+            all << in.rdbuf();
+            return all.str();
+        };
+        rm::moddl::List l = rm::moddl::Read(text(L"characters.json"), text(L"economy.json"), text(L"downloads.json"));
+        if (!l.error.empty()) RM_LOGW("daily: the costume mods' downloads were not read (%s): no sizes on DAILY RUN", l.error.c_str());
+        return l;
+    }();
+    return list;
+}
+
+// The download a mod outfit comes in (nullptr: none listed).
+const rm::moddl::Download* SkinDownload(const rm::SkinDef& skin) {
+    if (!skin.mod || skin.mod->drop_folder.empty()) return nullptr;
+    const rm::moddl::List& list = ModDownloadList();
+    const int at = list.Find("skin:" + skin.mod->drop_folder);
+    return at >= 0 ? &list.items[static_cast<std::size_t>(at)] : nullptr;
+}
+
+// "Chris, BSAA": a character's outfit in short ("Chris" when it has one outfit).
+std::string ShortWho(const rm::CharacterDef& c, const rm::SkinDef* s) {
+    const std::string who = Plain(c.short_name.empty() ? c.name : c.short_name);
+    return s != nullptr && c.skins.size() > 1 ? who + ", " + Plain(s->name) : who;
+}
+
+// A day's outfit as DAILY RUN tells it when it is a mod's: its name and makers, and on this PC whether its files are
+// missing, its download, and the model it plays in without them (MissingModelOf's). nullopt: one of the game's own.
+std::optional<dailymenu::DayMod> DailyModOf(const std::string& characterId, const std::string& skinId) {
+    const rm::CharacterDef* c = g->content->FindCharacter(characterId);
+    const rm::SkinDef* s = c != nullptr ? rm::FindSkin(*c, skinId) : nullptr;
+    if (s == nullptr || !s->mod) return std::nullopt;
+    dailymenu::DayMod m;
+    m.who = Plain(c->short_name.empty() ? c->name : c->short_name);
+    m.name = Plain(s->mod->name);
+    m.author = Plain(s->mod->author);
+    m.missing = ModMissing(s->id);
+    if (const rm::moddl::Download* dl = SkinDownload(*s)) {
+        if (dl->Bytes() > 0) m.size = rm::moddl::SizeText(dl->Bytes());
+        m.host = dl->host;
+    }
+    const std::int64_t costume = s->costume_index >= 0 ? s->costume_index : c->costume_index;
+    const OnlinePick seen = LobbyPickForCostume(*g->content, costume);
+    if (const rm::CharacterDef* sc = g->content->FindCharacter(seen.character)) m.looksLike = ShortWho(*sc, rm::FindSkin(*sc, seen.skin));
+    m.looksPortrait = costume >= 0 ? static_cast<int>(costume) : -1;
+    return m;
+}
+
+// The costume mods the daily draws (by download: a drop folder), how many there are and those whose files are missing here
+// (one of its outfits missing), in characters.json's order ("qp-getall").
+std::vector<dailymenu::MissingMod> DailyMissingMods(int& all) {
+    const rm::EconomyConfig::Daily& daily = g->content->economy().daily;
+    std::vector<dailymenu::MissingMod> out;
+    std::set<std::string> seen, missing;
+    all = 0;
+    for (const rm::CharacterDef& c : g->content->characters()) {
+        if (!c.enabled || c.tester_only || daily.exclude.count(c.id) != 0) continue;
+        for (const rm::SkinDef& s : c.skins) {
+            if (!s.mod || daily.exclude.count(s.id) != 0) continue;
+            const std::string folder = s.mod->drop_folder.empty() ? "skin:" + s.id : LowerAscii(s.mod->drop_folder);
+            if (seen.insert(folder).second) ++all;
+            if (!ModMissing(s.id) || !missing.insert(folder).second) continue;
+            dailymenu::MissingMod m;
+            m.who = Plain(c.short_name.empty() ? c.name : c.short_name);
+            m.look = Plain(s.name);
+            if (const rm::moddl::Download* dl = SkinDownload(s); dl != nullptr && dl->Bytes() > 0) m.size = rm::moddl::SizeText(dl->Bytes());
+            out.push_back(std::move(m));
+        }
+    }
+    return out;
+}
+
+// DAILY RUN's GET <NAME>'S MOD shows (today's open and its mod missing here): the rows under it move down one.
+bool DailyGetRowShown(rm::RunController& run) {
+    if (!g->content->economy().daily.fixed_character) return false;
+    const std::string today = DailyToday();
+    if (!run.DailyOpen(today)) return false;
+    const rm::DailyPlan plan = run.Daily(today);
+    const auto mod = DailyModOf(plan.character_id, plan.skin_id);
+    return mod && mod->missing;
+}
+
+// The mod outfit DAILY RUN's GET row (today's) or TODAY's A (tomorrow's, once today's is played) gets ready; "" none.
+std::string DailyModToGet(rm::RunController& run) {
+    if (!g->content->economy().daily.fixed_character) return {};
+    const std::string today = DailyToday();
+    const rm::DailyPlan plan = run.Daily(today);
+    if (!plan.valid()) return {};
+    const bool open = run.DailyOpen(today);
+    const rm::DailyRecord* played = run.profile().DailyFor(today);
+    const rm::DailyPlan day = open ? plan
+                              : played != nullptr && played->attempts > 0
+                                  ? run.Daily(rm::DailyDate(static_cast<std::int64_t>(std::time(nullptr)) + dailyclock::kDay))
+                                  : rm::DailyPlan{};
+    if (!day.valid()) return {};
+    const auto mod = DailyModOf(day.character_id, day.skin_id);
+    return mod && mod->missing ? day.skin_id : std::string();
+}
+
 #include "online_daily_two.inc"  // DAILY FOR TWO: ONLINE CO-OP's row, each seat's pick of the day, the lobby's card
 
 // ---- The Online view's run strip (2026-12-24, https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds) ------------------------------
@@ -8651,7 +8759,14 @@ dailymenu::Day DailyDay(const rm::DailyRecord& r, const std::string& today) {
 
 // DAILY RUN (the Daily Run Menu workshop, 2026-12-23; daily_menu.h): PLAY TODAY'S RUN or TODAY, FOR TWO and YOUR DAYS, each
 // with its card, then BACK.
-nativemenu::Screen DailyScreen(rm::RunController& run) {
+nativemenu::Screen DailyScreen(rm::RunController& run, bool scan = true) {
+    // A mod unpacked while DAILY RUN shows comes in within a few seconds: at most one look every 5 s (the screen is rebuilt on a
+    // timer, every second in the day's last hour), and never for a press, whose row must be the one shown.
+    static DWORD lastScan = 0;
+    if (scan && (lastScan == 0 || GetTickCount() - lastScan >= 5000)) {
+        lastScan = GetTickCount();
+        ScanModSkinsIfChanged();
+    }
     const std::string today = DailyToday();
     const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
     const rm::DailyPlan plan = run.Daily(today);
@@ -8673,6 +8788,7 @@ nativemenu::Screen DailyScreen(rm::RunController& run) {
         if (const rm::PerkDef* perk = run.content().FindPerk(id)) in.perks.emplace_back(Upper(std::string(rm::PerkCategoryName(perk->category))), Upper(Plain(perk->name)));
     }
     in.portrait = daily.fixed_character ? DailyPortrait(plan) : SelectedPortrait(run);
+    if (daily.fixed_character) in.mod = DailyModOf(plan.character_id, plan.skin_id);  // a mod's outfit: GET, PLAY ANYWAY, MADE BY
     in.clock = DailyClockLine(run);  // ENDS IN / NEXT IN (the QoL Ideas workshop)
     in.left = dailyclock::Text(dailyclock::SecondsLeft(now));
     if (played != nullptr && played->finished) {
@@ -8687,6 +8803,7 @@ nativemenu::Screen DailyScreen(rm::RunController& run) {
         if (next.valid()) {
             in.tomorrow = dailymenu::Tomorrow{daily.fixed_character ? DailyWho(next.character_id, next.skin_id) : std::string("Your pick in CHARACTERS"),
                                               Upper(DailyLength(next.length_id)), daily.fixed_character ? DailyPortrait(next) : in.portrait};
+            if (daily.fixed_character) in.tomorrow->mod = DailyModOf(next.character_id, next.skin_id);
         }
     }
     // DAILY FOR TWO (online_daily_two.h): today's pair and this player's own try at it, then its best.
@@ -8697,6 +8814,9 @@ nativemenu::Screen DailyScreen(rm::RunController& run) {
             two.host = DailyWho(plan.character_id, plan.skin_id);
             two.partner = DailyWho(plan.partner_character_id, plan.partner_skin_id);
             two.portrait = OutfitPortrait(plan.partner_character_id, plan.partner_skin_id);
+            for (const auto& [who, skin] : {std::pair{plan.character_id, plan.skin_id}, std::pair{plan.partner_character_id, plan.partner_skin_id}}) {
+                if (auto mod = DailyModOf(who, skin); mod && mod->missing) two.missing.push_back(std::move(*mod));
+            }
             if (const rm::DailyRecord* t = profile.CoopDailyFor(today)) {
                 if (t->finished) {
                     two.state = dailymenu::ForTwo::Try::Finished;
@@ -8722,11 +8842,14 @@ nativemenu::Screen DailyScreen(rm::RunController& run) {
     }
     if (profile.daily_best) in.best = DailyDay(*profile.daily_best, today);
     in.boards = g_boards.loaded && DailyBoardTab() >= 0;  // Y: today's board
+    // COSTUME MODS (qp-getall): once the daily draws the mods' outfits (today or tomorrow).
+    if (rm::DailyDrawsMods(*g->content, rm::DailyDate(now + dailyclock::kDay))) in.missingMods = DailyMissingMods(in.modsAll);
     nativemenu::Screen screen = dailymenu::Build(in);
-    // RANKING under the first row (UNRANKED, 2026-12-24): the same pick as RUN LENGTH's.
+    // RANKING under the play row (UNRANKED, 2026-12-24): the same pick as RUN LENGTH's.
     nativemenu::Item ranking = RankingRow(run, "daily");
     ranking.portrait = screen.portrait;
-    screen.items.insert(screen.items.begin() + 1, std::move(ranking));
+    const auto play = std::find_if(screen.items.begin(), screen.items.end(), [](const nativemenu::Item& i) { return i.key == "daily:play"; });
+    screen.items.insert(play == screen.items.end() ? screen.items.begin() + 1 : play + 1, std::move(ranking));
     return screen;
 }
 
@@ -8767,6 +8890,14 @@ bool ArmDaily(rm::RunController& run, const std::string& day) {
         const std::string menu = MenuLocalSkin();
         RM_LOGI("daily: the stage loads in the day's %s (WornSkinsHere), the menu's %s set aside until the run is over",
                 g->dailySkinId.c_str(), menu.empty() ? "none" : menu.c_str());
+        // PLAY ANYWAY ("missing=both"): without its files nothing is redirected, so the slot's own model shows.
+        if (const auto mod = DailyModOf(plan.character_id, plan.skin_id); mod && mod->missing) {
+            RM_LOGI("daily: the day's %s is a mod's (%s) whose files are not in this mods folder: PLAY ANYWAY, worn in costume slot %d's "
+                    "own model (%s)", plan.skin_id.c_str(), mod->name.c_str(), costume, mod->looksLike.c_str());
+            g->toasts.Push("MOD MISSING: " + mod->who + " plays in " + (mod->looksLike.empty() ? std::string("the costume's own model") : mod->looksLike + "'s model") + " here.");
+        } else if (mod) {
+            RM_LOGI("daily: the day's %s wears its mod (%s, by %s)", plan.skin_id.c_str(), mod->name.c_str(), mod->author.c_str());
+        }
     }
     return true;
 }
@@ -9229,6 +9360,12 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     if (!s.daily_date.empty())
         in.dailyNext = dailyclock::AfterRun(s.daily_date, DailyToday(), static_cast<std::int64_t>(std::time(nullptr)));
     in.randomWho = RandomWho(s, character, look);
+    if (!s.daily_date.empty()) {
+        if (const auto mod = DailyModOf(s.character_id, s.skin_id)) {  // qp-credit: the mod and its makers
+            in.dailyMod = Upper(mod->name);
+            in.dailyModBy = mod->author;
+        }
+    }
     screen.runEnd = runend::Build(s, in);
     // Where it landed on its board (the Leaderboards Refined canvas's AfterRun), else the boards' chip.
     StartLanding(s);
@@ -10266,8 +10403,9 @@ private:
             }
             case ScreenId::Daily:
             case ScreenId::Style:
-                // Left and right on RANKING (the second row, under PLAY).
-                if ((button == "LEFT" || button == "RIGHT") && index == 1) d = StepRanking(run, button == "LEFT" ? -1 : 1, false);
+                // Left and right on RANKING (under PLAY: the second row, DAILY RUN's third under GET <NAME>'S MOD).
+                if ((button == "LEFT" || button == "RIGHT") && index == (id == ScreenId::Daily && DailyGetRowShown(run) ? 2 : 1))
+                    d = StepRanking(run, button == "LEFT" ? -1 : 1, false);
                 break;
             case ScreenId::ModSettings:
                 // A KEYS row waiting for its key (native_menu's Screen::keyCapture): each frame, and B (sound_keys.inc).
@@ -12363,6 +12501,7 @@ private:
                         }
                     }
                 }
+                if (g_modSetupDaily == skin->id) locked = false;  // a day's outfit: the daily plays it, locked or not
                 if (locked) screen.header += "   LOCKED";
                 std::string status = ready && locked ? "Found: it is ready for when you unlock it."
                                      : ready ? "Found: it is ready to wear."
@@ -13369,17 +13508,26 @@ private:
                 break;
             }
             case ScreenId::Daily: {
-                // PLAY (or TODAY) first, BACK last; FOR TWO and YOUR DAYS between are cards to read (daily_menu.h).
+                // GET <NAME>'S MOD (while today's is missing here), PLAY (or TODAY), RANKING, then FOR TWO, YOUR DAYS and
+                // COSTUME MODS, cards to read (daily_menu.h), and BACK last: by the rows' keys.
                 int count = 0;
-                OwnFrame([&] { count = static_cast<int>(DailyScreen(run).items.size()); });  // a whole Screen: its own frame
-                if (index == 0) {
+                std::string key;
+                OwnFrame([&] {  // a whole Screen: its own frame
+                    const nativemenu::Screen screen = DailyScreen(run, false);
+                    count = static_cast<int>(screen.items.size());
+                    if (index >= 0 && index < count) key = screen.items[static_cast<std::size_t>(index)].key;
+                });
+                if (key == "daily:getmod" || (key == "daily:play" && !run.DailyOpen(DailyToday()))) {
+                    // Today's mod (GET) or, once today's is played, tomorrow's (its TOMORROW line): its MOD screen.
+                    g_modSetupSkin = DailyModToGet(run);
+                    g_modSetupDaily = g_modSetupSkin;
+                    if (!g_modSetupSkin.empty()) RM_LOGI("daily: %s's MOD screen from DAILY RUN", g_modSetupSkin.c_str());
+                    d.outcome = g_modSetupSkin.empty() ? Outcome::Denied : Outcome::Push;
+                    d.next = ScreenId::ModSetup;
+                } else if (key == "daily:play") {
                     // One try a day: the confirm card asks first (U5).
-                    if (!run.DailyOpen(DailyToday())) {
-                        d.outcome = Outcome::Denied;
-                        break;
-                    }
                     d = AskFirst(ConfirmKind::Daily);
-                } else if (index == 1) {
+                } else if (key == "ranking") {
                     d = StepRanking(run, 1, true);  // RANKING
                 } else if (index == count - 1) {
                     d.outcome = Outcome::Back;
@@ -13436,6 +13584,7 @@ private:
                         for (const rm::SkinDef& s : def->skins) {
                             if (s.mod) {
                                 g_modSetupSkin = s.id;
+                                g_modSetupDaily.clear();
                                 break;
                             }
                         }
@@ -13456,6 +13605,7 @@ private:
                 } else if (c.gate == rm::CharacterGate::Locked) {
                     // Locked, with a mod skin whose mod is missing: its MOD screen, to get it ready meanwhile.
                     g_modSetupSkin.clear();
+                    g_modSetupDaily.clear();
                     if (const rm::CharacterDef* def = run.content().FindCharacter(c.id)) {
                         for (const rm::SkinDef& sd : def->skins) {
                             if (sd.mod && ModMissing(sd.id) && g_modSetupSkin.empty()) g_modSetupSkin = sd.id;
@@ -13889,6 +14039,7 @@ private:
             case ScreenId::ModSetup: {
                 const rm::SkinDef* skin = FindModSkin(g_modSetupSkin);
                 if (index < 0 || skin == nullptr) {
+                    g_modSetupDaily.clear();
                     d.outcome = Outcome::Back;
                     break;
                 }
@@ -13910,6 +14061,7 @@ private:
                     const bool ready = missing != g_modMissing.end() && missing->second.empty();
                     if (ready) {
                         g->toasts.Push(Plain(skin->name) + ": its mod is ready");
+                        g_modSetupDaily.clear();
                         d.outcome = Outcome::Back;
                     } else {
                         d.outcome = Outcome::Refresh;
@@ -14070,6 +14222,7 @@ private:
                            (skins[index].gate == rm::CharacterGate::Locked && ModMissing(skins[index].id))) {
                     // A mod skin without its mod, locked or not: the MOD screen (its page, the mods folder, a check).
                     g_modSetupSkin = skins[index].id;
+                    g_modSetupDaily.clear();
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::ModSetup;
                 } else {
@@ -22234,6 +22387,22 @@ std::string OnlineLocalCharacter() {
 std::string OnlineLocalSkin() {
     if (g_onlineStageStartup && g_onlineStageStartup->bridge && !g_onlineStageStartup->bridge->LocalSkin().empty())
         return g_onlineStageStartup->bridge->LocalSkin();
+    // DAILY FOR TWO: this PC's seat of the day (the lobby publishes it, and READY wears its costume slot), or a saved co-op
+    // daily's lent seat, before the bridge knows it: the first arena loads its mod's files, and the partner's seat in that slot
+    // is not taken for this player's (the Daily Run with Modded Characters workshop's second read, 2026-12-27).
+    if (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6 && g->run) {
+        static std::string key = "-", seat;
+        const bool host = OnlineLobbyRole() == 0;
+        const std::string day = OnlineDailyHere(host);
+        const std::string now = day + (host ? "|h|" : "|g|") + (g->onlineContinue ? std::to_string(g->onlineContinue->id) : std::string());
+        if (now != key) {
+            key = now;
+            seat.clear();
+            if (const auto s = day.empty() ? std::nullopt : online_daily::SeatOf(OnlineDailyPlan(day), host)) seat = s->skin;
+            else if (const auto saved = OnlineSavedDailySeat()) seat = saved->skin;
+        }
+        if (!seat.empty()) return seat;
+    }
     return MenuLocalSkin();
 }
 

@@ -258,3 +258,120 @@ TEST_CASE("The game's own menu (label and help alone) still tells the cards' gis
     under.played.reset();
     CHECK(dailymenu::Build(under).items[0].help.find("Tomorrow: Chris Redfield, Safari, SHORT, 4 ARENAS, in 8H 54M.") != std::string::npos);
 }
+
+namespace {
+
+dailymenu::DayMod LeonMod(bool missing) {
+    dailymenu::DayMod m;
+    m.who = "Leon";
+    m.name = "Leon Definitive Edition";
+    m.author = "kreed, izacky";
+    m.missing = missing;
+    m.size = "719 MB";
+    m.host = "Nexus Mods";
+    m.looksLike = "Chris, BSAA";
+    m.looksPortrait = 0;
+    return m;
+}
+
+std::size_t Lines(const nativemenu::Item& item) {
+    std::size_t lines = 0;
+    for (const auto& sec : item.sections) lines += sec.rows.size();
+    return lines;
+}
+
+}  // namespace
+
+// The Daily Run with Modded Characters workshop (2026-12-27): a day in a mod's outfit.
+TEST_CASE("A modded day with its mod here: MOD and MADE BY on PLAY's card", "[daily-menu][daily-mods]") {
+    Input in = Open();
+    in.who = "Leon S. Kennedy, Darkside Chronicles";
+    in.mod = LeonMod(false);
+    const auto s = dailymenu::Build(in);
+    CHECK(Labels(s) == std::vector<std::string>{"PLAY TODAY'S RUN", "FOR TWO", "YOUR DAYS", "BACK"});
+    const auto& play = s.items[0];
+    CHECK(play.key == "daily:play");
+    CHECK(RowOf(play, "MOD")->now == "LEON DEFINITIVE EDITION");
+    CHECK(RowOf(play, "MADE BY")->now == "KREED, IZACKY");
+    CHECK(RowOf(play, "MADE BY")->nowArgb == dailymenu::kGold);
+    CHECK(RowOf(play, "SUPPORT")->now == "PREDATOR");
+    CHECK(RowOf(play, "TRIES") == nullptr);  // in the help: the card holds seven lines
+    CHECK(Lines(play) <= 7);
+    CHECK(play.help.find("in Leon Definitive Edition by kreed, izacky") != std::string::npos);
+    CHECK(play.help.find("One try a day") != std::string::npos);
+}
+
+TEST_CASE("A modded day without its mod: GET on top, PLAY ANYWAY under it in the slot's own model", "[daily-menu][daily-mods]") {
+    Input in = Open();
+    in.who = "Leon S. Kennedy, Darkside Chronicles";
+    in.portrait = 10;
+    in.mod = LeonMod(true);
+    const auto s = dailymenu::Build(in);
+    CHECK(Labels(s) == std::vector<std::string>{"GET LEON'S MOD", "PLAY ANYWAY", "FOR TWO", "YOUR DAYS", "BACK"});
+    const auto& get = s.items[0];
+    CHECK(get.key == "daily:getmod");
+    CHECK(get.detail == "719 MB");
+    CHECK(RowOf(get, "MOD")->now == "LEON DEFINITIVE EDITION");
+    CHECK(RowOf(get, "MADE BY")->now == "KREED, IZACKY");
+    CHECK(RowOf(get, "DOWNLOAD")->now == "719 MB, NEXUS MODS");
+    CHECK(RowOf(get, "YOUR TRY")->now == "WAITS: NOT SPENT UNTIL YOU PLAY");
+    CHECK(Lines(get) <= 7);
+    const auto& play = s.items[1];
+    CHECK(play.key == "daily:play");  // the same day's run, the same board
+    CHECK(play.sections.front().title == "WITHOUT LEON'S MOD");
+    CHECK(RowOf(play, "PLAYS AS")->now == "LEON S. KENNEDY, DARKSIDE CHRONICLES");
+    CHECK(RowOf(play, "LOOKS LIKE")->now == "CHRIS, BSAA: MOD MISSING");
+    CHECK(RowOf(play, "LOOKS LIKE")->nowArgb == dailymenu::kRust);
+    CHECK(RowOf(play, "TRIES")->now == "ONE: IT COUNTS ONCE IT STARTS");
+    CHECK(play.portrait == 0);  // the model it plays in
+    CHECK(Lines(play) <= 7);
+    CHECK(play.help.find("in Chris, BSAA's model: its mod is missing here") != std::string::npos);
+    // Played: no GET row (TODAY and its score); a game's outfit: none either.
+    Input played = Played();
+    played.mod = LeonMod(true);
+    CHECK(dailymenu::Build(played).items.front().label == "TODAY");
+    Input plain = Open();
+    CHECK(dailymenu::Build(plain).items.front().label == "PLAY TODAY'S RUN");
+}
+
+TEST_CASE("Tomorrow's mod missing here: its line, its size, and A gets it ready", "[daily-menu][daily-mods]") {
+    Input in = Played();
+    in.tomorrow->mod = LeonMod(true);
+    in.tomorrow->mod->size = "32 MB";
+    REQUIRE(dailymenu::TomorrowNeedsMod(in));
+    const auto s = dailymenu::Build(in);
+    const auto& today = s.items[0];
+    REQUIRE(HasSection(today, "TOMORROW, IN 8H 54M"));
+    CHECK(RowOf(today, "ITS MOD")->now == "MISSING, 32 MB: GET IT NOW");
+    CHECK(RowOf(today, "ITS MOD")->nowArgb == dailymenu::kRust);
+    CHECK(Lines(today) <= 6);  // the countdown went up into the title
+    CHECK(today.help.find("A gets it ready") != std::string::npos);
+    // Its mod here, or a game's outfit: as before.
+    in.tomorrow->mod->missing = false;
+    CHECK_FALSE(dailymenu::TomorrowNeedsMod(in));
+    CHECK(RowOf(dailymenu::Build(in).items[0], "ITS MOD") == nullptr);
+    CHECK(RowOf(dailymenu::Build(in).items[0], "COMES IN") != nullptr);
+}
+
+TEST_CASE("FOR TWO with a seat's mod missing here, and COSTUME MODS with how many", "[daily-menu][daily-mods]") {
+    Input in = Open();
+    in.two->partner = "Leon S. Kennedy, Darkside Chronicles";
+    in.two->missing = {LeonMod(true)};
+    in.missingMods = {{"Leon", "Darkside Chronicles", "719 MB"}, {"Krauser", "RE4", "664 MB"}, {"Piers", "Asia", ""}};
+    in.modsAll = 20;
+    const auto s = dailymenu::Build(in);
+    CHECK(Labels(s) == std::vector<std::string>{"PLAY TODAY'S RUN", "FOR TWO", "YOUR DAYS", "COSTUME MODS", "BACK"});
+    const auto& two = s.items[1];
+    CHECK(RowOf(two, "LEON'S MOD")->now == "MISSING, 719 MB");
+    CHECK(RowOf(two, "WHERE") == nullptr);  // the note under the card says where
+    CHECK(two.sections.back().text.find("costume's own model") != std::string::npos);
+    const auto& mods = s.items[3];
+    CHECK(mods.detail == "3 OF 20 MISSING");
+    CHECK(mods.sections.front().title == "3 OF 20 COSTUME MODS MISSING");
+    CHECK(RowOf(mods, "KRAUSER")->now == "RE4, 664 MB");
+    CHECK(RowOf(mods, "PIERS")->now == "ASIA");
+    CHECK(mods.help.find("GET ALL MISSING") != std::string::npos);
+    // None missing: no row.
+    in.missingMods.clear();
+    CHECK(Labels(dailymenu::Build(in)).size() == 4);
+}
