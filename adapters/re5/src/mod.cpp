@@ -47,6 +47,7 @@
 #include "bingo_cuts.h"
 #include "bingo_units.h"
 #include "finish_pack.h"
+#include "pose_pack.h"
 #include "look_pack.h"
 #include "motion_edits.h"
 #include "file_redirect.h"
@@ -199,7 +200,9 @@
 #include "name_look_draw.h"
 #include "look_pictures.h"
 #include "rm/achievement_looks.h"
+#include "rm/crates.h"
 #include "season_menus.h"
+#include "crate_menus.h"
 #include "settings_tabs.h"
 #include "achievements_menus.h"
 #include "match_ui.h"
@@ -2200,6 +2203,11 @@ struct FinishWorn {
 };
 std::vector<FinishWorn> SeasonFinishesWorn(bool partner);  // season_drive.inc
 std::map<std::string, std::string> g_finishModels;
+// The stage clear poses bought for Credits worn here and by the online partner (crates_drive.inc): their archives (rmPose_<id>)
+// once built and redirected (UpdateModRedirects), loaded with the stage (UpdatePreloads).
+std::vector<std::string> CratePosesWorn();                       // crates_drive.inc
+const rm::crates::Pose* CratePoseOf(const std::string& id);      // crates_drive.inc
+std::vector<std::string> g_poseArchives;
 // The skins worn in their own look beside another skin of their costume slot whose look is built and redirected
 // (UpdateModRedirects; rm/costume_looks.h): skin -> its look (loaded with the stage's loads, put on its player by DriveLooks).
 std::map<std::string, lookpack::Look> g_looks;
@@ -4528,6 +4536,22 @@ void UpdateModRedirects() {
     }
     for (const auto& [id, model] : finishModels) key += "finish:" + id + ",";
     g_finishModels = finishModels;  // the loads' (UpdatePreloads) and the guns' (DriveFinishModels)
+    // The stage clear poses worn here and by the online partner: each one's motion list copied from this PC's own game archive
+    // under the mod's own path (posepack), loaded with the stage once built (the character's own taunt until then).
+    std::vector<std::string> poseArchives;
+    for (const std::string& id : CratePosesWorn()) {
+        const rm::crates::Pose* pose = CratePoseOf(id);
+        if (pose == nullptr) continue;
+        posepack::Request(g->paths, *pose);
+        const std::filesystem::path built = posepack::Ready(pose->id);
+        if (built.empty()) continue;
+        const std::string name = rm::crates::PoseArchiveName(pose->id);
+        const std::string tail = "Image\\Archive\\" + name + ".arc";
+        redirects.push_back({fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end())), built.wstring()});
+        poseArchives.push_back(name);
+        key += "pose:" + pose->id + ",";
+    }
+    g_poseArchives = poseArchives;
     // The arena's enemy from the mods folder (the New Enemies workshop, offline runs): its archives for the arena's loads, the
     // game's own again in the next arena without it.
     std::string enemyMod;
@@ -5098,6 +5122,7 @@ std::string ReportLine(std::int64_t run) {
     return it == g_boards.reports.end() ? std::string() : it->second;
 }
 
+#include "crates_state.inc"  // the Credits crates: what is worn from them (desk card shop, 2026-12-27)
 #include "season_drive.inc"
 #include "achievements_drive.inc"
 
@@ -6780,6 +6805,11 @@ std::optional<CreditGood> FindCreditGood(const rm::RunController& run, const std
         if (p == nullptr || p->starter || p->price <= 0) return std::nullopt;
         return CreditGood{p->name, p->price, rm::voices::Owns(*p, OwnedVoices(), g->settings.everythingUnlocked)};
     }
+    if (key.rfind(cratemenus::kPoseKey, 0) == 0 && g_crates.cat) {
+        const rm::crates::Pose* p = g_crates.cat->FindPose(key.substr(std::string(cratemenus::kPoseKey).size()));
+        if (p == nullptr || p->price <= 0) return std::nullopt;
+        return CreditGood{p->name, p->price, run.profile().crates.poses.count(p->id) > 0};
+    }
     return std::nullopt;
 }
 
@@ -6794,6 +6824,8 @@ std::string CreditGoalLine(const rm::RunController& run, float* share) {
     return "GOAL: " + Upper(Plain(good->name)) + "  " + rm::score::FormatPoints(have) + " OF " + Upper(rm::CreditsText(good->price)) +
            (have >= good->price ? ", READY TO BUY" : "");
 }
+
+#include "crates_drive.inc"  // the Credits crates in the SHOP, the opening, the lobby's wire
 
 // A gun's numbers from the game's level tables (gun_stock.h), read once a game item.
 gunstock::Numbers ShopGunNumbers(const rm::WeaponBaseDef& w) {
@@ -6872,6 +6904,10 @@ std::vector<std::string> ShopCreditKeys(const rm::RunController& run) {
     for (const rm::music::Album& a : g->albums.albums) keys.push_back("album/" + a.id);
     for (const rm::voices::Pack& p : voiceout::Packs().packs)
         if (!p.starter && p.price > 0) keys.push_back("voice/" + p.id);
+    if (g_crates.cat) {
+        for (const rm::crates::Crate& c : g_crates.cat->crates) keys.push_back(cratemenus::kCrateKey + c.id);
+        for (const rm::crates::Pose& p : g_crates.cat->poses) keys.push_back(cratemenus::kPoseKey + p.id);
+    }
     return keys;
 }
 
@@ -7094,10 +7130,22 @@ ShopNow ShopShelfNow(rm::RunController& run) {
         }
     }
 
+    // LOOKS (the Credits Shop and Crate workshop, 2026-12-27; crates_drive.inc): the crates (A opens one, X five, Y what's inside
+    // and the odds) and the stage clear poses (A buys, then wears; X pins one as the goal).
+    for (shopshelf::Good& good : CrateLooksGoods(run)) {
+        if (!good.owned && good.price > 0 && good.item.key == goal) {
+            good.square.goal = static_cast<float>(std::clamp(static_cast<double>(balance) / static_cast<double>(good.price), 0.0, 1.0));
+            if (!good.fresh) good.square.chip = "GOAL";
+        }
+        in.goods.push_back(std::move(good));
+    }
+
     // SEASON and WARDROBE: the Season Shop's rows (season_drive.inc), BOUNTY's; its contracts first. The WARDROBE's NEW marks
     // first, for this visit of its tab (season_drive.inc), so its rows carry them.
+    WardrobeLookedAt(g_shop.tab == shopshelf::kWardrobe);
+    // The WARDROBE's crate finishes (its FINISHES, a band a gun): the season's finishes there are a band of their own then.
+    std::vector<shopshelf::Good> crateDrops = CrateDropGoods(run);
     if (g_season.catalogue) {
-        WardrobeLookedAt(g_shop.tab == shopshelf::kWardrobe);
         now.season = SeasonShopParts();
         const seasonmenus::ShopParts& parts = now.season;
         for (std::size_t i = 0; i < parts.items.size(); ++i) {
@@ -7126,19 +7174,32 @@ ShopNow ShopShelfNow(rm::RunController& run) {
             const std::string word = i < parts.lines.size() ? parts.lines[i] : std::string();
             good.square.line = good.info ? row.detail : !word.empty() ? word : ShopSeasonLine(good.kind);
             good.square.price = good.soon ? row.detail : price >= 0 ? rm::season::Amount(price, true) + " BOUNTY" : std::string();
+            // A season finish on a gun with a crate finish on it: covered (A puts it on again, the crate's comes off).
+            if (wear && good.kind == "FINISHES") {
+                if (!crateDrops.empty()) good.band = "SEASON FINISHES";
+                if (good.equipped && row.gameItem != 0 && CrateDropOnGun(row.gameItem)) {
+                    good.equipped = false;
+                    good.item.detail = "COVERED";
+                    good.item.help += "\nA crate finish is on this gun now: A puts this one on again.";
+                }
+            }
             good.square.chip = good.equipped ? std::string("WEARING") : row.badge;
             if (!good.info && !none) good.square.action = wear ? (good.equipped ? "Take off" : "Wear") : good.owned || good.soon ? "" : "Buy";
             in.goods.push_back(std::move(good));
         }
     }
+    for (shopshelf::Good& good : crateDrops) in.goods.push_back(std::move(good));
 
     // The tabs, the PERKS faces and filters, the order.
     in.tabs = {shopshelf::kGuns, shopshelf::kPerks};
     if (!g->albums.albums.empty()) in.tabs.push_back(shopshelf::kMusic);
     if (!voiceout::Packs().packs.empty()) in.tabs.push_back(shopshelf::kVoices);
+    if (g_crates.cat) in.tabs.push_back(cratemenus::kLooksTab);  // after VOICES (the workshop's "where")
     if (g_season.catalogue) {
         in.tabs.push_back(shopshelf::kSeason);
         in.tabs.push_back(shopshelf::kWardrobe);
+    } else if (g_crates.cat) {
+        in.tabs.push_back(shopshelf::kWardrobe);  // the crates' finishes and looks
     }
     for (std::size_t i = 0; i < characters.size(); ++i) {
         const rm::CharacterAvailability& c = characters[i];
@@ -7171,8 +7232,9 @@ ShopNow ShopShelfNow(rm::RunController& run) {
     const auto f = g_shop.filter.find(g_shop.tab);
     in.filter = f != g_shop.filter.end() ? f->second : std::string(shopshelf::kAll);
     in.kindOrder = {"HANDGUNS", "SHOTGUNS", "MACHINE GUNS", "RIFLES", "MAGNUMS", "OTHER", "STYLE", "SUPPLY", "SUPPORT",
-                    "FINISHES", "BACKGROUNDS", "TITLES", "ICONS", "COLOURS", "ALBUMS", "SETS", "MERCHANTS", "ANNOUNCERS"};
-    in.bandOrder = {"BANNERS", "PLATES"};  // BACKGROUNDS: banners first (the Enemy issues workshop, q2 C)
+                    "FINISHES", "BACKGROUNDS", "TITLES", "ICONS", "COLOURS", "ALBUMS", "SETS", "MERCHANTS", "ANNOUNCERS", "CRATES", "POSES"};
+    // BACKGROUNDS: banners first (the Enemy issues workshop, q2 C); FINISHES: the season's, then the crates', a gun each.
+    in.bandOrder = {"BANNERS", "PLATES", "SEASON FINISHES"};
     if (g_shop.view == in.tab + "/" + in.filter) in.order = g_shop.order;
     now.r = shopshelf::Build(in);
     if (now.r.tab != shopshelf::kWardrobe) WardrobeLookedAt(false);
@@ -9360,6 +9422,11 @@ void AddRunEndUnlocks(nativemenu::RunEnd& end, const rm::RunSummary& s, rm::RunC
                               "+" + AscensionPercent(run.AscensionCreditsMult(s.ascension)) + " Credits, its score more.",
                               "skull", 0xFFD0553Au});
     }
+    // The free Credits crates the run gave (a Marathon won, the week's first daily; rm/crates.h): opened in the SHOP's LOOKS.
+    if (s.free_crates > 0) {
+        end.unlocks.push_back({s.free_crates > 1 ? "FREE CRATES x" + std::to_string(s.free_crates) : std::string("FREE CRATE"),
+                               s.free_crates > 1 ? "Open them in the SHOP's LOOKS." : "Open it in the SHOP's LOOKS.", "box", cratemenus::kCrateArgb});
+    }
     for (const rm::LadderUnlock& u : s.ladder_unlocks) {
         const rm::MapDef* map = g->content->FindMapByStage(u.boss);
         const std::string boss = map && map->boss ? Upper(Plain(map->boss->name)) : std::string("A BOSS");
@@ -10584,6 +10651,11 @@ private:
                 if (index < strip || index >= strip + static_cast<int>(now.r.items.size())) break;
                 const std::string& key = now.r.items[static_cast<std::size_t>(index - strip)].key;
                 const nativemenu::ShopShelf::Square& square = now.r.shelf.squares[static_cast<std::size_t>(index - strip)];
+                // A crate: X opens five; a crate finish: X twice scraps it (crates_drive.inc).
+                if (button == "X" && !square.x.empty() && IsCrateKey(key)) {
+                    d = CrateShopPress(run, key);
+                    break;
+                }
                 // The SEASON and WARDROBE squares: Y tries it on, X pins it or gives it (season_drive.inc).
                 if (const std::string item = seasonmenus::ItemOfKey(key); !item.empty() && (button == "X" || button == "Y")) {
                     d = SeasonPress(button, key, item);
@@ -12959,6 +13031,10 @@ private:
                 screen.yWord = "WEAR";
                 screen.empty_help = "No achievements in this install.";
             }); break;
+            case ScreenId::CrateOpen: OwnFrame([&] {
+                // A Credits crate opened (crates_drive.inc): its reel, a lane a crate, over what it gave.
+                CrateOpenScreen(run, screen);
+            }); break;
             case ScreenId::Statistics: OwnFrame([&] {
                 // The records and the last run (the old CREDITS screen's; the user, 2026-12-02: "separate statistics").
                 screen.header = "STATISTICS";
@@ -14397,6 +14473,9 @@ private:
                 }
                 break;
             }
+            case ScreenId::CrateOpen:
+                d = CrateOpenDecide(run, index);
+                break;
             case ScreenId::Statistics: {
                 const auto items = StatisticsRows(run);
                 if (index >= 0 && index < static_cast<int>(items.size()) && items[static_cast<std::size_t>(index)].key == "last_run") {
@@ -14448,6 +14527,11 @@ private:
                 // BANNERS' NO BANNER YET: a note, A does nothing.
                 if (key == seasonmenus::kNoBannerKey) {
                     d.outcome = Outcome::Stay;
+                    break;
+                }
+                // The LOOKS tab's crates and poses, the WARDROBE's crate finishes (crates_drive.inc).
+                if (IsCrateKey(key)) {
+                    d = CrateShopDecide(run, key);
                     break;
                 }
                 // The SEASON tab buys with BOUNTY on the server; the WARDROBE wears (season_drive.inc).
@@ -23872,6 +23956,10 @@ void UpdatePreloads() {
     if (runLoads) {
         for (const auto& [id, model] : g_finishModels) finishArchives.push_back(rm::gunfinish::FinishArchiveName(id));
     }
+    // The stage clear poses worn here and by the online partner (UpdateModRedirects, clear_pose_borrowed.inc).
+    std::vector<std::string> poseArchives;
+    if (runLoads) poseArchives = g_poseArchives;
+    static std::vector<std::string> lastPose;
     static std::vector<std::string> lastFinish;
     static std::vector<std::string> lastBeside;
     static std::vector<std::string> lastLooks;
@@ -23881,9 +23969,10 @@ void UpdatePreloads() {
         plagueLook == lastPlagueLook && mapeditor::Serial() == lastEdits &&
         uroboros == lastUroboros &&
         partnerTurns == lastPartnerTurns && bossProbe == lastProbe && onlineCampaign == lastOnlineCampaign && besideArchives == lastBeside &&
-        lookArchives == lastLooks && finishArchives == lastFinish) {
+        lookArchives == lastLooks && finishArchives == lastFinish && poseArchives == lastPose) {
         return;
     }
+    lastPose = poseArchives;
     lastFinish = finishArchives;
     lastBeside = besideArchives;
     lastLooks = lookArchives;
@@ -24181,6 +24270,12 @@ void UpdatePreloads() {
     if (!besideArchives.empty()) RM_LOGI("resources: %zu unique(s) beside their base guns load their own archives", besideArchives.size());
     for (const std::string& archive : finishArchives) extras.enemyArchives.push_back(archive);
     if (!finishArchives.empty()) RM_LOGI("resources: %zu gun finish archive(s) load with the stage", finishArchives.size());
+    for (const std::string& archive : poseArchives) extras.enemyArchives.push_back(archive);
+    if (!poseArchives.empty()) {
+        std::string names;
+        for (const std::string& archive : poseArchives) names += (names.empty() ? "" : ", ") + archive;
+        RM_LOGI("resources: the stage clear pose(s) load with the stage: %s", names.c_str());
+    }
     for (const std::string& archive : lookArchives) extras.enemyArchives.push_back(archive);
     if (!lookArchives.empty()) {
         RM_LOGI("resources: %zu player look(s) and own motion list archive(s) load with the next loads (%zu looks, %zu moves)", lookArchives.size(),
@@ -37139,6 +37234,8 @@ std::string ClearPoseEnemyNear(float* distance) {
     return {};
 }
 
+#include "clear_pose_borrowed.inc"  // a pose bought for Credits in place of the taunt; the partner's on their copy
+
 bool DriveClearPose(double now) {
     ClearPoseState& s = g_clearPose;
     if (!s.beat.on) return false;
@@ -37148,6 +37245,7 @@ bool DriveClearPose(double now) {
     if (float d = 0.0f; g->match.inMatch) {
         if (const std::string nearby = ClearPoseEnemyNear(&d); !nearby.empty()) {  // (not "near": a Windows macro)
             s.beat.Finish(clearpose::End::EnemyNear);
+            EndClearPoseMotion("an enemy came near");
             g_clearPoseUntil = 0;
             RM_LOGI("clear pose: %s %.1f m from a posing player: over after %.2f s, the stage's end opens", nearby.c_str(), d / 100.0f, since);
             return true;
@@ -37165,7 +37263,18 @@ bool DriveClearPose(double now) {
         const auto hp = engine::ReadHp(unit);
         const bool down = !hp || hp->hp <= 0 ||
                           (ReadOr<std::uint32_t>(unit + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
-        if (!clearpose::Step(p, since, action, !down && g_uro.player != unit)) continue;
+        if (!clearpose::Step(p, since, action, !down && g_uro.player != unit)) {
+            if (i == 0) StepClearPoseMotion(now, action);  // a pose bought for Credits: its motion once the hold runs, its end
+            continue;
+        }
+        // Player 1's pose bought for Credits (clear_pose_borrowed.inc), else their own taunt.
+        if (i == 0 && StartClearPoseMotion(unit, now)) {
+            p.as = kHoldClass;
+            clearpose::Started(p, true, since);
+            RM_LOGI("clear pose: player 1 (%s) plays the pose %s from %s, %.2f s after the arena's end", engine::ClassName(unit).c_str(),
+                    g_clearPoseMotion.pose.c_str(), action.c_str(), since);
+            continue;
+        }
         const std::vector<int> ids = engine::ActionIdsOf(unit, clearpose::kTauntClass);
         const bool ok = !ids.empty() && engine::StartAction(unit, ids.front(), clearpose::kTauntClass);
         clearpose::Started(p, ok, since);
@@ -37175,6 +37284,7 @@ bool DriveClearPose(double now) {
     }
     if (s.beat.Holds(now)) return false;
     s.beat.Finish();
+    EndClearPoseMotion("the beat is over");
     g_clearPoseUntil = 0;
     std::string ends;
     for (int i = 0; i < s.beat.count; ++i) {
@@ -45456,6 +45566,7 @@ private:
             RestockAtClear("the pose is over");  // a launcher the game threw away during the pose
             g->matchUiOpenRequested = true;
         }
+        DrivePartnerClearPose(now);  // online: the partner's pose bought for Credits on their copy here
         const auto entryPhase = autopilot::OnlineEntryStatus();
         if (!OnlineMapTravelOn() && !autopilot::ReturningFromOnlineMatch() && (entryPhase == autopilot::OnlineEntryPhase::Returning ||
             (entryPhase == autopilot::OnlineEntryPhase::Idle && !g->match.inMatch))) {
@@ -45905,6 +46016,7 @@ private:
         LogProfile(now);
         DriveBoards(now);  // the online leaderboards' answers and the next record to send
         DriveSeason(now);  // the season's looks, the Steam link's wait, the look in the lobby
+        DriveCrates();     // what this player wears from the Credits crates, in the lobby; the partner's (crates_drive.inc)
         DriveQolScreens();  // the daily countdown and the shop's health as they change (the QoL Ideas workshop)
         DriveSendLogs(now);  // test builds: the online session watched, the logs sent from the menus (send_logs_drive.inc)
         DriveUpdateNotice();  // once a start at the menus: is a newer version out? (update_notice.inc)
@@ -47124,6 +47236,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     LoadBoardsIdentity(paths, settings);  // who the player is on the boards (leaderboard.json)
     LoadSeason(paths);                    // the season's catalogue and the last balance seen (season.json)
     LoadAchievements(paths, settings);    // configs\achievements.json; the first look at an older profile
+    LoadCrates(paths);                    // configs\crates.json: the Credits crates, their looks and poses (crates_drive.inc)
     // An online run the last game left (closed or crashed before its end): kept for CONTINUE ONLINE RUN when it can go on,
     // else banked (RunController::OnlineRunToBankAtStart; Discord "not to continue", 2026-12-24).
     if (const auto stale = g->run->OnlineRunToBankAtStart()) {

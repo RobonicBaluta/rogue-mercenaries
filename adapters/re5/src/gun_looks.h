@@ -112,6 +112,9 @@ struct FinishPicture {
     rm::gunfinish::Paint paint;
 };
 void SetFinishPictures(std::map<std::string, FinishPicture> pictures);
+/// The Credits crate's finish pictures beside the season's ("crate:<gun>.<finish>.<pattern>.<wear>", crate_menus.h PictureKey),
+/// added as they are first wanted (the crate's contents, each drop kept or drawn); SetFinishPictures leaves them.
+void AddFinishPictures(const std::map<std::string, FinishPicture>& pictures);
 /// The overlay's thread: a named gun's own picture for the menus (or a finish's, by its key), a whole texture; false when
 /// it has none now (its base gun's then, MenuPictureOf).
 bool MenuPictureOfNamed(IDirect3DDevice9* device, const std::string& named, MenuPicture& out);

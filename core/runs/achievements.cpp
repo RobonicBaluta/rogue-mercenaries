@@ -1,5 +1,6 @@
 // Achievements (rm/achievements.h): configs/achievements.json, the player's progress and what a moment earned.
 #include "rm/achievements.h"
+#include "rm/crates.h"
 #include "rm/profile.h"
 
 #include <algorithm>
@@ -630,6 +631,8 @@ std::vector<Earned> Award(const Catalogue& cat, Profile& profile, const Live& li
                 const std::size_t i = static_cast<std::size_t>(t - 1);
                 const std::int64_t amount = i < cat.tier_credits.size() ? cat.tier_credits[i] : 0;
                 if (amount > 0 && profile.credits.Credit("ach:" + d.id + ":" + std::to_string(t), amount) == TxResult::Applied) e.credits += amount;
+                // A free Credits crate a tier (rm/crates.h; the Credits Shop and Crate workshop's qp-free, 2026-12-27).
+                if (crates::GiveFree(profile, crates::FreeReason::Career, d.id + ":" + std::to_string(t))) ++e.crates;
             }
         }
         AchievementMark& mark = rec.earned[d.id];

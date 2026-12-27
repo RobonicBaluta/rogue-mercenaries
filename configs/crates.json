@@ -1,0 +1,76 @@
+{
+  "_comment": "The Credits crates (rm/crates.h; desk card shop, the Credits Shop and Crate workshop 2026-12-27, https://claude.ai/artifact/EhZnJ218uo6oJDpfo2M9Dh). Credits are this PC's: no server holds any of this. A crate gives looks only, in five rarities by 'odds'; a finish drop gets a pattern number (1..patterns) and a wear by 'wear'; a drop scraps for 'scrap' of its crate's price; a name look comes once. Finish ramps are sRGB, as season.json's (rm/gun_finish.h's paint); patterns solid, camo, veins, worn, stripes. Looks are plates, titles, badges and colours drawn as the season's are (ids cr-...). Poses are bought at their price and played at the stage clear (archive, list, motion). A new season adds a crate here (its season and from); the old ones stay on sale.",
+  "schema": 1,
+  "patterns": 1000,
+  "scrap": 0.25,
+  "odds": { "common": 55, "uncommon": 27, "rare": 12, "epic": 5, "legendary": 1 },
+  "wear": { "mint": 20, "field": 50, "battered": 30 },
+  "guns": [
+    { "id": "m92f", "name": "M92F", "item": "0x0102", "model": "wp02" },
+    { "id": "ak74", "name": "AK-74", "item": "0x011D", "model": "wp1d" },
+    { "id": "lhawk", "name": "L.Hawk", "item": "0x011A", "model": "wp1a" },
+    { "id": "m37", "name": "Ithaca M37", "item": "0x0104", "model": "wp04" },
+    { "id": "hydra", "name": "Hydra", "item": "0x0119", "model": "wp19" },
+    { "id": "svd", "name": "Dragunov", "item": "0x0120", "model": "wp20" },
+    { "id": "m29", "name": "M29", "item": "0x010B", "model": "wp0b" },
+    { "id": "sig556", "name": "SIG 556", "item": "0x0109", "model": "wp09" }
+  ],
+  "finishes": [
+    { "id": "olive", "name": "Olive Drab", "rarity": "common", "pattern": "solid", "ramp": [[0, "#3f4530"], [0.5, "#818961"], [1, "#b8bf99"]], "shine": 0.6, "menu": "#818961" },
+    { "id": "worn", "name": "Battle-worn", "rarity": "common", "pattern": "worn", "scale": 9, "ramp": [[0, "#a26130"]], "shine": 0.8, "menu": "#a26130" },
+    { "id": "desert", "name": "Desert", "rarity": "uncommon", "pattern": "camo", "scale": 7, "ramp": [[0, "#c4ad89"], [0.4, "#a28961"], [0.58, "#dac8a6"], [0.74, "#7c6545"]], "shine": 0.9, "menu": "#c4ad89" },
+    { "id": "urban", "name": "Urban", "rarity": "uncommon", "pattern": "camo", "scale": 7, "ramp": [[0, "#adafb1"], [0.4, "#6f7376"], [0.58, "#ced0d1"], [0.74, "#45454b"]], "shine": 0.9, "menu": "#adafb1" },
+    { "id": "bone", "name": "Bone", "rarity": "rare", "pattern": "solid", "ramp": [[0, "#6f6555"], [0.5, "#cec4ad"], [1, "#f6f1e5"]], "shine": 0.7, "menu": "#e6dcc6" },
+    { "id": "heat", "name": "Kijuju Heat", "rarity": "epic", "pattern": "stripes", "scale": 14, "ramp": [[0, "#f9a638"], [0.5, "#271900"]], "shine": 1.0, "menu": "#f9a638" },
+    { "id": "molten", "name": "Molten", "rarity": "legendary", "pattern": "veins", "scale": 5, "ramp": [[0, "#19120d"], [0.44, "#301d12"], [0.5, "#ffb338"], [0.56, "#301d12"]], "shine": 1.2, "menu": "#ff8a20", "guns": ["m92f", "lhawk"] }
+  ],
+  "looks": [
+    { "id": "cr-plate-sand", "kind": "plate", "name": "Sand", "rarity": "common", "style": "gradient", "colors": ["#3a2c18", "#5c4626", "#3a2c18"], "line": "#d9b77a" },
+    { "id": "cr-plate-hazard", "kind": "plate", "name": "Hazard Stripes", "rarity": "rare", "style": "stripes", "colors": ["#6b5a12", "#1a1606"], "line": "#e8c040" },
+    { "id": "cr-colour-rust", "kind": "colour", "name": "Rust", "rarity": "common", "color": "#d0683a", "glow": "#7a2614" },
+    { "id": "cr-colour-sand", "kind": "colour", "name": "Sand", "rarity": "common", "color": "#e0c890", "glow": "#8a6a2a" },
+    { "id": "cr-colour-moss", "kind": "colour", "name": "Moss", "rarity": "uncommon", "color": "#9cc06a", "glow": "#3d5a1a" },
+    { "id": "cr-colour-steel", "kind": "colour", "name": "Gunmetal", "rarity": "uncommon", "color": "#a8b4c0", "glow": "#4a5a6a" },
+    { "id": "cr-badge-crate", "kind": "badge", "name": "Crate", "rarity": "common", "icon": "box", "tint": "#c8a060" },
+    { "id": "cr-badge-dice", "kind": "badge", "name": "Lucky Dice", "rarity": "uncommon", "icon": "dice", "tint": "#e8e0d0" },
+    { "id": "cr-badge-key", "kind": "badge", "name": "Skeleton Key", "rarity": "rare", "icon": "key", "tint": "#d0b060" },
+    { "id": "cr-badge-cup", "kind": "badge", "name": "Collector's Cup", "rarity": "epic", "icon": "trophy", "tint": "#c0c8d0" },
+    { "id": "cr-title-scavenger", "kind": "title", "name": "Scavenger", "rarity": "common", "text": "Scavenger" },
+    { "id": "cr-title-digger", "kind": "title", "name": "Crate Digger", "rarity": "uncommon", "text": "Crate Digger" },
+    { "id": "cr-title-collector", "kind": "title", "name": "The Collector", "rarity": "rare", "text": "The Collector" },
+    { "id": "cr-title-lucky", "kind": "title", "name": "Lucky One", "rarity": "epic", "text": "Lucky One" }
+  ],
+  "crates": [
+    {
+      "id": "field",
+      "name": "Field Crate",
+      "about": "Gun finishes and name looks. Every finish that drops has its own pattern number and wear.",
+      "price": 5000,
+      "season": 0,
+      "guns": ["m92f", "ak74", "lhawk", "m37", "hydra", "svd", "m29", "sig556"],
+      "finishes": ["olive", "worn", "desert", "urban", "bone", "heat", "molten"],
+      "looks": ["cr-plate-sand", "cr-plate-hazard", "cr-colour-rust", "cr-colour-sand", "cr-colour-moss", "cr-colour-steel", "cr-badge-crate",
+                "cr-badge-dice", "cr-badge-key", "cr-badge-cup", "cr-title-scavenger", "cr-title-digger", "cr-title-collector", "cr-title-lucky"]
+    }
+  ],
+  "poses": [
+    {"id": "pose-wesker", "name": "Wesker's Taunt", "from": "Wesker", "icon": "shades", "price": 7500,
+     "about": "Wesker's own taunt, a beckoning hand.",
+     "archive": "uPl03WeskerCos1", "list": "pawn\\pl\\pl00\\motion\\pl03action", "index": 188, "seconds": 2.3},
+    {"id": "pose-jill", "name": "Jill's Whistle", "from": "Jill", "icon": "radio", "price": 7500,
+     "about": "Jill's taunt: a whistle and a wave.",
+     "archive": "uPl02JillCos1", "list": "pawn\\pl\\pl01\\motion\\pl02action", "index": 188, "seconds": 2.3},
+    {"id": "pose-thumbs", "name": "Thumbs Up", "from": "Chris", "icon": "medal", "price": 7500,
+     "about": "A thumbs up the game made for Chris and never used.",
+     "archive": "uPl00ChrisCos1", "list": "pawn\\pl\\pl00\\motion\\pl00action", "index": 195, "seconds": 3.1},
+    {"id": "pose-point", "name": "Point Forward", "from": "Chris", "icon": "flag", "price": 7500,
+     "about": "Onward: Chris's pointing hand the game never used.",
+     "archive": "uPl00ChrisCos1", "list": "pawn\\pl\\pl00\\motion\\pl00action", "index": 196, "seconds": 3.5},
+    {"id": "pose-kick", "name": "Hurricane Kick", "from": "the boss Wesker", "icon": "tornado", "price": 10000,
+     "about": "The boss Wesker's spinning kick, at the air.",
+     "archive": "uEm80", "list": "pawn\\em\\em80\\motion\\em80", "index": 222, "seconds": 1.6},
+    {"id": "pose-beckon", "name": "Come Here", "from": "the boss Jill", "icon": "person", "price": 10000,
+     "about": "The boss Jill's entrance: a beckoning hand and a back flip.",
+     "archive": "uEm84", "list": "pawn\\em\\em84\\motion\\em84act", "index": 40, "seconds": 3.7}
+  ]
+}

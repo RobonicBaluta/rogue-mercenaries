@@ -238,6 +238,7 @@ void AddAchievementChips(nativemenu::RunEnd& end, const rm::RunController& run, 
         std::string sub = std::string(rm::achievements::MetalLabel(e.metal)) + ", +" +
                           std::to_string(cat != nullptr ? cat->PointsOf(e.metal) : 0) + " points";
         if (e.credits > 0) sub += ", +" + rm::season::Amount(e.credits) + " Credits";
+        if (e.crates > 0) sub += e.crates > 1 ? ", " + std::to_string(e.crates) + " free crates" : std::string(", a free crate");
         end.unlocks.push_back({"ACHIEVEMENT   " + Upper(e.name), sub + ".", d != nullptr ? d->icon : std::string("trophy"),
                                0xFF000000u | rm::achievements::MetalColour(e.metal)});
     }

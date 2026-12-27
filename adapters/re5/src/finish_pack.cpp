@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -123,8 +124,10 @@ void Build(const Job& job, const std::string& key) {
 }  // namespace
 
 std::string PaintKey(const rm::gunfinish::Paint& paint) {
-    char head[64];
+    char head[80];
     std::snprintf(head, sizeof head, "p%d s%.3f h%.3f r%08X", static_cast<int>(paint.pattern), paint.scale, paint.shine, paint.seed);
+    // A crate drop's wear (rm/crates.h): none for a season finish, so its stamp stays as it was (its archive kept).
+    if (paint.wear > 0.0f) std::snprintf(head + std::strlen(head), sizeof head - std::strlen(head), " w%.3f", paint.wear);
     std::string key = head;
     for (const rm::gunfinish::Stop& s : paint.ramp) {
         char stop[32];

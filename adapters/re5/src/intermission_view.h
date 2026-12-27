@@ -100,7 +100,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.stage = view.totalItems && screen.items[cursor].stage >= 0 ? screen.items[cursor].stage : screen.stage;
     auto layout = intermissionlayout::Make(compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
     // A style stage's roulette takes the top of the list's room.
-    if (view.roulette.id != 0) layout = intermissionlayout::BelowRoulette(layout, intermissionlayout::RouletteBand(compact));
+    if (view.roulette.id != 0) layout = intermissionlayout::BelowRoulette(layout, intermissionlayout::RouletteBand(compact, view.roulette.Lanes()));
     if (view.achievements) {
         // ACHIEVEMENTS' tiles: `offset` is the first row of the cursor's tab shown.
         offset = achlayout::FirstRow(offset, cursor, achlayout::Make(layout, compact, achlayout::TabOf(screen.items, cursor)));
@@ -280,7 +280,7 @@ inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
     // The stage's end and the run's cover the panel: a click anywhere on it is its CONTINUE (the first ends the animation).
     if (view.stageClear.id != 0 || (view.runEnd.id != 0 && !view.compact)) return view.rows.empty() || x < 0.0f || y < 0.0f || x > 1280.0f || y > 720.0f ? nullptr : &view.rows.front();
     auto layout = intermissionlayout::Make(view.compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
-    if (view.roulette.id != 0) layout = intermissionlayout::BelowRoulette(layout, intermissionlayout::RouletteBand(view.compact));
+    if (view.roulette.id != 0) layout = intermissionlayout::BelowRoulette(layout, intermissionlayout::RouletteBand(view.compact, view.roulette.Lanes()));
     if (view.panel == nativemenu::Panel::Route && !view.map.layers.empty()) {
         // The run map: a choice's node is its row.
         const int item = runmaplayout::ItemAt(runmaplayout::Make(layout, view.map, view.compact), view.map, x, y);
@@ -448,7 +448,7 @@ inline int ValueStepAt(const View& view, float x, float y) {
         view.nameKeys || view.welcome || !view.lobby.cards.empty() || !view.map.layers.empty() || view.doors)
         return 0;
     auto layout = intermissionlayout::Make(view.compact, view.textSize, view.grid > 0, view.gridColumns, !view.categories.empty());
-    if (view.roulette.id != 0) layout = intermissionlayout::BelowRoulette(layout, intermissionlayout::RouletteBand(view.compact));
+    if (view.roulette.id != 0) layout = intermissionlayout::BelowRoulette(layout, intermissionlayout::RouletteBand(view.compact, view.roulette.Lanes()));
     const auto arrows = intermissionlayout::MakeValueArrows(layout.Row(row->index - view.firstListed, false), layout.detailSize);
     if (arrows.left.Contains(x, y)) return -1;
     if (arrows.right.Contains(x, y)) return 1;

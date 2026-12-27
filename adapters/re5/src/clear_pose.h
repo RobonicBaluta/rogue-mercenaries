@@ -49,6 +49,9 @@ struct Player {
     End end = End::None;
     double startedAt = 0.0;  // seconds after the clear its taunt was asked for
     bool seen = false;       // the taunt seen as its action
+    // The action its pose shows as: the taunt, or the hold a pose bought for Credits plays its borrowed motion in (rm/crates.h;
+    // the caller ends that hold when the motion is over).
+    std::string_view as = kTauntClass;
 };
 
 // One player's tick, `since` seconds after the clear: its action now and whether it may pose (alive, its own body). True: start
@@ -68,7 +71,7 @@ inline bool Step(Player& p, double since, std::string_view action, bool mayPose)
             }
             return false;
         case Stage::Posing:
-            if (action == kTauntClass) {
+            if (action == p.as) {
                 p.seen = true;
                 return false;
             }

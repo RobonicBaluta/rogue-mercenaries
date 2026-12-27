@@ -260,6 +260,37 @@ struct AchievementsRecord {
     bool operator==(const AchievementsRecord&) const = default;
 };
 
+/// A gun finish a Credits crate gave (rm/crates.h; desk card shop, 2026-12-27: "every drop its own"): its finish on its gun,
+/// its own pattern and wear. Kept in the WARDROBE until scrapped.
+struct CrateDrop {
+    std::int64_t serial = 0;  // this profile's count of drops: its key ("d<serial>")
+    std::string crate;        // the crate it came from ("field")
+    std::string gun;          // rm::crates::Gun id ("m92f")
+    std::string finish;       // rm::crates::Finish id ("desert")
+    int pattern = 1;          // 1..1000
+    int wear = 0;             // 0 mint, 1 field, 2 battered
+    std::string at;           // the day it dropped ("2026-12-28")
+    bool operator==(const CrateDrop&) const = default;
+};
+
+/// The Credits crates (rm/crates.h), as the profile keeps them: the finishes kept, the name looks and poses owned, what is
+/// worn, the free crates waiting and what gave them, how many were opened, and what is NEW.
+struct CratesRecord {
+    std::vector<CrateDrop> drops;       // in the order they came
+    std::int64_t next_serial = 1;
+    std::int64_t opened = 0;            // crates opened (each one's Ledger id "crate:<n>")
+    StringSet looks;                    // the name looks owned ("cr-...")
+    StringMap<std::int64_t> worn;       // gun -> the drop worn on it (its serial)
+    // The name looks worn, slot by slot ("" none): over the season's and the achievements' in their slot.
+    std::string plate, title, badge, colour;
+    StringSet poses;                    // the poses bought
+    std::string pose;                   // the pose at the stage clear ("" the character's own taunt)
+    int free = 0;                       // free crates waiting
+    StringSet free_given;               // what gave one ("marathon:<run>", "career:<achievement>:<tier>", "week:2026-W53")
+    StringSet unseen;                   // NEW: drops ("d<serial>"), looks and poses not looked at yet
+    bool operator==(const CratesRecord&) const = default;
+};
+
 /// Persistent meta-progression; the only state that survives a run. Mod-owned file, never
 /// the game's save.
 struct Profile {
@@ -314,6 +345,8 @@ struct Profile {
     bool unranked_pick = false;
     /// Achievements (rm/achievements.h).
     AchievementsRecord achievements;
+    /// The Credits crates (rm/crates.h; desk card shop, 2026-12-27).
+    CratesRecord crates;
 
     [[nodiscard]] bool IsRunBanked(std::string_view run_id) const;
     /// That day's daily record; nullptr when it was not played.

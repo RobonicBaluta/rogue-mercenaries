@@ -8682,6 +8682,13 @@ Result<RunSummary> RunController::EndRun() {
     s.already_banked = r == TxResult::AlreadyApplied;
     if (r == TxResult::Applied) {
         s.credits_banked = amount;
+        // A free Credits crate (rm/crates.h; the Credits Shop and Crate workshop's qp-free, 2026-12-27): a Marathon won, and the
+        // first daily of each week (played to its end, won or not). Never the unlocked package's.
+        if (!receipt_context_.unlocked) {
+            if (completed && !run_.style && run_.length_id == "marathon" && crates::GiveFree(profile_, crates::FreeReason::Marathon, run_.run_id))
+                ++s.free_crates;
+            if (!run_.daily_date.empty() && crates::GiveFree(profile_, crates::FreeReason::Week, crates::IsoWeek(run_.daily_date))) ++s.free_crates;
+        }
         if (completed) {
             ++profile_.stats.runs_completed;
         } else {

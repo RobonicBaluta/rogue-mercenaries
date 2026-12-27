@@ -376,6 +376,11 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
         ++profile_.stats.runs_completed;
         ++profile_.stats.runs_completed_as[s.character_id];
     } else ++profile_.stats.runs_failed;
+    // A free Credits crate (rm/crates.h, qp-free): a Marathon won together, the week's first daily (DAILY FOR TWO's too).
+    if (!receipt_context_.unlocked) {
+        if (completed && facts != nullptr && facts->length == "marathon") crates::GiveFree(profile_, crates::FreeReason::Marathon, s.run_id);
+        if (!cp->daily_date.empty()) crates::GiveFree(profile_, crates::FreeReason::Week, crates::IsoWeek(cp->daily_date));
+    }
     profile_.stats.total_kills += s.total_kills;
     profile_.stats.credits_earned += s.credits_banked;
     s.previous_best_arena = static_cast<int>(profile_.stats.best_arena);  // the run's end's NEW BEST RUN (2026-12-21)

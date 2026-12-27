@@ -221,7 +221,7 @@ TEST_CASE("season.json: the checks catch a broken catalogue", "[season]") {
           std::string::npos);
     CHECK(LoadError(Edited([](nlohmann::json& j) { j["finishes"][0]["ramp"][1][0] = 0.0; j["finishes"][0]["ramp"][0][0] = 0.5; }))
               .find("go up") != std::string::npos);
-    CHECK(LoadError(Edited([](nlohmann::json& j) { j["finishes"][0]["pattern"] = "stripes"; })).find("pattern") != std::string::npos);
+    CHECK(LoadError(Edited([](nlohmann::json& j) { j["finishes"][0]["pattern"] = "polka"; })).find("pattern") != std::string::npos);
     CHECK(LoadError(Edited([](nlohmann::json& j) { j["guns"][0]["model"] = "pl00"; })).find("model") != std::string::npos);
     CHECK(LoadError(Edited([](nlohmann::json& j) { j["guns"][0]["item"] = "0x0302"; })).find("item") != std::string::npos);
     CHECK(LoadError(Edited([](nlohmann::json&) {})).empty());

@@ -197,6 +197,7 @@ struct Earned {
     int tier = 1;                  // CAREER: the tier reached
     Metal metal = Metal::Bronze;
     std::int64_t credits = 0;      // CAREER: what the tier paid
+    int crates = 0;                // CAREER: the free Credits crates it gave (rm/crates.h, one a tier)
     std::string name;              // "Majini Hunter III"
     int had = 0;                   // the tier held before (0 none; the server's earned again: its tier)
 };

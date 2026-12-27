@@ -816,6 +816,15 @@ void SetFinishPictures(std::map<std::string, FinishPicture> pictures) {
     RM_LOGI("gun looks: %zu gun finish picture(s) for the SHOP", g_finishPictures.size());
 }
 
+std::map<std::string, FinishPicture> g_cratePictures;
+
+void AddFinishPictures(const std::map<std::string, FinishPicture>& pictures) {
+    std::lock_guard lock(g_mutex);
+    std::size_t added = 0;
+    for (const auto& [key, picture] : pictures) added += g_cratePictures.emplace(key, picture).second ? 1 : 0;
+    if (added > 0) RM_LOGI("gun looks: %zu crate finish picture(s) added (%zu in all)", added, g_cratePictures.size());
+}
+
 // A finish's picture as a texture of its own: the gun's cut of the mod's copy of the sheet, painted. 0 when it cannot be
 // (told once).
 unsigned long long FinishTexture(IDirect3DDevice9* device, const std::string& key, const FinishPicture& f) {
@@ -840,10 +849,13 @@ unsigned long long FinishTexture(IDirect3DDevice9* device, const std::string& ke
 bool MenuPictureOfNamed(IDirect3DDevice9* device, const std::string& named, MenuPicture& out) {
     if (!device || named.empty()) return false;
     std::lock_guard lock(g_mutex);
-    if (const auto f = g_finishPictures.find(named); f != g_finishPictures.end()) {
+    const FinishPicture* finish = nullptr;
+    if (const auto f = g_finishPictures.find(named); f != g_finishPictures.end()) finish = &f->second;
+    else if (const auto k = g_cratePictures.find(named); k != g_cratePictures.end()) finish = &k->second;
+    if (finish != nullptr) {
         if (!g_loaded) LoadConfig();
         if (!g_ok) return false;
-        const auto texture = FinishTexture(device, named, f->second);
+        const auto texture = FinishTexture(device, named, *finish);
         if (!texture) return false;
         out.texture = texture;
         out.u0 = out.v0 = 0.0f;

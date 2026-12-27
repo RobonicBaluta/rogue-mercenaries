@@ -248,7 +248,12 @@ inline StatTiles MakeStatTiles(const Layout& l, const std::vector<int>& counts, 
 
 // A style stage's roulette (nativemenu::Roulette, 2026-12-01): a band across the panel under its header, the list and the
 // help below it. Its height on a whole screen or a split half.
-inline float RouletteBand(bool split) { return split ? 72.0f : 136.0f; }
+// A crate's OPEN 5 (crate_menus.h Wheel): a lane a crate, each lower than one alone.
+inline float RouletteBand(bool split, int lanes = 1) {
+    if (lanes <= 1) return split ? 72.0f : 136.0f;
+    const float lane = split ? 30.0f : 58.0f, gap = split ? 3.0f : 5.0f;
+    return 16.0f + static_cast<float>(lanes) * lane + static_cast<float>(lanes - 1) * gap + 10.0f;
+}
 // The band's room: the panel's width from the list's top.
 inline Rect RouletteRect(const Layout& l, float band) { return {l.header.left, l.list.top, l.header.right, l.list.top + band - 10.0f}; }
 // The layout with `band` taken off the top of its list and its help (the rows the list shows counted again).

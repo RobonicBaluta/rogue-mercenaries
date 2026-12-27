@@ -30,8 +30,12 @@ using Bytes = std::vector<std::uint8_t>;
 /// Raised when what a finish's archive holds changes (an archive built before is built again).
 inline constexpr int kFinishVersion = 1;
 
-enum class Pattern { Solid, Camo, Veins };
-std::optional<Pattern> PatternOf(std::string_view name);  // season.json's words: "solid", "camo", "veins"
+// Worn and Stripes came with the Credits crate (desk card shop; the user's answers on the Credits Shop and Crate workshop,
+// 2026-12-27, https://claude.ai/artifact/EhZnJ218uo6oJDpfo2M9Dh: Battle-worn and Kijuju Heat): worn lays one colour over the
+// gun's own texture where its noise is high (the paint rubbed through in the rest), stripes are diagonal bands stepping
+// between the ramp's colours.
+enum class Pattern { Solid, Camo, Veins, Worn, Stripes };
+std::optional<Pattern> PatternOf(std::string_view name);  // the configs' words: "solid", "camo", "veins", "worn", "stripes"
 
 struct Stop {
     float at = 0.0f;               // 0..1, ascending
@@ -44,16 +48,23 @@ struct Paint {
     std::vector<Stop> ramp;        // at least one
     float shine = 1.0f;            // the specular map's brightness, times
     std::uint32_t seed = 0;        // the pattern's (Seed(finish id)): the same finish draws the same on every PC
+    // A crate's drop (rm/crates.h): how far the paint is worn off, 0 (mint) to 1 (battered): where a second noise (its own
+    // seed's) is high the gun's own texture shows through. 0: none (a season finish).
+    float wear = 0.0f;
 };
 
 /// The pattern's seed for a finish id (FNV-1a).
 std::uint32_t Seed(std::string_view finish_id);
 
-/// The ramp's colour at `t` (0..1): blended between its stops in linear light (camo: the stop at or below `t`, no blend).
+/// The ramp's colour at `t` (0..1): blended between its stops in linear light (camo and stripes: the stop at or below `t`, no
+/// blend).
 dxt::Rgba RampAt(const Paint& paint, float t);
-/// The pattern's value at (u, v) of the texture, 0..1 (0.5 on average): smooth value noise, three octaves for camo and six
-/// with its own position bent by more noise for the veins. Solid: 0.5.
+/// The pattern's value at (u, v) of the texture, 0..1 (0.5 on average): smooth value noise, three octaves for camo and worn and
+/// six with its own position bent by more noise for the veins; stripes a saw across diagonal bands (their angle and place
+/// the seed's). Solid: 0.5.
 float PatternAt(const Paint& paint, float u, float v);
+/// How much of the gun's own texture shows through the paint at (u, v), 0..1 (none with no wear).
+float WearAt(const Paint& paint, float u, float v);
 
 /// A texture's detail range: the 5th and 95th percentiles of its texels' brightness (luminance of the linear colour, gamma
 /// 1/2.2), the second at least 0.05 above the first.

@@ -77,6 +77,7 @@ struct SeasonClient {
     rm::season::Look shownLook;
     std::shared_ptr<const namelook::Look> shown;
     rm::season::Look pcLook;  // the achievements' looks worn on this PC (AchievementLookWorn), as of shownAt
+    rm::season::Look crateLook;  // the Credits crates' name looks worn (CrateLookWorn; never sent to the boards), as of shownAt
     double shownAt = -1.0e9;  // when ShownLook was last worked out (once a second unless forced: rm::looks::Worn is not cheap)
     // The WARDROBE's NEW marks this visit (the looks not looked at when its tab opened; qp-new).
     std::set<std::string> wardrobeFresh;
@@ -192,7 +193,8 @@ rm::season::Look SeasonWornLook();
 // The look this player shows where they play: the season's worn (SeasonWornLook) with the PC's slots over it (one look a
 // slot), the worn title's achievement counted when it repeats (DAILY CHAMPION x3, qp-count).
 rm::season::Look ShownLook() {
-    rm::season::Look look = rm::looks::Combined(SeasonWornLook(), g_season.pcLook);
+    // The crates' name looks with the achievements' (one or the other a slot: wearing one takes the other off).
+    rm::season::Look look = rm::looks::Combined(rm::looks::Combined(SeasonWornLook(), g_season.pcLook), g_season.crateLook);
     if (!look.title.empty() && g && g->run && g->run->AchievementCatalogue() != nullptr)
         look.count = rm::looks::Repeats(*g->run->AchievementCatalogue(), g->run->profile(), look.title);
     return look;
@@ -222,6 +224,7 @@ void SeasonResolveShown(bool force) {
     if (!force && g_season.shown && now - g_season.shownAt < 1.0) return;
     g_season.shownAt = now;
     g_season.pcLook = AchievementLookWorn();
+    g_season.crateLook = CrateLookWorn();
     const rm::season::Look look = ShownLook();
     if (!force && g_season.shown && look == g_season.shownLook) return;
     g_season.shownLook = look;
@@ -254,6 +257,13 @@ void WardrobeLookedAt(bool showing) {
         g_season.wardrobeFresh.clear();
         return;
     }
+    // The crates' looks and finishes not looked at yet (rm::CratesRecord::unseen: a look's id, a drop's "d<serial>").
+    if (g && g->run && !g->run->profile().crates.unseen.empty()) {
+        const std::vector<std::string> crates(g->run->profile().crates.unseen.begin(), g->run->profile().crates.unseen.end());
+        g_season.wardrobeFresh.insert(crates.begin(), crates.end());
+        g->run->MarkCratesSeen(crates);
+        RM_LOGI("crates: the WARDROBE shows %zu new crate look(s) and finish(es)", crates.size());
+    }
     if (!g || !g->run || g->run->AchievementCatalogue() == nullptr) return;
     std::vector<std::string> server;
     if (g_season.state && g_season.state->in_season)
@@ -278,6 +288,10 @@ void AchievementLooksChanged() {
     const rm::season::Look pc = AchievementLookWorn();
     RM_LOGI("achievements: looks worn: plate %s, title %s, badge %s, colour %s", pc.plate.empty() ? "-" : pc.plate.c_str(),
             pc.title.empty() ? "-" : pc.title.c_str(), pc.badge.empty() ? "-" : pc.badge.c_str(), pc.colour.empty() ? "-" : pc.colour.c_str());
+    if (const rm::season::Look crate = CrateLookWorn(); !crate.Plain())
+        RM_LOGI("crates: looks worn: plate %s, title %s, badge %s, colour %s", crate.plate.empty() ? "-" : crate.plate.c_str(),
+                crate.title.empty() ? "-" : crate.title.c_str(), crate.badge.empty() ? "-" : crate.badge.c_str(),
+                crate.colour.empty() ? "-" : crate.colour.c_str());
     SeasonResolveShown(true);
 }
 
@@ -326,7 +340,8 @@ rm::season::Look SeasonWornLook() {
 // The gun finishes this player (or the online partner, as their wire says) wears now, for the guns' models (mod.cpp:
 // UpdateModRedirects builds and loads them, DriveFinishModels puts them on).
 std::vector<FinishWorn> SeasonFinishesWorn(bool partner) {
-    std::vector<FinishWorn> out;
+    // A Credits crate's finish first (crates_state.inc): a season finish on the same gun shows once it comes off.
+    std::vector<FinishWorn> out = CrateFinishesWorn(partner);
     if (!g_season.catalogue) return out;
     const rm::season::Catalogue& cat = *g_season.catalogue;
     const std::vector<std::string> finishes = partner ? g_season.partnerLook.finishes : SeasonWornLook().finishes;
@@ -335,6 +350,7 @@ std::vector<FinishWorn> SeasonFinishesWorn(bool partner) {
         const rm::season::GunDef* gun = item != nullptr && item->kind == rm::season::Kind::Finish ? cat.FindGun(item->gun) : nullptr;
         const auto paint = rm::season::FinishPaint(cat, f);
         if (gun == nullptr || !paint) continue;
+        if (std::any_of(out.begin(), out.end(), [gun](const FinishWorn& w) { return w.gunItem == gun->item; })) continue;
         out.push_back(FinishWorn{gun->id, gun->model, gun->item, f, item->finish, *paint});
     }
     return out;
@@ -771,7 +787,7 @@ void DriveSeason(double now) {
     // A plain look goes too when this player posts to the boards (2026-12-21, the workshop's L): its "i=" names their
     // leaderboards id, the partner's record of an online run names it (the CO-OP board's pair).
     const bool posts = g_boards.loaded && !g_boards.unlocked && g_boards.who.enabled && rm::season::PlayerIdText(g_boards.who.id);
-    if ((g_season.state && g_season.state->in_season) || !worn.finishes.empty() || !g_season.pcLook.Plain() || posts)
+    if ((g_season.state && g_season.state->in_season) || !worn.finishes.empty() || !g_season.pcLook.Plain() || !g_season.crateLook.Plain() || posts)
         wire = rm::season::LookWire(worn, g_boards.who.id);
     online_sessions::SetLocalLook(wire);
     // The partner's, once each change; their tag and name stay for X's gift after the run.
@@ -832,6 +848,20 @@ seasonmenus::ShopParts SeasonShopParts() {
             for (const rm::season::Item& it : rm::looks::Items(cat))
                 if (!had.count(it.id)) in.achLooks.push_back({it.id, it.about.substr(0, it.about.find(':')), true});
         in.pcWorn = AchievementLookWorn();
+    }
+    // The Credits crates' name looks (crates_state.inc): the ones drawn (every one in developer mode and the unlocked package), worn
+    // where the achievements' are, never on the boards.
+    if (g_crates.cat && g && g->run) {
+        const rm::CratesRecord& rec = g->run->profile().crates;
+        const bool all = CratesEverything();
+        for (const rm::crates::Look& l : g_crates.cat->looks) {
+            if (!all && rec.looks.count(l.item.id) == 0) continue;
+            seasonmenus::ShopInputs::AchievementLook look{l.item.id, CrateLookFrom(l.item.id), false};
+            look.crate = true;
+            look.rarity = cratemenus::RarityArgb(l.rarity) & 0xFFFFFFu;
+            in.achLooks.push_back(std::move(look));
+        }
+        in.pcWorn = rm::looks::Combined(in.pcWorn, CrateLookWorn());
     }
     in.newLooks = g_season.wardrobeFresh;
     return seasonmenus::SeasonShopItems(in, Plain);
@@ -935,6 +965,21 @@ nativemenu::Decision SeasonDecide(const std::string& key, const std::string& ite
         g_season.noteKey = key;
         d.outcome = Outcome::Refresh;
     };
+    // A Credits crate's name look (crates_state.inc): worn on this PC as an achievement's is, in its place in the slot; never on the
+    // boards (they show the season's and the achievements').
+    if (key.rfind(seasonmenus::kWearKey, 0) == 0 && g_crates.cat && rm::crates::IsLookId(itemId) && g && g->run) {
+        const auto slot = g->run->WearCrateLook(*g_crates.cat, itemId, CratesEverything());
+        if (!slot) {
+            d.outcome = Outcome::Denied;
+            return d;
+        }
+        const bool on = LookSlot(CrateLookWorn(), *slot) == itemId;
+        if (on && !LookSlot(AchievementLookWorn(), *slot).empty()) g->run->ClearAchievementLook(*slot);
+        AchievementLooksChanged();
+        RM_LOGI("crates: %s %s", on ? "wears" : "takes off", itemId.c_str());
+        say(on ? "WEARING IT: THE LOBBY, BROWSE HOSTS, YOUR PARTNER'S HUD AND THE RUN'S END SHOW IT." : "TAKEN OFF.");
+        return d;
+    }
     // An achievement's look (rm/achievement_looks.h): this PC wears it, no server call; it shows over a season item worn in
     // its slot (one look a slot where the player plays), which stays on the server for the boards and shows again once the
     // achievement's comes off. In and out of a season.
@@ -946,6 +991,7 @@ nativemenu::Decision SeasonDecide(const std::string& key, const std::string& ite
             return d;
         }
         const bool on = LookSlot(AchievementLookWorn(), *slot) == itemId;
+        if (on) g->run->ClearCrateLook(*slot);  // a crate's look in that slot comes off
         AchievementLooksChanged();
         say(on ? "WEARING IT: THE BOARDS, THE LOBBY, BROWSE HOSTS, YOUR PARTNER'S HUD AND THE RUN'S END SHOW IT." : "TAKEN OFF.");
         return d;
@@ -963,6 +1009,8 @@ nativemenu::Decision SeasonDecide(const std::string& key, const std::string& ite
         if (!owned || devWorn) {
             dev.erase(std::remove_if(dev.begin(), dev.end(), onGun), dev.end());
             if (!devWorn) dev.push_back(itemId);
+            // A crate finish on the gun comes off (one finish a gun).
+            if (const rm::season::GunDef* gunDef = devWorn ? nullptr : g_season.catalogue->FindGun(item->gun)) TakeCrateDropOff(gunDef->item);
             WriteSeasonLines(g_season.devFile, dev);
             RM_LOGI("season: developer mode %s gun finish %s", devWorn ? "takes off" : "wears", itemId.c_str());
             say(devWorn ? "TAKEN OFF (DEVELOPER MODE). FROM THE NEXT ARENA." : "WEARING IT (DEVELOPER MODE). FROM THE NEXT ARENA.");
@@ -1013,7 +1061,14 @@ nativemenu::Decision SeasonDecide(const std::string& key, const std::string& ite
             d.outcome = Outcome::Denied;
             return d;
         }
-        const std::string put = rm::season::FinishOn(*g_season.catalogue, worn, item->gun) == itemId ? std::string() : itemId;
+        // A crate's finish on the gun covers the season's: this puts the season's on again (the crate's comes off).
+        const rm::season::GunDef* gunDef = g_season.catalogue->FindGun(item->gun);
+        const bool onAlready = rm::season::FinishOn(*g_season.catalogue, worn, item->gun) == itemId;
+        if (gunDef != nullptr && TakeCrateDropOff(gunDef->item) && onAlready) {
+            say("WEARING IT. FROM THE NEXT ARENA.");
+            return d;
+        }
+        const std::string put = onAlready ? std::string() : itemId;
         SeasonAction("equip", put, key, rm::season::EquipFinishBody(g_boards.who, item->gun, put));
         say(put.empty() ? "TAKING IT OFF..." : "PUTTING IT ON... FROM THE NEXT ARENA.");
         return d;
@@ -1026,11 +1081,12 @@ nativemenu::Decision SeasonDecide(const std::string& key, const std::string& ite
         d.outcome = Outcome::Denied;
         return d;
     }
-    // Worn over by an achievement's look in its slot: this puts the season's on again (the achievement's comes off).
-    const bool coveredByPc = !LookSlot(AchievementLookWorn(), item->kind).empty();
+    // Worn over by an achievement's or a crate's look in its slot: this puts the season's on again (that one comes off).
+    const bool coveredByPc = !LookSlot(AchievementLookWorn(), item->kind).empty() || !LookSlot(CrateLookWorn(), item->kind).empty();
     const std::string put = now == itemId && !coveredByPc ? std::string() : itemId;
     if (!put.empty() && coveredByPc && g && g->run) {
         g->run->ClearAchievementLook(item->kind);
+        g->run->ClearCrateLook(item->kind);
         AchievementLooksChanged();
     }
     if (put == now) {

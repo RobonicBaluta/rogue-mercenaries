@@ -258,7 +258,8 @@ TEST_CASE("a gun in a finish: its own archive from the player's copy of the gun'
     CHECK(gunfinish::GameArchiveName("wp1a") == "uWp1a.arc");
     CHECK(gunfinish::GameArchiveName("pl00").empty());
     CHECK(gunfinish::PatternOf("camo") == Pattern::Camo);
-    CHECK_FALSE(gunfinish::PatternOf("stripes").has_value());
+    CHECK(gunfinish::PatternOf("stripes") == Pattern::Stripes);  // the Credits crate's (2026-12-27)
+    CHECK_FALSE(gunfinish::PatternOf("polka").has_value());
     const Bytes bm = Tex(true, 8, 8, 2, Rgb565(200, 200, 200), Rgb565(40, 40, 40), 0xE4E4E4E4u);
     const Bytes nm = Tex(true, 8, 8, 2, Rgb565(128, 128, 255), Rgb565(120, 130, 250), 0x1B1B1B1Bu);
     Bytes model(0x40 + 2 * 64 + 16, 0x11);

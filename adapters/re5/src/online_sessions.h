@@ -132,6 +132,11 @@ std::string PartnerWear();
 void SetLocalLook(const std::string& wire);
 std::string LocalLook();
 std::string PartnerLook();
+/// The Credits crate's finishes worn and the stage clear pose (rm::crates::WornWire; "" none): published by DriveWear in the
+/// lobby's member data; the partner's as last read ("" none, or a partner on an older version).
+void SetLocalCrate(const std::string& wire);
+std::string LocalCrate();
+std::string PartnerCrate();
 std::string PartnerPerks();
 int PartnerPing();
 

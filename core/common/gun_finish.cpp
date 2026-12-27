@@ -141,6 +141,8 @@ std::optional<Pattern> PatternOf(std::string_view name) {
     if (name == "solid") return Pattern::Solid;
     if (name == "camo") return Pattern::Camo;
     if (name == "veins") return Pattern::Veins;
+    if (name == "worn") return Pattern::Worn;
+    if (name == "stripes") return Pattern::Stripes;
     return std::nullopt;
 }
 
@@ -156,7 +158,7 @@ std::uint32_t Seed(std::string_view finish_id) {
 dxt::Rgba RampAt(const Paint& paint, float t) {
     if (paint.ramp.empty()) return {128, 128, 128, 255};
     const auto& r = paint.ramp;
-    if (paint.pattern == Pattern::Camo) {
+    if (paint.pattern == Pattern::Camo || paint.pattern == Pattern::Stripes) {
         std::size_t i = 0;
         while (i + 1 < r.size() && r[i + 1].at <= t) ++i;
         return ToSrgb(ToLinear(r[i].rgb), 255);
@@ -177,11 +179,22 @@ float PatternAt(const Paint& paint, float u, float v) {
     const float x = u * paint.scale, y = v * paint.scale;
     switch (paint.pattern) {
         case Pattern::Solid: return 0.5f;
-        case Pattern::Camo: {
+        case Pattern::Camo:
+        case Pattern::Worn: {
             // Three octaves (Blender's noise at detail 3, roughness 0.55), stretched a little: value noise keeps closer to
             // its middle than Blender's, and camo's last colour starts at 0.72.
             const float n = Fbm(x, y, 3, 0.55f, paint.seed);
             return std::clamp(0.5f + (n - 0.5f) * 1.25f, 0.0f, 1.0f);
+        }
+        case Pattern::Stripes: {
+            // Blender's wave texture (bands, diagonal, saw) as the workshop's renders drew Kijuju Heat: (u + v) x scale x 10
+            // over 2 pi bands. A seed of its own (a crate's drop) turns them up to 25 degrees either way and moves them along.
+            const float turn = (static_cast<float>(paint.seed & 0xFFFFu) / 65535.0f - 0.5f) * 0.8727f;  // +-25 degrees
+            const float angle = 0.7854f + turn;
+            const float phase = static_cast<float>((paint.seed >> 16) & 0xFFFFu) / 65536.0f;
+            const float along = 1.41421356f * (u * std::cos(angle) + v * std::sin(angle));
+            const float n = along * paint.scale * 10.0f / 6.2831853f + phase;
+            return n - std::floor(n);
         }
         case Pattern::Veins: {
             // Six octaves at a position bent by noise (Blender's distortion 1.5): the ramp's thin band at its middle
@@ -194,21 +207,52 @@ float PatternAt(const Paint& paint, float u, float v) {
     return 0.5f;
 }
 
+float WearAt(const Paint& paint, float u, float v) {
+    if (paint.wear <= 0.0f) return 0.0f;
+    // A noise of its own (Blender's at scale 11, detail 4), its threshold lower the more worn: from 0.62 down by 0.16 at the
+    // most, over a soft edge of 0.04 (the workshop's renders' map range).
+    const float n = std::clamp(0.5f + (Fbm(u * 11.0f, v * 11.0f, 4, 0.55f, paint.seed ^ 0x5BD1E995u) - 0.5f) * 1.25f, 0.0f, 1.0f);
+    const float lo = 0.62f - 0.16f * std::clamp(paint.wear, 0.0f, 1.0f);
+    return std::clamp((n - lo) / 0.04f, 0.0f, 1.0f);
+}
+
 float DetailOf(dxt::Rgba c, Levels levels) {
     const float span = std::max(levels.hi - levels.lo, 1e-4f);
     return std::clamp((Brightness(c) - levels.lo) / span, 0.0f, 1.0f);
 }
 
-dxt::Rgba PaintTexel(const Paint& paint, dxt::Rgba c, Levels levels, float u, float v) {
+namespace {
+
+dxt::Rgba PaintedTexel(const Paint& paint, dxt::Rgba c, Levels levels, float u, float v) {
     const float detail = DetailOf(c, levels);
     if (paint.pattern == Pattern::Solid) {
         dxt::Rgba out = RampAt(paint, detail);
         out.a = c.a;
         return out;
     }
+    if (paint.pattern == Pattern::Worn) {
+        // The ramp's first colour over the gun's own where the noise is high (Blender's map range 0.5 to 0.62), the whole
+        // darker or lighter by its detail (0.45 + 0.8 x detail).
+        const float f = std::clamp((PatternAt(paint, u, v) - 0.5f) / 0.12f, 0.0f, 1.0f);
+        const Linear own = ToLinear(c);
+        const Linear coat = paint.ramp.empty() ? own : ToLinear(paint.ramp.front().rgb);
+        const float k = 0.45f + 0.8f * detail;
+        return ToSrgb({(own.r + (coat.r - own.r) * f) * k, (own.g + (coat.g - own.g) * f) * k, (own.b + (coat.b - own.b) * f) * k}, c.a);
+    }
     const Linear base = ToLinear(RampAt(paint, PatternAt(paint, u, v)));
     const float k = 0.35f + 0.85f * detail;
     return ToSrgb({base.r * k, base.g * k, base.b * k}, c.a);
+}
+
+}  // namespace
+
+dxt::Rgba PaintTexel(const Paint& paint, dxt::Rgba c, Levels levels, float u, float v) {
+    const dxt::Rgba painted = PaintedTexel(paint, c, levels, u, v);
+    const float m = WearAt(paint, u, v);
+    if (m <= 0.0f) return painted;
+    // Worn through: the gun's own texel shows.
+    const Linear a = ToLinear(painted), b = ToLinear(c);
+    return ToSrgb({a.r + (b.r - a.r) * m, a.g + (b.g - a.g) * m, a.b + (b.b - a.b) * m}, c.a);
 }
 
 Levels LevelsOf(const std::vector<dxt::Rgba>& texels) {
@@ -278,7 +322,7 @@ bool PaintTexture(Bytes& tex, Role role, const Paint& paint, std::string* why) {
                 }
                 const float cu = (static_cast<float>(bx) * 4.0f + 2.0f) / static_cast<float>(w);
                 const float cv = (static_cast<float>(by) * 4.0f + 2.0f) / static_cast<float>(h);
-                if (paint.pattern == Pattern::Solid || !dxt::FourColours(colour, info.dxt1)) {
+                if ((paint.pattern == Pattern::Solid && paint.wear <= 0.0f) || !dxt::FourColours(colour, info.dxt1)) {
                     // The block's two colours painted: its texels follow them as they were (a solid finish depends on the
                     // brightness alone; a DXT1 block with transparent texels keeps its kind so).
                     dxt::SetBlockEnds(colour, info.dxt1, PaintTexel(paint, ends[0], levels, cu, cv), PaintTexel(paint, ends[1], levels, cu, cv));

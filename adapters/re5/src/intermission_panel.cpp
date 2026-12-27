@@ -3753,14 +3753,16 @@ void DrawReelCard(const Canvas& c, Rect t, const nativemenu::Roulette::Card& car
     if (won) c.Frame(t, kGold, 2.5f);
 }
 
-void DrawLootReel(const Canvas& c, Rect strip, const nativemenu::Roulette& r, float t, float nameSize) {
-    const int n = static_cast<int>(r.reel.size());
+// A lane of the reel: `cards` going by onto `stopAt` (a crate's OPEN 5 draws one a crate, `seed` each its own).
+void DrawLootReel(const Canvas& c, Rect strip, const std::vector<nativemenu::Roulette::Card>& cards, int stopAt, std::uint32_t seed, float t,
+                  float nameSize) {
+    const int n = static_cast<int>(cards.size());
     if (n == 0) return;
-    const int stop = std::clamp(r.reelStop, 0, n - 1);
+    const int stop = std::clamp(stopAt, 0, n - 1);
     const float cardW = std::max(40.0f, strip.Height() * 0.86f), gap = 8.0f, pitch = cardW + gap;
     const float mid = (strip.left + strip.right) * 0.5f;
     // Where under the marker it stops: anywhere on the card, the same for this roulette.
-    const float jitter = (static_cast<float>((r.id >> 4) % 61u) - 30.0f) / 100.0f * cardW;
+    const float jitter = (static_cast<float>((seed >> 4) % 61u) - 30.0f) / 100.0f * cardW;
     const float k = std::clamp(t / kReelSeconds, 0.0f, 1.0f);
     const float eased = 1.0f - std::pow(1.0f - k, 5.0f);
     const float offset = (static_cast<float>(stop) * pitch + jitter) * eased;
@@ -3769,7 +3771,7 @@ void DrawLootReel(const Canvas& c, Rect strip, const nativemenu::Roulette& r, fl
         const float x = mid - cardW * 0.5f + static_cast<float>(i) * pitch - offset;
         if (x > strip.right || x + cardW < strip.left) continue;
         const bool won = landed && i == stop;
-        DrawReelCard(c, {x, strip.top, x + cardW, strip.bottom}, r.reel[static_cast<std::size_t>(i)], won, landed && !won ? 0.3f : 1.0f, nameSize);
+        DrawReelCard(c, {x, strip.top, x + cardW, strip.bottom}, cards[static_cast<std::size_t>(i)], won, landed && !won ? 0.3f : 1.0f, nameSize);
     }
     c.Fill({mid - 1.0f, strip.top, mid + 1.0f, strip.bottom}, Fade(kGold, 0.55f));
     c.draw->AddTriangleFilled(c.At(mid - 9.0f, strip.top - 2.0f), c.At(mid + 9.0f, strip.top - 2.0f), c.At(mid, strip.top + 10.0f), kGold);
@@ -5069,8 +5071,16 @@ void DrawShopInspect(const Canvas& c, const shoplayout::Shelf& s, const View& v,
         c.Line(sq.who, {x, y, box.right, y + size * 1.2f}, size * 0.85f, kMuted);
         y += size * 1.4f;
     }
-    // A gun: as it comes, and at its top level.
-    if (!sq.facts.empty()) {
+    // A crate: what's inside beside its picture, a rarity a line (its odds' bars are on the side panel).
+    if (sq.listBeside && !sq.songs.empty()) {
+        c.Line(sq.listTitle.empty() ? std::string("INSIDE") : sq.listTitle, {x, y, box.right, y + size}, size * 0.75f, kDust);
+        y += size * 1.3f;
+        for (const std::string& line : sq.songs) {
+            c.Line(line, {x, y, box.right, y + size * 1.2f}, size * 0.85f, kPaper);
+            y += size * 1.3f;
+        }
+    } else if (!sq.facts.empty()) {
+        // A gun: as it comes, and at its top level.
         const float colW = (box.right - x) * 0.5f;
         c.Line("AS IT COMES", {x, y, x + colW, y + size}, size * 0.75f, kDust);
         if (!sq.top.empty()) c.Line("AT ITS TOP LEVEL", {x + colW, y, box.right, y + size}, size * 0.75f, kDust);
@@ -5084,8 +5094,8 @@ void DrawShopInspect(const Canvas& c, const shoplayout::Shelf& s, const View& v,
         }
     }
     box.top = std::max(pic.bottom, y) + pad * 0.6f;
-    if (!sq.songs.empty()) {
-        c.Line("SONGS", {box.left, box.top, box.right, box.top + size}, size * 0.8f, kDust);
+    if (!sq.songs.empty() && !sq.listBeside) {
+        c.Line(sq.listTitle.empty() ? std::string("SONGS") : sq.listTitle, {box.left, box.top, box.right, box.top + size}, size * 0.8f, kDust);
         box.top += size * 1.3f;
         const float lineH = size * 1.2f;
         const int fits = std::max(1, static_cast<int>((box.Height() * 0.6f) / lineH));
@@ -5133,7 +5143,8 @@ std::vector<Prompt> ShopPrompts(const View& v, const ViewRow* selected, const Sh
             }
         } else {
             AddPrompt(out, v, "Y", shelf.inspect ? "Close" : "Closer look");
-            if (sq->pin) AddPrompt(out, v, "X", sq->goal >= 0.0f ? "Unpin goal" : "Set as goal");
+            if (!sq->x.empty()) AddPrompt(out, v, "X", sq->x);  // a crate's Open 5, a crate finish's Scrap
+            else if (sq->pin) AddPrompt(out, v, "X", sq->goal >= 0.0f ? "Unpin goal" : "Set as goal");
         }
     }
     if (v.musicButton) AddPrompt(out, v, "VIEW", "Music");
@@ -6226,8 +6237,11 @@ struct RouletteClock {
 RouletteClock g_roulette[2];
 
 // How long the roulette plays before the loot shows (the spin, or S+'s boxes dropping in).
+// A crate's OPEN 5: each lane lands this much after the one above it.
+constexpr float kLaneStagger = 0.35f;
+
 float RouletteSeconds(const nativemenu::Roulette& r) {
-    if (!r.reel.empty()) return kReelSeconds + kReelSettle;  // B: the reel of loot
+    if (!r.reel.empty()) return kReelSeconds + kReelSettle + kLaneStagger * static_cast<float>(r.Lanes() - 1);  // B: the reel of loot
     return r.stops.empty() ? kDropEvery * static_cast<float>(std::max<std::size_t>(1, r.won.size())) + kDropSeconds : kSpinSeconds;
 }
 
@@ -6258,6 +6272,30 @@ void DrawRoulette(const Canvas& c, Rect band, const View& v, double now, double 
     const float rankW = std::min(150.0f, band.Width() * 0.15f);
     const float small = v.compact ? 13.0f : 16.0f;
     const Rect rank{band.left + kRowSlant + 6.0f, band.top + 8.0f, band.left + rankW, band.bottom - 8.0f};
+    const float nameSize = v.compact ? 11.0f : 14.0f;
+    if (!r.crate.empty()) {
+        // A Credits crate (crate_menus.h Wheel): its tile where the rank is, a lane a crate opened, each landing a beat after the one
+        // above; the tile lights once the last has landed.
+        const int lanes = r.Lanes();
+        const float last = kReelSeconds + kLaneStagger * static_cast<float>(lanes - 1);
+        const float tileH = std::min(rank.Height(), rank.Width() * 1.15f);
+        DrawBoxTile(c, {rank.left, (rank.top + rank.bottom - tileH) * 0.5f, rank.right - 6.0f, (rank.top + rank.bottom + tileH) * 0.5f},
+                    r.crateArgb != 0 ? r.crateArgb : 0xFFE8C060u, r.crate, t >= last, false, small * 0.8f);
+        const Rect all{rank.right + 10.0f, band.top + 8.0f, band.right - kRowSlant - 6.0f, band.bottom - 8.0f};
+        const float gapY = v.compact ? 3.0f : 6.0f;
+        const float laneH = (all.Height() - gapY * static_cast<float>(lanes - 1)) / static_cast<float>(lanes);
+        const float laneName = lanes > 1 ? nameSize * 0.8f : nameSize;
+        c.draw->PushClipRect(c.At(all.left, all.top - 2.0f), c.At(all.right, all.bottom + 2.0f), true);
+        for (int i = 0; i < lanes; ++i) {
+            const float top = all.top + static_cast<float>(i) * (laneH + gapY);
+            const auto& cards = i == 0 ? r.reel : r.moreReels[static_cast<std::size_t>(i - 1)];
+            const int stop = i == 0 ? r.reelStop : r.moreStops[static_cast<std::size_t>(i - 1)];
+            DrawLootReel(c, {all.left, top, all.right, top + laneH}, cards, stop, r.id + static_cast<std::uint32_t>(i) * 0x9E37u,
+                         t - kLaneStagger * static_cast<float>(i), laneName);
+        }
+        c.draw->PopClipRect();
+        return;
+    }
     c.Line("RANK", {rank.left, rank.top, rank.right, rank.top + small + 2.0f}, small, kMuted);
     const bool reel = !r.reel.empty();
     const float slots = reel ? (v.compact ? 8.0f : 14.0f) : 0.0f;
@@ -6266,12 +6304,11 @@ void DrawRoulette(const Canvas& c, Rect band, const View& v, double now, double 
     const Rect strip{rank.right + 10.0f, band.top + 8.0f, band.right - kRowSlant - 6.0f, band.bottom - 8.0f};
     const float tileH = strip.Height(), tileW = std::max(40.0f, tileH * 0.9f), gap = v.compact ? 6.0f : 10.0f, pitch = tileW + gap;
     const float mid = (strip.left + strip.right) * 0.5f;
-    const float nameSize = v.compact ? 11.0f : 14.0f;
     if (reel) {
         // B, the reel of loot: the roulette's slots under the rank, the loot going by onto the boxes' best reward.
         DrawSlots(c, {rank.left, rank.bottom - slots, rank.right - 6.0f, rank.bottom}, r, t >= kReelSeconds);
         c.draw->PushClipRect(c.At(strip.left, strip.top - 2.0f), c.At(strip.right, strip.bottom + 2.0f), true);
-        DrawLootReel(c, strip, r, t, nameSize);
+        DrawLootReel(c, strip, r.reel, r.reelStop, r.id, t, nameSize);
         c.draw->PopClipRect();
         return;
     }
@@ -7663,7 +7700,7 @@ void DrawIntermissionPanel(const View& v, int seat) {
         RouletteClock& clock = g_roulette[seat == 1 ? 1 : 0];
         if (clock.id != v.roulette.id) clock = {v.roulette.id, now};
         if (EndRequested(seat, v.roulette.id)) clock.at = std::min(clock.at, now - static_cast<double>(RouletteSeconds(v.roulette)) - 1.0);
-        const float band = intermissionlayout::RouletteBand(v.compact);
+        const float band = intermissionlayout::RouletteBand(v.compact, v.roulette.Lanes());
         const int start = c.draw->VtxBuffer.Size;
         DrawRoulette(c, intermissionlayout::RouletteRect(layout, band), v, now, clock.at);
         Rise(c, start, motion, now, 1, 18.0f);

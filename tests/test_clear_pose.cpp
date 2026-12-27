@@ -154,3 +154,26 @@ TEST_CASE("the pose at the stage clear: the beat's players", "[clear_pose]") {
     CHECK_FALSE(beat.Holds(0.0));  // nobody to pose: nothing waits
     CHECK(std::string(clearpose::EndName(End::NotCalm)).find("standing") != std::string::npos);
 }
+
+TEST_CASE("the pose at the stage clear: a pose bought for Credits shows as the hold its motion plays in", "[clear_pose][crates]") {
+    clearpose::Beat beat;
+    beat.Begin(100.0, 1);
+    clearpose::Player& p = beat.players[0];
+    constexpr const char* kHold = "cPlAction_pl_act_test";
+    REQUIRE(clearpose::Step(p, 0.0, kWait, true));
+    p.as = kHold;  // the caller started the hold (rm/crates.h Pose, clear_pose_borrowed.inc)
+    clearpose::Started(p, true, 0.0);
+    CHECK_FALSE(clearpose::Step(p, 0.1, kWait, true));
+    CHECK_FALSE(clearpose::Step(p, 0.2, clearpose::kTauntClass, true));  // a taunt is not this pose
+    CHECK_FALSE(p.seen);
+    CHECK_FALSE(clearpose::Step(p, 0.3, kHold, true));
+    CHECK(p.seen);
+    CHECK_FALSE(clearpose::Step(p, 3.0, kHold, true));  // its motion plays on: the panel waits
+    CHECK(beat.Holds(103.0));
+    CHECK_FALSE(clearpose::Step(p, 3.1, "cPlAction_pl_act_relax", true));  // the caller ended the hold: posed
+    CHECK(p.end == End::Posed);
+    CHECK_FALSE(beat.Holds(103.1));
+    // A new beat: the taunt again.
+    beat.Begin(200.0, 1);
+    CHECK(beat.players[0].as == clearpose::kTauntClass);
+}

@@ -102,7 +102,10 @@ enum class ScreenId {
     PadPick,
     // Better join (the Better join workshop, 2026-12-24, steam_invite.inc): a friend's Steam invite, Steam's JOIN GAME or Steam's
     // start of RE5 for a lobby, above the main screen or ONLINE CO-OP (OpenAbove): who, their lobby, A JOIN, B NOT NOW.
-    InviteCard
+    InviteCard,
+    // A Credits crate opened (the Credits Shop and Crate workshop, 2026-12-27, crates_drive.inc): its reel (a lane a crate), what it
+    // gave, OPEN ANOTHER, OPEN FIVE, BACK.
+    CrateOpen
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -129,6 +132,13 @@ struct Roulette {
     };
     std::vector<Card> reel;
     int reelStop = -1;
+    // A Credits crate's opening (crate_menus.h Wheel): the crate's tile in the rank's place, and OPEN 5's other lanes under the
+    // first, each landing a beat after the one above.
+    std::string crate;               // its name ("" a style stage's boxes)
+    std::uint32_t crateArgb = 0;
+    std::vector<std::vector<Card>> moreReels;
+    std::vector<int> moreStops;
+    int Lanes() const { return reel.empty() ? 1 : 1 + static_cast<int>(moreReels.size()); }
 };
 
 // The stage's end (the user's Stage Clear Screen page, 2026-12-01, https://claude.ai/artifact/LBCfXD2vgD4eQ5KLxMCd9x:
@@ -785,6 +795,10 @@ struct ShopShelf {
         std::vector<std::string> songs;                  // an album's songs (Y's closer look)
         std::string action;                              // A's word here ("Buy", "Equip", "Take off"; "" A does nothing)
         bool pin = false;                                // X pins it as the goal (a Credits item for sale)
+        std::string x;                                   // X's own word here ("Open 5", "Scrap"; "" pin's or none)
+        std::string listTitle;                           // the closer look's list's title ("" SONGS): a crate's WHAT'S INSIDE
+        bool listBeside = false;                         // the closer look's list beside its picture, in place of its facts (a crate:
+                                                         // its odds' bars are on the side panel)
     };
     struct Slot {
         std::string kind;  // "STYLE", "SUPPLY", "SUPPORT", "SKIN", "PLATE"

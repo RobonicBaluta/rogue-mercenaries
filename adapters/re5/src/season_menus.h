@@ -118,6 +118,8 @@ struct ShopInputs {
         std::string item;
         std::string from;                      // "Majini Hunter III", "Chris Master"
         bool dev = false;                      // not earned: developer mode wears it
+        bool crate = false;                    // a Credits crate's name look (rm/crates.h): this PC's only, never on the boards
+        std::uint32_t rarity = 0;              // a crate's look: its rarity's border (0xRRGGBB; 0 none)
     };
     std::vector<AchievementLook> achLooks;
     rm::season::Look pcWorn;                   // the achievements' looks worn, by slot (over the season's)
@@ -234,9 +236,11 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
             const std::string noteLine = in.noteKey == key && !in.note.empty() ? in.note + "\n" : std::string();
             item.help = noteLine + word + ", from " + plain(a.from) + "." +
                         (wearing ? "\nWearing it: press to take it off." : "\nPress to wear it, in place of the one worn now.") +
-                        "\nEveryone sees it: the boards, the lobby, Browse Hosts,\nyour partner's HUD and the run's end.";
+                        (a.crate ? std::string("\nThe lobby, Browse Hosts, your partner's HUD and the run's end\nshow it (the boards show the season's and the achievements').")
+                                 : std::string("\nEveryone sees it: the boards, the lobby, Browse Hosts,\nyour partner's HUD and the run's end."));
             if (a.dev) item.help += "\nDEVELOPER MODE: worn without earning it (the boards show it only here).";
             Extra extra;
+            extra.rarity = a.rarity;
             extra.look = wearing ? base : namelook::Wearing(cat, base, a.item);
             extra.kind = KindFilter(it->kind);
             extra.line = word;

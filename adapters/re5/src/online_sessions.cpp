@@ -403,6 +403,11 @@ constexpr std::size_t kPingLimit = 1100;   // Steam's k_cchMaxSteamNetworkingPin
 // A partner on an older version publishes none and reads none: plain names both ways.
 constexpr char kLobbyLookKey[] = "RogueMercenariesLook";
 constexpr std::size_t kLookLimit = 240;
+// The Credits crate's finishes worn and the stage clear pose (rm::crates::WornWire; the Credits Shop and Crate workshop,
+// 2026-12-27): each player's in their member data, so the partner's PC paints their guns and plays their pose. A partner on an
+// older version publishes none and reads none: their guns and taunt as the game has them.
+constexpr char kLobbyCrateKey[] = "RogueMercenariesCrate";
+constexpr std::size_t kCrateLimit = 400;
 
 // ISteamMatchmaking009's slots past the ones above (RE5's own calls use 0x30, 0x44, 0x4C, 0x50, 0x70, 0x80 and 0x8C the same
 // way: 0x00410515, 0x0041074A, 0x004107A7, 0x00414311). A CSteamID comes back through a hidden pointer (MSVC member functions).
@@ -557,6 +562,9 @@ std::string g_perksPublished;
 std::string g_localLook;            // this player's look (g_wearMutex)
 std::string g_partnerLook;          // the other player's as last read (g_wearMutex)
 std::string g_lookPublished = "-";
+std::string g_localCrate;           // this player's crate drops and pose (g_wearMutex)
+std::string g_partnerCrate;         // the other player's as last read (g_wearMutex)
+std::string g_cratePublished = "-";
 bool g_memberPingPublished = false;
 std::uint64_t g_wearLobby = 0;      // the lobby the pick and place were last published in
 std::uint64_t g_wearEntered = 0;    // the lobby a guest published in again once Steam's entry landed (DriveWear)
@@ -1607,10 +1615,12 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_pingPublished = false;
         g_perksPublished = "-";
         g_lookPublished = "-";
+        g_cratePublished = "-";
         g_memberPingPublished = false;
         std::lock_guard lock(g_wearMutex);
         g_partnerWear.clear();
         g_partnerLook.clear();
+        g_partnerCrate.clear();
         g_partnerPerks.clear();
         g_partnerPing = -1;
         g_partnerRecord.clear();
@@ -1632,6 +1642,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_wearPublished.clear();
         g_perksPublished = "-";
         g_lookPublished = "-";
+        g_cratePublished = "-";
         g_recordPublished = "-";
         g_bingoPublished = "-";
         g_memberPingPublished = false;
@@ -1650,6 +1661,12 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         if (role == 0) setLobby(matchmaking, lobby, kLobbyLookKey, look.c_str());
         g_lookPublished = look;
         RM_LOGI("online lobby: this player's season look published (%s)", look.empty() ? "none" : look.c_str());
+    }
+    // This player's crate finishes and pose (member data only), once each change.
+    if (std::string crate = LocalCrate(); crate != g_cratePublished) {
+        setMember(matchmaking, lobby, kLobbyCrateKey, crate.c_str());
+        g_cratePublished = crate;
+        RM_LOGI("online lobby: this player's crate finishes and pose published (%s)", crate.empty() ? "none" : crate.c_str());
     }
     // A guest's place on the relay network in its member data, so the host's card shows the ping between the two (q-ping).
     if (role == 1 && !place.empty() && !g_memberPingPublished) {
@@ -1730,10 +1747,15 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
             const int ms = EstimatePing(theirPlace);
             std::string look = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, other, kLobbyLookKey)), kLookLimit);
             if (look.empty() && role == 1) look = ReadLobbyText(lobby, kLobbyLookKey, kLookLimit);
+            const std::string crate = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, other, kLobbyCrateKey)), kCrateLimit);
             std::lock_guard lock(g_wearMutex);
             if (look != g_partnerLook) {
                 g_partnerLook = look;
                 RM_LOGI("online lobby: the partner's season look %s", look.empty() ? "none" : look.c_str());
+            }
+            if (crate != g_partnerCrate) {
+                g_partnerCrate = crate;
+                RM_LOGI("online lobby: the partner's crate finishes and pose %s", crate.empty() ? "none" : crate.c_str());
             }
             if (perks != g_partnerPerks) {
                 g_partnerPerks = perks;
@@ -1862,6 +1884,21 @@ std::string LocalLook() {
 std::string PartnerLook() {
     std::lock_guard lock(g_wearMutex);
     return g_partnerLook;
+}
+
+void SetLocalCrate(const std::string& wire) {
+    std::lock_guard lock(g_wearMutex);
+    g_localCrate = wire.size() <= kCrateLimit ? wire : std::string();
+}
+
+std::string LocalCrate() {
+    std::lock_guard lock(g_wearMutex);
+    return g_localCrate;
+}
+
+std::string PartnerCrate() {
+    std::lock_guard lock(g_wearMutex);
+    return g_partnerCrate;
 }
 
 std::string PartnerPerks() {

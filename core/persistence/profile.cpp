@@ -299,6 +299,26 @@ json Body(const Profile& p) {
         if (!a.colour.empty()) j["achievements"]["colour"] = a.colour;
         if (!a.looks_seen.empty()) j["achievements"]["looks_seen"] = SetToJson(a.looks_seen);
     }
+    // The Credits crates (rm/crates.h), written once one was opened or anything is owned or waits.
+    if (const CratesRecord& c = p.crates; c != CratesRecord{}) {
+        json drops = json::array();
+        for (const CrateDrop& d : c.drops) {
+            json row = {{"serial", d.serial}, {"crate", d.crate}, {"gun", d.gun}, {"finish", d.finish}, {"pattern", d.pattern}, {"wear", d.wear}};
+            if (!d.at.empty()) row["at"] = d.at;
+            drops.push_back(std::move(row));
+        }
+        json worn = json::object();
+        for (const auto& [gun, serial] : c.worn) worn[gun] = serial;
+        json out = {{"drops", std::move(drops)}, {"next_serial", c.next_serial}, {"opened", c.opened}, {"looks", SetToJson(c.looks)},
+                    {"worn", std::move(worn)}, {"poses", SetToJson(c.poses)}, {"free", c.free}, {"free_given", SetToJson(c.free_given)},
+                    {"unseen", SetToJson(c.unseen)}};
+        if (!c.plate.empty()) out["plate"] = c.plate;
+        if (!c.title.empty()) out["title"] = c.title;
+        if (!c.badge.empty()) out["badge"] = c.badge;
+        if (!c.colour.empty()) out["colour"] = c.colour;
+        if (!c.pose.empty()) out["pose"] = c.pose;
+        j["crates"] = std::move(out);
+    }
     return j;
 }
 
@@ -868,6 +888,76 @@ Result<ParsedProfile> ParseV1(const json& doc) {
         if (const auto w = ach->find("welcome_count"); w != ach->end() && w->is_number_integer()) {
             a.welcome_count = static_cast<int>(std::max<std::int64_t>(0, w->get<std::int64_t>()));
         }
+    }
+    // The Credits crates (rm/crates.h; optional: profiles from before 2026-12-27 have none). A drop that doesn't read is
+    // refused with the file (it would be a look lost); an unknown gun or finish stays (a later catalogue may know it).
+    if (const auto cr = doc.find("crates"); cr != doc.end()) {
+        if (!cr->is_object()) {
+            err = "field 'crates' must be an object";
+            return fail();
+        }
+        CratesRecord& c = p.crates;
+        const auto whole = [&](const json& obj, const char* key, std::int64_t lo, std::int64_t hi, std::int64_t& out) {
+            const auto it = obj.find(key);
+            if (it == obj.end()) return true;
+            if (!it->is_number_integer() || it->get<std::int64_t>() < lo || it->get<std::int64_t>() > hi) {
+                err = std::string("field 'crates.") + key + "' must be a whole number from " + std::to_string(lo);
+                return false;
+            }
+            out = it->get<std::int64_t>();
+            return true;
+        };
+        if (const auto ds = cr->find("drops"); ds != cr->end()) {
+            if (!ds->is_array()) {
+                err = "field 'crates.drops' must be a list";
+                return fail();
+            }
+            for (const json& d : *ds) {
+                const auto text = [&](const char* key) {
+                    const auto it = d.is_object() ? d.find(key) : d.end();
+                    return it != d.end() && it->is_string() ? it->get<std::string>() : std::string();
+                };
+                CrateDrop drop;
+                std::int64_t pattern = 0, wear = 0;
+                if (!d.is_object() || !whole(d, "serial", 1, std::numeric_limits<std::int64_t>::max(), drop.serial) || !whole(d, "pattern", 1, 1000000, pattern) ||
+                    !whole(d, "wear", 0, 2, wear) || text("gun").empty() || text("finish").empty() || drop.serial < 1 || pattern < 1) {
+                    if (err.empty()) err = "field 'crates.drops' holds a drop without its serial, gun, finish, pattern or wear";
+                    return fail();
+                }
+                drop.crate = text("crate");
+                drop.gun = text("gun");
+                drop.finish = text("finish");
+                drop.pattern = static_cast<int>(pattern);
+                drop.wear = static_cast<int>(wear);
+                drop.at = text("at");
+                c.drops.push_back(std::move(drop));
+            }
+        }
+        if (!whole(*cr, "next_serial", 1, std::numeric_limits<std::int64_t>::max(), c.next_serial) || !whole(*cr, "opened", 0, std::numeric_limits<std::int64_t>::max(), c.opened)) return fail();
+        std::int64_t free = 0;
+        if (!whole(*cr, "free", 0, 1000000, free)) return fail();
+        c.free = static_cast<int>(free);
+        for (const CrateDrop& d : c.drops) c.next_serial = std::max(c.next_serial, d.serial + 1);
+        if (!StringSetField(*cr, "looks", c.looks, err, false) || !StringSetField(*cr, "poses", c.poses, err, false) ||
+            !StringSetField(*cr, "free_given", c.free_given, err, false) || !StringSetField(*cr, "unseen", c.unseen, err, false))
+            return fail();
+        if (const auto w = cr->find("worn"); w != cr->end()) {
+            if (!w->is_object()) {
+                err = "field 'crates.worn' must be an object of gun: serial";
+                return fail();
+            }
+            for (const auto& [gun, serial] : w->items()) {
+                if (serial.is_number_integer() && serial.get<std::int64_t>() > 0) c.worn[gun] = serial.get<std::int64_t>();
+            }
+        }
+        const auto slot = [&](const char* key, std::string& into) {
+            if (const auto it = cr->find(key); it != cr->end() && it->is_string()) into = it->get<std::string>();
+        };
+        slot("plate", c.plate);
+        slot("title", c.title);
+        slot("badge", c.badge);
+        slot("colour", c.colour);
+        slot("pose", c.pose);
     }
     return out;
 }

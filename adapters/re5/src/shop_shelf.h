@@ -40,6 +40,7 @@ struct Good {
     bool owned = false, equipped = false, fresh = false;
     bool info = false;               // a contract or a note: first in its tab, under ALL alone, not counted
     bool soon = false;               // on sale later (a drop's FROM): listed with the ones too dear
+    bool counted = true;             // in its tab's count (a crate, bought again and again: not)
     nativemenu::ShopShelf::Square square;  // its data; the shelf adds its chip, afford, dim and section
     int source = -1;                 // the caller's own index (the season parts' row)
 };
@@ -107,7 +108,7 @@ inline Result Build(const Inputs& in) {
         for (const Good& g : in.goods) {
             if (g.tab != name) continue;
             tab.fresh = tab.fresh || g.fresh;
-            if (g.info || name == kWardrobe) continue;
+            if (g.info || !g.counted || name == kWardrobe) continue;
             ++tab.total;
             if (g.owned) ++tab.owned;
         }

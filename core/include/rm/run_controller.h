@@ -16,6 +16,7 @@
 #include "rm/ascension.h"
 #include "rm/capabilities.h"
 #include "rm/content.h"
+#include "rm/crates.h"
 #include "rm/daily.h"
 #include "rm/events.h"
 #include "rm/map_edits.h"
@@ -822,6 +823,29 @@ public:
     /// Spends `cost` credits on a Merchant's or announcer's voice pack (tx "unlock:voice:<id>"; its price is
     /// configs\voices.json's), as PurchaseAlbum does.
     Result<UnlockReceipt> PurchaseVoice(std::string_view id, std::int64_t cost);
+    // The Credits crates (rm/crates.h; desk card shop, 2026-12-27). Each saves the profile and puts it back as it was when the
+    // save fails. Not while a run is on (the menus' SHOP only).
+    /// Opens `count` (1 or 5) of a crate (rm::crates::Open; `for_show`: the unlocked package's, nothing spent or kept).
+    Result<crates::Opened> OpenCrate(const crates::Catalogue& cat, std::string_view crate, int count, std::uint64_t seed, std::string_view today,
+                                     std::string_view now_iso, bool for_show);
+    /// Scraps a drop for its Credits (rm::crates::Scrap).
+    Result<std::int64_t> ScrapCrateDrop(const crates::Catalogue& cat, std::int64_t serial);
+    /// Wears a drop on its gun or takes it off (rm::crates::WearDrop). True: worn now.
+    Result<bool> WearCrateDrop(const crates::Catalogue& cat, std::int64_t serial);
+    /// Takes the crate drop off `gun` (a season finish was put on it: one a gun). Saved when one was.
+    void TakeOffCrateGun(std::string_view gun);
+    /// Wears a crate's name look in its slot or takes it off (rm::crates::WearLook). The slot; nullopt for one not owned.
+    std::optional<season::Kind> WearCrateLook(const crates::Catalogue& cat, std::string_view item, bool everything);
+    /// Takes the crate's name look off `slot` (another look was worn there). Saved when it changed.
+    void ClearCrateLook(season::Kind slot);
+    /// Buys a stage clear pose (rm::crates::BuyPose; worn at once).
+    Result<std::int64_t> BuyPose(const crates::Catalogue& cat, std::string_view pose);
+    /// Wears a pose or takes it off (rm::crates::WearPose). True: worn now.
+    Result<bool> WearPose(const crates::Catalogue& cat, std::string_view pose, bool everything);
+    /// The SHOP looked at these drops, looks and poses: not NEW any more. Saved when it changed.
+    void MarkCratesSeen(const std::vector<std::string>& keys);
+    /// The free crates waiting (rm::crates::GiveFree: a Marathon win, a CAREER tier, the first daily of the week).
+    [[nodiscard]] int FreeCrates() const { return profile_.crates.free; }
     /// A crash-interrupted run left in the profile (see ActiveRunCheckpoint).
     [[nodiscard]] const std::optional<ActiveRunCheckpoint>& interrupted_run() const;
     /// Banks an interrupted run's pending credits at the death rate (idempotent by run id).

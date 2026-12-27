@@ -330,6 +330,8 @@ struct RunSummary {
     std::int64_t credits_pending = 0;
     std::int64_t credits_banked = 0;
     bool already_banked = false;  // EndRun called again / ledger already had this run
+    // Free Credits crates this run's end gave (rm/crates.h, qp-free: a Marathon won, the week's first daily): its screen says so.
+    int free_crates = 0;
     std::vector<ArenaResult> arenas;
     StringMap<int> perks;
     // For the run's results screen.
