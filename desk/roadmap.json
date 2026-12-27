@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-27T17:11:53+01:00",
+ "updated": "2026-12-27T17:46:57+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -30863,9 +30863,9 @@
    "area": "characters",
    "priority": "next",
    "rank": 140,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-27T15:01:53+01:00",
-   "updated": "2026-12-27T17:06:18+01:00",
+   "updated": "2026-12-27T17:46:57+01:00",
    "history": [
     {
      "at": "2026-12-27T15:01:53+01:00",
@@ -30932,9 +30932,22 @@
      "by": "claude",
      "stage": "building",
      "text": "The whole suite and both sims passed. A second read by a fresh reviewer found 7 things; fixing 6: the pause now holds the surge, an arena's end ends it and its no-flinch, a guest's get-up message can no longer block its later skill hits, Lv 3's kicks floor with no gun in hand (the guest's often), the guest's timer no longer runs a second long (tenths on the wire), and the red glow can't get stuck. Rebuilding and adding tests"
+    },
+    {
+     "at": "2026-12-27T17:17:15+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Six of the second read's seven catches fixed, each with a test (the seventh, online's green number showing every heal in the surge, left as is); negative controls fail as they should; the whole suite and both sims pass. Landing through the gate now (0a3cf386 on main 04ce7a0e), then the install on this PC and rjc1qut"
+    },
+    {
+     "at": "2026-12-27T17:46:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Sherry's G-Virus Surge reworked as you picked, landed 0a3cf386 and installed on this PC and rjc1qut (DLL 39FD14A0674A597B with perks.json and skills.json; not the Deck: its Tailscale sign-in). 10 kills fill it (not losing health); for 10 s each kill heals her 10% and nothing makes her flinch, no untouchable and no heal of its own; its own kills don't fill it again. Lv 2: +1 s a kill up to 16 s; Lv 3: 15% a kill and her kicks floor everyone but bosses. Regeneration stops at 60%; G-Virus gets her up at 25% with the surge full; two get-up perks no longer add up (anyone). A green +N% off the healt",
+     "commit": "0a3cf386"
     }
    ],
-   "progress": "The whole suite and both sims passed. A second read by a fresh reviewer found 7 things; fixing 6: the pause now holds the surge, an arena's end ends it and its no-flinch, a guest's get-up message can no longer block its later skill hits, Lv 3's kicks floor with no gun in hand (the guest's often), the guest's timer no longer runs a second long (tenths on the wire), and the red glow can't get stuck. Rebuilding and adding tests",
+   "progress": "Sherry's G-Virus Surge reworked as you picked, landed 0a3cf386 and installed on this PC and rjc1qut (DLL 39FD14A0674A597B with perks.json and skills.json; not the Deck: its Tailscale sign-in). 10 kills fill it (not losing health); for 10 s each kill heals her 10% and nothing makes her flinch, no untouchable and no heal of its own; its own kills don't fill it again. Lv 2: +1 s a kill up to 16 s; Lv 3: 15% a kill and her kicks floor everyone but bosses. Regeneration stops at 60%; G-Virus gets her up at 25% with the surge full; two get-up perks no longer add up (anyone). A green +N% off the healt",
    "workshop": {
     "url": "https://claude.ai/artifact/F8Fit6bJuosmbNZ3MmBe4U",
     "title": "Sherry's G-Virus Surge rework"
@@ -30950,6 +30963,46 @@
     "Quick pick, she glows while it runs: do (a red G-virus glow on Sherry herself; my pick was Later)",
     "Quick pick, her surge heals her partner too: leave it",
     "Quick pick, Under Watch loses its 3 s untouchable: leave it (Monitor keeps it)"
+   ],
+   "checks": [
+    {
+     "text": "Solo as Sherry: losing health no longer fills G-Virus Surge, 10 kills do (a kick counts two). Use it: she glows red, the skill tile counts 10 s down, each kill puts a green +10% beside the health ring; hits still hurt but don't make her flinch. adapter.log: 'skill: g_surge used (Lv 1, x1.00)', 'surge glow: on this PC's player', 'heal +N hp from g_surge'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The surge's own kills don't fill it again (the tile stays empty until it ends), and pausing in it stops its seconds",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Buy her surge's Lv 2 in the shop: each kill in it adds a second (up to 16 s, the tile shows it); Lv 3: +15% a kill and her kicks knock every enemy but a boss down ('skill: G-Virus Surge Lv 3: her kick floors ...')",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With G-Virus: a lethal hit leaves her at 25% and her surge is ready at once, once an arena; take Second Wind too: still only one get-up an arena",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With Regeneration: she heals after 5 s unhurt but stops at 60% health",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, both PCs on this build, Sherry on one side: the other PC shows her red while her surge runs ('partner look: their skill shown here: G-Virus Surge' and 'surge glow: on the other player'); as the guest her kills heal her with the green number",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online as the guest Sherry with G-Virus: get up from a lethal hit: the surge is ready at once (guest 'skill: this player got up: the host is told', host 'online specials: seat 1 use N ... get-up: its skill filled')",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "0a3cf386"
    ]
   },
   {
