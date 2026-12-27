@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-27T14:11:32+01:00",
+ "updated": "2026-12-27T15:51:12+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -13163,7 +13163,7 @@
      "text": "Lobby on both PCs: a DAILY FOR TWO chip; your card is your seat of the day (host the day's character, guest the partner's) with the day's perks; CHARACTER and PERKS locked; after READY each wears it",
      "result": "",
      "note": "",
-     "again": "0.3.9j"
+     "again": "0.4.0c"
     },
     {
      "text": "Play past the first arena: both characters right on both screens. Afterwards on each PC DAILY RUN's FOR TWO row says PLAYED (or the score once the run is banked), ONLINE CO-OP's row says PLAYED TODAY, and the solo daily is still open",
@@ -24098,7 +24098,8 @@
     {
      "text": "Daily: the host opens DAILY FOR TWO (its door on ONLINE CO-OP), the partner joins, READY on both. Arena 1 starts with each of you as the day's character and outfit; nobody is sent back.",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.4.0c"
     },
     {
      "text": "Furnace online (the host's lobby's START AT tile on UROBOROS, or reach it as arena 4): the Uroboros comes on both screens. \"Preparing arena\" never stays.",
@@ -30557,9 +30558,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 138,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-27T13:56:18+01:00",
-   "updated": "2026-12-27T14:11:32+01:00",
+   "updated": "2026-12-27T15:51:12+01:00",
    "history": [
     {
      "at": "2026-12-27T13:56:18+01:00",
@@ -30578,14 +30579,112 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Five questions: what the day can draw (the 7 modded characters, and the game characters' mod outfits?), how often a modded day comes, what a player without the day's mod does (get it / get it or play anyway in the costume's own model / a backup character), seeing tomorrow's mod ahead, and DAILY FOR TWO's pair; quick picks: the makers' credit on the card, a missing-mods count, an achievement, the bot naming each day. Real draws for 28 Dec-10 Jan and DAILY RUN mock-ups from the mod's own menu code."
+    },
+    {
+     "at": "2026-12-27T14:29:58+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-27T14:30:13+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "All five picks taken: every character and outfit in the draw, even odds, GET or PLAY ANYWAY without the mod, tomorrow's mod once played, DAILY FOR TWO from the same pool; makers' credit and missing-mods count now; achievement and bot left out"
+    },
+    {
+     "at": "2026-12-27T14:30:57+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the daily's draw, DAILY RUN's screen and how a run wears a mod outfit; worktree .claude/worktrees/daily-mods building"
+    },
+    {
+     "at": "2026-12-27T14:34:16+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The draw: mod outfits from daily.mods_from (28 Dec, so 29 Dec is the first mod day: Claire Degeneration), DAILY FOR TWO's slot rule; then DAILY RUN's GET / PLAY ANYWAY rows"
+    },
+    {
+     "at": "2026-12-27T14:39:01+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Draw done (mods from 28 Dec, DAILY FOR TWO never in the day's costume slot, tests written); now DAILY RUN's rows: GET <NAME>'S MOD, PLAY ANYWAY, MOD / MADE BY, tomorrow's missing mod, N OF 20 MISSING"
+    },
+    {
+     "at": "2026-12-27T14:53:43+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and all Win32 tests pass (the new draw matches the page's calendar for 28 Dec-6 Jan); a second read of the diff is on, then the negative control, the gate and the installs"
+    },
+    {
+     "at": "2026-12-27T15:09:37+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and checked in the worktree (c004ff95): the draw from economy.json mods_from, the DAILY RUN screens, PLAY ANYWAY, tomorrow's mod, COSTUME MODS, DAILY FOR TWO's slot rule and own card, the run end's MOD chip; tests and two negative controls pass; a second read's nine catches fixed. Waiting for the gate (another landing holds it)"
+    },
+    {
+     "at": "2026-12-27T15:51:12+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Landed 162d7904 (the gate: both trees, every test, 1610 s), installed on this PC and rjc1qut (DLL 03D2CD10CF342F71 + economy.json; the Deck's Tailscale SSH wants its browser check, so it is not installed there). From tomorrow (economy.json daily.mods_from 2026-12-28; at the release it becomes the release's day) the daily also draws the mods' outfits and the modded characters, each character as likely; the days before draw as they did. DAILY RUN: MOD and MADE BY on the day's card; without the mod GET <NAME>'S MOD on top (its size; A opens its MOD screen) and PLAY ANYWAY (the costume slot's own ",
+     "commit": "162d7904"
     }
    ],
-   "progress": "Five questions: what the day can draw (the 7 modded characters, and the game characters' mod outfits?), how often a modded day comes, what a player without the day's mod does (get it / get it or play anyway in the costume's own model / a backup character), seeing tomorrow's mod ahead, and DAILY FOR TWO's pair; quick picks: the makers' credit on the card, a missing-mods count, an achievement, the bot naming each day. Real draws for 28 Dec-10 Jan and DAILY RUN mock-ups from the mod's own menu code.",
+   "progress": "Landed 162d7904 (the gate: both trees, every test, 1610 s), installed on this PC and rjc1qut (DLL 03D2CD10CF342F71 + economy.json; the Deck's Tailscale SSH wants its browser check, so it is not installed there). From tomorrow (economy.json daily.mods_from 2026-12-28; at the release it becomes the release's day) the daily also draws the mods' outfits and the modded characters, each character as likely; the days before draw as they did. DAILY RUN: MOD and MADE BY on the day's card; without the mod GET <NAME>'S MOD on top (its size; A opens its MOD screen) and PLAY ANYWAY (the costume slot's own ",
    "workshop": {
     "url": "https://claude.ai/artifact/UGqPPeTjwAa1pJn28ZLaF9",
     "title": "Daily Run with Modded Characters"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "What it draws (pool=all): everything in CHARACTERS: the 7 modded characters with all their outfits and the game characters' mod outfits too (14 characters, 45 outfits); character first, then outfit, as now",
+    "How often (odds=even): each character the same chance, so a modded character half the days",
+    "Without the day's mod (missing=both): GET <NAME>'S MOD on top, PLAY ANYWAY under it: the day's character (moves, skills, kit, the day's perks) in the costume slot's own model with MOD MISSING, the same run on the same board",
+    "Tomorrow (ahead=played): tomorrow shows once today's is played, as now; when its mod is missing, the card says so with its size and A gets it ready",
+    "DAILY FOR TWO (online=same): the pair from the same pool; each needs the mod of the character they wear or plays it anyway; a partner's mod you lack shows as its costume's own model (MODEL MISSING)",
+    "Quick picks: the mod and its makers on the day's card and the run's end (qp-credit, do); how many costume mods are missing + Rogue Launcher's GET ALL MISSING on DAILY RUN (qp-getall, do); no achievement (qp-ach, leave); no Discord bot post (qp-bot, leave)",
+    "Decided on the page without asking: starts the day the version ships (economy.json date; older days keep their draw); locked ones played anyway, Wesker out; DAILY FOR TWO never pairs two outfits of one costume slot; no server change"
+   ],
+   "checks": [
+    {
+     "text": "From 28 Dec (after midnight UTC), main menu > DAILY RUN: the day is Rebecca in her STARS outfit (a mod's). With its files: TODAY shows WHO, MOD and MADE BY (gold) above LENGTH and the perks; PLAY TODAY'S RUN plays her in the mod's model; the run's end has a MOD chip beside DAILY RUN (Made by ...)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Same day with the mod's folder moved out of mods\\: GET REBECCA'S MOD is the first row (its size and host, YOUR TRY WAITS: NOT SPENT UNTIL YOU PLAY); A opens the mod's MOD screen (not LOCKED); B comes back to DAILY RUN",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "PLAY ANYWAY under it: WITHOUT REBECCA'S MOD, LOOKS LIKE <the slot's own outfit>: MOD MISSING in rust, TRIES; A asks first, then the run starts with a toast MOD MISSING: Rebecca plays in ...'s model here and she wears that costume's own model; the score goes on today's board as usual",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After today's daily is played: TODAY's card ends with TOMORROW, IN ... and, when tomorrow's outfit is a mod you don't have, ITS MOD MISSING, <size>: GET IT NOW in rust; A on the top row then opens that mod's MOD screen",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "DAILY RUN with some daily mods missing: a COSTUME MODS row above BACK (N OF M MISSING); its card lists up to five as who: outfit, size, then AND n MORE, and points to Rogue Launcher's COSTUMES tab, GET ALL MISSING",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "From 28 Dec on, DAILY FOR TWO on both PCs: the two seats never share a costume slot (no one's model replaced by the other's); a PC without its seat's mod sees MODEL MISSING on its own lobby card and plays in that costume's own model; each wears its seat's outfit from arena 1. Today (27 Dec) the daily is the same as before on both",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "MOD SETTINGS > MENU TEXT at its biggest, then DAILY RUN on a mod day (with and without the mod): GET, PLAY ANYWAY, TOMORROW and COSTUME MODS cards fit, none cut off",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "162d7904"
+   ]
   },
   {
    "id": "skills-upgrade",
