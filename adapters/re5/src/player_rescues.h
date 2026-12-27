@@ -278,10 +278,12 @@ enum class StartLook {
     Move,         // to the start (engine::WarpUnit; it still refuses a unit inside the origin's box: tried again)
 };
 // A look at a player standing at `pos` for a start at `start` (mod.cpp MoveUnitToStart); `matchStarting`: the look as the
-// match starts (else the one as the arena begins).
-inline StartLook LookAtStart(const float (&pos)[3], const float (&start)[3], float tolerance, bool matchStarting) {
+// match starts (else the one as the arena begins); `leftAlready`: that look left this player in this match already (split
+// screen repeats it while player 2 is not placed: one who drifted out of the origin's column as they fell stays left).
+inline StartLook LookAtStart(const float (&pos)[3], const float (&start)[3], float tolerance, bool matchStarting,
+                             bool leftAlready = false) {
     if (StandsAtStart(pos[0] - start[0], pos[1] - start[1], pos[2] - start[2], tolerance)) return StartLook::AtStart;
-    if (matchStarting && FallenFromOrigin(pos[0], pos[1], pos[2])) return StartLook::LeftToArena;
+    if (matchStarting && (leftAlready || FallenFromOrigin(pos[0], pos[1], pos[2]))) return StartLook::LeftToArena;
     return StartLook::Move;
 }
 

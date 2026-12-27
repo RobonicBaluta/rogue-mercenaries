@@ -2294,7 +2294,7 @@ inline constexpr Signature kSignatures[] = {
     // The fader's constructor: `mov [esi], 0x00F67828; mov [0x011E8804], esi; [esi+0x20..0x2C] = 0`.
     {"fader_ctor", 0x007F1B78, "33 C0 C7 06 28 78 F6 00 89 35 04 88 1E 01 89 46 20 89 46 24 89 46 28 89 46 2C"},
     // The fader's fade's constructor (after its base call): `... mov [esi], 0x00F9DA20; mov [eax], ecx` (addr::kFadeUnitVtable).
-    {"fade_unit_ctor", 0x009E0E87, "8B 54 24 10 51 8B 4C 24 18 8B C4 C7 06 20 DA F9 00 89 08"},
+    {"fade_unit_ctor", 0x009E0E88, "8B 54 24 10 51 8B 4C 24 18 8B C4 C7 06 20 DA F9 00 89 08"},
 };
 
 }  // namespace re5

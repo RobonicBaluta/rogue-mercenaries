@@ -18284,7 +18284,7 @@ bool MoveUnitToStart(std::uintptr_t unit, const std::array<double, 3>& start, fl
     // The match whose look as it started left this player to the arena's look (that look says where they landed).
     static int leftGeneration[2] = {-1, -1};
     const bool left = leftGeneration[seat] == g->matchGeneration;
-    switch (LookAtStart(at, to, tolerance, matchStarting)) {  // player_rescues.h
+    switch (LookAtStart(at, to, tolerance, matchStarting, left)) {  // player_rescues.h
     case StartLook::AtStart:
         if (left && !matchStarting) {
             leftGeneration[seat] = -1;
@@ -18358,6 +18358,10 @@ bool MoveToMapStart(const char* when, bool matchStarting) {
     return done;
 }
 int g_startMovedGeneration = -1;
+// The look as the arena begins, still to make (the warp refused it as the arena began): tried again for its first seconds,
+// so a player the match's look left over the origin is not left falling (player_rescues.h LookAtStart).
+int g_arenaLookGeneration = -1;
+constexpr double kArenaLookSeconds = 3.0;
 
 // Campaign areas online (2026-12-06): the campaign area of the running online match on this machine (nullptr: none).
 const rm::MapDef* OnlineCampaignMap() {
@@ -18538,7 +18542,7 @@ void ArenaBegan(double now) {
     }
     const rm::RunSnapshot s = g->run->Snapshot(now);
     const rm::MapDef* map = CurrentMap();
-    MoveToMapStart("arena start", false);
+    g_arenaLookGeneration = MoveToMapStart("arena start", false) ? -1 : g->matchGeneration;
     SayArenaBegan(s.arena);  // the announcer: "Arena 5" (voice_out.h)
     std::string line = map != nullptr ? Upper(Plain(map->name)) : std::string();
     if (const rm::MapBoss* boss = ArenaBossNow()) line += (g->run->BossFellBack() ? "   CHAMPION " : "   BOSS ") + Upper(Plain(boss->name));
@@ -20183,14 +20187,24 @@ void WatchEventCamera(double now) {
 }
 
 // The view as an arena begins (Discord "wesker midnight boss" 1586829670693871717, 0.4.0c: the Hangar stayed black, the HUD
-// drawn and nothing else). Three seconds in, one line, only when it looks wrong: no camera the game draws with, its eye not a
+// drawn and nothing else). Two seconds in, one line, only when it looks wrong: no camera the game draws with, its eye not a
 // number or over 25 m from the player, or the game's fader still holding a fade (it lets go of one that has ended). The
 // Hangar's came with the move of a player falling from the world's origin (player_rescues.h LookAtStart, no longer made);
 // this says what a black arena still shows if one comes back.
 void WatchArenaView(double now) {
-    static double checked = -1.0;
-    if (!g->match.inMatch || g->arenaBeganAt < 0.0 || checked == g->arenaBeganAt || now - g->arenaBeganAt < 3.0) return;
-    checked = g->arenaBeganAt;
+    // The arena seen beginning, in which match, and whether its view was looked at (an arena left before its look is not
+    // looked at in the next match).
+    static double began = -1.0;
+    static int beganGeneration = -1;
+    static bool looked = true;
+    if (g->arenaBeganAt != began) {
+        began = g->arenaBeganAt;
+        beganGeneration = g->matchGeneration;
+        looked = began < 0.0;
+    }
+    constexpr double kViewLookAfter = 2.0;  // s: the user's black arena was left 3.1 s after it began
+    if (looked || !g->match.inMatch || g->matchGeneration != beganGeneration || now - began < kViewLookAfter) return;
+    looked = true;
     const auto local = engine::LocalPlayer();
     if (!local) return;
     const float at[3] = {ReadOr<float>(local + re5::off::kUnitPosition, 0.0f), ReadOr<float>(local + re5::off::kUnitPosition + 4, 0.0f),
@@ -45745,6 +45759,10 @@ private:
         if (g->match.inMatch && g->run->HasActiveRun() && g_startMovedGeneration != g->matchGeneration &&
             MoveToMapStart("match start", true)) {
             g_startMovedGeneration = g->matchGeneration;
+        }
+        if (g_arenaLookGeneration == g->matchGeneration && g->match.inMatch && g->run->HasActiveRun() && g->arenaBeganAt >= 0.0 &&
+            now - g->arenaBeganAt < kArenaLookSeconds && MoveToMapStart("arena start", false)) {
+            g_arenaLookGeneration = -1;
         }
         if (g->match.inMatch && !g->run->HasActiveRun()) {
             const OnlineStartCheck due = OnlineStartCheckDue(g_onlineStartChecks, g->matchGeneration, g->onlineWave.displayPhase);

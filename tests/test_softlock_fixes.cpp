@@ -1036,6 +1036,12 @@ TEST_CASE("The Hangar: a player falling from the world's origin is not moved as 
     // Drifted a little as it fell (the November test's "not placed yet (0 0 27)"), or further down.
     CHECK(LookAtStart({0.0f, -60.0f, 27.0f}, start, kStartTolerance, true) == StartLook::LeftToArena);
     CHECK(LookAtStart({-49.0f, -650.0f, 49.0f}, start, kStartTolerance, true) == StartLook::LeftToArena);
+    // Left once, it stays left for the look as the match starts (split screen repeats that look while player 2 is not placed),
+    // even drifted out of the origin's column; the look as the arena begins still decides.
+    CHECK(LookAtStart({60.0f, -300.0f, 0.0f}, start, kStartTolerance, true) == StartLook::Move);
+    CHECK(LookAtStart({60.0f, -300.0f, 0.0f}, start, kStartTolerance, true, true) == StartLook::LeftToArena);
+    CHECK(LookAtStart({60.0f, -300.0f, 0.0f}, start, kStartTolerance, false, true) == StartLook::Move);
+    CHECK(LookAtStart(start, start, kStartTolerance, true, true) == StartLook::AtStart);
     // Still inside engine.cpp's "not placed" box: a move as before (the warp refuses it, the look comes again next tick).
     CHECK(LookAtStart({0.0f, 0.0f, 0.0f}, start, kStartTolerance, true) == StartLook::Move);
     CHECK(LookAtStart({0.0f, -49.0f, 0.0f}, start, kStartTolerance, true) == StartLook::Move);
