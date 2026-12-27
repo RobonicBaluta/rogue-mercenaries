@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-27T15:51:12+01:00",
+ "updated": "2026-12-27T15:52:54+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -30560,7 +30560,7 @@
    "rank": 138,
    "stage": "testing",
    "created": "2026-12-27T13:56:18+01:00",
-   "updated": "2026-12-27T15:51:12+01:00",
+   "updated": "2026-12-27T15:52:54+01:00",
    "history": [
     {
      "at": "2026-12-27T13:56:18+01:00",
@@ -30628,9 +30628,15 @@
      "stage": "testing",
      "text": "Landed 162d7904 (the gate: both trees, every test, 1610 s), installed on this PC and rjc1qut (DLL 03D2CD10CF342F71 + economy.json; the Deck's Tailscale SSH wants its browser check, so it is not installed there). From tomorrow (economy.json daily.mods_from 2026-12-28; at the release it becomes the release's day) the daily also draws the mods' outfits and the modded characters, each character as likely; the days before draw as they did. DAILY RUN: MOD and MADE BY on the day's card; without the mod GET <NAME>'S MOD on top (its size; A opens its MOD screen) and PLAY ANYWAY (the costume slot's own ",
      "commit": "162d7904"
+    },
+    {
+     "at": "2026-12-27T15:52:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Landed 162d7904 (the gate: both trees, every test, 1610 s), installed on this PC and rjc1qut (DLL 03D2CD10CF342F71 + economy.json; not the Deck: its Tailscale SSH wants the browser check). From economy.json daily.mods_from (2026-12-28 here; at the release it becomes the release's day) the daily also draws the mods' outfits and the modded characters, each character as likely; the days before draw as they did. The first mod days: 29 Dec Claire (Degeneration, 31 MB), 30 Dec Leon (Darkside Chronicles, 60 MB), 31 Dec Excella (Experimenter, 14 MB); 28 Dec is Rebecca in the game's STARS. DAILY RUN: M"
     }
    ],
-   "progress": "Landed 162d7904 (the gate: both trees, every test, 1610 s), installed on this PC and rjc1qut (DLL 03D2CD10CF342F71 + economy.json; the Deck's Tailscale SSH wants its browser check, so it is not installed there). From tomorrow (economy.json daily.mods_from 2026-12-28; at the release it becomes the release's day) the daily also draws the mods' outfits and the modded characters, each character as likely; the days before draw as they did. DAILY RUN: MOD and MADE BY on the day's card; without the mod GET <NAME>'S MOD on top (its size; A opens its MOD screen) and PLAY ANYWAY (the costume slot's own ",
+   "progress": "Landed 162d7904 (the gate: both trees, every test, 1610 s), installed on this PC and rjc1qut (DLL 03D2CD10CF342F71 + economy.json; not the Deck: its Tailscale SSH wants the browser check). From economy.json daily.mods_from (2026-12-28 here; at the release it becomes the release's day) the daily also draws the mods' outfits and the modded characters, each character as likely; the days before draw as they did. The first mod days: 29 Dec Claire (Degeneration, 31 MB), 30 Dec Leon (Darkside Chronicles, 60 MB), 31 Dec Excella (Experimenter, 14 MB); 28 Dec is Rebecca in the game's STARS. DAILY RUN: M",
    "workshop": {
     "url": "https://claude.ai/artifact/UGqPPeTjwAa1pJn28ZLaF9",
     "title": "Daily Run with Modded Characters"
@@ -30647,37 +30653,37 @@
    ],
    "checks": [
     {
-     "text": "From 28 Dec (after midnight UTC), main menu > DAILY RUN: the day is Rebecca in her STARS outfit (a mod's). With its files: TODAY shows WHO, MOD and MADE BY (gold) above LENGTH and the perks; PLAY TODAY'S RUN plays her in the mod's model; the run's end has a MOD chip beside DAILY RUN (Made by ...)",
+     "text": "On 29 Dec (after midnight UTC) with Claire's Degeneration mod installed, main menu > DAILY RUN: TODAY shows WHO CLAIRE REDFIELD, MOD Claire Redfield Degeneration and MADE BY Stevebg23, Drawnyel (gold) above LENGTH and the perks; the run plays her in the mod's model; the run's end has a MOD chip beside DAILY RUN (Made by Stevebg23, Drawnyel.)",
      "result": "",
      "note": ""
     },
     {
-     "text": "Same day with the mod's folder moved out of mods\\: GET REBECCA'S MOD is the first row (its size and host, YOUR TRY WAITS: NOT SPENT UNTIL YOU PLAY); A opens the mod's MOD screen (not LOCKED); B comes back to DAILY RUN",
+     "text": "29 Dec with the Claire - Degeneration folder moved out of mods\\: GET CLAIRE'S MOD is the first row (31 MB and its host; YOUR TRY WAITS: NOT SPENT UNTIL YOU PLAY); A opens the mod's MOD screen (not LOCKED); B comes back to DAILY RUN",
      "result": "",
      "note": ""
     },
     {
-     "text": "PLAY ANYWAY under it: WITHOUT REBECCA'S MOD, LOOKS LIKE <the slot's own outfit>: MOD MISSING in rust, TRIES; A asks first, then the run starts with a toast MOD MISSING: Rebecca plays in ...'s model here and she wears that costume's own model; the score goes on today's board as usual",
+     "text": "29 Dec without the mod, PLAY ANYWAY (second row): WITHOUT CLAIRE'S MOD, LOOKS LIKE Sheva Alomar (BSAA): MOD MISSING in rust; A asks first, then a toast MOD MISSING: ... plays in Sheva Alomar (BSAA)'s model here, she plays in that model, and the score goes on today's board as usual",
      "result": "",
      "note": ""
     },
     {
-     "text": "After today's daily is played: TODAY's card ends with TOMORROW, IN ... and, when tomorrow's outfit is a mod you don't have, ITS MOD MISSING, <size>: GET IT NOW in rust; A on the top row then opens that mod's MOD screen",
+     "text": "28 Dec (Rebecca, the game's STARS: no mod): DAILY RUN as before. Play it, then TODAY's card ends with TOMORROW, IN ...; without Claire's Degeneration mod it reads ITS MOD MISSING, 31 MB: GET IT NOW in rust and A on the top row opens that mod's MOD screen",
      "result": "",
      "note": ""
     },
     {
-     "text": "DAILY RUN with some daily mods missing: a COSTUME MODS row above BACK (N OF M MISSING); its card lists up to five as who: outfit, size, then AND n MORE, and points to Rogue Launcher's COSTUMES tab, GET ALL MISSING",
+     "text": "DAILY RUN from 28 Dec with some daily mods missing: a COSTUME MODS row above BACK (N OF M MISSING); its card lists up to five as who: outfit, size, then AND n MORE, and points to Rogue Launcher's COSTUMES tab, GET ALL MISSING",
      "result": "",
      "note": ""
     },
     {
-     "text": "From 28 Dec on, DAILY FOR TWO on both PCs: the two seats never share a costume slot (no one's model replaced by the other's); a PC without its seat's mod sees MODEL MISSING on its own lobby card and plays in that costume's own model; each wears its seat's outfit from arena 1. Today (27 Dec) the daily is the same as before on both",
+     "text": "From 28 Dec, DAILY FOR TWO on both PCs: the two seats never share a costume slot (nobody's model replaced by the other's); a PC without its seat's mod sees MODEL MISSING on its own lobby card and plays in that slot's own model; each wears its seat's outfit from arena 1. Today (27 Dec) the daily and DAILY FOR TWO are the same as before",
      "result": "",
      "note": ""
     },
     {
-     "text": "MOD SETTINGS > MENU TEXT at its biggest, then DAILY RUN on a mod day (with and without the mod): GET, PLAY ANYWAY, TOMORROW and COSTUME MODS cards fit, none cut off",
+     "text": "MOD SETTINGS > MENU TEXT at its biggest, then DAILY RUN on 29 Dec with and without Claire's mod: the GET, PLAY ANYWAY, TOMORROW and COSTUME MODS cards fit, none cut off",
      "result": "",
      "note": ""
     }
