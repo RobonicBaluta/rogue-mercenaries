@@ -37,7 +37,9 @@ using online_inventory::Binding;
 // Skill (the Character Skills workshop, 2026-12-10): the guest's character skill (configs/skills.json). The use itself has
 // `stacks` 1: the host spends its charge on the guest's seat (RunController::HostUsesSkill: Lucky Break's crits, Assassin's
 // Mark's window), and with `heal` (Rebecca's Field Surgery) heals its own player that percent of their health. Its hits that
-// come once the use was sent go in more Skill uses with `stacks` 0 (nothing spent again).
+// come once the use was sent go in more Skill uses with `stacks` 0 (nothing spent again). `stacks` 2 (the Sherry surge rework,
+// 2026-12-27): the guest got up from a lethal hit, nothing else in it: the host fills its seat's skill when the perk that got it
+// up does that (Sherry's G-Virus; RunController::GetUpFillsSkill).
 // ArmDance and Leap (the Uroboros Wesker Oomph workshop, 2026-12-10): the form's finisher and its leap.
 // Ally (desk josh-online, 2026-12-20; Doro as the guest: "Nothing spawned when he used the ability"): the guest's Josh calls
 // for Backup, nothing else in it (no hits, holds, crits, heal or stacks): the host adds Sheva, the game's computer partner,
@@ -103,7 +105,9 @@ inline bool Valid(const Action& a) {
     // A skill's heal is a percent (Field Surgery's for the partner).
     if (a.move == Move::Heal ? (!a.heal || a.count || a.flags || a.holdTenths || a.crits)
                              : a.move == Move::Skill ? a.heal > kMaxSkillHeal : a.heal != 0) return false;
-    if (a.stacks && a.move != Move::Transform && a.move != Move::End && !(a.move == Move::Skill && a.stacks == 1)) return false;
+    if (a.stacks && a.move != Move::Transform && a.move != Move::End && !(a.move == Move::Skill && (a.stacks == 1 || a.stacks == 2)))
+        return false;
+    if (a.move == Move::Skill && a.stacks == 2 && (a.count || a.flags || a.holdTenths || a.crits)) return false;  // the get-up alone
     if (a.move == Move::Skill && a.heal && a.stacks != 1) return false;  // the heal goes with the use itself
     if (a.move == Move::Vampire && (a.count != 1 || a.flags || a.crits)) return false;  // one hit: the mini-boss, the health
     if ((a.move == Move::Ally || a.move == Move::Flash) && (a.count || a.flags || a.holdTenths || a.crits)) return false;  // the call, the throw alone

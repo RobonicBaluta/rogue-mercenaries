@@ -137,6 +137,7 @@ TEST_CASE("a cue carries its move's level, a blast's and a zone's size and look"
         cue::Next({}, cue::Kind::Blast, kSpot, 0.0f, 0.0, 80, 2, cue::kBurn),
         cue::Next({}, cue::Kind::Zone, kSpot, 0.0f, 15.0, 40, 2, cue::kMist),
         cue::Next({}, cue::Kind::Zone, kSpot, 0.0f, 6.0, 30, 2, cue::kNapalm),
+        cue::Next({}, cue::Kind::Surge, kSpot, 0.0f, 16.0, 0, 2),  // Sherry's G-Virus Surge, its seconds (2026-12-27)
     };
     for (const cue::Cue& c : kCues) {
         INFO("kind " << static_cast<int>(c.kind) << " flags " << static_cast<int>(c.flags));
@@ -181,6 +182,18 @@ TEST_CASE("a cue carries its move's level, a blast's and a zone's size and look"
     bad = kCues[0];
     bad.level = 3;
     CHECK_FALSE(cue::Valid(bad));
+    // G-Virus Surge's: its seconds, nothing else.
+    CHECK(kCues[8].Seconds() == 16.0);
+    bad = kCues[8];
+    bad.tenths = 0;  // it runs for a while
+    CHECK_FALSE(cue::Valid(bad));
+    bad = kCues[8];
+    bad.amount = 3;
+    CHECK_FALSE(cue::Valid(bad));
+    bad = kCues[8];
+    bad.yaw = 100;
+    CHECK_FALSE(cue::Valid(bad));
+    CHECK(cue::Next({}, cue::Kind::Surge, kSpot, 0.0f, 0.0, 0).tenths == 1);  // never a surge of nothing
 }
 
 TEST_CASE("a cue is always one the other PC takes, whatever the game's numbers are", "[skills][online][cues]") {
@@ -190,7 +203,7 @@ TEST_CASE("a cue is always one the other PC takes, whatever the game's numbers a
     for (const auto& at : kPlaces) {
         for (const float yaw : {0.0f, 40.0f, -40.0f, 3.1416f, -3.1416f, nan, inf}) {
             for (const double seconds : {-1.0, 0.0, 3.0, 1000.0}) {
-                for (const auto kind : {cue::Kind::Demolition, cue::Kind::Umbrella, cue::Kind::Bolt, cue::Kind::Mark}) {
+                for (const auto kind : {cue::Kind::Demolition, cue::Kind::Umbrella, cue::Kind::Bolt, cue::Kind::Mark, cue::Kind::Surge}) {
                     const cue::Cue c = cue::Next({}, kind, at, yaw, seconds, 1000);
                     INFO("kind " << static_cast<int>(kind) << " yaw " << yaw << " seconds " << seconds);
                     CHECK(cue::Valid(c));

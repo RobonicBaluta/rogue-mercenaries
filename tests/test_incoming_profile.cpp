@@ -28,10 +28,11 @@ TEST_CASE("A cheat death catches the hit that leaves the player at the game's dy
     h.rc.SetInstalledModSkins({"sherry_asia"});  // she plays only in her mod skins
     REQUIRE(h.rc.StartRun("sherry", 3, "sherry_asia").ok());
     REQUIRE(h.rc.BeginArena(0.0).ok());
-    REQUIRE(h.rc.DevGrantPerk("sherry_g_virus").ok());  // once an arena, half her health
+    REQUIRE(h.rc.DevGrantPerk("sherry_g_virus").ok());  // once an arena, a quarter of her health (the surge rework, 2026-12-27)
     const IncomingProfile profile = h.rc.MakeIncomingProfile();
     REQUIRE(profile.cheat_deaths_left == 1);
-    CHECK(profile.leave_fraction == Catch::Approx(0.5));
+    CHECK(profile.leave_fraction == Catch::Approx(0.25));
+    CHECK(profile.fill_skill);
     const EconomyConfig& eco = r.content->economy();
     const double m = ApplyIncomingProfile(profile, Hit(1.0, 100.0, 800.0, 800.0), eco).multiplier;
     REQUIRE(m > 0.0);
@@ -42,7 +43,7 @@ TEST_CASE("A cheat death catches the hit that leaves the player at the game's dy
     toTwo.down_at_hp = 2.0;
     const IncomingResult caught = ApplyIncomingProfile(profile, toTwo, eco);
     CHECK(caught.prevent_death);
-    CHECK(caught.leave_hp == Catch::Approx(400.0));
+    CHECK(caught.leave_hp == Catch::Approx(200.0));
     // Whole points: 299.6 is the 300 the game takes.
     CHECK(ApplyIncomingProfile(profile, Hit(1.0, 299.6 / m, 300.0, 800.0), eco).prevent_death);
     CHECK_FALSE(ApplyIncomingProfile(profile, Hit(1.0, 299.4 / m, 300.0, 800.0), eco).prevent_death);
@@ -79,6 +80,70 @@ TEST_CASE("A cheat death catches the hit that leaves the player at the game's dy
     CHECK(std::get<std::string>(*told->Find("source")) == "sherry_g_virus");
     CHECK(h.rc.MakeIncomingProfile().cheat_deaths_left == 0);
     CHECK_FALSE(h.rc.ComputeIncoming(toTwo).prevent_death);
+}
+
+// The Sherry surge rework (2026-12-27): two get-up perks give one get-up an arena, the better one, for everyone; of two that
+// leave as much, Sherry's G-Virus, which gets her up with her G-Virus Surge full.
+TEST_CASE("Two get-ups don't add up, and G-Virus gets Sherry up with her skill full", "[perks][combat]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    Profile open;
+    UnlockEverything(open, *r.content);
+    const EconomyConfig& eco = r.content->economy();
+    IncomingContext lethal = Hit(2.0, 5000.0, 200.0, 800.0);
+    lethal.down_at_hp = 2.0;
+
+    SECTION("Sherry with G-Virus and Second Wind") {
+        test::Harness h(r.content, open);
+        h.rc.SetInstalledModSkins({"sherry_asia"});
+        REQUIRE(h.rc.StartRun("sherry", 3, "sherry_asia").ok());
+        REQUIRE(h.rc.BeginArena(0.0).ok());
+        REQUIRE(h.rc.DevGrantPerk("second_wind").ok());  // 25 percent, first in her list
+        REQUIRE(h.rc.DevGrantPerk("sherry_g_virus").ok());
+        const IncomingProfile profile = h.rc.MakeIncomingProfile();
+        CHECK(profile.cheat_deaths_left == 1);  // not 2
+        CHECK(profile.leave_fraction == Catch::Approx(0.25));
+        CHECK(profile.cheat_source == "sherry_g_virus");  // the tie goes to the one that fills her skill
+        CHECK(profile.fill_skill);
+        CHECK(h.rc.Snapshot(1.0).cheat_death_remaining == 1);
+        const int slot = h.rc.SkillSlot();
+        REQUIRE(slot >= 0);
+        REQUIRE(h.rc.Special(1.0, slot).charges == 0);
+
+        const IncomingResult up = h.rc.ComputeIncoming(lethal);
+        CHECK(up.prevent_death);
+        CHECK(up.leave_hp == Catch::Approx(200.0));
+        CHECK(h.rc.Special(2.0, slot).charges == h.rc.Special(2.0, slot).charges_max);  // her surge full
+        CHECK(h.rc.Special(2.0, slot).ready);
+        bool told = false;
+        for (const Event& e : h.sink.events) {
+            const FieldValue* trigger = e.Find("trigger");
+            if (e.type == EventType::PerkTriggered && trigger && std::get<std::string>(*trigger) == "skill_filled") told = true;
+        }
+        CHECK(told);
+        // The arena's one get-up is spent: the next lethal hit puts her down, Second Wind or not.
+        CHECK(h.rc.MakeIncomingProfile().cheat_deaths_left == 0);
+        CHECK_FALSE(h.rc.ComputeIncoming(lethal).prevent_death);
+        // An online guest's get-up (the host fills its seat's skill when the guest says so): full already, nothing to fill.
+        CHECK(h.rc.GetUpFillsSkill());
+        CHECK_FALSE(h.rc.FillSkill(3.0, "sherry_g_virus"));
+    }
+    SECTION("Anyone with two get-ups: one, the better") {
+        test::Harness h(r.content, open);
+        REQUIRE(h.rc.StartRun("wesker", 3, "wesker_stars").ok());
+        REQUIRE(h.rc.BeginArena(0.0).ok());
+        REQUIRE(h.rc.DevGrantPerk("second_wind").ok());     // 25 percent
+        REQUIRE(h.rc.DevGrantPerk("leon_dsc_trait").ok());  // 30 percent
+        const IncomingProfile profile = h.rc.MakeIncomingProfile();
+        CHECK(profile.cheat_deaths_left == 1);
+        CHECK(profile.leave_fraction == Catch::Approx(0.3));
+        CHECK(profile.cheat_source == "leon_dsc_trait");
+        CHECK_FALSE(profile.fill_skill);
+        CHECK_FALSE(h.rc.GetUpFillsSkill());
+        CHECK(ApplyIncomingProfile(profile, lethal, eco).leave_hp == Catch::Approx(240.0));
+        CHECK(h.rc.ComputeIncoming(lethal).prevent_death);
+        CHECK_FALSE(h.rc.ComputeIncoming(lethal).prevent_death);
+    }
 }
 
 TEST_CASE("An incoming profile applied elsewhere gives the run's own incoming damage", "[online][combat]") {

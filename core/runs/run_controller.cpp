@@ -263,6 +263,9 @@ void RunController::PauseClocks(double now, double seconds) {
         p.Ahead(run_.no_reaction_until);
         p.Ahead(run_.execute_until);  // Assassin's Mark
         p.Ahead(run_.execute_most_until);
+        p.Ahead(run_.surge_until);  // G-Virus Surge
+        p.Ahead(run_.surge_most_until);
+        if (run_.surge_started >= 0.0) p.Since(run_.surge_started);
         for (SpecialUse& u : run_.specials) p.Use(u);
         p.Use(run_.transform_use);
         p.Use(run_.transform_attack_use);
@@ -2776,6 +2779,7 @@ Status RunController::BeginArena(double now) {
         run_.kill_records.clear();
         run_.last_melee_time.reset();
         run_.last_cheat_death.reset();
+        run_.surge_until = run_.surge_most_until = -1.0;  // G-Virus Surge is an arena's
         // A build with arena_element: every gun carries one random element this arena.
         run_.arena_element = -1;
         if (run_.character.build.arena_element && !content_->elements().empty() && streams_) {
@@ -4008,8 +4012,9 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
             }
             NoteAchievementKill(kill);  // CAREER's kinds of kill, a blast's kills, handguns only (rm/achievements.h)
             ApplyBuildKill(kill, out);
-            ChargeSkillsOnKill(kill);
+            ChargeSkillsOnKill(kill, kill.now < run_.surge_until);  // G-Virus Surge's own kills don't fill it again
             MoveTricksOnKill(kill, out);
+            SurgeOnKill(kill, out, owner_heals);
             // The build's kill-chain items (Mr. Death): the arena's chain reaching a step pays it.
             for (const SkinBuild::ChainItem& ci : run_.character.build.chain_items) {
                 if (a.chain != ci.at || !caps_.Has(cap::kInventory)) continue;
@@ -4958,7 +4963,10 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     ArenaMetrics& a = *CurrentArena();
     const RouteDef& route = *Route();
     const EconomyConfig& eco = content_->economy();
-    ForEachSeat([&](int) { EndTransformation(now); });  // a form ends with its arena, its seconds with it
+    ForEachSeat([&](int) {
+        EndTransformation(now);  // a form ends with its arena, its seconds with it
+        EndSurge(now);  // and G-Virus Surge
+    });
     a.end_time = now;
     a.completed = true;
     const double elapsed = std::max(0.0, now - a.start_time);
@@ -5948,6 +5956,19 @@ void RunController::MoveRefund(double now, int slot, double kills, double share)
     Emit(std::move(e));
 }
 
+void RunController::SurgeOnKill(const KillEvent& kill, KillOutcome& out, std::vector<HealRequest>* owner_heals) {
+    if (kill.now >= run_.surge_until || run_.surge_heal <= 0.0) return;
+    if (caps_.Has(cap::kHeal)) {
+        auto& heals = owner_heals ? *owner_heals : run_.heal_requests;
+        heals.push_back(HealRequest{run_.surge_heal, "g_surge", true});
+        out.heal_fraction_queued += run_.surge_heal;
+    }
+    if (run_.surge_most_until > 0.0) {
+        run_.surge_until = std::min(run_.surge_until + 1.0, run_.surge_most_until);
+        run_.no_reaction_until = std::max(run_.no_reaction_until, run_.surge_until);
+    }
+}
+
 void RunController::MoveTricksOnKill(const KillEvent& kill, KillOutcome& out) {
     if (kill.now >= run_.execute_until) return;
     // Ada's Assassin's Mark at Lv 3: each kill in it adds a second, up to its most (20 s from its use).
@@ -6106,9 +6127,16 @@ void RunController::ApplySkillEffects(const SkinSpecial& sp, double now, double 
         // Lv 2: untouchable for 5 s after it (her partner too: the adapter's).
         run_.invulnerable_until = std::max(run_.invulnerable_until, now + 5.0);
     } else if (sp.kind == "g_surge") {
-        // Untouchable, not even a flinch, for its seconds (half again at level 2); the heal is the adapter's (to full).
-        run_.invulnerable_until = std::max(run_.invulnerable_until, now + sp.duration_seconds * power);
-        run_.no_reaction_until = std::max(run_.no_reaction_until, now + sp.duration_seconds * power);
+        // The Sherry surge rework (2026-12-27; the user: "we need to rework completely, she's basically inmortal"; the
+        // workshop's 1A at its middle strength): for its seconds each of her kills heals her its power of her health (half again
+        // at Lv 3) and nothing makes her flinch; nothing makes her untouchable any more. From Lv 2 each kill in it adds a second,
+        // up to kSurgeMostSeconds from its use (SurgeOnKill).
+        const double seconds = sp.duration_seconds > 0.0 ? sp.duration_seconds : 10.0;
+        run_.surge_started = now;
+        run_.surge_until = now + seconds;
+        run_.surge_most_until = level >= 1 ? now + std::max(seconds, kSurgeMostSeconds) : -1.0;
+        run_.surge_heal = std::clamp((sp.power > 0.0 ? sp.power : 0.1) * power, 0.0, 1.0);
+        run_.no_reaction_until = std::max(run_.no_reaction_until, run_.surge_until);
     }
 }
 
@@ -7962,7 +7990,10 @@ Status RunController::MirrorOnlineArena(int arena, bool active, double now) {
     if (store_ != nullptr) return Fail(op, ErrorCode::NotEligible, "only an online shadow run mirrors the host's arena");
     if (arena < 1) return Fail(op, ErrorCode::InvalidArgument, "arena " + std::to_string(arena));
     // Its arena over (or another begun): a transformation ends with it, as CompleteArena's does.
-    if (now >= 0.0 && std::isfinite(now) && (!active || arena != run_.arena_index)) EndTransformation(now);
+    if (now >= 0.0 && std::isfinite(now) && (!active || arena != run_.arena_index)) {
+        EndTransformation(now);
+        EndSurge(now);
+    }
     // An arena begun: its "charges" specials full, as BeginArena's are.
     const bool begun = active && (run_.phase != Phase::ArenaActive || arena != run_.arena_index);
     run_.arena_index = arena;
@@ -8007,6 +8038,13 @@ void RunController::EndTransformation(double now) {
     }
     run_.stacks_held_until = std::min(run_.stacks_held_until, now);
     run_.transform_started_at = -1.0;
+}
+
+void RunController::EndSurge(double now) {
+    if (run_.surge_until < 0.0) return;
+    // Its no-flinch goes with it (another move's, longer, stays).
+    if (run_.no_reaction_until > now && std::abs(run_.no_reaction_until - run_.surge_until) < 1e-6) run_.no_reaction_until = now;
+    run_.surge_until = run_.surge_most_until = -1.0;
 }
 
 void RunController::MirrorTransformation(int stacks, double until, double started) {

@@ -272,8 +272,7 @@ TEST_CASE("a hurt skill fills with the damage taken", "[skills]") {
     Hurt(h.rc, 2.0, 300.0);
     REQUIRE(h.rc.Special(2.1, 0).ready);
     REQUIRE(h.rc.UseSpecial(3.0).ok());
-    CHECK(h.rc.Invulnerable(6.5));  // G-Virus Surge: untouchable for its 4 s
-    CHECK_FALSE(h.rc.Invulnerable(7.5));
+    CHECK_FALSE(h.rc.Invulnerable(3.5));  // G-Virus Surge is no longer untouchable (the Sherry surge rework, 2026-12-27)
 }
 
 TEST_CASE("a long skill's clock runs, and each kill takes seconds off it", "[skills]") {
@@ -516,7 +515,11 @@ TEST_CASE("the shipped skills.json gives every character theirs, on the skins th
     CHECK(build("krauser", "krauser_face_paint").skill_slot == 0);  // his Mutated Arm, as today (his trait gives it)
     CHECK(build("piers", "piers_asia").special.kind == "overcharge");
     CHECK(build("piers", "piers_asia").special_2.kind == "dash");
-    CHECK(build("sherry", "sherry_asia").special.charge.kind == "hurt");
+    // Sherry's surge fills with kills since its rework (2026-12-27): being hurt filled it, and its full heal gave it all back.
+    CHECK(build("sherry", "sherry_asia").special.charge.kind == "kills");
+    CHECK(build("sherry", "sherry_asia").special.charge.kills == 10);
+    CHECK(build("sherry", "sherry_asia").special.duration_seconds == Catch::Approx(10.0));
+    CHECK(build("sherry", "sherry_asia").special.power == Catch::Approx(0.1));
     CHECK(build("tester", "tester_kit").skill_slot == -1);
 }
 
@@ -791,6 +794,156 @@ TEST_CASE("skills upgrade: Excella's encore at Lv 3 is a free second spin within
     REQUIRE(h.rc.UseSpecial(6.0, 1.0, 0, 1.0).ok());
     CHECK(h.rc.Special(7.0 + 3.9, 0).encore);
     CHECK_FALSE(h.rc.Special(7.0 + 4.1, 0).encore);
+}
+
+// The Sherry surge rework (2026-12-27; the user: "we need to rework completely, she's basically inmortal"; the workshop
+// https://claude.ai/artifact/F8Fit6bJuosmbNZ3MmBe4U, 1A at its middle strength): 10 kills fill it; for 10 s each kill heals her
+// 10% and nothing makes her flinch; nothing makes her untouchable; its own kills don't fill it again. Lv 2: each kill in it adds a
+// second, up to 16 s; Lv 3 (and its boost): 15% a kill.
+namespace {
+std::vector<HealRequest> SurgeHeals(RunController& rc) {
+    std::vector<HealRequest> out;
+    for (HealRequest& r : rc.ConsumeHealRequests())
+        if (r.source == "g_surge") out.push_back(std::move(r));
+    return out;
+}
+}  // namespace
+
+TEST_CASE("G-Virus Surge: kills fill it; for 10 s each kill heals 10%, no flinch, no untouchable", "[skills][sherry_surge]") {
+    json skill = Skill("g_surge", {{"kind", "kills"}, {"kills", 10}}, 0.1);
+    skill["duration_seconds"] = 10;
+    test::Harness h(test::Load(UpSources(UpSkills(skill, json{{"g_surge", {{"lv2", "Each kill in it adds 1 s, up to 16 s"}}}}))));
+    Start(h);
+    Hurt(h.rc, 0.5, 600.0);  // being hurt fills nothing now
+    CHECK_FALSE(h.rc.Special(0.6, 0).ready);
+    for (int i = 0; i < 9; ++i) Kill(h.rc, 1.0 + i * 0.1);
+    CHECK_FALSE(h.rc.Special(2.0, 0).ready);
+    CHECK(SurgeHeals(h.rc).empty());  // no surge yet: no heal
+    Kill(h.rc, 2.0);
+    REQUIRE(h.rc.Special(2.1, 0).ready);
+    REQUIRE(h.rc.UseSpecial(3.0).ok());
+    CHECK(h.rc.SurgeLeft(3.0) == Catch::Approx(10.0));
+    CHECK_FALSE(h.rc.Invulnerable(3.5));
+    IncomingContext hit;
+    hit.now = 4.0;
+    hit.amount = 50.0;
+    hit.hp = 500.0;
+    hit.hp_max = 1000.0;
+    const IncomingResult in = h.rc.ComputeIncoming(hit);
+    CHECK(in.multiplier > 0.0);  // she takes the hit ...
+    CHECK(in.no_reaction);       // ... without a flinch
+
+    // Each kill in it heals 10 percent, and fills nothing.
+    for (int i = 0; i < 3; ++i) Kill(h.rc, 5.0 + i);
+    const std::vector<HealRequest> heals = SurgeHeals(h.rc);
+    REQUIRE(heals.size() == 3);
+    for (const HealRequest& r : heals) CHECK(r.fraction_of_max == Catch::Approx(0.1));
+    CHECK(h.rc.Special(8.0, 0).fill_count == 0);
+    CHECK(h.rc.SurgeLeft(8.0) == Catch::Approx(5.0));  // Lv 1: kills add no time
+
+    // Over at 13 s: a kill heals nothing and fills it again.
+    CHECK(h.rc.SurgeLeft(13.0) == 0.0);
+    hit.now = 13.5;
+    CHECK_FALSE(h.rc.ComputeIncoming(hit).no_reaction);
+    Kill(h.rc, 13.5);
+    CHECK(SurgeHeals(h.rc).empty());
+    CHECK(h.rc.Special(13.6, 0).fill_count == 1);
+}
+
+TEST_CASE("G-Virus Surge: Lv 2 adds a second a kill up to 16 s, Lv 3 heals 15%; an arena's own", "[skills][skills_upgrade][sherry_surge]") {
+    json skill = Skill("g_surge", {{"kind", "kills"}, {"kills", 10}}, 0.1);
+    skill["duration_seconds"] = 10;
+    test::Harness h(test::Load(UpSources(UpSkills(skill, json{{"g_surge", {{"lv2", "Each kill in it adds 1 s, up to 16 s"}}}}))));
+    Start(h);
+    h.rc.MirrorMoveLevels(Levels(1));
+    for (int i = 0; i < 8; ++i) Kill(h.rc, 1.0 + i * 0.1);  // Lv 2's boost: 8 kills
+    REQUIRE(h.rc.Special(2.0, 0).ready);
+    REQUIRE(h.rc.UseSpecial(2.0).ok());
+    CHECK(h.rc.SurgeLeft(2.0) == Catch::Approx(10.0));
+    Kill(h.rc, 3.0);
+    CHECK(h.rc.SurgeLeft(3.0) == Catch::Approx(10.0));  // 13 s, not 12
+    for (int i = 0; i < 10; ++i) Kill(h.rc, 4.0 + i * 0.1);
+    CHECK(h.rc.SurgeLeft(5.0) == Catch::Approx(13.0));  // at most 16 s from its use: 18 s
+    for (const HealRequest& r : SurgeHeals(h.rc)) CHECK(r.fraction_of_max == Catch::Approx(0.1));
+    IncomingContext hit;
+    hit.now = 17.5;
+    hit.amount = 50.0;
+    hit.hp = 500.0;
+    hit.hp_max = 1000.0;
+    CHECK(h.rc.ComputeIncoming(hit).no_reaction);  // its no-flinch follows
+
+    // Lv 3: 15 percent a kill.
+    h.rc.MirrorMoveLevels(Levels(2));
+    for (int i = 0; i < 8; ++i) Kill(h.rc, 20.0 + i * 0.1);
+    REQUIRE(h.rc.UseSpecial(21.0).ok());
+    Kill(h.rc, 22.0);
+    const std::vector<HealRequest> heals = SurgeHeals(h.rc);
+    REQUIRE(heals.size() == 1);
+    CHECK(heals[0].fraction_of_max == Catch::Approx(0.15));
+
+    // The next arena begins without it (its 16 s would run to 37 s).
+    test::KillN(h.rc, h.rc.RemainingEnemies(), 23.0);
+    REQUIRE(h.rc.IsArenaComplete());
+    REQUIRE(h.rc.SurgeLeft(24.0) > 0.0);
+    REQUIRE(h.rc.CompleteArena(24.0).ok());
+    CHECK(h.rc.SurgeLeft(24.0) == 0.0);  // over with its arena (the second read: a quick next arena kept its no-flinch)
+    CHECK_FALSE(h.rc.Unstoppable(24.5));
+    REQUIRE(h.rc.ContinueToRewards().ok());
+    REQUIRE(h.rc.ChooseReward(0).ok());
+    REQUIRE(h.rc.LeaveShop().ok());
+    REQUIRE(h.rc.ChooseRoute(0).ok());
+    REQUIRE(h.rc.BeginArena(26.0).ok());
+    CHECK(h.rc.SurgeLeft(26.5) == 0.0);
+    hit.now = 26.5;
+    CHECK_FALSE(h.rc.ComputeIncoming(hit).no_reaction);
+}
+
+TEST_CASE("G-Virus Surge: the pause holds it; an online shadow's arena end ends it", "[skills][sherry_surge]") {
+    json skill = Skill("g_surge", {{"kind", "kills"}, {"kills", 10}}, 0.1);
+    skill["duration_seconds"] = 10;
+    test::Harness h(test::Load(UpSources(UpSkills(skill, json{{"g_surge", json::object()}}))));
+    Start(h);
+    for (int i = 0; i < 10; ++i) Kill(h.rc, 1.0 + i * 0.1);
+    REQUIRE(h.rc.UseSpecial(2.0).ok());
+    h.rc.PauseClocks(10.0, 5.0);  // paused from 5 to 10: 7 s still to run
+    CHECK(h.rc.SurgeLeft(10.0) == Catch::Approx(7.0));
+    CHECK(h.rc.SurgeStarted() == Catch::Approx(7.0));
+    CHECK(h.rc.Unstoppable(16.5));
+    CHECK_FALSE(h.rc.Unstoppable(17.5));
+    Kill(h.rc, 16.0);
+    CHECK(SurgeHeals(h.rc).size() == 1);  // a kill at 16 s is still in it
+    // An online guest's shadow: its arena over (the host's word) ends it there too.
+    for (int i = 0; i < 10; ++i) Kill(h.rc, 20.0 + i * 0.1);
+    REQUIRE(h.rc.UseSpecial(21.0).ok());
+    REQUIRE(h.rc.MirrorOnlineArena(1, false, 22.0).ok());
+    CHECK(h.rc.SurgeLeft(22.0) == 0.0);
+    CHECK_FALSE(h.rc.Unstoppable(22.5));
+}
+
+TEST_CASE("G-Virus Surge online: the guest's shadow takes the host's longer count", "[skills][sherry_surge][online]") {
+    json skill = Skill("g_surge", {{"kind", "kills"}, {"kills", 10}}, 0.1);
+    skill["duration_seconds"] = 10;
+    test::Harness h(test::Load(UpSources(UpSkills(skill, json{{"g_surge", json::object()}}))));
+    Start(h);
+    for (int i = 0; i < 10; ++i) Kill(h.rc, 1.0 + i * 0.1);
+    REQUIRE(h.rc.UseSpecial(2.0).ok());
+    h.rc.MirrorSurge(5.0, 7.0);  // the host says 7 s left, as here: nothing
+    CHECK(h.rc.SurgeLeft(5.0) == Catch::Approx(7.0));
+    h.rc.MirrorSurge(5.0, 7.4);  // a message's delay (the host began it a little later): nothing
+    CHECK(h.rc.SurgeLeft(5.0) == Catch::Approx(7.0));
+    h.rc.MirrorSurge(5.0, 8.0);  // a kill's second there
+    CHECK(h.rc.SurgeLeft(5.0) == Catch::Approx(8.0));
+    h.rc.MirrorSurge(5.0, 10.0);  // two more
+    CHECK(h.rc.SurgeLeft(5.0) == Catch::Approx(10.0));
+    IncomingContext hit;
+    hit.now = 14.5;
+    hit.amount = 50.0;
+    hit.hp = 500.0;
+    hit.hp_max = 1000.0;
+    CHECK(h.rc.ComputeIncoming(hit).no_reaction);
+    h.rc.MirrorSurge(20.0, 0.0);  // none: nothing
+    h.rc.MirrorSurge(20.0, 1000.0);  // nonsense: nothing
+    CHECK(h.rc.SurgeLeft(20.0) == 0.0);
 }
 
 TEST_CASE("skills upgrade: Ada's mark longer, then on kills; Leon's lucky shot back on a kill; Rebecca's untouchable", "[skills][skills_upgrade]") {

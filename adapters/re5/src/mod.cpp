@@ -21196,6 +21196,8 @@ nativemenu::VoteDraw OnlineVoteDrawFor(int stage) {
 bool SkillMarked(std::uintptr_t enemy, double now);
 std::optional<netprobe::ArenaSkills> HostGuestSkills(online_run::HostSession& session, double now);
 std::string HostAppliesGuestSkill(online_run::HostSession& session, const online_specials::Action& use, double now);
+std::string HostFillsGuestSkill(online_run::HostSession& session, double now);  // the guest got up (Sherry's G-Virus)
+void QueueGuestGetUp(double now);  // ... sent by the guest
 void GuestMirrorsSkill(rm::RunController& shadow, const netprobe::ArenaSkills& s, double now);
 void ForgetPartnerHeals();
 // Josh's Call for Backup online (desk josh-online, below with the computer partner): on the host, the seat that called the
@@ -21209,6 +21211,11 @@ const char* BackupNameOf(std::uintptr_t unit);                                  
 // what the HUD shows of it. Online the host counts both players' gun hits.
 std::array<cursetoll::Blood, 4> g_curseBlood;
 std::array<cursetoll::Pop, 2> g_curseTolls;
+// G-Virus Surge's heals (the Sherry surge rework, 2026-12-27, the user's "do" on "See the surge heal"): each rises off the health
+// ring in green as a curse's cost does in red, by the seat the HUD draws (online this PC's player's: the host's 0, the guest's 1).
+std::array<cursetoll::Pop, 2> g_surgeHeals;
+double SurgeLeftOn(std::uintptr_t unit, double now);  // with her glow (DriveSurgeTints), below
+bool SurgeHealing(std::uintptr_t unit, double now);   // ... and whether a heal now is the surge's
 void OnlineChargeGunHit(online_run::HostSession& session, int seat, std::uintptr_t attacker, int taken, int raw);
 void DriveCurseBlood(double now);
 // A gun's damage the mod deals itself, outside the game's hit: the flamethrower's stream, a shot gone through to the next one,
@@ -21445,6 +21452,7 @@ struct OnlineGuestCheatDeaths {
     double savedAt = -100.0;        // when one last kept this player standing (its icon beside your health)
 };
 OnlineGuestCheatDeaths g_onlineGuestCheatDeaths;
+bool g_guestGetUpToSend = false;  // a get-up of this guest's player the host has not been told of (QueueGuestGetUp)
 
 std::optional<rm::IncomingResult> OnlineIncoming(const rm::IncomingContext& ctx, double& explosion) {
     if (!OnlineArenaOwnsMatch() || !g_onlineStageStartup) return std::nullopt;
@@ -21474,6 +21482,7 @@ std::optional<rm::IncomingResult> OnlineIncoming(const rm::IncomingContext& ctx,
         if (result->prevent_death) {
             ++g_onlineGuestCheatDeaths.used;
             g_onlineGuestCheatDeaths.savedAt = ctx.now;  // its icon beside your health (own_hud_draw.inc)
+            g_guestGetUpToSend = true;  // the host fills its skill if the perk does (Sherry's G-Virus): DriveSurgeTints sends it
         }
         source = "the host's numbers";
         // Twin Fury's unstoppable seconds (2026-12-14): the host's numbers, and no flinch (its grabs break: BreaksGrabs).
@@ -24374,6 +24383,10 @@ void ApplyHeals() {
         if (!current) break;
         const int amount = static_cast<int>(std::lround(request.fraction_of_max * current->max));
         engine::WriteHp(local, current->hp + amount);
+        if (request.source == "g_surge" && current->max > 0) {  // its green number off the ring (only what it healed)
+            const int healed = std::min(current->hp + amount, current->max) - current->hp;
+            g_surgeHeals[static_cast<std::size_t>(std::clamp(run.ActiveSeat(), 0, 1))].Add(static_cast<double>(healed) / current->max, Now());
+        }
         RM_LOGI("heal %+d hp from %s (%d -> %d/%d)", amount, request.source.c_str(), current->hp,
                 std::min(current->hp + amount, current->max), current->max);
     }
@@ -28696,7 +28709,9 @@ std::string QueueOnlineSpecialHit(std::uintptr_t enemy, int damage, int reaction
         return "not sent";
     }
     online_specials::Action* use = gs.out.Open();
-    if (!use || use->move != g_specialsMove || use->count >= online_specials::kHits) use = gs.out.Open(g_specialsMove);
+    if (!use || use->move != g_specialsMove || use->count >= online_specials::kHits ||
+        (use->move == online_specials::Move::Skill && use->stacks == 2))  // a get-up's message (QueueGuestGetUp) holds no hits
+        use = gs.out.Open(g_specialsMove);
     if (!use) {
         static int told = 0;
         if (told++ < 6) RM_LOGW("online specials: a hit not sent, %u uses already wait for the host", static_cast<unsigned>(gs.out.count));
@@ -28902,6 +28917,7 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
         }
         // The guest's character skill (2026-12-10): its charge spent on its seat, and what it does here.
         if (use.move == online_specials::Move::Skill && use.stacks == 1) results += HostAppliesGuestSkill(session, use, now);
+        if (use.move == online_specials::Move::Skill && use.stacks == 2) results += HostFillsGuestSkill(session, now);
         // Josh's Call for Backup from the guest (desk josh-online): Sheva beside its player, her slot in the heartbeat.
         if (use.move == online_specials::Move::Ally) results += HostAddsGuestAlly(now);
         // The guest's flash grenade, by its build (Flash Pouch, the Schoolgirl's; 2026-12-21).
@@ -30310,6 +30326,20 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
             if (LevelLog("stunned")) RM_LOGI("level perks: a stunned %s takes x%.2f", engine::ClassName(hit.enemy).c_str(), mult);
         }
     }
+    // Sherry's G-Virus Surge at Lv 3 (the Sherry surge rework, 2026-12-27, "Kicks in it floor everyone they hit"): while it runs
+    // her kicks knock down a regular enemy (its own blown-away reaction, as the Biker's push). Online the host's, for either seat.
+    // Before the gun's check: a kick needs no gun, and the host's copy of the guest's hands often holds none.
+    if (ctx.is_melee.value_or(false) && !boss && now < state.surge_until) {
+        const int skill = state.character.build.skill_slot;
+        if (skill >= 0 && skill < rm::kSpecialSlots && state.character.build.Special(skill).kind == "g_surge" &&
+            state.specials[static_cast<std::size_t>(skill)].level >= 2) {
+            const bool down = engine::StartAction(hit.enemy, re5::off::kEm10DmgFlyoff, ReactionClass(re5::off::kEm10DmgFlyoff));
+            if (LevelLog("surge_kick")) {
+                RM_LOGI("skill: G-Virus Surge Lv 3: her kick floors %s (%s)", engine::ClassName(hit.enemy).c_str(),
+                        down ? "down" : "no such reaction for its class");
+            }
+        }
+    }
     if (!ctx.weapon_id) return mult;
     std::string gun = *ctx.weapon_id;
     const bool melee = ctx.is_melee.value_or(false);
@@ -31062,6 +31092,7 @@ std::array<float, 3> TintRgb(const std::string& kind) {
     // El Gigante's second (the Nightmare El Gigante workshop, 2026-12-23: "ash", a pale, dead skin): the skin's red pulled toward
     // its blue and lifted, near a grey (a tint multiplies, it cannot take the colour out).
     if (kind == "nightmare_ash") return {0.95f, 1.12f, 1.38f};
+    if (kind == "g_surge") return {1.6f, 0.42f, 0.4f};  // Sherry's G-Virus Surge on her (DriveSurgeTints): the virus's red
     return {1.0f, 1.0f, 1.0f};
 }
 
@@ -31172,6 +31203,141 @@ void DriveEnemyTints(double now) {
     for (const auto& [unit, kind] : want) {
         EnemyTint& t = g_enemyTints[unit];
         if (t.kind != kind) PutTint(unit, t, kind);
+    }
+}
+
+// Sherry's G-Virus Surge on her (the Sherry surge rework, 2026-12-27, the user's "do" on "She glows while it runs"): the virus's
+// red on a player's own materials while her surge runs, on every PC that draws her (this PC's player and the partner), the
+// enemies' way (PutTint) with one care more: a player's model can be set again under it (a costume: the model set 0x00585F60
+// makes its materials anew), so only the materials still in its list get their colour back, and a unit that is gone or another
+// is forgotten without a write. Off with adapter.json enemy_tints false, as the enemies' colours.
+std::uintptr_t OnlinePartnerUnit();  // below (the partner's player on this machine)
+struct PlayerSurgeTint {
+    std::uintptr_t unit = 0;
+    int generation = -1;
+    EnemyTint tint;
+    double lastRunning = -100.0;  // when its surge was last seen running (online heals still on their way: SurgeHealing)
+};
+std::array<PlayerSurgeTint, 2> g_surgeTints;  // [0] this PC's player (solo and split screen: player slot 0), [1] the other
+// The partner's surge as their PC said it (its skill cue, skillcue::Kind::Surge: on each use and each second a kill added): until
+// then, from the cue's arrival.
+double g_partnerSurgeUntil = -1.0;
+int g_partnerSurgeGeneration = -1;
+
+// The players the glow can be on: online this PC's and the partner's; solo and split screen player slots 0 and 1.
+std::array<std::uintptr_t, 2> SurgeUnits() {
+    if (!g->match.inMatch) return {};
+    if (OnlineArenaOwnsMatch()) return {engine::LocalPlayer(), OnlinePartnerUnit()};
+    return {engine::HumanPlayerInSlot(0), engine::HumanPlayerInSlot(1)};
+}
+
+// How long G-Virus Surge still runs on `unit` (a player), 0 none. Solo and split screen: its seat's run. Online the host's
+// session counts both seats on the host; on the guest its own player's is its shadow's (the host's longer count mirrored in:
+// RunController::MirrorSurge) and the host's player's is the host's cue.
+double SurgeLeftOn(std::uintptr_t unit, double now) {
+    if (!unit || !g->match.inMatch) return 0.0;
+    if (OnlineArenaOwnsMatch()) {
+        const bool own = unit == engine::LocalPlayer();
+        if (g->onlineWave.isHost) {
+            auto* session = OnlineHostSpecialsSession();
+            double left = 0.0;
+            if (session) session->WithSeatRun(own ? 0 : 1, [&](rm::RunController& run) { left = run.SurgeLeft(now); });
+            return left;
+        }
+        if (own) {
+            const rm::RunController* shadow = OnlineGuestShadow(false);
+            return shadow ? shadow->SurgeLeft(now) : 0.0;
+        }
+        return g_partnerSurgeGeneration == g->matchGeneration && now < g_partnerSurgeUntil ? g_partnerSurgeUntil - now : 0.0;
+    }
+    rm::RunController& run = *g->run;
+    if (!run.HasActiveRun()) return 0.0;
+    const int slot = engine::HumanPlayerSlot(unit);
+    if (slot < 0 || slot >= run.SeatCount()) return 0.0;
+    if (slot == run.ActiveSeat()) return run.SurgeLeft(now);
+    const rm::SeatScope scope(run, slot);
+    return scope.ok() ? run.SurgeLeft(now) : 0.0;
+}
+
+// A heal this PC's player gets now is the surge's (online heals come in the host's heartbeat, up to a second after the kill).
+bool SurgeHealing(std::uintptr_t unit, double now) {
+    if (SurgeLeftOn(unit, now) > 0.0) return true;
+    for (const PlayerSurgeTint& p : g_surgeTints)
+        if (p.unit == unit && p.generation == g->matchGeneration && now - p.lastRunning <= 1.5) return true;
+    return false;
+}
+
+// The game's colours back on a player's materials, those still in its list only.
+void PutBackPlayerTint(std::uintptr_t unit, EnemyTint& t) {
+    const auto list = ReadOr<std::uintptr_t>(unit + kUnitMaterials, 0);
+    const int count = ReadOr<std::int32_t>(unit + kUnitMaterialCount, 0);
+    std::set<std::uintptr_t> listed;
+    if (list && elementlook::Tintable(count)) {
+        for (int i = 0; i < count; ++i) listed.insert(ReadOr<std::uintptr_t>(list + static_cast<std::size_t>(i) * 4, 0));
+    }
+    std::size_t stale = 0;
+    for (const auto& [material, colour] : t.original) {
+        if (!listed.count(material)) {
+            ++stale;  // its model was set again: the game's new colours stand
+            continue;
+        }
+        SafeWrite(material + kMaterialColour, colour.data(), sizeof(colour));
+    }
+    if (stale) RM_LOGW("surge glow: %zu of %zu materials of %08X were no longer its own: left as they are", stale, t.original.size(), static_cast<unsigned>(unit));
+    t.original.clear();
+    t.kind.clear();
+}
+
+void ShowSkillToPartner(skillcue::Kind kind, const float at[3], float yaw, double seconds, int amount, int level, std::uint8_t flags);
+void QueueGuestGetUp(double now);
+double g_surgeCuedUntil = -1.0;  // this PC's player's surge as last told to the partner's PC (its cue)
+
+void DriveSurgeTints(double now) {
+    static double next = 0.0;
+    if (now < next) return;
+    next = now + 0.2;
+    // An online guest's get-up (OnlineIncoming): the host is told, and this PC's own copy of the skill fills at once when its perk
+    // does that (the host's count follows in its heartbeat).
+    if (std::exchange(g_guestGetUpToSend, false) && OnlineArenaOwnsMatch() && !g->onlineWave.isHost) {
+        if (rm::RunController* shadow = OnlineGuestShadow(false); shadow && shadow->GetUpFillsSkill()) {
+            shadow->FillSkill(now, "get_up");
+            QueueGuestGetUp(now);
+        }
+    }
+    const std::array<std::uintptr_t, 2> units = SurgeUnits();
+    for (std::size_t i = 0; i < g_surgeTints.size(); ++i) {
+        PlayerSurgeTint& p = g_surgeTints[i];
+        const std::uintptr_t unit = units[i];
+        if (!unit) continue;  // not found this tick: its colours kept until it is back
+        if (p.unit && (p.unit != unit || p.generation != g->matchGeneration)) p = {};  // another, or a new match: nothing written
+        if (!p.unit) {
+            p.unit = unit;
+            p.generation = g->matchGeneration;
+        }
+        const double left = SurgeLeftOn(unit, now);
+        if (left > 0.0) p.lastRunning = now;
+        // This PC's player's surge to the partner's PC (its skill cue): as it starts and as each kill adds a second.
+        if (i == 0 && OnlineArenaOwnsMatch()) {
+            if (left <= 0.0) {
+                g_surgeCuedUntil = -1.0;
+            } else if (now + left > g_surgeCuedUntil + 0.6) {
+                float at[3];
+                UnitPosition(unit, at);
+                ShowSkillToPartner(skillcue::Kind::Surge, at, 0.0f, left, 0, 0, 0);
+                g_surgeCuedUntil = now + left;
+            }
+        }
+        const bool want = g->settings.enemyTints && left > 0.0;
+        if (want && p.tint.kind.empty()) {
+            PutTint(unit, p.tint, "g_surge");
+            static int told = 0;
+            if (told++ < 24) RM_LOGI("surge glow: on %s %08X (%s), %.1f s left, %zu materials", i == 0 ? "this PC's player" : "the other player",
+                                     static_cast<unsigned>(unit), engine::ClassName(unit).c_str(), left, p.tint.original.size());
+        } else if (!want && !p.tint.kind.empty()) {
+            PutBackPlayerTint(unit, p.tint);
+            static int told = 0;
+            if (told++ < 24) RM_LOGI("surge glow: off %s %08X", i == 0 ? "this PC's player" : "the other player", static_cast<unsigned>(unit));
+        }
     }
 }
 int g_eliteGeneration = -1;
@@ -37788,6 +37954,12 @@ void ShowPartnerSkill(const skillcue::Cue& cue, std::uintptr_t unit, double now)
                          cue.flags == skillcue::kMist ? unit : 0, now);
             what = cue.flags == skillcue::kNapalm ? "napalm" : "the green mist";
             break;
+        case skillcue::Kind::Surge:
+            // Their G-Virus Surge (the Sherry surge rework, 2026-12-27): red on their copy here for its seconds (DriveSurgeTints).
+            g_partnerSurgeUntil = now + cue.Seconds();
+            g_partnerSurgeGeneration = g->matchGeneration;
+            what = "G-Virus Surge, " + std::to_string(static_cast<int>(std::lround(cue.Seconds()))) + " s";
+            break;
         case skillcue::Kind::None: return;
     }
     static int told = 0;
@@ -38331,10 +38503,14 @@ void StartSkillEffect(double now, const rm::SkinSpecial& sp, std::uintptr_t loca
         detail = "she +" + std::to_string(self) + (SpecialsOnline() ? ", the partner's on their PC" : ", partner +" + std::to_string(partner)) +
                  ", burns and chills cleared" + (level >= 1 ? ", both untouchable 5 s" : "") + (level >= 2 ? ", the green mist" : "");
     } else if (sp.kind == "g_surge") {
-        const int healed = SkillHeal(local, 1.0);
-        ClearPlayerAilments(seat);
-        notice += "   UNTOUCHABLE";
-        detail = "+" + std::to_string(healed) + ", untouchable " + std::to_string(sp.duration_seconds * power) + " s";
+        // The Sherry surge rework (2026-12-27): no heal of its own and no untouchable; for its seconds each kill heals her (the
+        // core's, RunController::SurgeOnKill), she glows red (DriveSurgeTints, which also tells the partner's PC) and her ring
+        // counts it down.
+        const double seconds = run.SurgeLeft(now);
+        const int percent = static_cast<int>(std::lround(run.state().surge_heal * 100.0));
+        notice += "   +" + std::to_string(percent) + "% A KILL";
+        detail = "+" + std::to_string(percent) + "% a kill for " + std::to_string(static_cast<int>(std::lround(seconds))) + " s" +
+                 (run.state().surge_most_until > 0.0 ? ", each kill a second more" : "") + (run.MoveLevel(slot) >= 2 ? ", kicks floor" : "");
     } else if (sp.kind == "lucky_break") {
         notice += "   " + std::to_string(run.SureCrits()) + " SHOTS x3";
         detail = std::to_string(run.SureCrits()) + " sure crits";
@@ -38345,6 +38521,41 @@ void StartSkillEffect(double now, const rm::SkinSpecial& sp, std::uintptr_t loca
     g->notice = notice;
     g->noticeUntil = now + 1.8;
     RM_LOGI("skill: %s used (Lv %d, x%.2f): %s [%s]", sp.kind.c_str(), level + 1, power, detail.c_str(), source);
+}
+
+// The host: the guest got up from a lethal hit (Move::Skill with stacks 2; the Sherry surge rework, 2026-12-27): its seat's skill
+// full when the perk that got it up does that (Sherry's G-Virus), as the host's own get-up does in the run (ComputeIncoming). At
+// most as many an arena as the seat has get-ups (the guest counts its own: OnlineIncoming).
+std::string HostFillsGuestSkill(online_run::HostSession& session, double now) {
+    static std::uint64_t epoch = 0;
+    static int filledHere = 0;
+    if (epoch != HostHealEpoch()) {
+        epoch = HostHealEpoch();
+        filledHere = 0;
+    }
+    std::string out = " get-up: nothing to fill";
+    session.WithSeatRun(1, [&](rm::RunController& run) {
+        if (!run.GetUpFillsSkill()) return;
+        if (filledHere >= run.MakeIncomingProfile().cheat_deaths_left) {
+            out = " get-up: refused (its get-ups this arena are spent)";
+            return;
+        }
+        ++filledHere;
+        out = run.FillSkill(now, "get_up") ? " get-up: its skill filled" : " get-up: its skill full already";
+    });
+    return out;
+}
+
+// The guest: its player got up; the host fills its skill (above).
+void QueueGuestGetUp(double now) {
+    if (!OnlineArenaOwnsMatch() || g->onlineWave.isHost) return;
+    if (auto* use = g_onlineGuest.out.Open(online_specials::Move::Skill)) {
+        use->stacks = 2;
+        if (g_onlineGuest.waitingSince < 0.0) g_onlineGuest.waitingSince = now;
+        RM_LOGI("skill: this player got up: the host is told (its perk may fill the skill)");
+    } else {
+        RM_LOGW("skill: this player's get-up not sent to the host (it has not answered the last uses)");
+    }
 }
 
 // The host: the guest's use of its skill (Move::Skill with stacks 1) on its seat, and what it does on the host's side.
@@ -38406,6 +38617,9 @@ std::optional<netprobe::ArenaSkills> HostGuestSkills(online_run::HostSession& se
         s.fill = static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::lround(st.fill * 255.0)), 0, 255));
         s.level = static_cast<std::uint8_t>(std::clamp(st.level, 0, 2));
         if (st.charge == "long") s.longLeft = static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::ceil(st.cooldown_left)), 0, 255));
+        // G-Virus Surge (a kills skill, no long clock): its time left in the same byte, in tenths of a second (16 s at most), as
+        // the host counts it (each kill in it adds a second from Lv 2; the Sherry surge rework, 2026-12-27).
+        if (st.kind == "g_surge") s.longLeft = static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::lround(run.SurgeLeft(now) * 10.0)), 0, 255));
     });
     s.healSerial = heals;
     s.healPercent = heals ? static_cast<std::uint8_t>(std::max(1, g_skillPartnerHeal.percent & 0x7F) | (g_skillPartnerHeal.percent & netprobe::ArenaSkills::kHealGuards))
@@ -38419,13 +38633,15 @@ void GuestMirrorsSkill(rm::RunController& shadow, const netprobe::ArenaSkills& s
     bool pending = false;
     for (std::size_t i = 0; i < g_onlineGuest.out.count; ++i) {
         const auto& a = g_onlineGuest.out.waiting[i];
-        if (a.move == online_specials::Move::Skill && a.stacks == 1) pending = true;
+        if (a.move == online_specials::Move::Skill && (a.stacks == 1 || a.stacks == 2)) pending = true;  // a use, a get-up's fill
     }
     if (shadow.PackedMoveLevels() != s.moveLevels) {
         shadow.MirrorMoveLevels(s.moveLevels);
         RM_LOGI("skill: this player's move levels from the host: %02X", static_cast<unsigned>(s.moveLevels));
     }
     if (shadow.SkillSlot() >= 0) shadow.MirrorSkill(now, s.charges, s.fill / 255.0, s.level, s.longLeft, pending);
+    if (const int slot = shadow.SkillSlot(); slot >= 0 && shadow.state().character.build.Special(slot).kind == "g_surge" && s.longLeft > 0)
+        shadow.MirrorSurge(now, s.longLeft / 10.0);  // its kills there added seconds (the Sherry surge rework)
     SkillPartnerHeal& h = g_skillPartnerHeal;
     if (s.healSerial == h.seen) return;  // the arena's count (0 at its start, ForgetPartnerHeals)
     h.seen = s.healSerial;
@@ -39872,7 +40088,9 @@ void DrawSpecialWidget(int slot, int count) {
     const bool secondMove = count > 1 && !g_move.kind.empty() && g_move.kind == run.ActiveSpecial(now, 1).kind;
     const bool moving = !g_move.kind.empty() && g_move.kind != "dash";
     // A move that knows its button (SpecialMove::slot: Battle Suit Jill's four) acts on its own ring.
-    const bool acting = st.active || (slot == 1 && now < g_burstUntil) ||
+    // G-Virus Surge running (the Sherry surge rework, 2026-12-27: "her skill tile glows while it runs"): lit green, its seconds left.
+    const double surgeLeft = st.kind == "g_surge" ? run.SurgeLeft(now) : 0.0;
+    const bool acting = st.active || surgeLeft > 0.0 || (slot == 1 && now < g_burstUntil) ||
                         (moving && (g_move.slot >= 0 ? g_move.slot == slot : slot == 1 ? secondMove : slot == 0 && !secondMove));
     // Gold only when a press works now: not while another of his moves plays (2026-11-30).
     const bool ready = st.ready && (g_busy.slot < 0 || g_busy.slot == slot);
@@ -39931,7 +40149,7 @@ void DrawSpecialWidget(int slot, int count) {
         arenalook::Text(list, font, size, ImVec2(c.x - sz.x * 0.5f, y), color, text.c_str(), op);
     };
     std::string middle;
-    if (acting) middle = "ACTIVE";
+    if (acting) middle = surgeLeft > 0.0 ? std::to_string(static_cast<int>(std::ceil(surgeLeft))) : std::string("ACTIVE");
     else if (st.arenas_left > 0) middle = st.arenas_left == 1 ? "NEXT ARENA" : std::to_string(st.arenas_left) + " ARENAS";
     else if (virus && !ready) middle = std::to_string(st.stacks);
     else if (counted && st.charges < cost && st.charge == "hurt") middle = std::to_string(static_cast<int>(std::floor(st.fill * 100.0)));
@@ -45468,6 +45686,7 @@ private:
         { ProfileScope p("tick:DriveOvercharge"); DriveOvercharge(now); }
         UpdateFallenView(now);
         { ProfileScope p("tick:DriveEnemyTints"); DriveEnemyTints(now); }
+        { ProfileScope p("tick:DriveSurgeTints"); DriveSurgeTints(now); }  // Sherry's G-Virus Surge on her (2026-12-27)
         {
             // The game's pause (its menu, a paused world) stops the arena's clock (the user, 2026-11-22:
             // "timer continues in pause menu") and everything else on the game's time (2026-12-08, MrPatriot's report

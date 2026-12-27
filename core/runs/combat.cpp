@@ -132,6 +132,8 @@ std::vector<ActivePerk> RunController::ActivePerks(double now, std::optional<dou
     return out;
 }
 
+// Two get-ups don't add up (the Sherry surge rework, 2026-12-27, the user's "do" on "Two get-ups don't add up", for everyone):
+// a player carrying G-Virus and Second Wind gets up once an arena, with the better one (MakeIncomingProfile), not twice.
 int RunController::CheatDeathCharges() const {
     int charges = 0;
     for (const auto& [id, stacks] : run_.perks) {
@@ -139,11 +141,43 @@ int RunController::CheatDeathCharges() const {
         if (def == nullptr) continue;
         for (const EffectDef& ef : def->effects) {
             if (ef.kind == EffectKind::CheatDeath) {
-                charges += static_cast<int>(std::floor(ef.AtStacks(stacks).per_arena));
+                charges = std::max(charges, static_cast<int>(std::floor(ef.AtStacks(stacks).per_arena)));
             }
         }
     }
     return charges;
+}
+
+bool RunController::FillSkill(double now, std::string_view source) {
+    const int slot = SkillSlot();
+    if (slot < 0 || slot >= kSpecialSlots) return false;
+    const SkinSpecial& sp = run_.character.build.Special(slot);
+    if (!sp.Any() || MoveCharge(slot).kind == "shared") return false;  // a shared one spends another button's charges
+    SpecialUse& use = run_.specials[static_cast<std::size_t>(slot)];
+    const SkillCharge c = MoveCharge(slot);  // at its level
+    if (c.Counted()) {
+        if (use.charges >= c.Most()) return false;
+        use.charges = c.Most();
+        use.fill = 0.0;
+        use.last_kill_at = -1.0;
+        if (c.kind == "charges") use.charge_at = -1.0;
+    } else {
+        const double ready = std::max(now, use.active_until);
+        if (use.ready_at <= ready) return false;
+        use.ready_at = ready;
+    }
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", std::string(source)).Add("trigger", "skill_filled").Add("kind", sp.kind).Add("slot", slot)
+        .Add("charges", use.charges).Add("now", now);
+    Emit(std::move(e));
+    return true;
+}
+
+void RunController::MirrorSurge(double now, double left) {
+    if (!run_.active || !std::isfinite(now) || !std::isfinite(left) || left <= 0.0 || left > 60.0) return;
+    if (left <= SurgeLeft(now) + 0.5) return;
+    run_.surge_until = now + left;
+    run_.no_reaction_until = std::max(run_.no_reaction_until, run_.surge_until);
 }
 
 OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
@@ -600,9 +634,12 @@ IncomingResult RunController::ComputeIncoming(const IncomingContext& incoming) {
         ++run_.cheat_death_used_total;
         run_.last_cheat_death = incoming.now;
         run_.last_cheat_source = profile.cheat_source;
+        // Sherry's G-Virus (2026-12-27): she gets up with her surge full, to kill her way back.
+        const bool filled = profile.fill_skill && FillSkill(incoming.now, profile.cheat_source);
         Event e = MakeEvent(EventType::PerkTriggered);
         e.Add("source", profile.cheat_source).Add("trigger", "cheat_death").Add("leave_hp", out.leave_hp)
             .Add("hp", incoming.hp).Add("used_this_arena", a.cheat_death_used);  // hp: the health the killing blow found
+        if (filled) e.Add("skill_filled", true);
         Emit(std::move(e));
     }
     return out;
@@ -629,9 +666,14 @@ IncomingProfile RunController::MakeIncomingProfile() const {
                 } else if (ef.condition == ConditionKind::PlayerHpBelow) {
                     profile.low_hp.push_back({p.fraction, p.value});
                 }
-            } else if (ef.kind == EffectKind::CheatDeath && p.leave_hp_fraction > profile.leave_fraction) {
+            } else if (ef.kind == EffectKind::CheatDeath &&
+                       (p.leave_hp_fraction > profile.leave_fraction ||
+                        (p.leave_hp_fraction == profile.leave_fraction && p.fill_skill > 0.0 && !profile.fill_skill))) {
+                // The better get-up (they don't add up: CheatDeathCharges); of two that leave as much, the one that also fills
+                // the skill (Sherry's G-Virus beside Second Wind, both 25 percent).
                 profile.leave_fraction = p.leave_hp_fraction;
                 profile.cheat_source = id;
+                profile.fill_skill = p.fill_skill > 0.0;
             }
         }
     }

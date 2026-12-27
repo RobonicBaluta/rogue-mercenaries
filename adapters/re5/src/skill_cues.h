@@ -17,8 +17,10 @@ namespace rmre5::skillcue {
 // wider charge, the jumping marks, the bolt's arcs), and two more kinds: Blast, a blow's shockwave or explosion where it lands
 // (Chris's shockwave, Josh's bowling, the spin's finale, Claire's shotgun blast); Zone, ground that stays (Rebecca's green mist
 // around her, HUNK's napalm where his blasts fell).
-enum class Kind : std::uint8_t { None, Demolition, Umbrella, Bolt, Mark, Blast, Zone };
-constexpr std::uint8_t kLastKind = static_cast<std::uint8_t>(Kind::Zone);
+// Surge (the Sherry surge rework, 2026-12-27): G-Virus Surge runs on her for `tenths` more (sent again as each kill adds a second):
+// the partner's PC colours her red for that long.
+enum class Kind : std::uint8_t { None, Demolition, Umbrella, Bolt, Mark, Blast, Zone, Surge };
+constexpr std::uint8_t kLastKind = static_cast<std::uint8_t>(Kind::Surge);
 constexpr std::size_t kSize = 20;  // kind, serial, amount, tenths; yaw 2, level, flags; the place 3 x 4
 // flags: a Blast's explosion (else a ring and the blow alone) and its fire; a Zone's one kind.
 constexpr std::uint8_t kBoom = 1, kBurn = 2, kMist = 4, kNapalm = 8;
@@ -45,7 +47,7 @@ inline bool Valid(const Cue& c) {
     if (static_cast<std::uint8_t>(c.kind) > kLastKind || c.serial == 0 || c.level > 2) return false;
     const bool sized = c.kind == Kind::Mark || c.kind == Kind::Blast || c.kind == Kind::Zone;
     if (sized ? c.amount == 0 : c.amount != 0) return false;
-    if ((c.kind == Kind::Mark || c.kind == Kind::Zone) && c.tenths == 0) return false;
+    if ((c.kind == Kind::Mark || c.kind == Kind::Zone || c.kind == Kind::Surge) && c.tenths == 0) return false;
     if (c.kind == Kind::Blast ? (c.flags & ~(kBoom | kBurn)) != 0 : c.kind == Kind::Zone ? (c.flags != kMist && c.flags != kNapalm) : c.flags != 0)
         return false;
     if (c.kind == Kind::Bolt && c.tenths != 0) return false;
@@ -70,7 +72,7 @@ inline Cue Next(const Cue& last, Kind kind, const float at[3], float yaw, double
     if (kind != Kind::Bolt) {
         const long t = std::lround(seconds * 10.0);
         c.tenths = static_cast<std::uint8_t>(t < 0 ? 0 : t > 255 ? 255 : t);
-        if ((kind == Kind::Mark || kind == Kind::Zone) && c.tenths == 0) c.tenths = 1;
+        if ((kind == Kind::Mark || kind == Kind::Zone || kind == Kind::Surge) && c.tenths == 0) c.tenths = 1;
     }
     if (kind == Kind::Umbrella || kind == Kind::Bolt) {
         constexpr float kPi = 3.14159265f;

@@ -356,6 +356,7 @@ std::vector<ParamRule> EffectRules(EffectKind kind, ConditionKind cond) {
         case EffectKind::CheatDeath:
             rules.push_back({"per_arena", true, 1.0, 10.0, false});
             rules.push_back({"leave_hp_fraction", true, 0.0, 1.0, true});
+            rules.push_back({"fill_skill", false, 0.0, 1.0, false});  // Sherry's G-Virus (2026-12-27): her surge full too
             break;
         case EffectKind::ItemOnKill:
             rules.push_back({"game_item", true, 0.0, 65535.0, false});

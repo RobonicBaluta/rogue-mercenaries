@@ -342,11 +342,13 @@ perks += [
          ['piers'], cost=150, rarity='rare', tags=['weapon']),
     # Sherry (the user added her three downloads, 2026-11-30): Regeneration as the page says, its cap the user's ("heals cap
     # at 80%": her health comes back by itself only up to 80 percent); "Herbs heal half" as heals x0.5.
-    perk('sherry_regeneration', 'Regeneration', 'Sherry. After 5 seconds unhurt, she heals 2 percent a second up to 80 percent. Heals are half as strong.',
+    # The Sherry surge rework (2026-12-27, the user: "we need to rework completely, she's basically inmortal"; the workshop's
+    # picks): Regeneration stops at 60 percent, and G-Virus gets her up with a quarter of her health and her surge full.
+    perk('sherry_regeneration', 'Regeneration', 'Sherry. After 5 seconds unhurt, she heals 2 percent a second up to 60 percent. Heals are half as strong.',
          'style', [], ['sherry'], tags=['heal'],
-         build={'regen': {'after_seconds': 5, 'per_second': 0.02, 'cap': 0.8}, 'heal_mult': 0.5}),
-    perk('sherry_g_virus', 'G-Virus', 'Sherry. Once per arena she gets up from a lethal hit with half her health. 80 percent health.',
-         'style', [{'kind': 'cheat_death', 'per_arena': 1, 'leave_hp_fraction': 0.5}], ['sherry'], cost=200, rarity='epic',
+         build={'regen': {'after_seconds': 5, 'per_second': 0.02, 'cap': 0.6}, 'heal_mult': 0.5}),
+    perk('sherry_g_virus', 'G-Virus', 'Sherry. Once per arena she gets up from a lethal hit at 25 percent, her surge full. 80 percent health.',
+         'style', [{'kind': 'cheat_death', 'per_arena': 1, 'leave_hp_fraction': 0.25, 'fill_skill': 1}], ['sherry'], cost=200, rarity='epic',
          tags=['survival'], build={'max_health_mult': 0.8}),
     perk('sherry_dso_agent', 'DSO Agent', 'Sherry. 15 percent of her hits are critical for double damage, handgun rounds stack twice as high.',
          'style', [{'kind': 'crit', 'chance': 0.15, 'multiplier': 2.0}], ['sherry'], cost=150, rarity='rare', tags=['crit'],

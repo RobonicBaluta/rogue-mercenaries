@@ -116,6 +116,14 @@ inline std::string Text(double share) {
     return t;
 }
 
+/// "+10%", "+2.5%": a heal's number, as Text's (G-Virus Surge's heals rise off the ring in green with the same Pop: the Sherry
+/// surge rework, 2026-12-27).
+inline std::string HealText(double share) {
+    std::string t = Text(share);
+    t[0] = '+';
+    return t;
+}
+
 // ---- online: the guest's cost, counted by the host ------------------------------------------------------------------------
 /// The host's game settles both players' hits, so it counts what the guest's guns cost and sends the arena's total so far, in
 /// hundredths of a percent of the full health (two bytes: 655 percent an arena, over a million damage; it stops there).

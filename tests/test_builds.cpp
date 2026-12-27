@@ -1805,12 +1805,12 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
     REQUIRE(arm->build);
     CHECK(arm->build->special.kind == "arm_sweep");
     CHECK(arm->build->special.cooldown_seconds == Catch::Approx(30.0));
-    // Sherry's Regeneration: up to 80 percent (the user's "heals cap at 80%"), heals half.
+    // Sherry's Regeneration: up to 60 percent (the user's "heals cap at 80%", then the surge rework's 60, 2026-12-27), heals half.
     const PerkDef* regen = r.content->FindPerk("sherry_regeneration");
     REQUIRE(regen != nullptr);
     REQUIRE(regen->build);
     CHECK(regen->build->regen.per_second == Catch::Approx(0.02));
-    CHECK(regen->build->regen.cap == Catch::Approx(0.8));
+    CHECK(regen->build->regen.cap == Catch::Approx(0.6));
     CHECK(regen->build->heal_mult == Catch::Approx(0.5));
     // Their pictures: MrPatriot's (2026-12-07), shipped whole, in place of the crops of their downloads' screenshots.
     for (const char* id : {"hunk_re2r", "hunk_death", "piers_asia", "chris_gunslinger"}) {

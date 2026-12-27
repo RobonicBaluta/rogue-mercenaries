@@ -351,6 +351,7 @@ struct IncomingProfile {
     int cheat_deaths_left = 0;    // this arena's cheat-death charges still unused
     double leave_fraction = 0.0;  // of the maximum health a cheat death leaves
     std::string cheat_source;     // its perk (for the event)
+    bool fill_skill = false;      // it fills the character's skill too (Sherry's G-Virus; not on the wire: the host fills it)
     double explosion = 1.0;       // the build's share of an explosion's damage (Safari Chris: 0.5), applied by the caller
 };
 
@@ -1225,6 +1226,8 @@ public:
     /// what it paid.
     std::int64_t MovePays(double now, int slot, int floored);
     static constexpr std::int64_t kSpinPaysEach = 100;
+    /// G-Virus Surge at Lv 2: each kill in it adds a second, up to this long from its use (the Sherry surge rework, 2026-12-27).
+    static constexpr double kSurgeMostSeconds = 16.0;
     /// A gun's damage away from its player (Josh's Backup at Lv 2: Sheva carries it): its base's share times its level's and its
     /// damage affixes' bonus, none of the player's own.
     [[nodiscard]] double GunShare(const WeaponInstance& w) const;
@@ -1237,6 +1240,21 @@ public:
     /// The host applies an online guest's use of its skill on the guest's seat (the active one): a charge spent, and
     /// what the skill does in the run (Lucky Break's crits, Assassin's Mark's window). False: nothing to spend.
     bool HostUsesSkill(double now);
+    /// The active seat's skill full at once (Sherry's G-Virus: a get-up gives her the surge, the Sherry surge rework
+    /// 2026-12-27): its counted charges all there, or its clock run out. False: no skill, or full already.
+    bool FillSkill(double now, std::string_view source);
+    /// The active seat's get-up fills its skill (the perk a cheat death would use has fill_skill): an online host fills its
+    /// guest's when the guest says it got up (the guest counts its own get-ups).
+    [[nodiscard]] bool GetUpFillsSkill() const { return MakeIncomingProfile().fill_skill; }
+    /// The active seat's G-Virus Surge: its seconds still to run (0: none), and when it began (RunState::surge_until).
+    [[nodiscard]] double SurgeLeft(double now) const {
+        return run_.active && now < run_.surge_until ? run_.surge_until - now : 0.0;
+    }
+    [[nodiscard]] double SurgeStarted() const { return run_.surge_started; }
+    /// An online guest's shadow: its surge as the host counts it (each kill in it adds a second from Lv 2), `left` seconds.
+    /// Taken when it says over half a second more than this machine's own count (the byte is tenths; a message's delay
+    /// alone is less, a kill's second more).
+    void MirrorSurge(double now, double left);
 
     // ---- Charms (CharmDef; the Perk Workshop's picks, 2026-11-24) ----
     /// The adapter's report: the charms (CharmDef ids) the active seat's player carries now.
@@ -1695,6 +1713,8 @@ private:
     /// The active seat's transformation (its own, or a mirrored one's held window) over at `now`: its arena ended. Kills
     /// can stretch it past the arena's last enemy (CharmTransform::kill_seconds), and the next arena must not begin with it.
     void EndTransformation(double now);
+    /// The active seat's G-Virus Surge over at `now` (its arena ended): no more heals, and the no-flinch it gave goes with it.
+    void EndSurge(double now);
     /// The cooldown record the special button `slot` uses now (ActiveSpecial's).
     [[nodiscard]] const RunState::SpecialUse& UseOf(double now, int slot) const;
     /// A supply perk's gun of the starting gun's kind takes its place, better (StartingGunReplacedBy); the build's own gun of
@@ -1819,6 +1839,9 @@ private:
     [[nodiscard]] double EncoreSeconds(int slot) const;
     /// A kill's level tricks in the run itself: Ada's mark reloads her gun at Lv 2 and lasts a second longer at Lv 3.
     void MoveTricksOnKill(const KillEvent& kill, KillOutcome& out);
+    /// G-Virus Surge's kill (the Sherry surge rework, 2026-12-27): while it runs a kill heals her its share (a HealRequest
+    /// "g_surge", the owner's online), and from Lv 2 adds a second to it, up to kSurgeMostSeconds from its use.
+    void SurgeOnKill(const KillEvent& kill, KillOutcome& out, std::vector<HealRequest>* owner_heals);
     /// The active seat's own kill fills its skills' counted charges and shortens a long clock (SkillCharge).
     /// `skip_skill`: all but the character skill (FeedSpecials).
     void ChargeSkillsOnKill(const KillEvent& kill, bool skip_skill = false);

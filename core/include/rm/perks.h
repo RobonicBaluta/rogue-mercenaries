@@ -74,7 +74,7 @@ std::optional<ConditionKind> ParseConditionKind(std::string_view name);
 ///   heal_on_kill          amount_fraction_of_max
 ///   supplies_on_kill      amount, chance
 ///   supplies_on_arena_clear amount (+ require_no_damage flag)
-///   cheat_death           per_arena, leave_hp_fraction
+///   cheat_death           per_arena, leave_hp_fraction, fill_skill (1: the get-up fills the character's skill too)
 ///   item_on_kill          game_item, amount, every_kills (default 1), chance
 ///   item_on_arena_clear   game_item, amount
 ///   chain_seconds         value (seconds); sale_fraction value (a share of the price, 0.75)
@@ -93,6 +93,7 @@ struct EffectParams {
     double amount = 0.0;
     double per_arena = 0.0;
     double leave_hp_fraction = 0.0;
+    double fill_skill = 0.0;
 };
 
 /// Maps a JSON parameter name to its EffectParams field (nullopt for unknown names).

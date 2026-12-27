@@ -296,6 +296,10 @@ TEST_CASE("Curse toll: the number beside the ring adds a burst up, then rises an
     CHECK(ct::Text(0.02) == "-2%");
     CHECK(ct::Text(0.0999) == "-10%");
     CHECK(ct::Text(0.1234) == "-12%");
+    // G-Virus Surge's heals rise in green the same way (the Sherry surge rework, 2026-12-27).
+    CHECK(ct::HealText(0.1) == "+10%");
+    CHECK(ct::HealText(0.025) == "+2.5%");
+    CHECK(ct::HealText(0.15) == "+15%");
 }
 
 TEST_CASE("Curse toll: the HUD's number has its own place, which the layout can move", "[curse_toll]") {

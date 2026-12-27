@@ -227,7 +227,7 @@ struct ArenaSkills {
     std::uint8_t charges = 0;
     std::uint8_t fill = 0;          // of 255
     std::uint8_t level = 0;         // 0..2
-    std::uint8_t longLeft = 0;      // seconds
+    std::uint8_t longLeft = 0;      // seconds (G-Virus Surge's: its time left in tenths)
     std::uint8_t healSerial = 0;    // counted on (it may wrap)
     std::uint8_t healPercent = 0;   // 1..100 once there was one; + kHealGuards: the heal keeps the guest untouchable 5 s too
     // Each move's level (the Skills Upgrade workshop, 2026-12-27): two bits a button, 0..2 (RunController::PackedMoveLevels).

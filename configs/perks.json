@@ -2003,7 +2003,7 @@
     {
       "id": "sherry_regeneration",
       "name": "Regeneration",
-      "description": "Sherry. After 5 seconds unhurt, she heals 2 percent a second up to 80 percent. Heals are half as strong.",
+      "description": "Sherry. After 5 seconds unhurt, she heals 2 percent a second up to 60 percent. Heals are half as strong.",
       "category": "style",
       "rarity": "common",
       "tags": [
@@ -2018,7 +2018,7 @@
         "regen": {
           "after_seconds": 5,
           "per_second": 0.02,
-          "cap": 0.8
+          "cap": 0.6
         },
         "heal_mult": 0.5
       },
@@ -2027,7 +2027,7 @@
     {
       "id": "sherry_g_virus",
       "name": "G-Virus",
-      "description": "Sherry. Once per arena she gets up from a lethal hit with half her health. 80 percent health.",
+      "description": "Sherry. Once per arena she gets up from a lethal hit at 25 percent, her surge full. 80 percent health.",
       "category": "style",
       "rarity": "epic",
       "tags": [
@@ -2038,7 +2038,8 @@
         {
           "kind": "cheat_death",
           "per_arena": 1,
-          "leave_hp_fraction": 0.5
+          "leave_hp_fraction": 0.25,
+          "fill_skill": 1
         }
       ],
       "characters": [

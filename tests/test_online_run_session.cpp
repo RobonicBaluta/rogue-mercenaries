@@ -81,6 +81,66 @@ TEST_CASE("Field Training heals only the verified direct killer in either online
     REQUIRE(deaths == 3);
 }
 
+// The Sherry surge rework (2026-12-27): online the host counts each seat's G-Virus Surge (a guest's use comes as HostUsesSkill on
+// its seat): a kill of hers in it earns her player 10 percent (her PC heals it), her partner's kills nothing; and the host fills a
+// guest's skill when it says it got up and her G-Virus does that (HostFillsGuestSkill: GetUpFillsSkill, then FillSkill).
+TEST_CASE("online: G-Virus Surge heals the seat that used it, and her get-up fills it", "[online][online_heal][sherry_surge]") {
+    const auto content = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(content.ok());
+    const int sherry = GENERATE(0, 1);
+    OnlineSeatContext her;
+    her.unlocked_characters = {"sherry", "sherry_asia"};
+    her.installed_mod_skins.insert("sherry_asia");
+    her.unlocked_perks.insert("sherry_g_virus");
+    her.equipped[0] = "sherry_g_virus";
+    const Player surge{"sherry", "sherry_asia"}, partner{"chris", "chris_bsaa"};
+    HostSession session(content.content, {}, Capabilities::All());
+    REQUIRE(session.SetSeatContext(sherry, her).ok());
+    REQUIRE(session.AllowOnlyClasses({"uEm10"}).ok());
+    const auto started = session.Start(sherry == 0 ? surge : partner, sherry == 1 ? surge : partner, 108, 0, 1);
+    INFO(started.message);
+    REQUIRE(started.ok());
+    session.ObserveHealth(sherry, 400, 1000, 2);
+    session.ObserveHealth(1 - sherry, 900, 1000, 2);
+    // Her get-up: her skill full (G-Virus), once.
+    bool fills = false, filled = false, again = true;
+    REQUIRE(session.WithSeatRun(sherry, [&](RunController& run) {
+        fills = run.GetUpFillsSkill();
+        filled = run.FillSkill(1.0, "get_up");
+        again = run.FillSkill(1.5, "get_up");
+    }));
+    CHECK(fills);
+    CHECK(filled);
+    CHECK_FALSE(again);  // full already
+    bool partnerFills = true;
+    REQUIRE(session.WithSeatRun(1 - sherry, [&](RunController& run) { partnerFills = run.GetUpFillsSkill(); }));
+    CHECK_FALSE(partnerFills);
+
+    const std::vector<PlayerSpot> spots{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+    int deaths = 0;
+    for (double now = 3; deaths < 3 && now < 100; ++now) {
+        for (const auto& spawn : session.Tick(now, spots)) {
+            REQUIRE(session.Spawned(spawn.ticket));
+            if (deaths == 0) {
+                bool used = false;
+                REQUIRE(session.WithSeatRun(sherry, [&](RunController& run) { used = run.HostUsesSkill(now - 0.5); }));
+                REQUIRE(used);
+            }
+            const int seat = deaths == 1 ? 1 - sherry : sherry;
+            KillEvent kill;
+            kill.now = now;
+            kill.enemy_class = spawn.unit_class;
+            kill.by_player = kill.grant_seat_effects = true;
+            REQUIRE(session.Killed(spawn.ticket, seat, kill).counted);
+            const std::uint32_t hers = deaths == 0 ? 100u : deaths == 1 ? 100u : 200u;
+            CHECK(session.EarnedHealHp()[sherry] == hers);
+            CHECK(session.EarnedHealHp()[1 - sherry] == 0u);
+            if (++deaths == 3) break;
+        }
+    }
+    REQUIRE(deaths == 3);
+}
+
 TEST_CASE("Either online survivor can clear, shop and revive only their partner", "[online][online_falls]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());

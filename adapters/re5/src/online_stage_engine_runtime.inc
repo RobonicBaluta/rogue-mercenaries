@@ -788,6 +788,9 @@ bool ServiceOnlineHeals(OnlineExperimentalStartup& startup, const netprobe::Aren
     const auto after = engine::ReadHp(owner);
     if (!after || after->hp != *target || after->max != hp->max) return false;
     RM_LOGI("online: owner healed %d -> %d/%d", hp->hp, after->hp, after->max);
+    // G-Virus Surge's heals (the Sherry surge rework, 2026-12-27): green off the ring, as solo's (ApplyHeals).
+    if (after->max > 0 && after->hp > hp->hp && SurgeHealing(owner, Now()))
+        g_surgeHeals[startup.host ? 0 : 1].Add(static_cast<double>(after->hp - hp->hp) / after->max, Now());
     return true;
 }
 

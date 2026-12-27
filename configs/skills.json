@@ -35,7 +35,7 @@
     "assassin_mark": {"lv2": "12 s; each kill reloads her gun", "lv3": "Each kill adds 1 s, up to 20 s", "harder": false},
     "umbrella_strike": {"lv2": "Five blasts, in a wider ring", "lv3": "Napalm: the ground burns for 6 s"},
     "overcharge": {"lv2": "Holds four", "lv3": "Chain lightning: each hit arcs to 2"},
-    "g_surge": {"lv2": "", "lv3": ""},
+    "g_surge": {"lv2": "Each kill in it adds 1 s, up to 16 s", "lv3": "Kicks in it floor everyone they hit"},
     "charge": {"lv2": "Two charges, each back in 10 s", "lv3": "Ends in a shotgun blast: all within 4 m"},
     "arm_sweep": {"lv2": "Goes 12 m; each kill brings it 2 s nearer", "lv3": "Press again within 2 s: a free drive"},
     "smg_spin": {"lv2": "Kills in it refill it: a quarter per 3", "lv3": "Ends in a blast: floors all within 5 m"},
@@ -161,9 +161,9 @@
       "character": "sherry",
       "enabled": true,
       "skins": {"sherry_asia": true, "sherry_edonia": true, "sherry_monitor": true, "sherry_schoolgirl": true},
-      "skill": {"kind": "g_surge", "name": "G-Virus Surge", "icon": "syringe", "duration_seconds": 4,
-                "charge": {"kind": "hurt", "hurt_share": 0.5},
-                "text": "Heals her to full, untouchable for 4 s. Fills as she is hurt."}
+      "skill": {"kind": "g_surge", "name": "G-Virus Surge", "icon": "syringe", "duration_seconds": 10, "power": 0.1,
+                "charge": {"kind": "kills", "kills": 10},
+                "text": "For 10 s each kill heals her 10%, and nothing makes her flinch. 10 kills."}
     }
   ]
 }

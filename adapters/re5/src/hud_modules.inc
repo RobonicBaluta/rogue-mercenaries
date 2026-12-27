@@ -517,6 +517,7 @@ bool CurseTakes(const cursecard::Held& curse, rm::EffectKind kind) {
     return def != nullptr && std::any_of(def->effects.begin(), def->effects.end(), [&](const rm::EffectDef& e) { return e.kind == kind; });
 }
 constexpr ImU32 kHudBlood = IM_COL32(246, 84, 60, 255);  // the cost's number: kHudRed, brighter to read over the fight
+constexpr ImU32 kHudHeal = IM_COL32(126, 226, 104, 255);  // G-Virus Surge's heals: the menus' green, brighter as the cost's
 
 void DrawCurseCard(const HudCanvas& c, const hudlayout::Curse& m, const PanelReading& s, double now, int seat, int ascension) {
     if (!m.on) return;
@@ -1194,6 +1195,21 @@ void DrawHudModules(const PanelReading& s, double now) {
             const std::string text = cursetoll::Text(pop.share);
             DrawHudModule(c, m, look.alpha, 1.0f, [&](const HudPen& p, ImVec2) {
                 return ImVec2(p.Text(p.display, 24.0f, 0.0f, 0.0f, kHudBlood, text.c_str()), 28.0f);
+            });
+        }
+    }
+    // ---- G-Virus Surge: each of its heals rising off the health ring in green, in the cost's place (the Sherry surge rework,
+    // 2026-12-27); a cost rising at the same moment keeps its place and the heal goes over it ----
+    {
+        const std::size_t seat = static_cast<std::size_t>(std::clamp(s.owner, 0, 1));
+        const cursetoll::Pop& pop = g_surgeHeals[seat];
+        if (const cursetoll::Pop::Look look = pop.At(now); look.alpha > 0.0f) {
+            hudlayout::Toll m = g_ownRingAt ? hudlayout::BesideRing(L.toll, g_ownRingAt->x, g_ownRingAt->y) : L.toll;
+            m.y += look.lift * m.scale;  // anchored to the bottom: up
+            if (g_curseTolls[seat].At(now).alpha > 0.0f) m.y += 30.0f * m.scale;
+            const std::string text = cursetoll::HealText(pop.share);
+            DrawHudModule(c, m, look.alpha, 1.0f, [&](const HudPen& p, ImVec2) {
+                return ImVec2(p.Text(p.display, 24.0f, 0.0f, 0.0f, kHudHeal, text.c_str()), 28.0f);
             });
         }
     }

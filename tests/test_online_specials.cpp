@@ -146,6 +146,30 @@ TEST_CASE("an online guest's special uses cross the wire intact, bound to its se
     bad = upgraded;
     bad.actions[1].stacks = 2;  // ... its use itself, not its chain's blows
     CHECK_FALSE(sp::Valid(bad));
+
+    // The Sherry surge rework (2026-12-27): `stacks` 2 is the guest's get-up, alone; the host fills its seat's skill when the perk
+    // that got it up does that (HostFillsGuestSkill).
+    sp::Message getUp;
+    getUp.epoch = 77;
+    getUp.revision = 8;
+    getUp.count = 1;
+    getUp.actions[0] = Use(8, sp::Move::Skill, {});
+    getUp.actions[0].stacks = 2;
+    REQUIRE(sp::Valid(getUp));
+    REQUIRE(sp::Encode(kGuest, getUp, packet));
+    REQUIRE(sp::Decode(kHost, packet, back));
+    CHECK(back == getUp);
+    CHECK(back.actions[0].stacks == 2);
+    bad = getUp;
+    bad.actions[0].heal = 10;  // no heal with it
+    CHECK_FALSE(sp::Valid(bad));
+    bad = getUp;
+    bad.actions[0] = Use(8, sp::Move::Skill, {{0x0102, 120, 9}});
+    bad.actions[0].stacks = 2;  // no hits with it
+    CHECK_FALSE(sp::Valid(bad));
+    bad = getUp;
+    bad.actions[0].stacks = 3;
+    CHECK_FALSE(sp::Valid(bad));
 }
 
 TEST_CASE("a shock round's hits gather with the shock kept", "[online][online_specials][skills_upgrade]") {

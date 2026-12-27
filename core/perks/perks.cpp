@@ -17,7 +17,7 @@ struct ParamEntry {
     double EffectParams::*field;
 };
 
-constexpr std::array<ParamEntry, 13> kParamFields = {{
+constexpr std::array<ParamEntry, 14> kParamFields = {{
     {"value", &EffectParams::value},
     {"fraction", &EffectParams::fraction},
     {"window_seconds", &EffectParams::window_seconds},
@@ -29,6 +29,7 @@ constexpr std::array<ParamEntry, 13> kParamFields = {{
     {"amount", &EffectParams::amount},
     {"per_arena", &EffectParams::per_arena},
     {"leave_hp_fraction", &EffectParams::leave_hp_fraction},
+    {"fill_skill", &EffectParams::fill_skill},
     {"game_item", &EffectParams::game_item},
     {"every_kills", &EffectParams::every_kills},
 }};

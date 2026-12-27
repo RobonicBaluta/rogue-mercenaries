@@ -477,6 +477,10 @@ struct PlayerSeat {
     double transformed_until = -1.0;
     double transform_started_at = -1.0;
     double stacks_held_until = -1.0;
+    double surge_until = -1.0;
+    double surge_started = -1.0;
+    double surge_most_until = -1.0;
+    double surge_heal = 0.0;
     int sure_crits = 0;
     double sure_crit_mult = 0.0;
     double execute_until = -1.0;
@@ -655,6 +659,13 @@ struct RunState {
     // No kill stacks until then: the seat's player (an online guest) is transformed on its own machine
     // (RunController::MirrorTransformation).
     double stacks_held_until = -1.0;
+    // G-Virus Surge (the Sherry surge rework, 2026-12-27): until surge_until each of the seat's kills heals it surge_heal of its
+    // health (a HealRequest "g_surge") and nothing makes it flinch. It began at surge_started; from Lv 2 each kill in it adds a
+    // second, up to surge_most_until (-1: none). Not saved: an arena's.
+    double surge_until = -1.0;
+    double surge_started = -1.0;
+    double surge_most_until = -1.0;
+    double surge_heal = 0.0;
     // A perfect dodge's (Classic Jill): the next shots that are sure to crit, and until when a hit has no reaction.
     int sure_crits = 0;
     // Leon's Lucky Break (2026-12-10): those sure crits' multiplier (0: the economy's own).
@@ -764,6 +775,10 @@ inline void SwapSeat(RunState& run, PlayerSeat& seat) {
     swap(run.transformed_until, seat.transformed_until);
     swap(run.transform_started_at, seat.transform_started_at);
     swap(run.stacks_held_until, seat.stacks_held_until);
+    swap(run.surge_until, seat.surge_until);
+    swap(run.surge_started, seat.surge_started);
+    swap(run.surge_most_until, seat.surge_most_until);
+    swap(run.surge_heal, seat.surge_heal);
     swap(run.sure_crits, seat.sure_crits);
     swap(run.sure_crit_mult, seat.sure_crit_mult);
     swap(run.execute_until, seat.execute_until);
