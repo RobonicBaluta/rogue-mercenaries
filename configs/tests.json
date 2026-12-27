@@ -1,7 +1,42 @@
 {
-  "version": "0.4.0b",
-  "made": "2026-12-25T22:21:21+01:00",
+  "version": "0.4.0c",
+  "made": "2026-12-27T19:21:29+01:00",
   "checks": [
+    {
+      "id": "shop#8",
+      "card": "shop",
+      "label": "CREDITS CRATE #8",
+      "text": "Online: a crate finish you wear shows on your gun on your partner's screen, and a pose you bought in SHOP > LOOKS plays on their screen at the stage clear",
+      "since": "0.4.0c"
+    },
+    {
+      "id": "sherry-s-g-virus-surge-rework#6",
+      "card": "sherry-s-g-virus-surge-rework",
+      "label": "SHERRY'S SURGE #6",
+      "text": "Online, Sherry on one side: while her G-Virus Surge runs (10 kills fill it) the other screen shows her glowing red; as the guest her kills during it heal her with a green +10%",
+      "since": "0.4.0c"
+    },
+    {
+      "id": "sherry-s-g-virus-surge-rework#7",
+      "card": "sherry-s-g-virus-surge-rework",
+      "label": "SHERRY'S SURGE #7",
+      "text": "Online as the guest, Sherry with the G-Virus perk: get up from a lethal hit at 25% and her G-Virus Surge is ready at once",
+      "since": "0.4.0c"
+    },
+    {
+      "id": "skills-upgrade#9",
+      "card": "skills-upgrade",
+      "label": "SKILLS UPGRADE #9",
+      "text": "Online: each of you buys your own skill levels in the shop, and your partner's levelled moves show their tricks on your screen too (shockwaves, Rebecca's green mist, HUNK's napalm)",
+      "since": "0.4.0c"
+    },
+    {
+      "id": "daily-run#6",
+      "card": "daily-run",
+      "label": "DAILY RUN MODS #6",
+      "text": "DAILY FOR TWO from 28 Dec: you two never share a costume slot; without your partner's mod their card says MODEL MISSING and they show in that slot's own model; each wears the day's outfit from arena 1",
+      "since": "0.4.0c"
+    },
     {
       "id": "online-shop-and-refine-as-solo-shows-the#1",
       "card": "online-shop-and-refine-as-solo-shows-the",

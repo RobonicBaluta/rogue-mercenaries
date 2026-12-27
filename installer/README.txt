@@ -230,7 +230,9 @@ PLAY
     SHOP         - spend your Credits: the guns and the perks for sale, a tab each kind
                    (LB and RB, or Q and E, change tabs). MUSIC, when the package has
                    albums: the Rogue soundtracks; Y plays a taste of each song. VOICES:
-                   who the Merchant and the announcer are; Y lets one speak.
+                   who the Merchant and the announcer are; Y lets one speak. LOOKS: the
+                   Field Crate (gun finishes and name looks, its odds shown) and the
+                   poses your character plays at a stage clear.
     STATISTICS   - your records, the best daily and style runs, and your last run.
     LEADERBOARDS - the online leaderboards: today's daily, online runs, today's daily
                    for two, solo runs by length, endless, split screen and style runs,
@@ -324,8 +326,9 @@ ONLINE LEADERBOARDS
       run. Its ring fills from your own kills, the clock, melee kills, headshots, a quick
       streak or the damage you take, and the line under the ring says how far it is
       ("7 / 10 KILLS", "44 S", "2 OF 3"). The charge carries from arena to arena. A
-      skin's own special moves to LB+R3 (X). The shop sells two upgrades for it: the
-      first charges it 25% faster, the second makes it hit 50% harder.
+      skin's own special moves to LB+R3 (X). The shop sells two levels for each move:
+      Lv 2 adds a trick and charges it 25% faster, Lv 3 adds another and hits 50%
+      harder. A character with several moves levels each one on its own.
         Chris: One-Two Haymaker (10 kills). Sheva: Scout's Mark, every hit on the 5
         nearest enemies crits for 10 s (20 s). Jill (BSAA): Sweep and Flip (12 s). RE4
         Wesker: Cobra Chain (12 kills). Josh: Maximum Straight (5 melee kills). Barry:
@@ -335,8 +338,8 @@ ONLINE LEADERBOARDS
         shots crit for triple damage. Ada: Assassin's Mark, 5 headshots for 8 s of
         shots that kill enemies under half health. HUNK: Umbrella Strike (20 kills).
         Claire and Krauser keep their specials. Piers: his Overcharge bolt on the
-        button, holds 3 (one per 10 kills). Sherry: G-Virus Surge, fills as she is hurt,
-        heals her to full and keeps her untouchable 4 s.
+        button, holds 3 (one per 10 kills). Sherry: G-Virus Surge (10 kills), for 10 s
+        each kill heals her 10% and no hit makes her flinch.
       Turning skills off: configs\skills.json. "enabled": false at its top turns them
       all off; a character's own "enabled": false turns theirs off; a skin set to false
       under "skins" plays without it. Off, everything is as it was before.
@@ -1773,6 +1776,46 @@ ONLINE LEADERBOARDS
       lands, the megaphone Majini keeps his head, a skin picked in the lobby is worn
       from the first arena, and the next arena loads with one of you down. Executioners
       and dogs leave a fallen co-op player for the one standing.
+    - New in 0.4.0c: something new for your Credits. SHOP > LOOKS sells the Field Crate
+      (5,000 Credits, its odds on the square, Y shows what's inside): a reel spins and
+      lands on a gun finish or a name look (plate, colour, badge or title) in one of
+      five rarities. Every finish you get is your own, with a pattern number and a wear;
+      they wait in the WARDROBE's FINISHES, one worn per gun, and X twice scraps a spare
+      for 1,250. X opens five at once. A Marathon win, a new CAREER tier and your first
+      daily of the week give a free crate. LOOKS also sells six poses (7,500 or 10,000:
+      Wesker's Taunt, Jill's Whistle, the boss Wesker's Hurricane Kick...) that your
+      character plays at the stage clear in place of the taunt. Online your partner sees
+      your finish and your pose.
+    - New in 0.4.0c: a skill's levels do more than charge it faster. Every move has its
+      own Lv 2 and Lv 3, each with a trick on top of the old boost (Lv 2 still charges
+      25% faster, Lv 3 still hits 50% harder): Chris's Haymaker holds two, then ends in
+      a shockwave; Sheva marks 8 for 14 s; Rebecca's Field Surgery leaves you both
+      untouchable, then a green mist; HUNK's strike leaves napalm; Josh's Sheva brings
+      your best gun, then comes every arena. A character with several moves levels each
+      on its own: two moves 4,000 and 7,000 each, Battle Suit Jill's four 3,000 and
+      5,500 each, two of them a shop (RESTOCK draws again). The RUN card's YOUR MOVES
+      row and the SKINS screen show each move's levels. Online each of you buys your
+      own.
+    - New in 0.4.0c: Sherry's G-Virus Surge, reworked (she could hardly go down). 10
+      kills fill it (a kick counts two), no longer losing health. For 10 s she glows
+      red, each kill heals her 10% (a green +10% by the ring) and no hit makes her
+      flinch: no untouchable, no full heal. Lv 2: each kill adds a second, up to 16; Lv
+      3: 15% a kill and her kicks floor all but bosses. Regeneration stops at 60%, and
+      G-Virus gets her up at 25% with her surge ready. Two get-up perks (G-Virus, Second
+      Wind...) no longer add up, for anyone: one get-up an arena, the better one.
+    - New in 0.4.0c: from 28 December the daily run also draws the modded characters and
+      the mods' outfits, each character as likely. TODAY names the mod and its makers.
+      Without the day's mod, GET <NAME>'S MOD is on top (your try waits) and PLAY ANYWAY
+      plays the day's character in that costume's own model, on the same board. Once
+      today's is played, TOMORROW says if its mod is missing and gets it; COSTUME MODS
+      counts the missing ones and points to Rogue Launcher's GET ALL MISSING. DAILY FOR
+      TWO never puts both of you in one costume slot.
+    - New in 0.4.0c: Goin' Rogue has a thirteenth song for the arenas, Out With The
+      BANG!
+    - New in 0.4.0c: fixed: Project Bingo's El Gigante no longer crashes the game as the
+      Savanna closes after NIGHTMARE EL GIGANTE; with Plague, Toxic, Shock or Cryo on
+      the flamethrower, its flame and its poison kills count for 'kills with an
+      elemental gun' (and as flamethrower kills).
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

@@ -100,6 +100,18 @@
           ]
         },
         {
+          "id": "out-with-the-bang",
+          "title": "Out With The BANG!",
+          "source": "core/music/Goin' Rogue/Out With The BANG!.mp3",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk",
+          "was": [
+            "zenith-2-out-with-the-bang"
+          ]
+        },
+        {
           "id": "morpholical-ascense",
           "title": "Morpholical Ascense",
           "source": "core/music/Goin' Rogue/Morpholical Ascense.mp3",
