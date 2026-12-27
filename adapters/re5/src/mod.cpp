@@ -3122,24 +3122,11 @@ std::filesystem::path ModSheetPicture(const rm::NamedWeaponDef& n, const std::fi
     }
     const auto candidates = byName.find(LowerAscii(n.mod->portrait->file));
     if (candidates == byName.end()) return {};
-    const auto parts = [](const std::filesystem::path& p) {
-        std::vector<std::wstring> out;
-        for (const auto& part : p) out.push_back(part.wstring());
-        return out;
-    };
-    const std::vector<std::wstring> gunFolder = parts(gunArchive.parent_path());
-    std::size_t best = parts(ModsFolder()).size();  // at least the mod's own folder under the mods folder in common
-    std::optional<std::filesystem::path> sheet;
-    for (const auto& p : candidates->second) {
-        const std::vector<std::wstring> mine = parts(p.parent_path());
-        std::size_t common = 0;
-        while (common < mine.size() && common < gunFolder.size() && _wcsicmp(mine[common].c_str(), gunFolder[common].c_str()) == 0) ++common;
-        if (common > best) {
-            best = common;
-            sheet = p;
-        }
-    }
-    if (!sheet) return {};
+    // Only a sheet in the gun archive's own download: never another pack's (a pack from Rogue Launcher comes without its
+    // sheet; then configs\guns holds its cut of it, ScanModSkins).
+    const std::filesystem::path found = modfiles::NearestInSameDownload(ModsFolder(), candidates->second, gunArchive);
+    if (found.empty()) return {};
+    const std::optional<std::filesystem::path> sheet = found;
     std::error_code ec;
     const auto size = std::filesystem::file_size(*sheet, ec);
     const auto time = std::filesystem::last_write_time(*sheet, ec).time_since_epoch().count();
@@ -3561,8 +3548,9 @@ void ScanModSkins() {
     const bool gunsChanged = guns.size() != g_modWeaponFiles.size() ||
                              !std::equal(guns.begin(), guns.end(), g_modWeaponFiles.begin(), [](const auto& a, const auto& b) { return a.first == b.first; });
     // Each found gun's own picture (the user, 2026-12-01: "the mod guns need to have their own icons"): its mod's own (above)
-    // when it brings one, else the mod's render of its model (configs\guns: Albam into Blender, in the pose and tone of its base
-    // gun's own picture, scripts/gun_pictures); its base gun's while its mod is not found.
+    // when it brings one, else configs\guns: the mod's render of its model (Albam into Blender, in the pose and tone of its base
+    // gun's own picture, scripts/gun_pictures), or a sheet gun's cut of its pack's sheet (a pack from Rogue Launcher comes
+    // without its ShopResource.arc: scripts/pack_sheet_pictures.py); its base gun's while its mod is not found.
     std::map<std::string, std::filesystem::path> namedPictures;
     for (const rm::NamedWeaponDef& n : g->content->named_weapons()) {
         const auto held = guns.find(n.id);

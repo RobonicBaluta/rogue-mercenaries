@@ -1686,6 +1686,13 @@ w['named'] = [
      'description': '60 percent more damage to enemies under half health; 10 percent more crits; 3 more rounds.',
      'picture': 'laser_colt.png', 'mod': weapon_look('cond3mned', 'uWp11.arc', 6575285)},
 ]
+# The sheet guns' pictures shipped too (the user, 2026-12-27: "Chicago typewritter doesn't have the correct icon, I still see
+# the AK-47 one"): Rogue Launcher hands out a pack's gun archives only, never its ShopResource.arc, so a pack from the launcher
+# brought no sheet and its guns wore their base guns' pictures. Each one's cut of its pack's own sheet is in configs/guns
+# (scripts/pack_sheet_pictures.py), taken when the player's copy of the sheet is not found.
+for i, n in enumerate(w['named']):
+    if n['mod'].get('portrait'):
+        w['named'][i] = {k: v for k, v in n.items() if k != 'mod'} | {'picture': n['id'] + '.png', 'mod': n['mod']}
 json.dump(w, open('configs/weapons.json', 'w'), indent=2)
 open('configs/weapons.json', 'a').write('\n')
 # economy.json: chest keys (M8; Jill BSAA's build opens chests without them). 8 percent of Majini

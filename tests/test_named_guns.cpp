@@ -271,7 +271,9 @@ TEST_CASE("the content refuses a pack unique without its mod, a damage affix, a 
 
 // Each mod gun's own picture (the user, 2026-12-01: "the mod guns need to have their own icons ... in the same manner as the
 // base game"): its pack's own item picture sheet (RE4 VR's, REVelations') or a render of its model in configs/guns, a
-// 102x102 picture like the game's cuts.
+// 102x102 picture like the game's cuts. A sheet gun ships its cut of its pack's sheet in configs/guns too (the user,
+// 2026-12-27: "Chicago typewritter doesn't have the correct icon, I still see the AK-47 one"): Rogue Launcher hands out a
+// pack's gun archives only, never its ShopResource.arc, and without the sheet it wore its base gun's picture.
 TEST_CASE("every mod gun has a picture of its own: its pack's sheet or a 102x102 render in configs/guns", "[named]") {
     const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(shipped.ok());
@@ -279,17 +281,16 @@ TEST_CASE("every mod gun has a picture of its own: its pack's sheet or a 102x102
     for (const NamedWeaponDef& n : shipped.content->named_weapons()) {
         INFO(n.id);
         REQUIRE(n.mod.has_value());
-        const bool sheet = n.mod->portrait.has_value();
-        CHECK(sheet != !n.picture.empty());  // one or the other
-        if (sheet) {
+        if (n.mod->portrait.has_value()) {
             ++sheets;
             CHECK(n.mod->portrait->file == "ShopResource.arc");
             CHECK(n.mod->portrait->entry == "id\\jpn\\cockpit\\cp05_360_NOMIP_BM");
             const std::string& url = n.mod->url;
             CHECK((url.ends_with("/196") || url.ends_with("/1206")));  // the packs that bring their own sheet
-            continue;
+        } else {
+            ++renders;
         }
-        ++renders;
+        // Every one has its picture in configs/guns: a sheet gun's for a pack that came without its sheet.
         CHECK(n.picture == n.id + ".png");
         // A PNG, its IHDR's width and height (big-endian, bytes 16 to 23) the item picture's 102 x 102, with alpha (colour
         // type 6 at byte 25).
@@ -307,7 +308,7 @@ TEST_CASE("every mod gun has a picture of its own: its pack's sheet or a 102x102
         CHECK(head[25] == 6);
     }
     // The Chicago Typewriter wears RE4 VR's Thompson since 2026-12-02 (the user: "the weapon model was the UMP45? not the
-    // thompson"): its pack's sheet, no render.
+    // thompson"): its pack's sheet (and its cut of it in configs/guns), no render.
     CHECK(sheets == 10);
     CHECK(renders == 9);
 }

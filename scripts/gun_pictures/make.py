@@ -77,7 +77,8 @@ def main():
     os.makedirs(work, exist_ok=True)
     jobs, outputs = [], []
     for n in weapons.get('named', []):
-        if 'picture' not in n or (args.only and n['id'] not in args.only):
+        # A sheet gun's picture is its cut of its pack's own sheet (scripts/pack_sheet_pictures.py), never a render.
+        if 'picture' not in n or n['mod'].get('portrait') or (args.only and n['id'] not in args.only):
             continue
         f = n['mod']['files'][0]
         arc = find_archive(args.mods, f['name'], f['size'])

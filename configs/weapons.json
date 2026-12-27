@@ -481,6 +481,7 @@
       "pierce_pct": 60,
       "pierce_count": 1,
       "description": "Its shots go through one enemy into the next, at 60 percent.",
+      "picture": "red9.png",
       "mod": {
         "name": "RE4 VR Weapon Pack",
         "author": "kreed",
@@ -527,6 +528,7 @@
       "magazine": 8,
       "reload_on_kill": 1,
       "description": "8 more shells; a kill loads one back.",
+      "picture": "striker.png",
       "mod": {
         "name": "RE4 VR Weapon Pack",
         "author": "kreed",
@@ -551,6 +553,7 @@
       "base": "l_hawk",
       "headshot_kill": true,
       "description": "A headshot kills any regular enemy.",
+      "picture": "killer7.png",
       "mod": {
         "name": "RE4 VR Weapon Pack",
         "author": "kreed",
@@ -577,6 +580,7 @@
         "bloodthirst"
       ],
       "description": "Each kill heals 3 percent of your health.",
+      "picture": "blacktail.png",
       "mod": {
         "name": "RE4 VR Weapon Pack",
         "author": "kreed",
@@ -602,6 +606,7 @@
       "infinite_ammo": true,
       "damage_pct": -25,
       "description": "It never runs out; 25 percent less damage.",
+      "picture": "chicago_typewriter.png",
       "mod": {
         "name": "RE4 VR Weapon Pack",
         "author": "kreed",
@@ -673,6 +678,7 @@
       "reload_on_kill": 2,
       "needs_mod": true,
       "description": "12 more rounds; a kill loads two back.",
+      "picture": "matilda.png",
       "mod": {
         "name": "RE4 VR Weapon Pack",
         "author": "kreed",
@@ -704,6 +710,7 @@
         }
       ],
       "description": "Every kill pays 150 more Naira; 10 percent harder.",
+      "picture": "high_roller.png",
       "mod": {
         "name": "REVELATIONS LEGENDARY WEAPONS PACK",
         "author": "doguin23",
@@ -731,6 +738,7 @@
       "pierce_count": 2,
       "needs_mod": true,
       "description": "Every blast knocks down, and half of it carries into two more behind.",
+      "picture": "drake.png",
       "mod": {
         "name": "REVELATIONS LEGENDARY WEAPONS PACK",
         "author": "doguin23",
@@ -759,6 +767,7 @@
       "reload_on_kill": 1,
       "needs_mod": true,
       "description": "Finishes off any enemy below 20 percent health; a kill loads a round back.",
+      "picture": "pale_rider.png",
       "mod": {
         "name": "REVELATIONS LEGENDARY WEAPONS PACK",
         "author": "doguin23",
@@ -792,6 +801,7 @@
         }
       ],
       "description": "Damage past a kill cuts into the nearest enemy; 15 percent more crits.",
+      "picture": "muramasa.png",
       "mod": {
         "name": "REVELATIONS LEGENDARY WEAPONS PACK",
         "author": "doguin23",

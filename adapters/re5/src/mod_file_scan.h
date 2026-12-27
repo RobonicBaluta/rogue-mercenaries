@@ -95,6 +95,43 @@ inline std::string OwnerFolder(const std::filesystem::path& root, const std::fil
     return LowerPath(owner);
 }
 
+/// The one of `candidates` (files below the mods folder `root`) in `file`'s own download (OwnerFolder) with the most folders in
+/// common with it, for a mod's file that sits beside another of its own (a gun pack's item picture sheet, ShopResource.arc,
+/// beside its gun archive). Never another download's (2026-12-27, the user: "Chicago typewritter doesn't have the correct
+/// icon, I still see the AK-47 one": Rogue Launcher hands out a pack's gun archives only, in Weapons\<its drop folder>, and
+/// the nearest sheet below Weapons\ was another pack's, whose cut there is the game's own picture). Empty when none is, or
+/// `file` belongs to no download.
+inline std::filesystem::path NearestInSameDownload(const std::filesystem::path& root, const std::vector<std::filesystem::path>& candidates,
+                                                   const std::filesystem::path& file) {
+    const std::string owner = OwnerFolder(root, file);
+    if (owner.empty()) return {};
+    const auto folders = [](const std::filesystem::path& p) {
+        std::vector<std::string> out;
+        const std::string s = LowerPath(PlainPath(p).parent_path());
+        std::size_t start = 0;
+        for (std::size_t i = 0; i <= s.size(); ++i) {
+            if (i < s.size() && s[i] != '\\') continue;
+            if (i > start) out.push_back(s.substr(start, i - start));
+            start = i + 1;
+        }
+        return out;
+    };
+    const std::vector<std::string> mine = folders(file);
+    std::filesystem::path best;
+    std::size_t bestCommon = 0;
+    for (const std::filesystem::path& c : candidates) {
+        if (OwnerFolder(root, c) != owner) continue;
+        const std::vector<std::string> theirs = folders(c);
+        std::size_t common = 0;
+        while (common < mine.size() && common < theirs.size() && mine[common] == theirs[common]) ++common;
+        if (best.empty() || common > bestCommon) {
+            best = c;
+            bestCommon = common;
+        }
+    }
+    return best;
+}
+
 inline bool IsArcFile(const std::filesystem::path& path) {
     std::ifstream in(OpenablePath(path), std::ios::binary);
     char magic[4] = {};

@@ -252,8 +252,10 @@ struct NamedWeaponDef {
     /// Its own item picture while its mod's files are found (the user, 2026-12-01: "the mod guns need to have their own
     /// icons ... get the model on blender and make an icon out of it, in the same manner as the base game"): the base gun's
     /// cut of the mod's own item picture sheet when the mod brings one (mod->portrait: an archive's texture entry, read from
-    /// the player's copy), else this picture the mod made of the mod's model (configs\guns\<picture>, 102x102, rendered in
-    /// the pose and tone of the base gun's own picture: scripts/gun_pictures). Without its mod it shows its base gun's.
+    /// the player's copy), else this picture in configs\guns\<picture>, 102x102: the mod's render of the mod's model (in the
+    /// pose and tone of the base gun's own picture: scripts/gun_pictures), or for a sheet gun its cut of its pack's sheet
+    /// (scripts/pack_sheet_pictures.py: Rogue Launcher hands out a pack's gun archives without the sheet). Without its mod
+    /// it shows its base gun's.
     std::string picture;
     /// A player's own gun (the Next Plan's Part 2, step 1: RogueMercenaries\mods\Custom\<folder>\gun.json, its archive
     /// beside it, matched by name): added to the content when the game starts (mod.cpp), never offered by chance yet (where

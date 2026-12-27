@@ -136,3 +136,30 @@ TEST_CASE("A file's download is its first folder in the mods folder, or its firs
     // The same download whatever the case of its name.
     CHECK(mf::OwnerFolder(mods, mods / "SKINS" / "KRAUSER - FACE PAINT" / "b" / "a.arc") == mf::OwnerFolder(mods, krauser / "c" / "a.arc"));
 }
+
+TEST_CASE("A gun pack's picture sheet is the one in its gun archive's own download, never another pack's", "[modfiles]") {
+    // The user, 2026-12-27: "Chicago typewritter doesn't have the correct icon, I still see the AK-47 one". Rogue Launcher
+    // hands out a pack's gun archives only (Weapons\<drop folder>\uWp1d.arc, no ShopResource.arc); with the other pack's
+    // download beside it under Weapons\, its sheet was the nearest and the Typewriter read the game's own AK-74 picture there.
+    namespace mf = rmre5::modfiles;
+    const fs::path mods = fs::path(L"D:\\Steam\\steamapps\\common\\Resident Evil 5\\RogueMercenaries\\mods");
+    const fs::path archive = fs::path("nativePC_MT") / "Image" / "Archive";
+    const fs::path launcherGun = mods / "Weapons" / "RE4 VR Weapon Pack" / "uWp1d.arc";
+    const fs::path revDownload = mods / "Weapons" / "Revelations Legendary Weapons Pack" / "REVlegendary 1206" / "REVlegendary" / archive;
+    const fs::path revSheet = revDownload / "ShopResource.arc";
+    const fs::path costumeSheet = mods / "Skins" / "Excella - Experimenter" / "Main Files" / archive / "ShopResource.arc";
+    CHECK(mf::NearestInSameDownload(mods, {revSheet, costumeSheet}, launcherGun).empty());  // the launcher's pack: no sheet of its own
+    // A download's gun takes its own sheet beside it, also with another of its own deeper or elsewhere in it.
+    CHECK(mf::NearestInSameDownload(mods, {costumeSheet, revSheet}, revDownload / "uWp1d.arc") == revSheet);
+    const fs::path vr = mods / "RE4 VR Weapons Project-196-1-0-1691889821" / "RE4 VR Weapons Project";
+    const fs::path vrSheet = vr / archive / "ShopResource.arc";
+    const fs::path vrOther = vr / "Extras" / "ShopResource.arc";
+    CHECK(mf::NearestInSameDownload(mods, {vrOther, revSheet, vrSheet}, vr / archive / "uWp1d.arc") == vrSheet);
+    CHECK(mf::NearestInSameDownload(mods, {vrOther}, vr / archive / "uWp1d.arc") == vrOther);  // still its own download's
+    // The walk's long form and another case are the same download.
+    CHECK(mf::NearestInSameDownload(mods, {mf::LongForm(vrSheet)}, mods / "re4 vr weapons project-196-1-0-1691889821" / "x" / "uWp1d.arc") ==
+          mf::LongForm(vrSheet));
+    // A gun archive loose in the mods folder or a drop folder belongs to no download: no sheet.
+    CHECK(mf::NearestInSameDownload(mods, {vrSheet}, mods / "uWp1d.arc").empty());
+    CHECK(mf::NearestInSameDownload(mods, {vrSheet}, mods / "Weapons" / "uWp1d.arc").empty());
+}
