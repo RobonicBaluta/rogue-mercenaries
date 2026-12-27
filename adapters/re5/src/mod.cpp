@@ -10599,7 +10599,13 @@ private:
                     d.outcome = Outcome::Denied;
                     break;
                 }
+                const rm::season::Look before = AchievementLookWorn();
                 run.WearTileLooks(tile, everything);
+                // A crate's look in a slot the tile's look now fills comes off (one look a slot).
+                const rm::season::Look after = AchievementLookWorn();
+                for (const rm::season::Kind slot : {rm::season::Kind::Plate, rm::season::Kind::Title, rm::season::Kind::Badge, rm::season::Kind::Colour}) {
+                    if (!LookSlot(after, slot).empty() && LookSlot(after, slot) != LookSlot(before, slot)) run.ClearCrateLook(slot);
+                }
                 AchievementLooksChanged();
                 d.outcome = Outcome::Refresh;
                 d.focus = key;
@@ -45567,6 +45573,7 @@ private:
             g->matchUiOpenRequested = true;
         }
         DrivePartnerClearPose(now);  // online: the partner's pose bought for Credits on their copy here
+        GuardClearPoseHold(now);     // a pose's hold the game took after the pose was over: ended
         const auto entryPhase = autopilot::OnlineEntryStatus();
         if (!OnlineMapTravelOn() && !autopilot::ReturningFromOnlineMatch() && (entryPhase == autopilot::OnlineEntryPhase::Returning ||
             (entryPhase == autopilot::OnlineEntryPhase::Idle && !g->match.inMatch))) {

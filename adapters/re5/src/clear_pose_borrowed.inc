@@ -18,6 +18,13 @@ struct ClearPoseMotion {
     double askedAt = 0.0, retryAt = 0.0, playAt = 0.0;
 };
 ClearPoseMotion g_clearPoseMotion;
+// After a pose ends, for a little while: a hold the game takes late (a request still waiting as it ended) is ended too, so
+// player 1 is never left in it (GuardClearPoseHold).
+struct PoseHoldGuard {
+    std::uintptr_t unit = 0;
+    double until = 0.0;
+};
+PoseHoldGuard g_poseHoldGuard;
 
 struct PartnerPoseState {
     double beatAt = -1.0;     // the beat it played in (once a beat)
@@ -98,7 +105,9 @@ void EndClearPoseMotion(const char* why) {
     ClearPoseMotion& m = g_clearPoseMotion;
     if (!m.on) return;
     std::string back = "left to the game";
-    if (m.unit && engine::CurrentActionName(m.unit) == kHoldClass) {
+    const bool here = m.unit && g->match.inMatch && engine::LocalPlayer() != 0;  // not a player gone with the match
+    if (here) g_poseHoldGuard = {m.unit, Now() + 1.5};
+    if (here && engine::CurrentActionName(m.unit) == kHoldClass) {
         if (engine::StartAction(m.unit, re5::off::kPlActRelax, "cPlAction_pl_act_relax")) back = "back to relax";
         else if (engine::StartAction(m.unit, 0, "cPlAction_pl_act_wait")) back = "relax refused, back to wait";
         else back = "relax and wait refused";
@@ -205,4 +214,20 @@ void DrivePartnerClearPose(double now) {
     p.playing = true;
     RM_LOGI("partner look: their pose %s plays on the copy (motion %02X, slot %d), %.2f s into this PC's beat", id.c_str(), pose->index, slot,
             s.beat.Since(now));
+}
+
+// Each tick: for 1.5 s after a pose ended, its player found in the hold (a request the game took after the end) goes back to
+// relax; never during a borrowed move of the mod's own (BossMoveActive), whose hold it is.
+void GuardClearPoseHold(double now) {
+    PoseHoldGuard& h = g_poseHoldGuard;
+    if (!h.unit) return;
+    if (now > h.until || !g->match.inMatch || g_clearPoseMotion.on) {
+        h = {};
+        return;
+    }
+    if (BossMoveActive() || engine::CurrentActionName(h.unit) != kHoldClass) return;
+    const bool relaxed = engine::StartAction(h.unit, re5::off::kPlActRelax, "cPlAction_pl_act_relax") ||
+                         engine::StartAction(h.unit, 0, "cPlAction_pl_act_wait");
+    RM_LOGI("clear pose: the hold came after the pose was over: %s", relaxed ? "ended (back to relax)" : "relax and wait refused");
+    if (relaxed) h = {};
 }

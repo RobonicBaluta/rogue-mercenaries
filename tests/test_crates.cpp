@@ -468,6 +468,9 @@ TEST_CASE("the partner's wire: drops worn and the pose, one a gun, within its li
     // A later field is skipped; a part without a key is refused; a bad drop is left out.
     CHECK(ParseWornWire("d=m92f.bone.5.2;z=later", &back));
     CHECK(back.drops.size() == 1);
+    REQUIRE(ParseWornWire("d=m92f.bone.5.2;sk=a.b,c;o=pose-jill", &back));  // a longer key too
+    CHECK(back.drops.size() == 1);
+    CHECK(back.pose == "pose-jill");
     CHECK_FALSE(ParseWornWire("junk", &back));
     REQUIRE(ParseWornWire("d=m92f.bone.x.2,ak74.bone.5.9,lhawk.heat.12.1", &back));
     REQUIRE(back.drops.size() == 1);

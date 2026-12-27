@@ -437,8 +437,8 @@ bool ParseWornWire(std::string_view text, Worn* worn) {
                     at = comma + 1;
                 }
             }
-        } else if (!part.empty()) {
-            return false;
+        } else if (!part.empty() && part.find('=') == std::string_view::npos) {
+            return false;  // a later version's field (any key=value) is skipped; a part without a key is no wire of ours
         }
         start = end + 1;
     }

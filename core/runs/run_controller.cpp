@@ -148,9 +148,9 @@ Status RunController::SaveProfile(std::string_view reason) {
     // The seal (the Cheaters workshop, 2026-12-17): each save counts one more; the adapter keeps the highest one written.
     ++profile_.seal_serial;
     for (const Status& failed : store_->PumpBackground()) EmitError("profile_save:background", failed);
-    // A purchase rolls back when its save fails, so it waits for the file; the rest (a run's saves,
-    // in the middle of play) go to the store's worker when it has one.
-    const bool wait = reason == "unlock";
+    // A purchase rolls back when its save fails, so it waits for the file (a Credits crate opened, a drop scrapped, a pose
+    // bought: rm/crates.h); the rest (a run's saves, in the middle of play) go to the store's worker when it has one.
+    const bool wait = reason == "unlock" || reason == "crate" || reason == "crate_scrap" || reason == "pose";
     Status s = wait ? store_->Save(profile_) : store_->SaveInBackground(profile_);
     if (!s.ok()) EmitError(std::string("profile_save:") + std::string(reason), s);
     return s;

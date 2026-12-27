@@ -378,8 +378,9 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
     } else ++profile_.stats.runs_failed;
     // A free Credits crate (rm/crates.h, qp-free): a Marathon won together, the week's first daily (DAILY FOR TWO's too).
     if (!receipt_context_.unlocked) {
-        if (completed && facts != nullptr && facts->length == "marathon") crates::GiveFree(profile_, crates::FreeReason::Marathon, s.run_id);
-        if (!cp->daily_date.empty()) crates::GiveFree(profile_, crates::FreeReason::Week, crates::IsoWeek(cp->daily_date));
+        if (completed && facts != nullptr && facts->length == "marathon" && crates::GiveFree(profile_, crates::FreeReason::Marathon, s.run_id))
+            ++s.free_crates;
+        if (!cp->daily_date.empty() && crates::GiveFree(profile_, crates::FreeReason::Week, crates::IsoWeek(cp->daily_date))) ++s.free_crates;
     }
     profile_.stats.total_kills += s.total_kills;
     profile_.stats.credits_earned += s.credits_banked;
