@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-27T16:03:30+01:00",
+ "updated": "2026-12-27T16:10:59+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -30767,9 +30767,54 @@
     "title": "Sherry's G-Virus Surge rework"
    },
    "waiting": ""
+  },
+  {
+   "id": "shop",
+   "title": "shop",
+   "ask": "the meta shop people just can buy whatever and there's nothing left ot buy, lets think of new stuff and an exciting random buy for us to get out credits spent",
+   "source": "You, 2026-12-27",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 141,
+   "stage": "workshop",
+   "created": "2026-12-27T15:50:49+01:00",
+   "updated": "2026-12-27T16:10:59+01:00",
+   "history": [
+    {
+     "at": "2026-12-27T15:50:49+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-27T15:50:49+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-27T16:10:59+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Six questions on the Credits crate and what goes in it: what a crate gives (looks only, a head start, a Credits gamble), what happens when it draws a look you own (never twice, Credits back, every drop its own pattern and wear), how dear (crate 400, 1,000 or 5,000 and the shelf's prices), whether the shelf sells the same looks, which gun finishes go to Credits against the season's, and name looks for Credits; five other things to buy (toys for unranked runs, the Merchant's Wager, HUD and menu themes, stage clear poses, run kits) and six quick picks. The testers' logs: 36 of 105 hold more than "
+    }
+   ],
+   "progress": "Six questions on the Credits crate and what goes in it: what a crate gives (looks only, a head start, a Credits gamble), what happens when it draws a look you own (never twice, Credits back, every drop its own pattern and wear), how dear (crate 400, 1,000 or 5,000 and the shelf's prices), whether the shelf sells the same looks, which gun finishes go to Credits against the season's, and name looks for Credits; five other things to buy (toys for unranked runs, the Merchant's Wager, HUD and menu themes, stage clear poses, run kits) and six quick picks. The testers' logs: 36 of 105 hold more than ",
+   "workshop": {
+    "url": "https://claude.ai/artifact/EhZnJ218uo6oJDpfo2M9Dh",
+    "title": "Credits Shop and Crate"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/EhZnJ218uo6oJDpfo2M9Dh",
+   "title": "Credits Shop and Crate",
+   "date": "2026-12-27",
+   "state": "open",
+   "about": "Six questions on the Credits crate and what goes in it: what a crate gives (looks only, a head start, a Credits gamble), what happens when it draws a look you own (never twice, Credits back, every drop its own pattern and wear), how dear (crate 400, 1,000 or 5,000 and the shelf's prices), whether the shelf sells the same looks, which gun finishes go to Credits against the season's, and name looks for Credits; five other things to buy (toys for unranked runs, the Merchant's Wager, HUD and menu themes, stage clear poses, run kits) and six quick picks. The testers' logs: 36 of 105 hold more than the whole SHOP costs (16,800), the top 390,790."
+  },
   {
    "url": "https://claude.ai/artifact/F8Fit6bJuosmbNZ3MmBe4U",
    "title": "Sherry's G-Virus Surge rework",
