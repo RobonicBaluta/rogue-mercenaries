@@ -36,6 +36,7 @@ NAMES = {  # bingo_versions.h's fields, by the names its DLL keeps
     "activeMount": "_active_mount",
     "giantVtable": "_gigante_actor_vtable",
     "selectPlayer": "_gigante_select_player",
+    "giantDraw": "_gigante_palette",  # its Giant's table +0x64 (bingo_units.cpp GiantDrawDetour)
 }
 FAR_LIMIT = bytes.fromhex("F9021550")  # 1e10f: its only one in .rdata
 # Its reaches of the game's two functions Enhanced Movement takes calls of too (adapters/re5/src/em_bingo_chain.h): each an
@@ -420,7 +421,7 @@ def main():
                  else "0 /* messageReach: read by hand */, {0, 0, 0, 0}")
         print("new to bingo_versions.h; its row, once its climb, Cut and death are read and the same:")
         print(f'    {{"V?", 0x{pe.stamp:08X}, 0x{pe.image:X}, 0x{f["climbCheck"]:X}, 0x{f["parasiteHit"]:X}, 0x{f["parasiteTable"]:X}, '
-              f'0x{f["activeMount"]:X}, 0x{f["giantVtable"]:X}, 0x{f["farLimit"]:X},\n     "{climb}", {reach}, 0x{f["selectPlayer"]:X},\n     "{select}"}},')
+              f'0x{f["activeMount"]:X}, 0x{f["giantVtable"]:X}, 0x{f["farLimit"]:X},\n     "{climb}", {reach}, 0x{f["selectPlayer"]:X},\n     "{select}", 0x{f["giantDraw"]:X}}},')
 
 
 if __name__ == "__main__":

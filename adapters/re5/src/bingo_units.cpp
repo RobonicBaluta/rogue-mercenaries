@@ -564,6 +564,88 @@ bool SwapGiantMove() {
     return done;
 }
 
+// ---- His draw, one part at a time (Discord #bug-reports "Random Crash", MrPatriot, 2026-12-25) ----
+// The game draws a model's parts on several threads at once and asks the model for each part's shader values (table +0x64,
+// the game's 0x00830B70: the skinning palette from the joints at +0x318). Project Bingo's Giant has its own there
+// (Version::giantDraw, _gigante_palette): once he falls (its "shrink" pose) or an arm pose is on, it puts a copy of his joints
+// of its own at +0x318 for the game's call and the real ones back after. It reads the real ones before it takes its busy flag,
+// so a part drawn on one thread can take another thread's copy for his joints and put it back for good: his joints are then
+// Project Bingo's static record, and as the stage closes the game frees that as its own block and dies (re5dx9.exe+0xA7F60
+// writing 0xB3946100, a count of 0x47BE2E4B read from the record before; the Second El Gigante, 2.5 minutes after he fell).
+// Its Zealots' scythes do the same swap under one lock of its own around the whole call (_scythe_palette_lock); its Giant's
+// gets the same here: one part at a time, every giant of its (the table is one for all, the partner's copies included).
+constexpr std::size_t kDrawSlot = 0x64;
+constexpr std::size_t kJoints = 0x318;
+using DrawFn = void(__thiscall*)(std::uintptr_t self, std::uintptr_t draw, std::uintptr_t arg);
+std::atomic<DrawFn> g_bingoDraw{nullptr};  // its _gigante_palette, which the call goes on to
+SRWLOCK g_drawLock = SRWLOCK_INIT;
+std::atomic<std::uintptr_t> g_moduleLow{0}, g_moduleHigh{0};  // its module, where its copy of his joints lies
+std::atomic<std::uint32_t> g_draws{0};                         // his parts drawn through the lock (GiantEnd tells and starts again)
+std::atomic<std::uint32_t> g_drawsLeftOnCopy{0};               // ... after which his joints were still its copy
+std::atomic<bool> g_leftOnCopyTold{false};
+
+// The game's render threads, for each part of a giant of Project Bingo's: no two at once. Should his joints still be its copy
+// after its call (nothing else of its writes them), the log says so once.
+void __fastcall GiantDrawDetour(std::uintptr_t self, void*, std::uintptr_t draw, std::uintptr_t arg) {
+    const DrawFn own = g_bingoDraw.load(std::memory_order_acquire);
+    AcquireSRWLockExclusive(&g_drawLock);
+    __try {
+        own(self, draw, arg);
+        const std::uintptr_t joints = *reinterpret_cast<const std::uintptr_t*>(self + kJoints);
+        g_draws.fetch_add(1, std::memory_order_relaxed);
+        if (joints >= g_moduleLow.load(std::memory_order_relaxed) && joints < g_moduleHigh.load(std::memory_order_relaxed)) {
+            g_drawsLeftOnCopy.fetch_add(1, std::memory_order_relaxed);
+            if (!g_leftOnCopyTold.exchange(true))
+                RM_LOGW("bingo: El Gigante %08X's joints are left on Project Bingo's copy (%08X) after a draw, one at a time: the stage's "
+                        "end may fault on them", static_cast<unsigned>(self), static_cast<unsigned>(joints));
+        }
+    } __finally {
+        ReleaseSRWLockExclusive(&g_drawLock);
+    }
+}
+
+// The slot of its Giant's table that draws him: ours, going on to its own. Whenever a giant is made (ClassOf), when his archives
+// are read (Prepare), on each of his ticks and once a second (GuardDraw: its own spawns of him too, outside the mod's runs), as
+// its table is filled when his archives are read (its _prepare_gigante copies the game's table whole again).
+bool GuardGiantDraw() {
+    static bool told = false, warned = false;
+    const std::uintptr_t table = At(&Version::giantVtable), own = At(&Version::giantDraw);
+    if (table == 0 || own == 0) return false;
+    const std::uintptr_t slot = table + kDrawSlot;
+    const auto mine = reinterpret_cast<std::uintptr_t>(&GiantDrawDetour);
+    const auto now = ReadOr<std::uintptr_t>(slot, 0);
+    if (now == mine) return true;
+    // Its table not filled yet (his archives not read this session), or the game's own there (its swap left out): no copy.
+    if (now == 0 || now == re5::addr::kFnModelPartShader) return false;
+    if (now != own) {
+        if (!std::exchange(warned, true))
+            RM_LOGW("bingo: El Gigante's draw is not the known one (%08X, its own %08X): left as it is", static_cast<unsigned>(now),
+                    static_cast<unsigned>(own));
+        return false;
+    }
+    g_moduleLow = Base();
+    g_moduleHigh = Base() + ImageSize(Base());
+    g_bingoDraw.store(reinterpret_cast<DrawFn>(own), std::memory_order_release);
+    const bool done = SafeStore(slot, mine);
+    if (done && !std::exchange(told, true))
+        RM_LOGI("bingo: El Gigante's parts are drawn one at a time (%08X): Project Bingo's copy of his joints for his pose is put back "
+                "before the next", static_cast<unsigned>(own));
+    if (!done && !std::exchange(warned, true))
+        RM_LOGW("bingo: El Gigante's draw could not be made ours (its table %08X): left as it is", static_cast<unsigned>(table));
+    return done;
+}
+
+// What his draws did since the last time (the arena's end): the log's proof.
+void TellDraws() {
+    const std::uint32_t draws = g_draws.exchange(0), left = g_drawsLeftOnCopy.exchange(0);
+    if (draws == 0) return;
+    if (left == 0) {
+        RM_LOGI("bingo: El Gigante's parts drawn one at a time this arena: %u; his joints were his own after each", draws);
+    } else {
+        RM_LOGW("bingo: El Gigante's parts drawn one at a time this arena: %u; his joints were Project Bingo's copy after %u of them", draws, left);
+    }
+}
+
 // Once a fight, when he has stood in his Wait for kStallTold seconds: what his brain, he and the game say.
 void TellStall(std::uintptr_t unit, double seconds, std::size_t k) {
     const auto brain = ReadOr<std::uintptr_t>(unit + re5::off::kEnemyBrain, 0);
@@ -629,6 +711,10 @@ bool GiantSupported() {
     return KnownVersion() && engine::Caps().em45MayHurt;
 }
 
+void GuardDraw() {
+    if (plugin::Now().module != nullptr) (void)GuardGiantDraw();
+}
+
 // The Zealots among the Majini (rm::bingo::kZealots) are the cult's files: each of these asks for those.
 bool Possible(std::string_view part) {
     part = rm::bingo::FilesOf(part);
@@ -677,6 +763,7 @@ Ready Prepare(std::string_view part) {
         g_failed.insert(name);
         return Ready::Failed;
     }
+    if (part == rm::bingo::kGiant) (void)GuardGiantDraw();  // its table filled as his archives were read
     g_ready.insert(name);
     return Ready::Yes;
 }
@@ -702,7 +789,11 @@ std::pair<std::uintptr_t, std::uintptr_t> CodeRange() {
 
 std::uintptr_t ClassOf(std::string_view form) {
     for (const Form& f : kForms) {
-        if (f.form == form) return g_ready.count(f.part) != 0 ? Ask(f) : 0;
+        if (f.form != form) continue;
+        const std::uintptr_t dti = g_ready.count(f.part) != 0 ? Ask(f) : 0;
+        // Every giant of its is made by this, on this PC and on the partner's (its copies of the host's): his draw first.
+        if (dti != 0 && f.part == rm::bingo::kGiant) (void)GuardGiantDraw();
+        return dti;
     }
     return 0;
 }
@@ -774,6 +865,7 @@ void GiantBegin(std::uintptr_t unit, const GiantRules& rules) {
     g.mayHurtOurs = SwapMayHurt();
     CountBrainMoves();
     (void)SwapGiantMove();
+    (void)GuardGiantDraw();
     // Two in their fights: the other waits while one is climbed (a lone one's fight stays as it was).
     const bool two = std::all_of(g_giantUnits.begin(), g_giantUnits.end(), [](const auto& u) { return u.load(std::memory_order_relaxed) != 0; });
     if (two) HookSelectPlayer();
@@ -788,6 +880,7 @@ void GiantEnd() {
     std::lock_guard lock(g_giantLock);
     for (int i = 0; i < kGiants; ++i) EndSlot(i);
     g_heldGiant = 0;
+    TellDraws();
 }
 
 // By his class too: his memory may be another unit's by now.
@@ -955,6 +1048,7 @@ GiantNow GiantTick(std::uintptr_t unit) {
     g.mayHurtOurs = SwapMayHurt();
     if (const auto brain = ReadOr<std::uintptr_t>(unit + re5::off::kEnemyBrain, 0); brain != 0) g_giantBrains[k] = brain;
     (void)SwapGiantMove();
+    (void)GuardGiantDraw();
     // Whose back a player is on: this one's climb (below), and the other held meanwhile (Hold).
     const std::uintptr_t mountAt = At(&Version::activeMount);
     const std::uintptr_t mount = mountAt != 0 ? ReadOr<std::uintptr_t>(mountAt, 0) : 0;

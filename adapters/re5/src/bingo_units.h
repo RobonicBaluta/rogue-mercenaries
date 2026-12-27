@@ -22,6 +22,9 @@ namespace rmre5::bingounits {
 bool Supported();
 /// ... and it is a version whose Giant this mod knows (bingo_versions.h: his climb, his parasite): another one's Giant is left out.
 bool GiantSupported();
+/// Its Giant's draw goes one part at a time once its table is filled (Discord "Random Crash", 2026-12-25): a giant of its own
+/// spawning (outside the mod's runs) too. Cheap; the tick asks it once a second.
+void GuardDraw();
 
 /// A part (rm::bingo's kCult, kSisters, kGiant) may come in this game at all: its files are there and, for the Zealots, the
 /// game may use more than 2 GB. The run is planned by it.

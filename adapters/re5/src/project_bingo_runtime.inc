@@ -193,6 +193,12 @@ std::vector<std::uintptr_t> BingoLeaders() {
 void DriveBingo(double now) {
     static const bool installed = (InstallOnlineBingo(), true);  // the guest's receiver's answers (online_bingo.inc)
     (void)installed;
+    // Its El Gigante drawn one part at a time, its own spawns of him too (bingo_units.cpp GuardGiantDraw), once a second.
+    static double guardAt = 0.0;
+    if (now >= guardAt) {
+        guardAt = now + 1.0;
+        bingounits::GuardDraw();
+    }
     // Online: the host's session's arena, or the guest's copy of it, while it runs.
     const bool online = OnlineArenaOwnsMatch();
     online_run::HostSession* session = online && g->onlineWave.isHost ? OnlineHostSpecialsSession() : nullptr;

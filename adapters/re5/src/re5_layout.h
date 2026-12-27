@@ -117,6 +117,11 @@ constexpr std::uintptr_t kFnEm82MayHurt = 0x009217E0;
 // The Ndesu's "may this hit hurt" (uEm45, vtable +0x204: thiscall (region, damage), ret 8): always no; it lowers what is left
 // until it kneels (+0x1F50, a float) by the damage and staggers its parasites. Project Bingo's Giant keeps it (bingo_units.cpp).
 constexpr std::uintptr_t kFnEm45MayHurt = 0x008E19E0;
+// A model part's shader values (vtable +0x64 of the Ndesu's table 0x00F83828 and of uEm4x models' 0x00F6C718; thiscall
+// (draw, arg), ret 8): the base's 0x0059BCB0 builds the skinning palette from the joints (+0x318, count +0x314) into the
+// draw's own scratch, then the model's tint. The renderer asks it for each part, on several threads at once. Project Bingo's
+// Giant wraps it (bingo_units.cpp GiantDrawDetour); only compared there, never called or patched (research/re5-engine-map.md).
+constexpr std::uintptr_t kFnModelPartShader = 0x00830B70;
 // An enemy brain's update (uEmIntel's, thiscall on the brain, no arguments; research/re5-engine-map.md "An enemy's brain"):
 // it skips while the unit's frozen check (its vtable +0x60, 0x009D99D0) says so, the unit's state (+4 & 7) is not 1 or 2,
 // or its skip byte (+0x270) counts down; else its mode (+0x14, 0..3) picks a step (the brain's vtable +0x68..+0x74). The

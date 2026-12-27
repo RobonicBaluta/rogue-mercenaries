@@ -1732,6 +1732,7 @@ TEST_CASE("Project Bingo: V2 and V3 are known, each by its own header, with the 
     CHECK(v2->giantVtable == 0x127B80);
     CHECK(v2->farLimit == 0x40F54);
     CHECK(v2->selectPlayer == 0x10BE0);
+    CHECK(v2->giantDraw == 0x1A3B0);  // _gigante_palette (Discord "Random Crash", 2026-12-25)
     const bv::Version* v3 = bv::Find(0x6B24F0A2, 0x169000);
     REQUIRE(v3 != nullptr);
     CHECK(std::string(v3->name) == "V3");
@@ -1742,6 +1743,7 @@ TEST_CASE("Project Bingo: V2 and V3 are known, each by its own header, with the 
     CHECK(v3->giantVtable == 0x12CE00);
     CHECK(v3->farLimit == 0x4315C);
     CHECK(v3->selectPlayer == 0x11E60);
+    CHECK(v3->giantDraw == 0x1C0A0);
     CHECK(std::string(v3->selectPlayerBytes) == v2->selectPlayerBytes);  // the same function in both
     // V3's climb check begins otherwise (three registers kept, the climber's seat read): V2's bytes are not V3's.
     CHECK(std::string(v3->climbCheckBytes) != v2->climbCheckBytes);
@@ -1761,7 +1763,8 @@ TEST_CASE("Project Bingo: every known version's places lie in its module and its
     for (const bv::Version& v : bv::kKnown) {
         INFO(v.name);
         CHECK(stamps.insert(v.stamp).second);
-        for (const std::uintptr_t at : {v.climbCheck, v.parasiteHit, v.parasiteTable, v.activeMount, v.giantVtable, v.farLimit, v.selectPlayer}) {
+        for (const std::uintptr_t at :
+             {v.climbCheck, v.parasiteHit, v.parasiteTable, v.activeMount, v.giantVtable, v.farLimit, v.selectPlayer, v.giantDraw}) {
             CHECK(at > 0x1000);
             CHECK(at < v.image);
         }
