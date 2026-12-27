@@ -133,6 +133,7 @@ struct Verified {
     bool bossBrain = false;     // the Uroboros' own brain can be released from the story's waiting mode
     bool em0bLetGo = false;     // a Bui Kichwa dying mid-leap lets go only of a player it holds (hooks_combat.cpp)
     bool faderState = false;    // developer: the fader's state, logged (dev "screenwatch")
+    bool fadeUnit = false;      // the fader's fade can be told by its vtable (mod.cpp WatchArenaView)
     bool stage308Setup = false; // s308's setup can be kept from its null read (stage_fixes.cpp)
     bool stage705Update = false; // s705's update can be kept from its null read (stage_fixes.cpp)
     bool stage705PressWalkMesh = false; // and its cell's walk mesh set as an empty cell's (stage_fixes.cpp)

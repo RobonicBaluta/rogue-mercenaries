@@ -1021,3 +1021,45 @@ TEST_CASE("Online, The Sewers' players stand on its floor: the start is looked a
     CHECK(OnlineStartCheckDue(c, 15, 0) == OnlineStartCheck::MatchStart);
     CHECK(OnlineStartCheckDue(c, 15, 1) == OnlineStartCheck::MatchStart);
 }
+
+TEST_CASE("The Hangar: a player falling from the world's origin is not moved as the match starts (Discord 1586829670693871717)",
+          "[softlocks][start][hangar]") {
+    // maps.json campaign_s506: the start. The user's 0.4.0c log, the arena that stayed black: 21:24:40.246 "the player is not
+    // placed yet (0 0 0)", 21:24:40.698 "player 10.6 m from the start (6.5 m above); moved there (4 copies)": half a metre
+    // under the origin.
+    const float start[3] = {-137.7f, -700.0f, 821.5f};
+    const float fallen[3] = {0.0f, -50.0f, 0.0f};
+    const float dx = fallen[0] - start[0], dy = fallen[1] - start[1], dz = fallen[2] - start[2];
+    CHECK(std::sqrt(dx * dx + dy * dy + dz * dz) == Catch::Approx(1056.6).margin(1.0));  // the log's 10.6 m, 6.5 m above
+    CHECK(LookAtStart(fallen, start, kStartTolerance, true) == StartLook::LeftToArena);
+    CHECK(LookAtStart(fallen, start, kEditedStartTolerance, true) == StartLook::LeftToArena);  // a start from the map editor
+    // Drifted a little as it fell (the November test's "not placed yet (0 0 27)"), or further down.
+    CHECK(LookAtStart({0.0f, -60.0f, 27.0f}, start, kStartTolerance, true) == StartLook::LeftToArena);
+    CHECK(LookAtStart({-49.0f, -650.0f, 49.0f}, start, kStartTolerance, true) == StartLook::LeftToArena);
+    // Still inside engine.cpp's "not placed" box: a move as before (the warp refuses it, the look comes again next tick).
+    CHECK(LookAtStart({0.0f, 0.0f, 0.0f}, start, kStartTolerance, true) == StartLook::Move);
+    CHECK(LookAtStart({0.0f, -49.0f, 0.0f}, start, kStartTolerance, true) == StartLook::Move);
+    // Two seconds on, the look as the arena begins: landed on the hangar's floor, 8.4 m from the start on its level: left
+    // there; still falling, or under the floor: moved.
+    CHECK(LookAtStart({0.0f, -700.0f, 0.0f}, start, kStartTolerance, false) == StartLook::AtStart);
+    CHECK(LookAtStart(fallen, start, kStartTolerance, false) == StartLook::Move);
+    CHECK(LookAtStart({0.0f, -1500.0f, 0.0f}, start, kStartTolerance, false) == StartLook::Move);
+    // The game's own spot (the reload that played, and 31 of the 51 logged starts): nothing to do.
+    CHECK(LookAtStart(start, start, kStartTolerance, true) == StartLook::AtStart);
+
+    // The Sewers (lin_sewers): its players stand at the origin within 10 m of its start, so the look as the match starts finds
+    // nothing to do; fallen under the level by the arena's look, they are moved, the origin no reason to wait then.
+    const float sewers[3] = {222.9f, 0.0f, 105.9f};
+    CHECK(LookAtStart({0.0f, 0.0f, 0.0f}, sewers, kStartTolerance, true) == StartLook::AtStart);
+    CHECK(LookAtStart({0.0f, -1170.0f, 0.0f}, sewers, kStartTolerance, false) == StartLook::Move);
+    CHECK(LookAtStart({0.0f, -1490.0f, 0.0f}, sewers, kStartTolerance, false) == StartLook::Move);
+    // Last Platform (campaign_s704): its players slide off the origin onto a floor 25.8 m under its start: moved as the match
+    // starts, as before (every log's "25.9 m from the start (25.8 m below)").
+    const float platform[3] = {-4.8f, 2580.0f, -184.6f};
+    CHECK(LookAtStart({0.0f, 0.0f, 55.0f}, platform, kStartTolerance, true) == StartLook::Move);
+    // Another of an area's entrances (s304's upper level, 110 m over the dome floor; 702's 198 m away): moved as the match
+    // starts, as before.
+    const float dome[3] = {470.0f, -10900.0f, 524.0f};
+    CHECK(LookAtStart({336.9f, 0.0f, 5018.4f}, dome, kStartTolerance, true) == StartLook::Move);
+    CHECK(LookAtStart({336.9f, -50.0f, 5018.4f}, dome, kStartTolerance, true) == StartLook::Move);
+}

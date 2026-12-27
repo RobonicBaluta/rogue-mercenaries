@@ -253,6 +253,38 @@ inline bool StandsAtStart(float dx, float dy, float dz, float tolerance) {
     return std::sqrt(dx * dx + dy * dy + dz * dz) <= tolerance && std::fabs(dy) <= kStartLevel;
 }
 
+// ---- A player falling from the world's origin as the match starts (Discord "wesker midnight boss" 1586829670693871717,
+// God-Wesker, 0.4.0c: "Upon arriving in Arena 13 to face Wesker, the screen remained black; using save and load fixed the
+// issue") ---------------------------------------------------------------------------------------------------------------------
+// The Hangar (s506) either has the player at the map's start as the match begins (31 of the 51 starts in the logs) or leaves
+// them at the world's origin, where they fall: "the player is not placed yet (0 0 0)", then, once they were half a metre
+// down, "player 10.6 m from the start (6.5 m above); moved there (4 copies)" (the start less (0, -50, 0); 4 of the 7 copies a
+// standing player has, the rest still the fall's). All 20 such starts were moved that way, while the game's own start was
+// still under way; the black arenas (the user's 0.4.0c log 21:24:40, the November test's pictures
+// build/runs/20261108-012025-bossarena-uEm81-s506: the HUD drawn and nothing else, the player alive) all began so, and each
+// one's reload started at the map's start and played. No other map is moved from there: The Sewers' players stand at the
+// origin within 10 m of its start and are moved by the look as the arena begins once they have fallen; Last Platform's slide
+// off the origin onto a floor; 702 and 703 are put at an entrance before they fall. So the look as the match starts leaves a
+// player fallen from the origin to the look as the arena begins (two seconds on, the start over: they have landed, and are
+// moved only if not near the start). One still inside engine.cpp's "not placed" box is waited for as before.
+inline constexpr float kOriginColumn = 50.0f;  // engine units (half a metre) from the origin: engine.cpp PositionCopies' box
+inline bool FallenFromOrigin(float x, float y, float z) {
+    return std::fabs(x) < kOriginColumn && std::fabs(z) < kOriginColumn && y <= -kOriginColumn;
+}
+
+enum class StartLook {
+    AtStart,      // near the start already: nothing to do
+    LeftToArena,  // fallen from the origin as the match starts: the look as the arena begins decides
+    Move,         // to the start (engine::WarpUnit; it still refuses a unit inside the origin's box: tried again)
+};
+// A look at a player standing at `pos` for a start at `start` (mod.cpp MoveUnitToStart); `matchStarting`: the look as the
+// match starts (else the one as the arena begins).
+inline StartLook LookAtStart(const float (&pos)[3], const float (&start)[3], float tolerance, bool matchStarting) {
+    if (StandsAtStart(pos[0] - start[0], pos[1] - start[1], pos[2] - start[2], tolerance)) return StartLook::AtStart;
+    if (matchStarting && FallenFromOrigin(pos[0], pos[1], pos[2])) return StartLook::LeftToArena;
+    return StartLook::Move;
+}
+
 enum class OnlineStartCheck { None, MatchStart, ArenaStart };
 
 struct OnlineStartChecks {

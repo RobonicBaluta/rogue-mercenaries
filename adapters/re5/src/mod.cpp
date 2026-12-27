@@ -18269,29 +18269,54 @@ void BuildKillNotice(const rm::KillOutcome& outcome, double now) {
 }
 
 // A player to a start unless they stand near it already (within `tolerance`, on its level). True
-// when there is nothing more to do; false while the game has not placed them yet.
-bool MoveUnitToStart(std::uintptr_t unit, const std::array<double, 3>& start, float tolerance, const char* when, const char* who) {
+// when there is nothing more to do; false while the game has not placed them yet. `matchStarting`: the look as the match
+// starts, which leaves a player fallen from the world's origin to the look as the arena begins (player_rescues.h
+// LookAtStart: the black Hangar).
+bool MoveUnitToStart(std::uintptr_t unit, const std::array<double, 3>& start, float tolerance, const char* when, const char* who,
+                     bool matchStarting) {
     if (!unit) return false;
     const float to[3] = {static_cast<float>(start[0]), static_cast<float>(start[1]), static_cast<float>(start[2])};
-    const float dx = ReadOr<float>(unit + re5::off::kUnitPosition, 0.0f) - to[0];
-    const float dy = ReadOr<float>(unit + re5::off::kUnitPosition + 4, 0.0f) - to[1];
-    const float dz = ReadOr<float>(unit + re5::off::kUnitPosition + 8, 0.0f) - to[2];
+    const float at[3] = {ReadOr<float>(unit + re5::off::kUnitPosition, 0.0f), ReadOr<float>(unit + re5::off::kUnitPosition + 4, 0.0f),
+                         ReadOr<float>(unit + re5::off::kUnitPosition + 8, 0.0f)};
+    const float dx = at[0] - to[0], dy = at[1] - to[1], dz = at[2] - to[2];
     const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-    if (StandsAtStart(dx, dy, dz, tolerance)) return true;  // player_rescues.h
+    const int seat = std::strcmp(who, "player") == 0 ? 0 : 1;
+    // The match whose look as it started left this player to the arena's look (that look says where they landed).
+    static int leftGeneration[2] = {-1, -1};
+    const bool left = leftGeneration[seat] == g->matchGeneration;
+    switch (LookAtStart(at, to, tolerance, matchStarting)) {  // player_rescues.h
+    case StartLook::AtStart:
+        if (left && !matchStarting) {
+            leftGeneration[seat] = -1;
+            RM_LOGI("%s: the %s landed %.1f m from the start (%.1f m %s), at %.0f %.0f %.0f; left there", when, who, distance / 100.0f,
+                    std::fabs(dy) / 100.0f, dy < 0.0f ? "below" : "above", at[0], at[1], at[2]);
+        }
+        return true;
+    case StartLook::LeftToArena:
+        if (!left) {
+            leftGeneration[seat] = g->matchGeneration;
+            RM_LOGI("%s: the %s is falling from the world's origin (%.0f %.0f %.0f), at none of the area's entrances; not moved while "
+                    "the match starts (the black Hangar), the look as the arena begins does it",
+                    when, who, at[0], at[1], at[2]);
+        }
+        return true;
+    case StartLook::Move:
+        break;
+    }
     const int copies = engine::WarpUnit(unit, to);
     if (copies == 0) {
         // Not placed by the game yet (or not safely movable): tried again on the next tick.
         static int waitedGeneration[2] = {-1, -1};
-        int& waited = waitedGeneration[std::strcmp(who, "player") == 0 ? 0 : 1];
+        int& waited = waitedGeneration[seat];
         if (waited != g->matchGeneration) {
             waited = g->matchGeneration;
-            RM_LOGI("%s: the %s is not placed yet (%.0f %.0f %.0f); moving to the start later", when, who, to[0] + dx, to[1] + dy,
-                    to[2] + dz);
+            RM_LOGI("%s: the %s is not placed yet (%.0f %.0f %.0f); moving to the start later", when, who, at[0], at[1], at[2]);
         }
         return false;
     }
-    RM_LOGI("%s: %s %.1f m from the start (%.1f m %s); moved there (%d copies)", when, who, distance / 100.0f, std::fabs(dy) / 100.0f,
-            dy < 0.0f ? "below" : "above", copies);
+    if (left) leftGeneration[seat] = -1;
+    RM_LOGI("%s: %s %.1f m from the start (%.1f m %s)%s; moved there (%d copies)", when, who, distance / 100.0f, std::fabs(dy) / 100.0f,
+            dy < 0.0f ? "below" : "above", left ? ", fallen from the world's origin" : "", copies);
     return true;
 }
 
@@ -18315,16 +18340,20 @@ MapStarts StartsOf(const rm::MapDef& map) {
 // begins. True when there is nothing more to do. M10: in a co-op run player 2 goes to their own
 // start (the map editor's, the user, 2026-11-21: "set the player spawn point for both players"),
 // else to player 1's. A start the editor set is kept to within 1.5 m (the map's own: 10 m).
-bool MoveToMapStart(const char* when) {
+bool MoveToMapStart(const char* when, bool matchStarting) {
     const rm::MapDef* map = CurrentMap();
     if (map == nullptr) return true;
     const auto [start, start2, edited, edited2] = StartsOf(*map);
     bool done = true;
-    if (start) done = MoveUnitToStart(engine::LocalPlayer(), *start, edited ? kEditedStartTolerance : kStartTolerance, when, "player");
+    if (start)
+        done = MoveUnitToStart(engine::LocalPlayer(), *start, edited ? kEditedStartTolerance : kStartTolerance, when, "player", matchStarting);
     if (g->run->SeatCount() > 1) {
         const std::optional<std::array<double, 3>>& two = start2 ? start2 : start;
         const bool exact = start2 ? edited2 : edited;
-        if (two) done = MoveUnitToStart(engine::HumanPlayerInSlot(1), *two, exact ? kEditedStartTolerance : kStartTolerance, when, "player 2") && done;
+        if (two)
+            done = MoveUnitToStart(engine::HumanPlayerInSlot(1), *two, exact ? kEditedStartTolerance : kStartTolerance, when, "player 2",
+                                   matchStarting) &&
+                   done;
     }
     return done;
 }
@@ -18342,7 +18371,7 @@ const rm::MapDef* OnlineCampaignMap() {
 // host's), as maps.json has them on both machines. True when there is nothing more to do. Looked at as the match starts and
 // again as its arena's fight begins (player_rescues.h OnlineStartChecks: The Sewers' own spot has no floor under it).
 OnlineStartChecks g_onlineStartChecks;
-bool MoveOnlineToCampaignStart(const rm::MapDef& map, const char* when) {
+bool MoveOnlineToCampaignStart(const rm::MapDef& map, const char* when, bool matchStarting) {
     const auto work = engine::ReadGameWork();
     if (!work || !work->object) return false;
     const auto hostSeat = ReadOr<std::int32_t>(work->object + 0x574, -1);
@@ -18351,7 +18380,7 @@ bool MoveOnlineToCampaignStart(const rm::MapDef& map, const char* when) {
     const bool host = hostSeat == localSeat;
     const std::optional<std::array<double, 3>>& start = host || !map.start2 ? map.start : map.start2;
     if (!start) return true;
-    return MoveUnitToStart(engine::LocalPlayer(), *start, kStartTolerance, when, host ? "player" : "player 2");
+    return MoveUnitToStart(engine::LocalPlayer(), *start, kStartTolerance, when, host ? "player" : "player 2", matchStarting);
 }
 
 // An arena began: the director's grace starts, and the HUD names the map and the route (or the
@@ -18509,7 +18538,7 @@ void ArenaBegan(double now) {
     }
     const rm::RunSnapshot s = g->run->Snapshot(now);
     const rm::MapDef* map = CurrentMap();
-    MoveToMapStart("arena start");
+    MoveToMapStart("arena start", false);
     SayArenaBegan(s.arena);  // the announcer: "Arena 5" (voice_out.h)
     std::string line = map != nullptr ? Upper(Plain(map->name)) : std::string();
     if (const rm::MapBoss* boss = ArenaBossNow()) line += (g->run->BossFellBack() ? "   CHAMPION " : "   BOSS ") + Upper(Plain(boss->name));
@@ -20151,6 +20180,49 @@ void WatchEventCamera(double now) {
             g->boss.unit ? engine::ClassName(g->boss.unit).c_str() : "-",
             g->boss.unit ? engine::CurrentActionName(g->boss.unit).c_str() : "-",
             app ? ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) : 0u);
+}
+
+// The view as an arena begins (Discord "wesker midnight boss" 1586829670693871717, 0.4.0c: the Hangar stayed black, the HUD
+// drawn and nothing else). Three seconds in, one line, only when it looks wrong: no camera the game draws with, its eye not a
+// number or over 25 m from the player, or the game's fader still holding a fade (it lets go of one that has ended). The
+// Hangar's came with the move of a player falling from the world's origin (player_rescues.h LookAtStart, no longer made);
+// this says what a black arena still shows if one comes back.
+void WatchArenaView(double now) {
+    static double checked = -1.0;
+    if (!g->match.inMatch || g->arenaBeganAt < 0.0 || checked == g->arenaBeganAt || now - g->arenaBeganAt < 3.0) return;
+    checked = g->arenaBeganAt;
+    const auto local = engine::LocalPlayer();
+    if (!local) return;
+    const float at[3] = {ReadOr<float>(local + re5::off::kUnitPosition, 0.0f), ReadOr<float>(local + re5::off::kUnitPosition + 4, 0.0f),
+                         ReadOr<float>(local + re5::off::kUnitPosition + 8, 0.0f)};
+    engine::CameraView view;
+    const bool camera = engine::ReadCameraView(view);
+    bool finite = camera;
+    for (int k = 0; camera && k < 3; ++k) finite = finite && std::isfinite(view.eye[k]) && std::isfinite(view.target[k]);
+    const float ex = view.eye[0] - at[0], ey = view.eye[1] - at[1], ez = view.eye[2] - at[2];
+    const float eyeFrom = finite ? std::sqrt(ex * ex + ey * ey + ez * ez) : -1.0f;
+    std::uintptr_t fade = 0;
+    if (engine::Caps().fadeUnit) {
+        const auto fader = ReadOr<std::uintptr_t>(re5::addr::kFadeInstance, 0);
+        const auto unit = fader ? ReadOr<std::uintptr_t>(fader + re5::off::kFaderState, 0) : 0;
+        if (unit && ReadOr<std::uintptr_t>(unit, 0) == re5::addr::kFadeUnitVtable) fade = unit;
+    }
+    constexpr float kFarEye = 2500.0f;  // engine units: the player camera stays within a few metres
+    if (camera && finite && eyeFrom <= kFarEye && !fade) return;
+    std::string why = !camera ? "no camera" : !finite ? "the camera's eye or target not a number" : "";
+    if (finite && eyeFrom > kFarEye) why = Fmt("the camera's eye %.1f m from the player", eyeFrom / 100.0f);
+    if (fade) why += std::string(why.empty() ? "" : ", ") + "the fader still holds a fade";
+    const auto app = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+    const rm::MapDef* map = CurrentMap();
+    RM_LOGW("view: %.1f s into the arena on stage %d it looks wrong (%s): camera %08X eye %.0f %.0f %.0f target %.0f %.0f %.0f "
+            "fov %.2f, the player at %.0f %.0f %.0f in %s; fade %08X (kind %d, colour %08X, frames %.0f); app flags %08X, screens %08X",
+            now - g->arenaBeganAt, map ? map->stage : -1, why.c_str(), static_cast<unsigned>(view.camera), view.eye[0], view.eye[1],
+            view.eye[2], view.target[0], view.target[1], view.target[2], view.fov, at[0], at[1], at[2],
+            engine::CurrentActionName(local).c_str(), static_cast<unsigned>(fade),
+            fade ? ReadOr<std::int32_t>(fade + re5::off::kFadeUnitKind, 0) : 0,
+            fade ? ReadOr<std::uint32_t>(fade + re5::off::kFadeUnitColour, 0) : 0u,
+            fade ? ReadOr<float>(fade + re5::off::kFadeUnitFrames, 0.0f) : 0.0f,
+            app ? ReadOr<std::uint32_t>(app + re5::off::kAppFlags, 0) : 0u, app ? ReadOr<std::uint32_t>(app + re5::off::kAppScreenFlags, 0) : 0u);
 }
 
 // Nightmare bosses (the Boss Alternative workshop; nightmare_drive.inc, below DriveTraits).
@@ -45671,14 +45743,15 @@ private:
             g->onlineTestAutoExportRequested = true;
         }
         if (g->match.inMatch && g->run->HasActiveRun() && g_startMovedGeneration != g->matchGeneration &&
-            MoveToMapStart("match start")) {
+            MoveToMapStart("match start", true)) {
             g_startMovedGeneration = g->matchGeneration;
         }
         if (g->match.inMatch && !g->run->HasActiveRun()) {
             const OnlineStartCheck due = OnlineStartCheckDue(g_onlineStartChecks, g->matchGeneration, g->onlineWave.displayPhase);
             if (due != OnlineStartCheck::None) {
                 const char* when = due == OnlineStartCheck::MatchStart ? "online match start" : "online arena start";
-                if (const rm::MapDef* area = OnlineCampaignMap(); area && MoveOnlineToCampaignStart(*area, when))
+                if (const rm::MapDef* area = OnlineCampaignMap();
+                    area && MoveOnlineToCampaignStart(*area, when, due == OnlineStartCheck::MatchStart))
                     OnlineStartCheckDone(g_onlineStartChecks, due);
             }
         }
@@ -45730,6 +45803,7 @@ private:
         { ProfileScope p("tick:TameBossKills"); TameBossKills(); }
         { ProfileScope p("tick:ReleaseBossHolds"); ReleaseBossHolds(now); }
         { ProfileScope p("tick:WatchEventCamera"); WatchEventCamera(now); }
+        { ProfileScope p("tick:WatchArenaView"); WatchArenaView(now); }
         { ProfileScope p("tick:DriveRoundBet"); DriveRoundBet(now); }  // before the clear: its count is the one paid
         { ProfileScope p("tick:DriveArena"); DriveArena(now); }
         { ProfileScope p("tick:DriveAchievements"); DriveAchievements(now); }  // the cards of what was earned

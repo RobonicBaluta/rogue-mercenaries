@@ -1008,6 +1008,9 @@ constexpr std::uintptr_t kFnStartUp26Move = 0x00A49170;
 // Screen fader singleton (uIdStartUp22 fades to black with vtable slot 12
 // `(float alpha, int frames)` after the character decide and polls slot 14).
 constexpr std::uintptr_t kFadeInstance = 0x011E8804;
+// The fader's fade (its +0x20, off::kFaderState): a unit built by 0x009E0E80 (`mov [esi], 0x00F9DA20`, signature
+// "fade_unit_ctor") and set again by 0x009E0C10 for each new fade (off::kFadeUnit*).
+constexpr std::uintptr_t kFadeUnitVtable = 0x00F9DA20;
 // Title-flow script (found with Ghidra, research/ghidra.md). The Mercenaries
 // setup script FUN_00BF78B0 runs: state 10 = Step(ctx, 0) (stage screen),
 // state 0xB = Step(ctx, 1) (character screen), state 0x14 = start the match.
@@ -1537,6 +1540,13 @@ constexpr std::size_t kCamCtrlCurrent = 0x1B0;
 constexpr std::size_t kCamCtrlZoneAnswer = 0x30F0;
 // The fader (addr::kFadeInstance, vtable 0x00F67828, built by 0x007F1B70): its state +0x20..+0x2C.
 constexpr std::size_t kFaderState = 0x20;
+// The fader's fade at its +0x20 (addr::kFadeUnitVtable; 0x009E0C10 sets these): the colour (ARGB; a fade in starts at alpha
+// 0xFF, a fade out at 0), the frames as asked (+0x28 and +0x2C; 0x007F1CD0 reads +0x2C back) and the kind (1 in, 2 out). Its
+// FadeIn/FadeOut (fader vtable +0x24/+0x28: 0x007F1E50/0x007F1F40) make or reuse it; the fader's step (vtable +0x18, 0x007F1DE0)
+// lets go of one that has ended.
+constexpr std::size_t kFadeUnitColour = 0x20;
+constexpr std::size_t kFadeUnitFrames = 0x2C;
+constexpr std::size_t kFadeUnitKind = 0x30;
 constexpr std::size_t kCamCtrlAreaFlags = 0x30E8;
 constexpr std::size_t kCamCtrlArea = 0x30EC;
 constexpr std::size_t kCamCtrlZoneCamera = 0x30F4;
@@ -2283,6 +2293,8 @@ inline constexpr Signature kSignatures[] = {
      "53 56 57 68 4C 4F 1F 01 8B F9 E8 11 1A 11 00 8B F0 80 8E DC 18 00 00 80 33 DB 88 5F 15 88 5F 16 88 5F 17 B0 02 88 47 14"},
     // The fader's constructor: `mov [esi], 0x00F67828; mov [0x011E8804], esi; [esi+0x20..0x2C] = 0`.
     {"fader_ctor", 0x007F1B78, "33 C0 C7 06 28 78 F6 00 89 35 04 88 1E 01 89 46 20 89 46 24 89 46 28 89 46 2C"},
+    // The fader's fade's constructor (after its base call): `... mov [esi], 0x00F9DA20; mov [eax], ecx` (addr::kFadeUnitVtable).
+    {"fade_unit_ctor", 0x009E0E87, "8B 54 24 10 51 8B 4C 24 18 8B C4 C7 06 20 DA F9 00 89 08"},
 };
 
 }  // namespace re5
