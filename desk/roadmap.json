@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-27T19:34:27+01:00",
+ "updated": "2026-12-28T00:28:58+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -614,8 +614,8 @@
    "rank": 4,
    "stage": "testing",
    "created": "2026-11-29T12:00:00+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
-   "progress": "In 0.4.0c",
+   "updated": "2026-12-28T00:28:55+01:00",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
@@ -839,6 +839,13 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
    "checks": [
@@ -876,7 +883,7 @@
      "note": ""
     }
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online-campaign",
@@ -1081,8 +1088,8 @@
    "rank": 8,
    "stage": "testing",
    "created": "2026-11-28T12:00:00+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
-   "progress": "In 0.4.0c",
+   "updated": "2026-12-28T00:28:55+01:00",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "commits": [
     "25cbaff",
@@ -1300,6 +1307,13 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
    "checks": [
@@ -1309,7 +1323,7 @@
      "note": ""
     }
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online-more-enemies",
@@ -1321,8 +1335,8 @@
    "rank": 9,
    "stage": "testing",
    "created": "2026-11-29T12:00:00+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
-   "progress": "In 0.4.0c",
+   "updated": "2026-12-28T00:28:55+01:00",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/B4Bra23UaSJ3DWyLrbqQcx",
@@ -1499,6 +1513,13 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
    "checks": [
@@ -1526,7 +1547,7 @@
    "commits": [
     "06ab648"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online-no-test-label",
@@ -1718,7 +1739,7 @@
    "rank": 7,
    "stage": "testing",
    "created": "2026-12-02T12:00:00+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "workshop": {
     "url": "https://claude.ai/artifact/Xf7ddhdPEiwuCa2xGVWn8T",
     "title": "Run Events Workshop"
@@ -1890,9 +1911,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "checks": [
     {
      "text": "The run map shows the same \"?\" stops on both screens, never on the first layer or a boss's",
@@ -1924,7 +1952,7 @@
     "37fae70"
    ],
    "waiting": "",
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "bonus-time-campaign",
@@ -1936,8 +1964,8 @@
    "rank": 8,
    "stage": "testing",
    "created": "2026-12-04T12:00:00+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
-   "progress": "In 0.4.0c",
+   "updated": "2026-12-28T00:28:56+01:00",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/6DUR1mKqdi272uCq4hNpKQ",
     "title": "Hourglass Missions"
@@ -2056,6 +2084,13 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
    "checks": [
@@ -2066,7 +2101,7 @@
     }
    ],
    "waiting": "",
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "own-guns-files-only",
@@ -2271,7 +2306,7 @@
    "rank": 16,
    "stage": "testing",
    "created": "2026-12-01T12:00:00+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/E3PKbadk968KGea3f5c5L1",
@@ -2434,9 +2469,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "checks": [
     {
      "text": "Rogue menu > CREDITS: after the MADE BY rows, nine rows read THEIR WORK INSIDE: COND3MNED24, VERDUGO7, IZACKY, ANGELTITILXYZ, NUTELCIO, KNABSI, KREED, DOGUIN23, SUMINTOMOTO; no costume maker among them",
@@ -2452,7 +2494,7 @@
    "commits": [
     "d2ac8b9"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "costume-mods-inside",
@@ -2464,8 +2506,8 @@
    "rank": 17,
    "stage": "testing",
    "created": "2026-12-01T12:00:00+01:00",
-   "updated": "2026-12-27T19:26:37+01:00",
-   "progress": "In 0.4.0c",
+   "updated": "2026-12-28T00:28:53+01:00",
+   "progress": "In 0.4.0d",
    "history": [
     {
      "at": "2026-12-06T16:00:00+01:00",
@@ -2547,6 +2589,13 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
    "workshop": {
@@ -2603,7 +2652,7 @@
    "commits": [
     "f4d13232"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "more-costume-skins",
@@ -2769,7 +2818,7 @@
    "rank": 5,
    "stage": "testing",
    "created": "2026-11-24T12:00:00+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "waiting": "",
    "history": [
     {
@@ -2941,9 +2990,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "checks": [
     {
      "text": "Open re5-tools\\animation\\Animation lmt List (Wayback)\\page 1 (Wayback 2014-06-27).html in your browser: the thread's first page shows, starting with Wesker's list (1 - Panther Fang). It looks plain offline; the text is all there.",
@@ -2954,7 +3010,7 @@
    "commits": [
     "ba59ee0"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "style-missions",
@@ -3944,7 +4000,7 @@
    "rank": 14,
    "stage": "testing",
    "created": "2026-12-07T16:04:40+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-07T16:04:40+01:00",
@@ -4137,9 +4193,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -4161,7 +4224,7 @@
    "commits": [
     "f671080"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "need-to-add-custom-soundtracks",
@@ -4173,7 +4236,7 @@
    "rank": 15,
    "stage": "testing",
    "created": "2026-12-07T16:21:44+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-07T16:21:44+01:00",
@@ -4397,9 +4460,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/9FTteisdzQLqaFE5g5KkXH",
     "title": "Custom Soundtracks"
@@ -4459,7 +4529,7 @@
     "15933b4",
     "ddc0cb7"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "shop-upgrade",
@@ -4471,7 +4541,7 @@
    "rank": 16,
    "stage": "testing",
    "created": "2026-12-07T17:08:53+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-07T17:08:53+01:00",
@@ -4688,9 +4758,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/TvtP1EhWq5hQXb3cYYWSuU",
     "title": "Shop Upgrade"
@@ -4746,7 +4823,7 @@
    "commits": [
     "a8a5960"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "check-some-item-prices",
@@ -6807,7 +6884,7 @@
    "rank": 25,
    "stage": "testing",
    "created": "2026-12-09T00:13:43+01:00",
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-09T00:13:43+01:00",
@@ -7048,9 +7125,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/Un2cDRyXf7CSkhNPD4F3K5",
     "title": "Smaller Improvements"
@@ -7181,7 +7265,7 @@
    "commits": [
     "3e16ea8"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "rogue-desk-on-a-phone",
@@ -7505,14 +7589,8 @@
    "rank": 27,
    "stage": "testing",
    "created": "2026-12-09T18:29:48+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
-    {
-     "at": "2026-12-09T18:29:48+01:00",
-     "by": "you",
-     "stage": "asked",
-     "text": "Asked"
-    },
     {
      "at": "2026-12-09T18:29:48+01:00",
      "by": "you",
@@ -7773,9 +7851,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/59QZtjNUr1USYhLZEJFnJW",
     "title": "Online: What's Next"
@@ -7856,7 +7941,7 @@
     "7564a0d",
     "61aeacd"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online",
@@ -7868,7 +7953,7 @@
    "rank": 28,
    "stage": "testing",
    "created": "2026-12-09T23:46:10+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-09T23:46:10+01:00",
@@ -8071,9 +8156,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/EWSknhyfJGPr7racsFwfMZ",
     "title": "Online: The Next Level"
@@ -8134,7 +8226,7 @@
     "05ac594",
     "4a93374"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "browse-hosts-as-the-workshop-drew-it",
@@ -8146,7 +8238,7 @@
    "rank": 29,
    "stage": "testing",
    "created": "2026-12-10T00:04:58+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-10T00:04:58+01:00",
@@ -8354,9 +8446,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/YEEgK7j9SRGRuGwFMLBrdk",
     "title": "Browse Hosts and the Lobby, Refined"
@@ -8413,7 +8512,7 @@
    "commits": [
     "7a1d444"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online-hunk-shown-as-chris-s-t-a-r-s-dro",
@@ -8585,7 +8684,7 @@
    "rank": 30,
    "stage": "testing",
    "created": "2026-12-10T11:20:06+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-10T11:20:06+01:00",
@@ -8775,9 +8874,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/T2pK4pXhSwLMVtARMZnFfu",
     "title": "Next Improvements"
@@ -8821,7 +8927,7 @@
    "commits": [
     "e4f6338"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "stop-chela-s-dream",
@@ -8833,7 +8939,7 @@
    "rank": 31,
    "stage": "testing",
    "created": "2026-12-10T12:16:21+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:21+01:00",
@@ -8999,9 +9105,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "Live the dream: survive 60 s on The Mines, Reapers only, 3 at once (the one-Reaper cap lifted for this fight); 12,000 Naira + 1,500 a Reaper",
     "Half the dream: 30 s, fewer Reapers (2 at once), half the reward",
@@ -9035,7 +9148,7 @@
    "commits": [
     "e4f6338"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "stop-the-executioner-s-promise",
@@ -9047,7 +9160,7 @@
    "rank": 32,
    "stage": "testing",
    "created": "2026-12-10T12:16:21+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:21+01:00",
@@ -9229,9 +9342,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "Take the bet: kill his 12 men, then he falls to one hit; 9,000 Naira + an epic pick",
     "Go for him alone: no men, double health; a champion's reward x1.5",
@@ -9269,7 +9389,7 @@
    "commits": [
     "d1123b4"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "stop-the-signal-flare",
@@ -9281,7 +9401,7 @@
    "rank": 33,
    "stage": "testing",
    "created": "2026-12-10T12:16:21+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:21+01:00",
@@ -9457,9 +9577,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "Light it: hold the flare's ring for 45 s (the clock waits while nobody is in the ring); pick 1 of 3 from the crate",
     "Throw it and run: the crate lands in your next arena with an elite on it",
@@ -9497,7 +9624,7 @@
    "commits": [
     "5e5d2a7"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "stop-irving-s-loan",
@@ -9509,7 +9636,7 @@
    "rank": 34,
    "stage": "testing",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -9686,9 +9813,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "Take it all: +10,000 now, 15,000 due in three arenas",
     "Take half: +5,000 now, 7,500 due",
@@ -9721,7 +9855,7 @@
    "commits": [
     "e1a3ae9"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "stop-the-quartermaster-s-bet",
@@ -9733,7 +9867,7 @@
    "rank": 35,
    "stage": "testing",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -9910,9 +10044,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "Take the bet: no ammo drops next arena, every round you keep pays 40",
     "Double or nothing: no ammo and no herbs, every round pays 100",
@@ -9949,7 +10090,7 @@
    "commits": [
     "4d27b74"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "stop-wesker-s-test",
@@ -9961,7 +10102,7 @@
    "rank": 36,
    "stage": "testing",
    "created": "2026-12-10T12:16:22+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:22+01:00",
@@ -10144,9 +10285,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "Prove him wrong: guns put away for the next arena, knife and a flash grenade every 15 s; a new run-only perk, Wesker's Approval (a melee kill reloads the gun in your hands)",
     "Handguns only: no shotguns, rifles or magnums next arena; 8,000 Naira",
@@ -10189,7 +10337,7 @@
    "commits": [
     "b8cb21a"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "set-pieces-in-arenas",
@@ -10233,7 +10381,7 @@
    "rank": 38,
    "stage": "testing",
    "created": "2026-12-10T12:16:23+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:23+01:00",
@@ -10435,9 +10583,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/GZ9D5zdSXnpHkf1536z2xs",
     "title": "Character Skills"
@@ -10520,7 +10675,7 @@
    "commits": [
     "80f8053"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "co-op-the-rest-of-the-way",
@@ -10689,7 +10844,7 @@
    "rank": 39,
    "stage": "testing",
    "created": "2026-12-10T12:16:23+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:23+01:00",
@@ -10903,10 +11058,17 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
    "waiting": "",
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/TiXH6gDsg72PpVeKSAKAdG",
     "title": "Uroboros Wesker Oomph"
@@ -10977,7 +11139,7 @@
    "commits": [
     "60533cd"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "ammo-when-you-run-dry-on-bosses",
@@ -10989,7 +11151,7 @@
    "rank": 40,
    "stage": "testing",
    "created": "2026-12-10T12:16:23+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:23+01:00",
@@ -11185,9 +11347,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/W49xGDjuTX3zYnP9LY94dC",
     "title": "Ammo on Bosses"
@@ -11239,7 +11408,7 @@
    "commits": [
     "f1d08f8"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "elites-before-the-first-uroboros-wesker",
@@ -11313,7 +11482,7 @@
    "rank": 41,
    "stage": "testing",
    "created": "2026-12-10T12:16:24+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:24+01:00",
@@ -11496,9 +11665,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "Rendered in Blender from your game files, posed frame by frame from the motion data; on the workshop pages and the desk; clips stay local"
    ],
@@ -11523,7 +11699,7 @@
    "commits": [
     "ffc5cba"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "a-loader-for-your-animation-edits",
@@ -11535,7 +11711,7 @@
    "rank": 42,
    "stage": "testing",
    "created": "2026-12-10T12:16:24+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:24+01:00",
@@ -11705,9 +11881,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "The mod ships only what you changed and builds the file from the player's own game at start, the plan your own guns follow"
    ],
@@ -11742,7 +11925,7 @@
    "commits": [
     "3df2253"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "a-pose-at-the-stage-clear",
@@ -11754,7 +11937,7 @@
    "rank": 43,
    "stage": "testing",
    "created": "2026-12-10T12:16:25+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-10T12:16:25+01:00",
@@ -11925,9 +12108,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "The game's own taunt motion (R3 + L3) as the stage clear tally starts"
    ],
@@ -11963,7 +12153,7 @@
    "commits": [
     "c71fb43"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "crash-reader",
@@ -12510,7 +12700,7 @@
    "rank": 44,
    "stage": "testing",
    "created": "2026-12-10T13:41:45+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-10T13:41:45+01:00",
@@ -12719,9 +12909,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/RkMDGXrCAe7ELgMxb55ebY",
     "title": "Season Shop and VIP"
@@ -12795,7 +12992,7 @@
    "commits": [
     "e0fc225"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "achievements",
@@ -12807,7 +13004,7 @@
    "rank": 45,
    "stage": "testing",
    "created": "2026-12-10T15:46:03+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-10T15:46:03+01:00",
@@ -13009,9 +13206,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/NWFTUZG91zzd8Yzn3gWv5Z",
     "title": "Achievements"
@@ -13075,7 +13279,7 @@
    "commits": [
     "bcd8543"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online-2",
@@ -13087,15 +13291,8 @@
    "rank": 46,
    "stage": "testing",
    "created": "2026-12-10T23:39:22+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
-    {
-     "at": "2026-12-19T21:18:37+01:00",
-     "by": "claude",
-     "stage": "testing",
-     "text": "Beta players' online play now reaches us: a test build sends every online try's logs, arena or not (hosting, Browse, Quick Join, an invite), with its steps in words on the desk's Tester logs row (\"no arena: Browse; 0 hosts listed; HOST PUBLIC; the lobby up (hosting); a partner joined; no Rogue hello from the partner in 6 s: refused\"). A try runs until the online flow has been off 10 s; at most 3 a start, no repeats; a game closed in a lobby sends it at the next start. Why nothing came since 0.3.7f: logs went only after an arena, and every tester try ended before one. A second read found 7 issu",
-     "commit": "b80ea036"
-    },
     {
      "at": "2026-12-19T21:24:33+01:00",
      "by": "claude",
@@ -13349,9 +13546,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/Mtt1fAAf4hLrjkNE7m4QKm",
     "title": "Online: The Next Things"
@@ -13403,7 +13607,7 @@
     "ede0b1c6",
     "e5ac2bd1"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "seasonal-shop",
@@ -13415,7 +13619,7 @@
    "rank": 47,
    "stage": "testing",
    "created": "2026-12-11T09:33:26+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-11T09:33:26+01:00",
@@ -13661,9 +13865,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/J4p9zLjrKtm5DHpriR4p6h",
     "title": "Season Shop Rework"
@@ -13700,7 +13911,7 @@
     "b85b385",
     "42b2964"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "achievements-2",
@@ -13712,7 +13923,7 @@
    "rank": 48,
    "stage": "testing",
    "created": "2026-12-11T10:01:48+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-11T10:01:48+01:00",
@@ -13889,9 +14100,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -13918,7 +14136,7 @@
    "commits": [
     "e032296"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "shop-rework",
@@ -13930,7 +14148,7 @@
    "rank": 49,
    "stage": "testing",
    "created": "2026-12-12T14:01:07+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-12T14:01:07+01:00",
@@ -14137,9 +14355,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/RPmTYhFtrwWwStV427UU3G",
     "title": "Shop Rework"
@@ -14222,7 +14447,7 @@
    "commits": [
     "e7b5e6f"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "menu-music",
@@ -14234,7 +14459,7 @@
    "rank": 50,
    "stage": "testing",
    "created": "2026-12-12T21:26:06+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-12T21:26:06+01:00",
@@ -14405,9 +14630,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -14434,7 +14666,7 @@
    "commits": [
     "e5ec93f"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "re2-album",
@@ -14446,7 +14678,7 @@
    "rank": 51,
    "stage": "testing",
    "created": "2026-12-12T22:05:22+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-12T22:05:22+01:00",
@@ -14623,9 +14855,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -14652,7 +14891,7 @@
    "commits": [
     "265f1ec"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "new-enemies",
@@ -14664,7 +14903,7 @@
    "rank": 52,
    "stage": "testing",
    "created": "2026-12-12T22:27:24+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-12T22:27:24+01:00",
@@ -14846,9 +15085,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/EycyN3VFWje4dFUY7uKcBB",
     "title": "New Enemies"
@@ -14911,7 +15157,7 @@
    "commits": [
     "95d75e4"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "achievements-that-unlock-cosmetics-like",
@@ -14923,7 +15169,7 @@
    "rank": 53,
    "stage": "testing",
    "created": "2026-12-12T23:08:13+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-12T23:08:13+01:00",
@@ -15118,9 +15364,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/JumMLZ5qo7yXW1kxC4SKeJ",
     "title": "Achievement Looks"
@@ -15185,7 +15438,7 @@
    "commits": [
     "c601e6b"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "easier-perk-picking",
@@ -15433,7 +15686,7 @@
    "rank": 54,
    "stage": "testing",
    "created": "2026-12-13T13:55:20+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-13T13:55:20+01:00",
@@ -15604,9 +15857,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/4U4p4AMHJPQt65AgzTQmqG",
     "title": "Achievements that fit"
@@ -15655,7 +15915,7 @@
    "commits": [
     "0fcc4f9"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "enemy-issues",
@@ -15739,7 +15999,7 @@
    "rank": 56,
    "stage": "testing",
    "created": "2026-12-14T11:55:01+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-14T11:55:01+01:00",
@@ -15914,9 +16174,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "workshop": {
     "url": "https://claude.ai/artifact/CW7c3bizbH4MKsqeLL4e2N",
@@ -15957,7 +16224,7 @@
    "commits": [
     "27209a5"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "wardrobe",
@@ -15969,7 +16236,7 @@
    "rank": 57,
    "stage": "testing",
    "created": "2026-12-14T11:59:48+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-14T11:59:48+01:00",
@@ -16126,9 +16393,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -16155,7 +16429,7 @@
    "commits": [
     "b38f250"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "jill-ability",
@@ -16167,7 +16441,7 @@
    "rank": 58,
    "stage": "testing",
    "created": "2026-12-14T14:12:53+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-14T14:12:53+01:00",
@@ -16339,9 +16613,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/UYbhQs8FavwbayRzqR352N",
     "title": "Twin Fury rebuilt"
@@ -16420,7 +16701,7 @@
     "4c4f8e6",
     "e07d98b"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "suggestions-on-the-desk",
@@ -16615,7 +16896,7 @@
    "suggestions": [
     "1580957711443689565"
    ],
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-14T15:57:15+01:00",
@@ -16772,9 +17053,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/BtRScVekxsK9bZKwEmvjRg",
     "title": "Perk ideas"
@@ -16826,7 +17114,7 @@
    "commits": [
     "09b51e8"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "qol-ideas",
@@ -16844,7 +17132,7 @@
    "suggestions": [
     "1578320266856108152"
    ],
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-14T16:01:45+01:00",
@@ -17001,9 +17289,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/NH8Q9jM5mBmnWV5ZwjqmPT",
     "title": "QoL Ideas"
@@ -17030,7 +17325,7 @@
    "commits": [
     "22d2c7f"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "daily-countdown",
@@ -17042,7 +17337,7 @@
    "rank": 61,
    "stage": "testing",
    "created": "2026-12-14T16:23:10+01:00",
-   "updated": "2026-12-27T19:26:34+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-14T16:23:10+01:00",
@@ -17187,9 +17482,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "Main menu row + DAILY RUN screen, the boards' strip as now",
     "ENDS IN before you play, NEXT IN after",
@@ -17226,7 +17528,7 @@
    "commits": [
     "22d2c7f"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "health-in-the-run-s-shop",
@@ -17238,7 +17540,7 @@
    "rank": 62,
    "stage": "testing",
    "created": "2026-12-14T16:23:11+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-14T16:23:11+01:00",
@@ -17383,9 +17685,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "Health bar in the shop's top strip on every tab, and on the heal's square and panel (62% -> 100%)",
     "The panel says what the heal gives now and what's lost; your note: \"Can't heal when you are full health\" (not bought at 100%)",
@@ -17430,7 +17739,7 @@
    "commits": [
     "22d2c7f"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "chest-card",
@@ -17442,7 +17751,7 @@
    "rank": 63,
    "stage": "testing",
    "created": "2026-12-14T16:23:11+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-14T16:23:11+01:00",
@@ -17587,9 +17896,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "Top middle, where the line is now",
     "Pictures with names and counts, Naira as a gold sign, gun rarity border, keys left",
@@ -17635,7 +17951,7 @@
    "commits": [
     "22d2c7f"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "boss-arena",
@@ -17881,7 +18197,7 @@
    "suggestions": [
     "1582148588601868498"
    ],
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-15T10:46:46+01:00",
@@ -18084,9 +18400,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/CfdmXFwtSDQ98E2hLhh3Xd",
     "title": "Project Bingo workshop"
@@ -18129,7 +18452,7 @@
    "commits": [
     "5816984"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "new-arena-ideas",
@@ -18149,7 +18472,7 @@
     "1579590635244224573",
     "1582150824136802474"
    ],
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-15T10:48:09+01:00",
@@ -18338,9 +18661,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/RcnVdm2V4EWnLNV52kntPn",
     "title": "New Maps and Arenas"
@@ -18407,7 +18737,7 @@
    "commits": [
     "98f6a11"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "mission-hourglasses",
@@ -18419,7 +18749,7 @@
    "rank": 68,
    "stage": "testing",
    "created": "2026-12-15T10:57:35+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-15T10:57:35+01:00",
@@ -18584,9 +18914,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/M17khFiFKmucWQHLpvC7JL",
     "title": "Hourglasses everywhere"
@@ -18643,7 +18980,7 @@
    "commits": [
     "036e724"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "map-pack-2-lost-in-nightmares",
@@ -18655,7 +18992,7 @@
    "rank": 69,
    "stage": "testing",
    "created": "2026-12-15T11:28:17+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:17+01:00",
@@ -18790,9 +19127,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "Places: Estate Hall (the hall alone) and The Sewers: yes",
     "The anchor monster's grab: mash out, about half your health, too slow kills",
@@ -18832,7 +19176,7 @@
    "commits": [
     "540c62a"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "map-pack-3-the-marsh-and-the-oil-field",
@@ -18844,7 +19188,7 @@
    "rank": 70,
    "stage": "testing",
    "created": "2026-12-15T11:28:18+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:18+01:00",
@@ -19020,9 +19364,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "The Dock's gate: open from the start, one arena",
     "The Refinery's fires: none, the pipes stay cold",
@@ -19079,7 +19430,7 @@
    "commits": [
     "21708865"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "map-pack-4-urban-district-underground-ga",
@@ -19123,7 +19474,7 @@
    "rank": 71,
    "stage": "testing",
    "created": "2026-12-15T11:28:18+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:18+01:00",
@@ -19280,9 +19631,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "Each fan map is its own arena beside the stage it replaces, spawn points from its own files",
     "The Alleyway first as the proof",
@@ -19321,7 +19679,7 @@
    "commits": [
     "ee94e45"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "night-and-fog-versions-of-today-s-maps",
@@ -19333,7 +19691,7 @@
    "rank": 72,
    "stage": "testing",
    "created": "2026-12-15T11:28:18+01:00",
-   "updated": "2026-12-27T19:26:33+01:00",
+   "updated": "2026-12-28T00:28:56+01:00",
    "history": [
     {
      "at": "2026-12-15T11:28:18+01:00",
@@ -19462,9 +19820,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:56+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "Quick pick p-night: do now"
    ],
@@ -19499,7 +19864,7 @@
    "commits": [
     "66434a6"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "hourglasses-online",
@@ -19511,7 +19876,7 @@
    "rank": 73,
    "stage": "testing",
    "created": "2026-12-15T13:04:16+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-15T13:04:16+01:00",
@@ -19669,9 +20034,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/LbwADbgAU3X1Aa29F7WN6p",
     "title": "Hourglasses online"
@@ -19753,7 +20125,7 @@
    "commits": [
     "70cf77d2"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "hourglass-spots-in-the-f8-editor",
@@ -19940,7 +20312,7 @@
    "rank": 74,
    "stage": "testing",
    "created": "2026-12-16T18:08:24+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-16T18:08:24+01:00",
@@ -20068,9 +20440,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/NKVkwNo3hzX9XBJz88QKs4",
     "title": "Things I've Noticed"
@@ -20138,7 +20517,7 @@
    "commits": [
     "9e405d8"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "nemesis-as-a-boss",
@@ -20150,7 +20529,7 @@
    "rank": 40,
    "stage": "testing",
    "created": "2026-12-16T22:17:53+01:00",
-   "updated": "2026-12-27T19:26:37+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-16T22:17:53+01:00",
@@ -20232,9 +20611,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/XozXw3sDXawYUGbiRVD2rR",
     "title": "Nemesis as a boss"
@@ -20309,7 +20695,7 @@
    "commits": [
     "e4bdad93"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "better-uroboros-ai-nexus-1236",
@@ -20368,7 +20754,7 @@
    "rank": 75,
    "stage": "testing",
    "created": "2026-12-17T09:43:37+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-17T09:43:37+01:00",
@@ -20514,9 +20900,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/6J56GRnUe4pR9QsgNJAEgo",
     "title": "Boss alternative"
@@ -20578,7 +20971,7 @@
    "commits": [
     "2419de1d"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "cheaters",
@@ -20590,7 +20983,7 @@
    "rank": 76,
    "stage": "testing",
    "created": "2026-12-17T10:55:03+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-17T10:55:03+01:00",
@@ -20742,9 +21135,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/71TMiAFKCJnzc1Qq5P4mer",
     "title": "Cheaters"
@@ -20808,7 +21208,7 @@
    "commits": [
     "1c9d0136"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "bug-from-nexus",
@@ -20820,7 +21220,7 @@
    "rank": 77,
    "stage": "testing",
    "created": "2026-12-17T10:56:36+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-17T10:56:36+01:00",
@@ -20954,9 +21354,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -20978,7 +21385,7 @@
    "commits": [
     "e9078b0"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "a-mod-launcher",
@@ -20990,7 +21397,7 @@
    "rank": 78,
    "stage": "testing",
    "created": "2026-12-17T16:49:25+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-17T16:49:25+01:00",
@@ -21119,9 +21526,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/Bc6nVpbQTd43s1yzanDZXk",
     "title": "A mod launcher"
@@ -21183,7 +21597,7 @@
    "links": [
     "#guides/launcher"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "nightamare-jill",
@@ -21195,7 +21609,7 @@
    "rank": 79,
    "stage": "testing",
    "created": "2026-12-17T18:08:14+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-17T18:08:14+01:00",
@@ -21341,9 +21755,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/VL3LJiSawjMsuRqgjX2Cuy",
     "title": "Nightmare Jill"
@@ -21392,7 +21813,7 @@
    "commits": [
     "3ddaf0d8"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "hourglass-pointer",
@@ -21404,7 +21825,7 @@
    "rank": 80,
    "stage": "testing",
    "created": "2026-12-17T18:08:52+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-17T18:08:52+01:00",
@@ -21544,9 +21965,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/2dj9tPQaDJmSW9zWuC3LK4",
     "title": "Hourglass pointer"
@@ -21597,7 +22025,7 @@
    "commits": [
     "b964af1a"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "background-in-leaderboards",
@@ -21609,7 +22037,7 @@
    "rank": 81,
    "stage": "testing",
    "created": "2026-12-18T09:08:02+01:00",
-   "updated": "2026-12-27T19:26:35+01:00",
+   "updated": "2026-12-28T00:28:55+01:00",
    "history": [
     {
      "at": "2026-12-18T09:08:02+01:00",
@@ -21735,9 +22163,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:55+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "commits": [
     "83a807b9"
@@ -21762,7 +22197,7 @@
      "note": ""
     }
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "visibility-during-night",
@@ -21774,7 +22209,7 @@
    "rank": 82,
    "stage": "testing",
    "created": "2026-12-18T09:50:49+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-18T09:50:49+01:00",
@@ -21890,9 +22325,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -21924,7 +22366,7 @@
    "commits": [
     "f06ab33c"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "project-bingo-v3-check-it-before-it-join",
@@ -21936,7 +22378,7 @@
    "rank": 83,
    "stage": "testing",
    "created": "2026-12-18T11:45:41+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-18T11:45:41+01:00",
@@ -22100,9 +22542,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/PuztxQyVKE4s3opubM5AMh",
     "title": "Project Bingo V3"
@@ -22149,7 +22598,7 @@
    "commits": [
     "92d5c62a"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "project-bingo-online",
@@ -22161,7 +22610,7 @@
    "rank": 43,
    "stage": "testing",
    "created": "2026-12-18T13:05:47+01:00",
-   "updated": "2026-12-27T19:26:37+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-18T13:05:47+01:00",
@@ -22255,9 +22704,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/P2KyJvVkshUvBDksrEDrPa",
     "title": "Project Bingo online"
@@ -22319,7 +22775,7 @@
    "commits": [
     "64ec3241"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "if-there-s-a-that-doesn-t-get-you-to-any",
@@ -22331,7 +22787,7 @@
    "rank": 84,
    "stage": "testing",
    "created": "2026-12-18T14:48:01+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-18T14:48:01+01:00",
@@ -22453,9 +22909,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -22477,7 +22940,7 @@
    "commits": [
     "92daa233"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "check-logs-there-s-a-bunch-of-enemies-an",
@@ -22489,7 +22952,7 @@
    "rank": 85,
    "stage": "testing",
    "created": "2026-12-18T15:07:15+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-18T15:07:15+01:00",
@@ -22611,9 +23074,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -22635,7 +23105,7 @@
    "commits": [
     "dcfc02f0"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "question-for-the-mod-creator",
@@ -22647,7 +23117,7 @@
    "rank": 86,
    "stage": "testing",
    "created": "2026-12-18T16:26:58+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-18T16:26:58+01:00",
@@ -22769,9 +23239,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -22798,7 +23275,7 @@
    "commits": [
     "63ab9d63"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "interactive-leaderboard",
@@ -23231,7 +23708,7 @@
    "rank": 90,
    "stage": "testing",
    "created": "2026-12-19T23:34:31+01:00",
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-19T23:34:31+01:00",
@@ -23358,9 +23835,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -23374,7 +23858,7 @@
      "note": ""
     }
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "curse-hud-notification",
@@ -23392,7 +23876,7 @@
    "suggestions": [
     "1583867672997789819"
    ],
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-20T10:19:36+01:00",
@@ -23518,9 +24002,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/FPvufxoM9eaqJ9kzLyyTmy",
     "title": "Curse HUD Notification"
@@ -23579,7 +24070,7 @@
    "commits": [
     "87147388"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "merchant-x-announcer-voice",
@@ -23597,7 +24088,7 @@
    "suggestions": [
     "1582915546628755636"
    ],
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-20T10:20:42+01:00",
@@ -23788,9 +24279,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/W4UzXGamYxhWEEw7bmBQkZ",
     "title": "Merchant and announcer voice"
@@ -23910,7 +24408,7 @@
     "7a194324",
     "dbe6e737"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "josh-online",
@@ -23922,7 +24420,7 @@
    "rank": 93,
    "stage": "testing",
    "created": "2026-12-20T10:27:12+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-20T10:27:12+01:00",
@@ -24030,9 +24528,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -24067,7 +24572,7 @@
    "commits": [
     "5eeefc3d"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "frailty-rework",
@@ -24079,7 +24584,7 @@
    "rank": 94,
    "stage": "testing",
    "created": "2026-12-20T10:33:33+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-20T10:33:33+01:00",
@@ -24187,9 +24692,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/VGyJ8FRVN9NVD2tXx5ApFx",
     "title": "Frailty rework"
@@ -24253,7 +24765,7 @@
    "commits": [
     "91194dd3"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "custom-ui",
@@ -24265,7 +24777,7 @@
    "rank": 95,
    "stage": "testing",
    "created": "2026-12-20T12:40:55+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-20T12:40:55+01:00",
@@ -24403,9 +24915,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/2J4DeWw6kPhs3RLnXXD1K6",
     "title": "Custom UI"
@@ -24487,7 +25006,7 @@
    "commits": [
     "e1d584da"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online-3",
@@ -24499,7 +25018,7 @@
    "rank": 96,
    "stage": "testing",
    "created": "2026-12-20T16:51:57+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-20T16:51:57+01:00",
@@ -24613,9 +25132,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/4a2khzYkdL5mFTgTsZPZn2",
     "title": "Online: what broke"
@@ -24682,7 +25208,7 @@
    "commits": [
     "f50bd643"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "weapons-where-your-hand-is",
@@ -24868,7 +25394,7 @@
    "rank": 98,
    "stage": "testing",
    "created": "2026-12-20T17:19:30+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-20T17:19:30+01:00",
@@ -24982,9 +25508,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/98ipmUjirpMzKbipRR3FPQ",
     "title": "Questions out of the shop"
@@ -25037,7 +25570,7 @@
    "commits": [
     "946166c2"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "nightamare-u-8",
@@ -25049,7 +25582,7 @@
    "rank": 99,
    "stage": "testing",
    "created": "2026-12-20T18:10:58+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-20T18:10:58+01:00",
@@ -25169,9 +25702,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -25203,7 +25743,7 @@
    "commits": [
     "97216325"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online-the-29-perks",
@@ -25215,7 +25755,7 @@
    "rank": 101,
    "stage": "testing",
    "created": "2026-12-20T19:33:27+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-20T19:33:27+01:00",
@@ -25304,9 +25844,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "P1 quiet: no badges in the PERKS list; they are just made to work",
     "O1 two: it comes after the first build's test, and what you find there goes into it",
@@ -25338,7 +25885,7 @@
    "commits": [
     "c189d470"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "next-online-work",
@@ -25350,7 +25897,7 @@
    "rank": 102,
    "stage": "testing",
    "created": "2026-12-20T22:12:05+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-20T22:12:05+01:00",
@@ -25463,9 +26010,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG",
     "title": "Online: the same run as solo"
@@ -25530,7 +26084,7 @@
    "commits": [
     "a6a7909f"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online-shop-and-refine-as-solo-shows-the",
@@ -25542,7 +26096,7 @@
    "rank": 25,
    "stage": "testing",
    "created": "2026-12-20T22:50:31+01:00",
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:31+01:00",
@@ -25631,9 +26185,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
@@ -25689,7 +26250,7 @@
    "commits": [
     "a6a7909f"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online-screens-as-solo-s-stage-clear-run",
@@ -25701,7 +26262,7 @@
    "rank": 103,
    "stage": "testing",
    "created": "2026-12-20T22:50:31+01:00",
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:31+01:00",
@@ -25808,9 +26369,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
@@ -25855,7 +26423,7 @@
    "commits": [
     "6367daff"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online-runs-on-the-boards-with-bounty",
@@ -25867,7 +26435,7 @@
    "rank": 104,
    "stage": "testing",
    "created": "2026-12-20T22:50:32+01:00",
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:32+01:00",
@@ -25956,9 +26524,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
@@ -26000,7 +26575,7 @@
    "commits": [
     "41045a47"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online-your-own-naira-and-your-own-stora",
@@ -26012,7 +26587,7 @@
    "rank": 105,
    "stage": "testing",
    "created": "2026-12-20T22:50:32+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:32+01:00",
@@ -26095,9 +26670,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
@@ -26137,7 +26719,7 @@
    "commits": [
     "81fbdb83"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "bosses-in-every-online-run",
@@ -26149,7 +26731,7 @@
    "rank": 106,
    "stage": "testing",
    "created": "2026-12-20T22:50:32+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:32+01:00",
@@ -26237,9 +26819,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
@@ -26274,7 +26863,7 @@
    "commits": [
     "b5fccef2"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online-the-rest-of-the-run",
@@ -26286,7 +26875,7 @@
    "rank": 107,
    "stage": "testing",
    "created": "2026-12-20T22:50:32+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:32+01:00",
@@ -26374,9 +26963,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
@@ -26441,7 +27037,7 @@
    "commits": [
     "3f0cc390"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "new-enemies-online",
@@ -26453,7 +27049,7 @@
    "rank": 108,
    "stage": "testing",
    "created": "2026-12-20T22:50:32+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:32+01:00",
@@ -26539,9 +27135,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
@@ -26581,7 +27184,7 @@
    "commits": [
     "034c1b82"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online-moves-and-effects",
@@ -26593,7 +27196,7 @@
    "rank": 109,
    "stage": "testing",
    "created": "2026-12-20T22:50:33+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:33+01:00",
@@ -26688,9 +27291,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
@@ -26726,7 +27336,7 @@
    "commits": [
     "97c1a102"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "nightmare-online",
@@ -26738,7 +27348,7 @@
    "rank": 110,
    "stage": "testing",
    "created": "2026-12-20T22:50:33+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-20T22:50:33+01:00",
@@ -26836,9 +27446,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "links": [
     "https://claude.ai/artifact/VAmcKTfqYNKWdALzMfm3mG"
    ],
@@ -26878,7 +27495,7 @@
    "commits": [
     "0df35a78"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "style-run-for-two-showdown",
@@ -26921,7 +27538,7 @@
    "rank": 26,
    "stage": "testing",
    "created": "2026-12-21T11:59:45+01:00",
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-21T11:59:45+01:00",
@@ -27035,9 +27652,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/7sqQWMTXL7vddpA18zZGpL",
     "title": "Online: the next steps"
@@ -27086,7 +27710,7 @@
     "c41fca75",
     "6bd5156c"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "leaderboards-by-points",
@@ -27174,7 +27798,7 @@
    "rank": 28,
    "stage": "testing",
    "created": "2026-12-21T14:27:38+01:00",
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:58+01:00",
    "history": [
     {
      "at": "2026-12-21T14:27:38+01:00",
@@ -27257,9 +27881,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:58+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "decisions": [
     "Posted in #runs-and-challenges, nobody pinged; the winners' outfits are MrPatriot's portraits, credited"
    ],
@@ -27276,7 +27907,7 @@
     }
    ],
    "waiting": "",
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "birthday-gift",
@@ -27468,7 +28099,7 @@
    "rank": 113,
    "stage": "testing",
    "created": "2026-12-22T22:19:48+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-22T22:19:48+01:00",
@@ -27555,9 +28186,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/5KtvUaeGT1MtWtcUx1tLd7",
     "title": "Sound and keys in MOD SETTINGS"
@@ -27640,7 +28278,7 @@
    "commits": [
     "115a3a4d"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "random-character-and-skin",
@@ -27658,7 +28296,7 @@
    "suggestions": [
     "1584237510580641873"
    ],
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:58+01:00",
    "history": [
     {
      "at": "2026-12-22T22:20:07+01:00",
@@ -27745,9 +28383,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:58+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/1rVjFVsEedRjFaRKX3TVgv",
     "title": "Random Character and Skin"
@@ -27825,7 +28470,7 @@
    "commits": [
     "9b82f540"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "daily-run-menu",
@@ -27837,7 +28482,7 @@
    "rank": 115,
    "stage": "testing",
    "created": "2026-12-22T23:06:40+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-22T23:06:40+01:00",
@@ -27935,9 +28580,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/BT8pB5Q5rcsYA4oXaTwbuz",
     "title": "Daily Run Menu"
@@ -27989,7 +28641,7 @@
    "commits": [
     "b3f257e1"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "you-should-be-able-to-go-back-from-the-m",
@@ -28001,7 +28653,7 @@
    "rank": 116,
    "stage": "testing",
    "created": "2026-12-22T23:07:14+01:00",
-   "updated": "2026-12-27T19:26:32+01:00",
+   "updated": "2026-12-28T00:28:57+01:00",
    "history": [
     {
      "at": "2026-12-22T23:07:14+01:00",
@@ -28094,9 +28746,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:57+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -28123,7 +28782,7 @@
    "commits": [
     "4cfd0a6b"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "cue-sound",
@@ -28135,7 +28794,7 @@
    "rank": 117,
    "stage": "testing",
    "created": "2026-12-23T10:59:08+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-23T10:59:08+01:00",
@@ -28227,9 +28886,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/GdHiSCAKiUZYw745DEqUdo",
     "title": "Cue sounds from the game"
@@ -28264,7 +28930,7 @@
    "commits": [
     "177a8730"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "take-out-krauser-s-effects",
@@ -28276,7 +28942,7 @@
    "rank": 118,
    "stage": "testing",
    "created": "2026-12-23T10:59:49+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-23T10:59:49+01:00",
@@ -28356,9 +29022,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -28380,7 +29053,7 @@
    "commits": [
     "f2b37353"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "each-cue-on-or-off",
@@ -28432,7 +29105,7 @@
    "rank": 119,
    "stage": "testing",
    "created": "2026-12-23T13:47:58+01:00",
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:58+01:00",
    "history": [
     {
      "at": "2026-12-23T13:47:58+01:00",
@@ -28511,9 +29184,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:58+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/FarVKFhMCmpVZgCCDXAabp",
     "title": "Two Joshes: the second backup call"
@@ -28565,7 +29245,7 @@
    "commits": [
     "bdcf15e1"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "mission-hourglass-online",
@@ -28577,7 +29257,7 @@
    "rank": 120,
    "stage": "testing",
    "created": "2026-12-23T14:08:14+01:00",
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:58+01:00",
    "history": [
     {
      "at": "2026-12-23T14:08:14+01:00",
@@ -28650,9 +29330,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:58+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -28684,7 +29371,7 @@
    "commits": [
     "8156f116"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "josh-skill-online",
@@ -28696,7 +29383,7 @@
    "rank": 121,
    "stage": "testing",
    "created": "2026-12-23T16:19:12+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-23T16:19:12+01:00",
@@ -28793,9 +29480,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -28827,7 +29521,7 @@
    "commits": [
     "6260458d"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "when-selling-on-mouse-and-keyboard-you-c",
@@ -28839,7 +29533,7 @@
    "rank": 122,
    "stage": "testing",
    "created": "2026-12-23T16:46:58+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-23T16:46:58+01:00",
@@ -28912,9 +29606,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -28946,7 +29647,7 @@
    "commits": [
     "15a1a8a7"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "enhanced-movement",
@@ -28958,7 +29659,7 @@
    "rank": 123,
    "stage": "testing",
    "created": "2026-12-23T17:30:55+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-23T17:30:55+01:00",
@@ -29069,9 +29770,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/5Az4uLtpqPjQiEgTJM8z5P",
     "title": "Enhanced Movement in runs"
@@ -29134,7 +29842,7 @@
     "046d48ed",
     "56aa541d"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "drone-camera-for-downed-players-online",
@@ -29200,7 +29908,7 @@
    "rank": 124,
    "stage": "testing",
    "created": "2026-12-23T18:03:27+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-23T18:03:27+01:00",
@@ -29291,9 +29999,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/3paz9Qk4NZfdNrP4QDM2aM",
     "title": "Nightmare El Gigante"
@@ -29350,7 +30065,7 @@
    "commits": [
     "24767871"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "drone-view",
@@ -29362,7 +30077,7 @@
    "rank": 125,
    "stage": "testing",
    "created": "2026-12-23T18:04:36+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-23T18:04:36+01:00",
@@ -29435,9 +30150,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/GyW3FZptj8p3McLpKxk5MP",
     "title": "Drone view when you're down"
@@ -29504,7 +30226,7 @@
    "commits": [
     "342ceb60"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "offline-unranked-mode-for-mods",
@@ -29522,7 +30244,7 @@
    "suggestions": [
     "1585548868374761542"
    ],
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-24T09:37:36+01:00",
@@ -29606,9 +30328,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/48dn1U4LxdUsZrQZyiPFFz",
     "title": "Unranked runs for mods"
@@ -29668,7 +30397,7 @@
    "commits": [
     "2da9a511"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "next-work",
@@ -29724,7 +30453,7 @@
    "rank": 128,
    "stage": "testing",
    "created": "2026-12-24T14:26:51+01:00",
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:58+01:00",
    "history": [
     {
      "at": "2026-12-24T14:26:51+01:00",
@@ -29783,9 +30512,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:58+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/Qvk9ryiebWrmuRoYzDcVds",
     "title": "Online view"
@@ -29854,7 +30590,7 @@
    "commits": [
     "06050a78"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "better-join",
@@ -29866,7 +30602,7 @@
    "rank": 129,
    "stage": "testing",
    "created": "2026-12-24T14:58:54+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-24T14:58:54+01:00",
@@ -29944,9 +30680,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/7UfCpYkhniM568zURDoDYD",
     "title": "Better join"
@@ -30045,7 +30788,7 @@
     "f76ee0e4",
     "74614ac6"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "onlline-menu",
@@ -30057,7 +30800,7 @@
    "rank": 130,
    "stage": "testing",
    "created": "2026-12-24T21:53:08+01:00",
-   "updated": "2026-12-27T19:26:36+01:00",
+   "updated": "2026-12-28T00:28:54+01:00",
    "history": [
     {
      "at": "2026-12-24T21:53:08+01:00",
@@ -30115,9 +30858,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:54+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/TmxgTY9Gx6dhW76SCoAxMi",
     "title": "Moving in the lobby"
@@ -30182,7 +30932,7 @@
    "commits": [
     "c0b8709a"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "online-leaderboards",
@@ -30194,7 +30944,7 @@
    "rank": 131,
    "stage": "testing",
    "created": "2026-12-24T21:53:45+01:00",
-   "updated": "2026-12-27T19:26:37+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-24T21:53:45+01:00",
@@ -30246,9 +30996,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/6nfPgj38P1dpLfbMhnbTUn",
     "title": "Online leaderboards"
@@ -30312,7 +31069,7 @@
    "commits": [
     "5b8a3a0d"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "drone-flight-modes-and-a-drone-you-can-s",
@@ -30324,7 +31081,7 @@
    "rank": 132,
    "stage": "testing",
    "created": "2026-12-25T10:16:00+01:00",
-   "updated": "2026-12-27T19:26:37+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-25T10:16:00+01:00",
@@ -30400,9 +31157,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/A1yJB66cDyzwditafdXnno",
     "title": "Drone flight modes"
@@ -30482,7 +31246,7 @@
    "commits": [
     "cead84f0"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "drone-explodes-on-impact-every-30-s",
@@ -30494,7 +31258,7 @@
    "rank": 29,
    "stage": "testing",
    "created": "2026-12-25T12:44:14+01:00",
-   "updated": "2026-12-27T19:26:37+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-25T12:44:14+01:00",
@@ -30534,9 +31298,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "waiting": "",
    "checks": [
     {
@@ -30588,7 +31359,7 @@
    "commits": [
     "1a788b85"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "refine-ui",
@@ -30600,7 +31371,7 @@
    "rank": 133,
    "stage": "testing",
    "created": "2026-12-25T15:04:25+01:00",
-   "updated": "2026-12-27T19:26:37+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-25T15:04:25+01:00",
@@ -30676,9 +31447,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/VXAZbNqor3oPwoa4rbvLyf",
     "title": "Refine the HUD"
@@ -30738,7 +31516,7 @@
    "links": [
     "https://claude.ai/artifact/PXsWXMQTnsYd9EWypc7PEe"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "countdown",
@@ -30750,7 +31528,7 @@
    "rank": 134,
    "stage": "testing",
    "created": "2026-12-25T15:05:01+01:00",
-   "updated": "2026-12-27T19:26:37+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-25T15:05:01+01:00",
@@ -30814,9 +31592,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/AXHePD2PUVzvmPKxF3y6sK",
     "title": "Countdown"
@@ -30863,7 +31648,7 @@
    "commits": [
     "a1f6804c"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "partner-s-ready-moment",
@@ -30915,7 +31700,7 @@
    "rank": 135,
    "stage": "testing",
    "created": "2026-12-25T15:44:47+01:00",
-   "updated": "2026-12-27T19:26:37+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-25T15:44:47+01:00",
@@ -30997,9 +31782,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/MfGeA7arCKLo9W8FPx9JLj",
     "title": "Refine the run's shop"
@@ -31060,7 +31852,7 @@
    "commits": [
     "a1ed5316"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "better-resupply-on-bosses",
@@ -31078,7 +31870,7 @@
    "suggestions": [
     "1586063270165614725"
    ],
-   "updated": "2026-12-27T19:26:37+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-25T18:37:28+01:00",
@@ -31160,9 +31952,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/77NqmqfxHk2GfK2FTcGbEo",
     "title": "Better Resupply on Bosses"
@@ -31225,7 +32024,7 @@
    "commits": [
     "f1b6f096"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "los-iluminados-as-a-possibility-on-every",
@@ -31243,7 +32042,7 @@
    "suggestions": [
     "1586075536780697720"
    ],
-   "updated": "2026-12-27T19:26:37+01:00",
+   "updated": "2026-12-28T00:28:53+01:00",
    "history": [
     {
      "at": "2026-12-25T18:40:11+01:00",
@@ -31319,9 +32118,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:53+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/NQx2A3e9WmiVB43HPyNAfu",
     "title": "Los Iluminados on every map"
@@ -31365,7 +32171,7 @@
    "commits": [
     "39f7f168"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "daily-run",
@@ -31377,7 +32183,7 @@
    "rank": 138,
    "stage": "testing",
    "created": "2026-12-27T13:56:18+01:00",
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:58+01:00",
    "history": [
     {
      "at": "2026-12-27T13:56:18+01:00",
@@ -31458,9 +32264,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:58+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/UGqPPeTjwAa1pJn28ZLaF9",
     "title": "Daily Run with Modded Characters"
@@ -31515,7 +32328,7 @@
    "commits": [
     "162d7904"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "skills-upgrade",
@@ -31527,7 +32340,7 @@
    "rank": 139,
    "stage": "testing",
    "created": "2026-12-27T14:32:56+01:00",
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:58+01:00",
    "history": [
     {
      "at": "2026-12-27T14:32:56+01:00",
@@ -31614,9 +32427,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:58+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/3spm3n6gZSiznHbz7zTK4R",
     "title": "Skills Upgrade"
@@ -31686,7 +32506,7 @@
    "commits": [
     "8027a34f"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "sherry-s-g-virus-surge-rework",
@@ -31698,7 +32518,7 @@
    "rank": 140,
    "stage": "testing",
    "created": "2026-12-27T15:01:53+01:00",
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:58+01:00",
    "history": [
     {
      "at": "2026-12-27T15:01:53+01:00",
@@ -31785,9 +32605,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:58+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/F8Fit6bJuosmbNZ3MmBe4U",
     "title": "Sherry's G-Virus Surge rework"
@@ -31844,7 +32671,7 @@
    "commits": [
     "0a3cf386"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   },
   {
    "id": "shop",
@@ -31856,7 +32683,7 @@
    "rank": 141,
    "stage": "testing",
    "created": "2026-12-27T15:50:49+01:00",
-   "updated": "2026-12-27T19:26:31+01:00",
+   "updated": "2026-12-28T00:28:58+01:00",
    "history": [
     {
      "at": "2026-12-27T15:50:49+01:00",
@@ -31925,9 +32752,16 @@
      "stage": "testing",
      "text": "In 0.4.0c",
      "version": "0.4.0c"
+    },
+    {
+     "at": "2026-12-28T00:28:58+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "In 0.4.0d",
+     "version": "0.4.0d"
     }
    ],
-   "progress": "In 0.4.0c",
+   "progress": "In 0.4.0d",
    "workshop": {
     "url": "https://claude.ai/artifact/EhZnJ218uo6oJDpfo2M9Dh",
     "title": "Credits Shop and Crate"
@@ -31990,7 +32824,7 @@
    "commits": [
     "1df76cf0"
    ],
-   "version": "0.4.0c"
+   "version": "0.4.0d"
   }
  ],
  "workshops": [
