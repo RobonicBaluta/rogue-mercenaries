@@ -815,10 +815,17 @@ struct OnlineStageCombat {
                 }
                 // An elemental gun's burn, poison, jump or blast killed it (ElementDamage: either seat's proc, applied here): an
                 // elemental gun's kill to the Bonus Time card, as solo's (ReportEnemyDeath; a tester's Plague flamethrower,
-                // 2026-12-26). The flamethrower's own flame is the game's here (the mod's runs solo and split screen only).
+                // 2026-12-26). The game's own flame hits come here; the mod's own flame (DriveFlameStream) deals its damage itself.
                 if (const auto blow = TakeModBlow(enemy.object, now, attacker != 0, event.card && event.card->melee)) {
                     event.by_element = blow->damage.elemental;
                     if (event.by_element) evidence = "an element's, an elemental gun's kill";
+                    // The flame names its gun, as solo's (ReportEnemyDeath) and the host's own native kills (NativeKillEvent): its
+                    // kill's procs, kind and missions are the flamethrower's, in its seat's run (the second read, 2026-12-28).
+                    if (!blow->damage.gun.empty()) {
+                        event.weapon_id = blow->damage.gun;
+                        event.weapon_instance_id = blow->damage.instance;
+                        evidence = "the flamethrower's own flame";
+                    }
                 }
                 CountDeath(startup, session, enemy, std::move(event), evidence, attacker, attacker != 0, true, false);
                 if (aborted || cleared) return;

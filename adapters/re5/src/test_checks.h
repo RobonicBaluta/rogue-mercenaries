@@ -207,11 +207,39 @@ inline bool SetStanding(Marks& marks, const Sheet& sheet, const Check& c, Mark m
         changed = SetMark(marks, s.version, c.id, Mark::NotTried) || changed;
     return changed;
 }
+/// The upload's "tests" fit in its meta: the meta rides in a header (x-rm-meta, base64), and Supabase's gateway answers a
+/// header that big with a bare 400 before the service sees it. Desk flamethrower (2026-12-28): configs/tests.json reached 242
+/// checks on 2026-12-25 and every tester build's logs were refused from then on, a crash's among them. kUploadTestsBudget is
+/// the list's JSON (~8 KB in base64, half of what got through); kUploadTestsMax is the service's own limit (tester_logs.ts).
+constexpr std::size_t kUploadTestsBudget = 6000;
+constexpr std::size_t kUploadTestsMax = 200;
 /// The upload's "tests": every check of this sheet with the mark that stands for it (NOT TRIED when none), in the sheet's
 /// order. One made in an earlier version counts as this one's, so the desk's tally doesn't start over with each build.
-inline nlohmann::json UploadTests(const Sheet& sheet, const Marks& marks) {
+/// Past `budget` bytes the marked ones go first (what the desk tallies), then NOT TRIED ones from the sheet's start while
+/// they fit, still in the sheet's order.
+inline nlohmann::json UploadTests(const Sheet& sheet, const Marks& marks, std::size_t budget = kUploadTestsBudget) {
+    std::vector<nlohmann::json> entries;
+    std::vector<bool> marked;
+    entries.reserve(sheet.checks.size());
+    for (const Check& c : sheet.checks) {
+        const Mark m = StandingOf(marks, sheet, c).mark;
+        entries.push_back({{"id", c.id}, {"mark", Key(m)}});
+        marked.push_back(m != Mark::NotTried);
+    }
+    std::vector<bool> take(entries.size(), false);
+    std::size_t used = 2, taken = 0;  // the brackets
+    for (const bool firstMarked : {true, false})
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            if (marked[i] != firstMarked || taken >= kUploadTestsMax) continue;
+            const std::size_t size = entries[i].dump().size() + 1;  // its comma
+            if (used + size > budget) continue;
+            take[i] = true;
+            used += size;
+            ++taken;
+        }
     nlohmann::json tests = nlohmann::json::array();
-    for (const Check& c : sheet.checks) tests.push_back({{"id", c.id}, {"mark", Key(StandingOf(marks, sheet, c).mark)}});
+    for (std::size_t i = 0; i < entries.size(); ++i)
+        if (take[i]) tests.push_back(std::move(entries[i]));
     return tests;
 }
 /// How many of the sheet's checks are marked (WORKED or DIDN'T).

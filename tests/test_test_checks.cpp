@@ -4,6 +4,7 @@
 // (adapters/re5/src/test_checks.h).
 #include <catch_amalgamated.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -11,6 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "../adapters/re5/src/send_logs.h"
 #include "../adapters/re5/src/settings.h"
 #include "../adapters/re5/src/test_checks.h"
 
@@ -18,12 +20,13 @@ using namespace rmre5;
 
 namespace {
 
-std::string Fixture() {
-    std::ifstream in(std::filesystem::path(RM_SOURCE_DIR) / "tests" / "fixtures" / "test_checks.json", std::ios::binary);
+std::string Source(const std::filesystem::path& relative) {
+    std::ifstream in(std::filesystem::path(RM_SOURCE_DIR) / relative, std::ios::binary);
     std::ostringstream text;
     text << in.rdbuf();
     return text.str();
 }
+std::string Fixture() { return Source(std::filesystem::path("tests") / "fixtures" / "test_checks.json"); }
 
 }  // namespace
 
@@ -125,4 +128,47 @@ TEST_CASE("A, X and Y mark a check; the marks are kept by version and check", "[
     CHECK(tests[1] == nlohmann::json({{"id", "online-enemies#1"}, {"mark", "not_tried"}}));
     CHECK(tests[2] == nlohmann::json({{"id", "online-logs#2"}, {"mark", "not_tried"}}));
     CHECK(testchecks::UploadTests(testchecks::Sheet{}, marks).empty());
+}
+
+// Desk flamethrower (2026-12-28): from 2026-12-25 configs/tests.json's 242 checks (247 by the 28th) in every upload's meta
+// header made Supabase's gateway refuse each tester build's logs with a bare 400, a crash's too. The list keeps to a budget:
+// the marked checks all go, then NOT TRIED ones from the sheet's start, in the sheet's order.
+TEST_CASE("The upload's tests keep its meta header small enough for the service", "[test-checks][send-logs]") {
+    const testchecks::Sheet sheet = testchecks::ParseSheet(Source(std::filesystem::path("configs") / "tests.json"));
+    REQUIRE(sheet.checks.size() > 150);
+    testchecks::Marks marks;
+    const std::size_t last = sheet.checks.size() - 1;
+    testchecks::SetMark(marks, sheet.version, sheet.checks[last].id, testchecks::Mark::Worked);  // the sheet's last, far past the budget
+    testchecks::SetMark(marks, sheet.version, sheet.checks[last - 1].id, testchecks::Mark::Didnt);
+    const nlohmann::json tests = testchecks::UploadTests(sheet, marks);
+    CHECK(tests.dump().size() <= testchecks::kUploadTestsBudget);
+    CHECK(tests.size() <= testchecks::kUploadTestsMax);
+    REQUIRE(tests.size() > 60);
+    CHECK(tests.size() < sheet.checks.size());
+    CHECK(tests[0] == nlohmann::json({{"id", sheet.checks[0].id}, {"mark", "not_tried"}}));
+    CHECK(tests[tests.size() - 2] == nlohmann::json({{"id", sheet.checks[last - 1].id}, {"mark", "didnt"}}));
+    CHECK(tests[tests.size() - 1] == nlohmann::json({{"id", sheet.checks[last].id}, {"mark", "worked"}}));
+    // The whole meta, as the upload sends it: under 10 KB in its header (16 KB was refused).
+    rmre5::sendlogs::Meta meta;
+    meta.install = "0f0e0d0c-0b0a-4908-8706-050403020100";
+    meta.steam = "A tester with a long Steam name here";
+    meta.version = "0.4.0d";
+    meta.dll = "75877D61E117579C";
+    meta.kind = "session";
+    meta.role = "guest";
+    meta.partner = "A partner with a long Steam name too";
+    meta.lobby = "109775244798974623";
+    meta.ended = "the partner's game went silent 4421 ms and left";
+    meta.arenas = 13;
+    meta.tests = tests;
+    meta.at = "2026-12-28T10:31:27Z";
+    CHECK(rmre5::sendlogs::Base64(rmre5::sendlogs::MetaText(rmre5::sendlogs::MetaJson(meta))).size() < 10 * 1024);
+
+    // Under the budget, every check goes, as before; a budget that fits one takes a marked one first.
+    const nlohmann::json all = testchecks::UploadTests(sheet, marks, 1 << 20);
+    CHECK(all.size() == std::min(sheet.checks.size(), testchecks::kUploadTestsMax));
+    const nlohmann::json one = testchecks::UploadTests(
+        sheet, marks, 2 + nlohmann::json({{"id", sheet.checks[last - 1].id}, {"mark", "didnt"}}).dump().size() + 1);
+    REQUIRE(one.size() == 1);
+    CHECK(one[0]["mark"] == "didnt");
 }

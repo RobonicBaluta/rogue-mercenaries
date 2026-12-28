@@ -28476,6 +28476,7 @@ constexpr double kFlameBurnTick = 0.2;
 bool FlameBurn(std::uintptr_t enemy, double dps, double total, double now) {
     if (enemy == 0 || dps <= 0.0 || total <= 0.0) return false;
     ElementStatus& st = g_elementStatus[enemy];
+    if (g_procSeat >= 0) st.seat = g_procSeat;  // online: its ticks' kills the seat's whose flame set it
     const bool fresh = st.flameBurnLeft <= 0.0;
     st.flameBurnElement = (!fresh && st.flameBurnElement) || g_modDamage.elemental;
     st.flameBurnDps = fresh ? dps : std::max(st.flameBurnDps, dps);
@@ -28495,6 +28496,7 @@ bool PoisonStack(std::uintptr_t enemy, double dps, double every, int maxStacks, 
     ElementStatus& st = g_elementStatus[enemy];
     if (now - st.lastStackAt < every) return false;
     st.lastStackAt = now;
+    if (g_procSeat >= 0) st.seat = g_procSeat;  // online: its ticks' kills the seat's whose flame stacked it
     const bool first = st.stacks <= 0;
     st.stacksElement = (!first && st.stacksElement) || g_modDamage.elemental;
     if (st.stacks < std::max(1, maxStacks)) ++st.stacks;
@@ -28832,7 +28834,7 @@ online_specials::Move SpecialsMoveOf(const std::string& kind) {
 const char* SpecialsMoveName(online_specials::Move move) {
     static const char* const kNames[] = {"special", "dash", "lunge", "burst", "flip", "dodge", "transformation", "strike", "smg", "cover",
                                          "big heal", "end it", "lash", "javelin", "slam", "tornado", "surge", "eruption", "arm sweep",
-                                         "vampiric heal", "arm dance", "leap", "skill", "backup call", "flash grenade", "charge"};
+                                         "vampiric heal", "arm dance", "leap", "skill", "backup call", "flash grenade", "charge", "flame"};
     const auto i = static_cast<std::size_t>(move);
     return i < std::size(kNames) ? kNames[i] : "special";
 }
@@ -28926,6 +28928,7 @@ void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& 
 
 // The host's: the charms in the guest's grid that the online run plays (seat 1's kill stacks), then the guest's next
 // uses, each once: its hits on the host's own enemies (a killing one blown away first), seat 1's credit for the kills.
+void ApplyGuestFlame(online_run::HostSession& session, const online_specials::Action& use, double now);  // with the flame, below
 void ApplyGuestSpecials(online_run::HostSession& session, double now) {
     auto& combat = g_onlineStageCombat;
     if (!combat.started || combat.cleared || combat.aborted || !combat.tracker || !g_onlineStageStartup) return;
@@ -28972,6 +28975,16 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
     });
     for (std::size_t n = 0; n < online_specials::kActions && in && in->next; ++n) {
         const online_specials::Action use = *in->next;
+        if (use.move == online_specials::Move::Flame) {
+            // The guest's flamethrower (desk flamethrower): its own lines (ApplyGuestFlame's tally), not the uses' 40.
+            ApplyGuestFlame(session, use, now);
+            netprobe::GuestSpecialApplied(epoch, use.revision);
+            // Its acknowledgement within 0.3 s, not at once: a flame held for minutes would send the heartbeat five times a
+            // second (the second read, 2026-12-28); a special's use in the same message still sends it at once.
+            combat.nextSnapshot = std::min(combat.nextSnapshot, now + 0.3);
+            in = netprobe::TakeGuestSpecials(epoch);
+            continue;
+        }
         int applied = 0, refused = 0, kills = 0, held = 0, reacted = 0;
         int lastKills = 0, floored = 0;  // a skill use's kills by its last blow (Cobra Chain) and its knockdowns (Disco Spin)
         const char* why = "";
@@ -29179,13 +29192,14 @@ void DriveOnlineSpecials(double now) {
         }
         // (By its oldest use: a stream's next one takes a freed place at once.)
         const std::uint32_t oldest = gs.out.count ? gs.out.waiting[0].revision : 0;
+        const bool oldestFlame = gs.out.count && gs.out.waiting[0].move == online_specials::Move::Flame;  // its own lines
         gs.out.Acknowledged(hud->specials->guestAck);
         if (hud->skills) GuestMirrorsSkill(*shadow, *hud->skills, now);  // the character skill as the host counts it
         // Josh's backup partners (desk josh-online; Two Joshes, 2026-12-23) and the answer to this PC's own call.
         GuestFollowsAlly(*shadow, *hud->specials, arena.snapshot.epoch, now);
         if (oldest && (!gs.out.count || gs.out.waiting[0].revision != oldest)) {
             static int told = 0;
-            if (told++ < 40) RM_LOGI("online specials: the host applied up to use %u after %.2f s", hud->specials->guestAck,
+            if (!oldestFlame && told++ < 40) RM_LOGI("online specials: the host applied up to use %u after %.2f s", hud->specials->guestAck,
                                      gs.waitingSince >= 0.0 ? now - gs.waitingSince : 0.0);
             gs.waitingSince = gs.out.count ? now : -1.0;
             gs.warned = false;
@@ -29200,7 +29214,9 @@ void DriveOnlineSpecials(double now) {
     const bool looks = !(look == gs.lastLook) || !(g_skillCue == gs.lastCue);
     if (now >= gs.nextSend || looks) {
         const bool waiting = gs.out.count > 0;
-        if (waiting || now - gs.lastSent >= 1.0 || looks) {
+        // Only the flame's uses waiting (held for minutes): sent again every 0.3 s, not every 0.15 (the second read, 2026-12-28).
+        const bool onlyFlame = waiting && gs.out.Waiting(online_specials::Move::Flame) == gs.out.count;
+        if ((waiting && !(onlyFlame && now - gs.lastSent < 0.3)) || now - gs.lastSent >= 1.0 || looks) {
             const std::size_t fresh = gs.out.sealed;  // the uses from here on go out for the first time
             auto message = gs.out.Build(carried);
             message.look = look;
@@ -29211,7 +29227,9 @@ void DriveOnlineSpecials(double now) {
                 gs.lastLook = look;
                 gs.lastCue = g_skillCue;
                 static int told = 0;
-                for (std::size_t i = fresh; i < message.count && told < 40; ++i, ++told) {
+                for (std::size_t i = fresh; i < message.count && told < 40; ++i) {
+                    if (message.actions[i].move == online_specials::Move::Flame) continue;  // the flame's own lines (QueueGuestFlame)
+                    ++told;
                     RM_LOGI("online specials: use %u (%s) sent, %u hits", message.actions[i].revision, SpecialsMoveName(message.actions[i].move),
                             static_cast<unsigned>(message.actions[i].count));
                 }
@@ -29466,6 +29484,8 @@ void PlagueOnDeath(std::uintptr_t enemy, int maxHp, double now) {
 // Shock's stuns it (the flash grenade's reaction) as the flame sets it flailing.
 constexpr double kStreamDps = 300.0;
 constexpr double kStreamHitEvery = 0.2;
+// The guest's flame online crosses as its share of these (online_specials Move::Flame).
+static_assert(kStreamDps == online_specials::kFlameDps && kStreamHitEvery == online_specials::kFlameTick);
 std::string g_flameStreamPath;           // the look in place of the flame now ("" the flame)
 std::string g_flameStreamCompanion;      // with it in place of the flame's second list (the mod's own effects)
 bool g_flameStreamLoops = false;         // a recoloured flame: it keeps going by itself
@@ -29542,7 +29562,28 @@ void UpdateFlameStreamLook(double now) {
                    loops ? g->settings.flameStreamScale * FlameReachFactor() : 1.0f);
 }
 
-// A flamethrower hit's multiplier on `enemy` (the core's, as for the game's own flame hits).
+// Whose flame the hits below are (desk flamethrower, 2026-12-28; the user: "online flamethrower doesn't deal the damage it
+// should deal"): solo and split screen the run's player (SeatTurn); online the host's own player in its seat's run
+// (WithSpecialsRun), or the guest's, whose PC saw its flame and sent what was in it (ApplyGuestFlame): that seat's run, its
+// player's copy here. Online `seat` is the one its kills, burns and poisons are credited to (g_procSeat).
+struct FlameShooter {
+    rm::RunController* run = nullptr;  // null: SpecialsRun()
+    std::uintptr_t unit = 0;           // with `remote`: the shooter's player here (0: not known)
+    int seat = -1;                     // online: whose flame it is; -1 solo and split screen
+    bool remote = false;               // the guest's flame on the host: not this PC's player
+};
+FlameShooter g_flameShooter;
+struct FlameShooterScope {
+    explicit FlameShooterScope(FlameShooter by) : before(std::exchange(g_flameShooter, by)) {}
+    ~FlameShooterScope() { g_flameShooter = before; }
+    FlameShooterScope(const FlameShooterScope&) = delete;
+    FlameShooterScope& operator=(const FlameShooterScope&) = delete;
+    FlameShooter before;
+};
+rm::RunController& FlameRun() { return g_flameShooter.run ? *g_flameShooter.run : SpecialsRun(); }
+
+// A flamethrower hit's multiplier on `enemy` (the core's, as for the game's own flame hits), by the shooter's run; online 0
+// to 10, as a gun hit's there (OnlineHostOutgoing).
 double StreamMultiplier(std::uintptr_t enemy, double now) {
     rm::HitContext ctx;
     ctx.now = now;
@@ -29553,17 +29594,20 @@ double StreamMultiplier(std::uintptr_t enemy, double now) {
         ctx.target_hp = hp->hp;
         ctx.target_hp_max = hp->max;
     }
-    if (const auto me = engine::ReadHp(engine::LocalPlayer()); me && me->max > 0) {  // the player whose flame it is
+    const std::uintptr_t shooter = g_flameShooter.remote ? g_flameShooter.unit : engine::LocalPlayer();
+    if (const auto me = shooter ? engine::ReadHp(shooter) : std::nullopt; me && me->max > 0) {  // the player whose flame it is
         ctx.player_hp = me->hp;
         ctx.player_hp_max = me->max;
     }
     ctx.target_frozen = StatusActive(enemy, now, &ElementStatus::frozenUntil);
     ctx.target_poisoned = PoisonedNow(enemy, now);
     ctx.target_marked = SkillMarked(enemy, now);  // Sheva's Scout's Mark
-    // Dog Whisperer's beasts and Unionized's bosses (BossFlameDamage takes this multiplier on the boss).
+    // Dog Whisperer's beasts and Unionized's bosses (BossFlameDamage takes this multiplier on the boss; online the host's
+    // boss and champion, as OnlineHostOutgoing's).
     ctx.target_class = engine::ClassName(enemy);
-    ctx.target_is_boss_for_perks = enemy != 0 && enemy == g->boss.unit;
-    return g->run->ComputeOutgoingMultiplier(ctx).multiplier;  // its procs: the stream's elements below
+    ctx.target_is_boss_for_perks = enemy != 0 && IsArenaBoss(enemy);
+    const double m = FlameRun().ComputeOutgoingMultiplier(ctx).multiplier;  // its procs: the stream's elements below
+    return g_flameShooter.seat >= 0 ? std::clamp(m, 0.0, 10.0) : m;
 }
 
 // A second of the flame, before its multiplier: its base damage, the same on everyone (the user,
@@ -29953,21 +29997,325 @@ constexpr float kFlameCosHalfAngle = 0.866f;      // 30 degrees either side
 constexpr float kFlameHeight = 250.0f;
 constexpr double kStreamHitDamage = 120.0;
 
+// One enemy the flame took, and its seconds in it this time (its share of the flame's damage, or of a Cryo chill).
+struct FlameTarget {
+    std::uintptr_t unit = 0;
+    double seconds = 0.0;
+};
+
+// The flame's gun: the held one's instance (this PC's player), else the shooter's run's first flamethrower (the guest's on the
+// host: the host's own hands hold another gun, and the seats' instance ids are each their own).
+std::optional<std::string> FlameGunInstance() {
+    if (!g_flameShooter.remote) return HeldGunInstance();
+    for (const rm::WeaponInstance& w : FlameRun().state().weapons) {
+        if (w.base_id == "flamethrower") return w.instance_id;
+    }
+    return std::nullopt;
+}
+
+// Online the flame on the arena's boss or champion (desk flamethrower): the mod's damage as a guest special's hit on it
+// (ApplyGuestSpecials: the host's hooks keep a boss with a phase left), Uroboros Wesker at his body share as solo's
+// (BossFlameDamage). No reaction of the mod's.
+void OnlineBossFlame(std::uintptr_t boss, double amount, double now) {
+    const rm::MapDef* map = OnlineBossMap();
+    if (map && map->boss && map->boss->unit_class == "uEm82" && engine::ClassName(boss) == "uEm82") amount *= map->boss->Tuning("body_damage", 1.0);
+    ElementDamage(boss, amount, now, Reaction::None);
+}
+
+// Online, what each seat's flame dealt (desk flamethrower): one line every 10 s while it burns something, the proof in a
+// two-PC playtest that the flame is the mod's there too.
+struct FlameTally {
+    double since = -1.0, dealt = 0.0, multiplier = 0.0;
+    int hits = 0, kills = 0;
+    std::set<std::uintptr_t> enemies;
+};
+std::array<FlameTally, 2> g_flameTally;
+int g_flameTallyLines = 0, g_flameTallyGeneration = -1;
+
+void TallyFlame(int seat, std::uintptr_t enemy, int removed, bool killed, double multiplier, double now) {
+    if (seat < 0 || seat > 1) return;
+    if (g_flameTallyGeneration != g->matchGeneration) {
+        g_flameTallyGeneration = g->matchGeneration;
+        g_flameTallyLines = 0;
+        g_flameTally = {};
+    }
+    FlameTally& t = g_flameTally[static_cast<std::size_t>(seat)];
+    if (t.since < 0.0) t.since = now;
+    t.dealt += removed;
+    t.multiplier = multiplier;
+    ++t.hits;
+    t.kills += killed ? 1 : 0;
+    t.enemies.insert(enemy);
+    if (now - t.since < 10.0) return;
+    if (g_flameTallyLines++ < 40) {
+        RM_LOGI("flamethrower: online, seat %d's flame dealt %.0f to %zu enemies in %.1f s (%d ticks, x%.2f the last, %d killed)", seat, t.dealt,
+                t.enemies.size(), now - t.since, t.hits, t.multiplier, t.kills);
+    }
+    t = {};
+}
+
+// The flame's damage on each one in it (every kStreamHitEvery, its share of the second; the guest's online as its PC saw
+// it): kStreamDps a second times the shooter's flamethrower multiplier, the arena's boss through his own path. Online the
+// host deals it, its kills and statuses the shooter's seat's (g_procSeat).
+void FlameDamage(const std::vector<FlameTarget>& hits, std::uintptr_t aheri, const std::vector<int>& aheriCores, bool lookInPlace, double now) {
+    const FlameShooter& by = g_flameShooter;
+    rm::RunController& run = FlameRun();
+    const int seat = by.seat >= 0 ? by.seat : run.ActiveSeat();
+    const ModShotScope stream(seat, "flamethrower");  // its damage is the gun's own; its burns below are free
+    // Its kills are the flamethrower's, as the game's flame's are (the gun in the hands is it): the core takes its element from
+    // the gun (a tester's Plague flamethrower, 2026-12-26: the game's flame is off under its look, so none of its kills named
+    // it). Split screen: what it hurts, its player hurt (ElementDamage's victim seat: a burn's later kill, Tag Team).
+    const ModDamageScope source(killcredit::ModDamage{std::string("flamethrower"), FlameGunInstance(), false});
+    const int localBefore = std::exchange(g_procLocalSeat, by.seat < 0 && run.SeatCount() > 1 ? seat : g_procLocalSeat);
+    const int procBefore = std::exchange(g_procSeat, by.seat >= 0 ? by.seat : g_procSeat);
+    for (const FlameTarget& t : hits) {
+        const std::uintptr_t enemy = t.unit;
+        const double multiplier = StreamMultiplier(enemy, now);
+        const double amount = StreamDpsOf(enemy) * t.seconds * multiplier;
+        if (enemy == g->boss.unit && enemy == aheri) {
+            // Her body, her cores (or her main core while it is out: once a hit).
+            AheriFlameHit(enemy, 0, amount, now);
+            if ((ReadOr<std::uint8_t>(enemy + 0x18DC, 0) & 4) != 0) {
+                AheriFlameHit(enemy, 0x3C, amount, now);
+            } else {
+                for (const int i : aheriCores) AheriFlameHit(enemy, (i + 1) * 0x3C, amount, now);
+            }
+            continue;
+        }
+        if (enemy == g->boss.unit) {
+            BossFlameDamage(enemy, amount, now);
+            continue;
+        }
+        const auto before = engine::ReadHp(enemy);
+        if (by.seat >= 0 && IsArenaBoss(enemy)) {
+            // Uroboros Aheri's body only when her own hit check lets it through, as solo's (AheriFlameHit): shut, she takes none
+            // of it (the second read, 2026-12-28: past it the flame burnt her with her cores shut).
+            if (engine::ClassName(enemy) == "uEm42") {
+                const auto answer = engine::EnemyMayHurt(enemy, 0, std::max(1, static_cast<int>(std::lround(amount))));
+                if (!answer || *answer == 0) continue;
+            }
+            OnlineBossFlame(enemy, amount, now);
+        } else {
+            ElementDamage(enemy, amount, now, lookInPlace ? Reaction::Flyoff : Reaction::Fire);
+        }
+        const auto hp = engine::ReadHp(enemy);
+        if (by.seat >= 0 && before) {
+            // Online: the seat's damage meter (as a special's hit), and the tally's line.
+            const int removed = std::max(0, before->hp - std::max(0, hp ? hp->hp : 0));
+            if (removed > 0) g_onlineStageCombat.personal[static_cast<std::size_t>(by.seat)].Damage(removed, now);
+            TallyFlame(by.seat, enemy, removed, before->hp > 0 && hp && hp->hp <= 0, multiplier, now);
+        }
+        {
+            // The first flame hit on each kind of enemy a match, to tell what it takes.
+            static int generation = -1;
+            static std::set<std::string> told;
+            if (generation != g->matchGeneration) {
+                generation = g->matchGeneration;
+                told.clear();
+            }
+            const std::string cls = engine::ClassName(enemy);
+            if (told.size() < 24 && told.insert(cls + (by.seat >= 0 ? "/" + std::to_string(by.seat) : std::string())).second) {
+                if (by.seat >= 0) {
+                    RM_LOGI("flamethrower: online, seat %d's flame on %s: health %d -> %d of %d (x%.2f)", by.seat, cls.c_str(),
+                            before ? before->hp : -1, hp ? hp->hp : -1, hp ? hp->max : -1, multiplier);
+                } else {
+                    RM_LOGI("flamethrower: %s in the flame, health %d -> %d of %d", cls.c_str(), before ? before->hp : -1, hp ? hp->hp : -1,
+                            hp ? hp->max : -1);
+                }
+            }
+        }
+        if (lookInPlace && g_flameStreamElement == rm::Element::Shock && hp && hp->hp > 0) ShockReact(enemy, now);
+    }
+    g_procSeat = procBefore;
+    g_procLocalSeat = localBefore;
+}
+
+// The flamethrower's own elements on those in its flame (not a build's or the arena's: their burns, poisons, freezes and arcs
+// are an elemental gun's): `inFlame` nearest first, each with its seconds in the flame since the last call (a Cryo chill's).
+void FlameElements(FlameStreamState& st, const std::vector<FlameTarget>& inFlame, double now) {
+    if (inFlame.empty()) return;
+    const FlameShooter& by = g_flameShooter;
+    rm::RunController& run = FlameRun();
+    const auto elements = run.ElementsOf("flamethrower");  // none: the flame's damage above all the same
+    double& nextArc = st.nextArc;
+    auto& chill = st.chill;
+    std::vector<rm::Element> own;
+    {
+        const auto instance = FlameGunInstance();
+        const rm::WeaponInstance* gun = instance ? RunGunById(run.state(), *instance) : nullptr;
+        for (const rm::WeaponInstance& w : run.state().weapons) {
+            if (gun == nullptr && w.base_id == "flamethrower") gun = &w;
+        }
+        if (gun != nullptr) own = gun->elements;
+    }
+    const int procBefore = std::exchange(g_procSeat, by.seat >= 0 ? by.seat : g_procSeat);  // online: the statuses its seat's
+    for (const auto& [el, evolved] : elements) {
+        const rm::ElementDef* d = g->content->FindElement(el, evolved);
+        if (d == nullptr) continue;
+        const bool gunOwn = std::find(own.begin(), own.end(), el) != own.end();
+        const ModDamageScope elemental(killcredit::ModDamage{std::string(), std::nullopt, gunOwn});  // the burns and poisons it sets
+        rm::WeaponProc look;
+        look.element = std::string(rm::ElementName(el));
+        look.evolved = evolved;
+        look.gun_own = gunOwn;
+        switch (el) {
+            case rm::Element::Incendiary:
+                look.kind = d->spread_radius > 0.0 ? rm::ProcKind::IgniteAround : rm::ProcKind::Burn;
+                for (const FlameTarget& t : inFlame) {
+                    const std::uintptr_t enemy = t.unit;
+                    // The flame's own burn: fast, until a total, of its damage a second here.
+                    const double flameDps = StreamDpsOf(enemy) * StreamMultiplier(enemy, now);
+                    const auto burn = [&](std::uintptr_t who) {
+                        if (d->stream_dps_fraction > 0.0 && d->stream_total_fraction > 0.0) {
+                            FlameBurn(who, flameDps * d->stream_dps_fraction, flameDps * d->stream_total_fraction, now);
+                        } else {
+                            Ignite(who, kStreamHitDamage * d->dps_fraction, d->seconds, now);
+                        }
+                    };
+                    burn(enemy);
+                    PlayLook(look, enemy, now);
+                    if (d->spread_radius <= 0.0) continue;
+                    float p[3];
+                    UnitPosition(enemy, p);
+                    for (const auto& [other, od] : EnemiesNear(p, static_cast<float>(d->spread_radius), enemy)) {
+                        (void)od;
+                        burn(other);
+                    }
+                }
+                break;
+            case rm::Element::Toxic:
+                look.kind = rm::ProcKind::Poison;
+                for (const FlameTarget& t : inFlame) {
+                    const std::uintptr_t enemy = t.unit;
+                    // The flame's own poison: a slow stack a second that never ends.
+                    if (d->stream_dps_fraction > 0.0 && d->stream_stack_seconds > 0.0) {
+                        const double flameDps = StreamDpsOf(enemy) * StreamMultiplier(enemy, now);
+                        PoisonStack(enemy, flameDps * d->stream_dps_fraction, d->stream_stack_seconds, d->stream_max_stacks, now,
+                                    d->cloud_dps_fraction, d->radius, d->seconds);
+                    } else {
+                        PoisonEnemy(enemy, kStreamHitDamage * d->dps_fraction, d->seconds, now, d->cloud_dps_fraction, d->radius);
+                    }
+                    PlayLook(look, enemy, now);
+                }
+                break;
+            case rm::Element::Cryo:
+                for (const FlameTarget& t : inFlame) {
+                    const std::uintptr_t enemy = t.unit;
+                    auto& [seconds, seen] = chill[enemy];
+                    seconds += t.seconds;
+                    seen = now;
+                    if (d->stream_seconds <= 0.0 || seconds < d->stream_seconds || FrozenNow(enemy, now)) continue;
+                    seconds = 0.0;
+                    QueuedProc q;
+                    q.enemy = enemy;
+                    q.seat = by.seat;  // online: its kills the shooter's
+                    UnitPosition(enemy, q.at);
+                    q.proc.kind = rm::ProcKind::Freeze;
+                    q.proc.source = d->name + " (flamethrower)";
+                    q.proc.element = look.element;
+                    q.proc.evolved = evolved;
+                    q.proc.gun_own = gunOwn;
+                    q.proc.seconds = d->seconds;
+                    g_queuedProcs.push_back(std::move(q));
+                }
+                break;
+            case rm::Element::Shock:
+                if (d->stream_seconds <= 0.0 || now < nextArc) break;
+                nextArc = now + d->stream_seconds;
+                {
+                    QueuedProc q;
+                    q.enemy = inFlame.front().unit;
+                    q.seat = by.seat;  // online: its kills the shooter's
+                    UnitPosition(q.enemy, q.at);
+                    q.proc.kind = rm::ProcKind::Shock;
+                    q.proc.source = d->name + " (flamethrower)";
+                    q.proc.element = look.element;
+                    q.proc.evolved = evolved;
+                    q.proc.gun_own = gunOwn;
+                    q.proc.damage = kStreamHitDamage * d->damage_fraction;
+                    q.proc.radius = d->radius;
+                    q.proc.targets = d->targets;
+                    g_queuedProcs.push_back(std::move(q));
+                }
+                break;
+            case rm::Element::Explosive:
+                break;  // its kills blow up as any gun's (the kill's procs)
+        }
+    }
+    g_procSeat = procBefore;
+}
+
+// The online guest's flame (desk flamethrower): each enemy this PC sees in it this tick goes to the host with the flame's base
+// share (online_specials::kFlameTickShare), added up by enemy in the use being filled until it is sent (Outbox::Stream, as
+// Twin Fury's bullets). It keeps to kGuestFlameUses uses waiting for the host (the second read, 2026-12-28: held for minutes
+// on a slow link it took three of the four and left a dash or a skill one); the ticks past that wait in the hold, added up by
+// enemy, and go in the next use. The replicas here are left alone: the host's damage is what both PCs show.
+constexpr std::size_t kGuestFlameUses = 2;
+online_specials::StreamHold g_guestFlameHold{online_specials::Move::Flame};
+std::uint64_t g_guestFlameHoldEpoch = 0;
+
+// What the hold keeps into the outbox once it has room (every frame: the ticks go when the host answers, firing or not).
+void FlushGuestFlame(double now) {
+    auto& gs = g_onlineGuest;
+    if (g_guestFlameHoldEpoch != gs.out.epoch) {  // a new arena's outbox: the last one's enemies are gone
+        g_guestFlameHoldEpoch = gs.out.epoch;
+        g_guestFlameHold.Clear();
+    }
+    if (!gs.out.epoch || !g_guestFlameHold.Flush(gs.out, kGuestFlameUses)) return;
+    if (gs.waitingSince < 0.0) gs.waitingSince = now;
+}
+
+void QueueGuestFlame(const std::vector<std::pair<std::uintptr_t, float>>& inFlame, double now) {
+    auto& gs = g_onlineGuest;
+    FlushGuestFlame(now);
+    if (!gs.out.epoch) return;
+    static int generation = -1, told = 0, full = 0, heldLogs = 0;
+    if (generation != g->matchGeneration) {
+        generation = g->matchGeneration;
+        told = 0;
+        full = 0;
+        heldLogs = 0;
+    }
+    int queued = 0, dropped = 0;
+    for (const auto& [enemy, dist] : inFlame) {
+        (void)dist;
+        const auto id = static_cast<std::uint16_t>(ReadOr<std::uint32_t>(enemy + 0xD80, 0) & 0xFFFFu);
+        if (!id) continue;
+        if (g_guestFlameHold.Add({id, online_specials::kFlameTickShare, -1})) {
+            ++queued;
+        } else {
+            ++dropped;
+        }
+    }
+    FlushGuestFlame(now);
+    if (queued && told++ < 6) RM_LOGI("flamethrower: online, %d in this guest's flame go to the host to deal", queued);
+    if (g_guestFlameHold.held.count && heldLogs++ < 6) {
+        RM_LOGI("flamethrower: online, %u enemies' flame held here until the host answers (%zu of its uses wait)",
+                static_cast<unsigned>(g_guestFlameHold.held.count), gs.out.Waiting(online_specials::Move::Flame));
+    }
+    if (dropped && full++ < 6) RM_LOGW("flamethrower: online, %d in this guest's flame not sent (the host has not answered for long)", dropped);
+}
+
 void DriveFlameStream(double now) {
     FlameStreamState& st = g_flameStreamState;  // this player's (SeatTurn)
-    const int seat = g->run->ActiveSeat();
+    // The run of this PC's player (WithSpecialsRun): solo's, a seat's in split screen; online the host's seat 0, or the guest's
+    // shadow (desk flamethrower, 2026-12-28: the flame of its own was solo's and split screen's alone, so online a flamethrower
+    // dealt only the game's own flame).
+    rm::RunController& run = SpecialsRun();
+    const int seat = run.ActiveSeat();
+    const bool guest = g_specialsSide == SpecialsSide::OnlineGuest;
+    if (guest) FlushGuestFlame(now);  // the flame's ticks held for the host's answer
     int& lastFuel = st.lastFuel;
     double& firingUntil = st.firingUntil;
     double& lastTick = st.lastTick;
     double& nextStreamHit = st.nextStreamHit;
-    double& nextArc = st.nextArc;
     bool& wasFiring = st.wasFiring;
     int& firingLogs = st.firingLogs;
     auto& chill = st.chill;
     const double dt = std::clamp(now - lastTick, 0.0, 0.25);
     lastTick = now;
     const auto player = engine::LocalPlayer();
-    const std::uintptr_t slot = player && g->match.inMatch && g->run->phase() == rm::Phase::ArenaActive ? EquippedGunSlot() : 0;
+    const std::uintptr_t slot = player && g->match.inMatch && run.phase() == rm::Phase::ArenaActive ? EquippedGunSlot() : 0;
     const bool lookInPlace = !g_flameStreamPath.empty();
     if (!slot || ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) != kItemFlamethrower) {
         lastFuel = -1;
@@ -29986,13 +30334,13 @@ void DriveFlameStream(double now) {
     if (firing != wasFiring) {
         if (firingLogs < 8) {
             ++firingLogs;
-            RM_LOGI("flamethrower: %s (fuel %d%s)", firing ? "firing" : "stopped", fuel, lookInPlace ? ", the element's look" : "");
+            RM_LOGI("flamethrower: %s (fuel %d%s%s)", firing ? "firing" : "stopped", fuel, lookInPlace ? ", the element's look" : "",
+                    guest ? ", online: the host deals it" : SpecialsOnline() ? ", online: this host deals it" : "");
         }
         wasFiring = firing;
     }
     if (lookInPlace) KeepFlameStreamLook(seat, firing);
     if (!firing) return;
-    const auto elements = g->run->ElementsOf("flamethrower");  // none: the flame's damage below all the same
     float fx = 0.0f, fz = 0.0f;
     if (!PlayerFacing(player, fx, fz)) return;
     float at[3];
@@ -30032,7 +30380,7 @@ void DriveFlameStream(double now) {
         // A big one by its bones (the user, 2026-11-22: "U-8 Takes no flamethrower damage, not him, not
         // the legs": its origin is 4 to 5 m below the player and 7 to 25 m off while its legs are in
         // the flame): any of its first kBigBones in the flame counts, the nearest one its distance.
-        if (!hit && (e.object == g->boss.unit || e.max >= kBigEnemyHp)) {
+        if (!hit && (IsArenaBoss(e.object) || e.max >= kBigEnemyHp)) {  // online the host's boss and champion too
             const int bones = e.object == aheri ? kAheriBones : kBigBones;
             for (int bone = 0; bone < bones; ++bone) {
                 float b[3], bd = 0.0f;
@@ -30048,6 +30396,18 @@ void DriveFlameStream(double now) {
         it = now - it->second.second > 1.0 ? chill.erase(it) : std::next(it);
     }
     if (inFlame.empty() && aheriCores.empty()) return;
+    // Online the guest's flame is the host's to deal (the damage authority): what this PC sees in it goes there every tick
+    // (QueueGuestFlame); the host scales it by this player's own flamethrower and sets its element's burns, poisons, chill and
+    // arcs (ApplyGuestFlame).
+    if (guest) {
+        if (now >= nextStreamHit) {
+            nextStreamHit = now + kStreamHitEvery;
+            QueueGuestFlame(inFlame, now);
+        }
+        return;
+    }
+    // Whose flame it is: this PC's player, in its run (online the host's seat 0, its kills and statuses that seat's).
+    const FlameShooterScope by(FlameShooter{&run, 0, SpecialsOnline() ? seat : -1, false});
     if (inFlame.empty()) {
         // Only her cores: their hits, no element's status (they are no enemies of their own).
         if (now >= nextStreamHit) {
@@ -30070,151 +30430,57 @@ void DriveFlameStream(double now) {
     }
     if (now >= nextStreamHit) {
         nextStreamHit = now + kStreamHitEvery;
-        const ModShotScope stream(seat, "flamethrower");  // its damage is the gun's own; its burns below are free
-        // Its kills are the flamethrower's, as the game's flame's are (the gun in the hands is it): the core takes its element from
-        // the gun (a tester's Plague flamethrower, 2026-12-26: the game's flame is off under its look, so none of its kills named
-        // it). Split screen: what it hurts, its player hurt (ElementDamage's victim seat: a burn's later kill, Tag Team).
-        const ModDamageScope source(killcredit::ModDamage{std::string("flamethrower"), HeldGunInstance(), false});
-        const int localBefore = std::exchange(g_procLocalSeat, g->run->SeatCount() > 1 ? seat : g_procLocalSeat);
-        for (const auto& [enemy, dist] : inFlame) {
-            (void)dist;
-            const double amount = StreamDpsOf(enemy) * kStreamHitEvery * StreamMultiplier(enemy, now);
-            if (enemy == g->boss.unit && enemy == aheri) {
-                // Her body, her cores (or her main core while it is out: once a hit).
-                AheriFlameHit(enemy, 0, amount, now);
-                if ((ReadOr<std::uint8_t>(enemy + 0x18DC, 0) & 4) != 0) {
-                    AheriFlameHit(enemy, 0x3C, amount, now);
-                } else {
-                    for (const int i : aheriCores) AheriFlameHit(enemy, (i + 1) * 0x3C, amount, now);
-                }
-                continue;
-            }
-            if (enemy == g->boss.unit) {
-                BossFlameDamage(enemy, amount, now);
-                continue;
-            }
-            const auto before = engine::ReadHp(enemy);
-            ElementDamage(enemy, amount, now, lookInPlace ? Reaction::Flyoff : Reaction::Fire);
-            const auto hp = engine::ReadHp(enemy);
-            {
-                // The first flame hit on each kind of enemy a match, to tell what it takes.
-                static int generation = -1;
-                static std::set<std::string> told;
-                if (generation != g->matchGeneration) {
-                    generation = g->matchGeneration;
-                    told.clear();
-                }
-                const std::string cls = engine::ClassName(enemy);
-                if (told.size() < 24 && told.insert(cls).second) {
-                    RM_LOGI("flamethrower: %s in the flame, health %d -> %d of %d", cls.c_str(), before ? before->hp : -1, hp ? hp->hp : -1,
-                            hp ? hp->max : -1);
-                }
-            }
-            if (lookInPlace && g_flameStreamElement == rm::Element::Shock && hp && hp->hp > 0) ShockReact(enemy, now);
-        }
-        g_procLocalSeat = localBefore;
+        std::vector<FlameTarget> hits;
+        for (const auto& [enemy, dist] : inFlame) hits.push_back({enemy, kStreamHitEvery});
+        FlameDamage(hits, aheri, aheriCores, lookInPlace, now);
     }
-    // The gun's own elements (not a build's or the arena's): their burns, poisons, freezes and arcs are an elemental gun's.
-    std::vector<rm::Element> own;
-    {
-        const auto instance = HeldGunInstance();
-        const rm::WeaponInstance* gun = instance ? RunGunById(g->run->state(), *instance) : nullptr;
-        for (const rm::WeaponInstance& w : g->run->state().weapons) {
-            if (gun == nullptr && w.base_id == "flamethrower") gun = &w;
-        }
-        if (gun != nullptr) own = gun->elements;
+    // Its elements' statuses every frame (a Cryo chill grows by the frame's seconds).
+    std::vector<FlameTarget> seen;
+    for (const auto& [enemy, dist] : inFlame) seen.push_back({enemy, dt});
+    FlameElements(st, seen, now);
+}
+
+// The online guest's flame on the host (desk flamethrower): each of the use's hits an arena enemy its PC saw in the flame and
+// the flame's base share of it (online_specials::FlameSeconds: its seconds in it); dealt as the host's own player's flame is
+// (FlameDamage, FlameElements) in seat 1's run (its flamethrower's level, rarity, refine and perks), its kills and statuses seat
+// 1's. One that is dead, gone or no arena enemy here is left out.
+FlameStreamState g_guestFlame;  // the guest's flame's chill and arcs here
+void ApplyGuestFlame(online_run::HostSession& session, const online_specials::Action& use, double now) {
+    auto& combat = g_onlineStageCombat;
+    if (!combat.tracker) return;
+    static int generation = -1, refusedLogs = 0;
+    if (generation != g->matchGeneration) {
+        generation = g->matchGeneration;
+        refusedLogs = 0;
+        g_guestFlame = {};
     }
-    for (const auto& [el, evolved] : elements) {
-        const rm::ElementDef* d = g->content->FindElement(el, evolved);
-        if (d == nullptr) continue;
-        const bool gunOwn = std::find(own.begin(), own.end(), el) != own.end();
-        const ModDamageScope elemental(killcredit::ModDamage{std::string(), std::nullopt, gunOwn});  // the burns and poisons it sets
-        rm::WeaponProc look;
-        look.element = std::string(rm::ElementName(el));
-        look.evolved = evolved;
-        look.gun_own = gunOwn;
-        switch (el) {
-            case rm::Element::Incendiary:
-                look.kind = d->spread_radius > 0.0 ? rm::ProcKind::IgniteAround : rm::ProcKind::Burn;
-                for (const auto& [enemy, dist] : inFlame) {
-                    (void)dist;
-                    // The flame's own burn: fast, until a total, of its damage a second here.
-                    const double flameDps = StreamDpsOf(enemy) * StreamMultiplier(enemy, now);
-                    const auto burn = [&](std::uintptr_t who) {
-                        if (d->stream_dps_fraction > 0.0 && d->stream_total_fraction > 0.0) {
-                            FlameBurn(who, flameDps * d->stream_dps_fraction, flameDps * d->stream_total_fraction, now);
-                        } else {
-                            Ignite(who, kStreamHitDamage * d->dps_fraction, d->seconds, now);
-                        }
-                    };
-                    burn(enemy);
-                    PlayLook(look, enemy, now);
-                    if (d->spread_radius <= 0.0) continue;
-                    float p[3];
-                    UnitPosition(enemy, p);
-                    for (const auto& [other, od] : EnemiesNear(p, static_cast<float>(d->spread_radius), enemy)) {
-                        (void)od;
-                        burn(other);
-                    }
-                }
-                break;
-            case rm::Element::Toxic:
-                look.kind = rm::ProcKind::Poison;
-                for (const auto& [enemy, dist] : inFlame) {
-                    (void)dist;
-                    // The flame's own poison: a slow stack a second that never ends.
-                    if (d->stream_dps_fraction > 0.0 && d->stream_stack_seconds > 0.0) {
-                        const double flameDps = StreamDpsOf(enemy) * StreamMultiplier(enemy, now);
-                        PoisonStack(enemy, flameDps * d->stream_dps_fraction, d->stream_stack_seconds, d->stream_max_stacks, now,
-                                    d->cloud_dps_fraction, d->radius, d->seconds);
-                    } else {
-                        PoisonEnemy(enemy, kStreamHitDamage * d->dps_fraction, d->seconds, now, d->cloud_dps_fraction, d->radius);
-                    }
-                    PlayLook(look, enemy, now);
-                }
-                break;
-            case rm::Element::Cryo:
-                for (const auto& [enemy, dist] : inFlame) {
-                    (void)dist;
-                    auto& [seconds, seen] = chill[enemy];
-                    seconds += dt;
-                    seen = now;
-                    if (d->stream_seconds <= 0.0 || seconds < d->stream_seconds || FrozenNow(enemy, now)) continue;
-                    seconds = 0.0;
-                    QueuedProc q;
-                    q.enemy = enemy;
-                    UnitPosition(enemy, q.at);
-                    q.proc.kind = rm::ProcKind::Freeze;
-                    q.proc.source = d->name + " (flamethrower)";
-                    q.proc.element = look.element;
-                    q.proc.evolved = evolved;
-                    q.proc.gun_own = gunOwn;
-                    q.proc.seconds = d->seconds;
-                    g_queuedProcs.push_back(std::move(q));
-                }
-                break;
-            case rm::Element::Shock:
-                if (d->stream_seconds <= 0.0 || now < nextArc) break;
-                nextArc = now + d->stream_seconds;
-                {
-                    QueuedProc q;
-                    q.enemy = inFlame.front().first;
-                    UnitPosition(q.enemy, q.at);
-                    q.proc.kind = rm::ProcKind::Shock;
-                    q.proc.source = d->name + " (flamethrower)";
-                    q.proc.element = look.element;
-                    q.proc.evolved = evolved;
-                    q.proc.gun_own = gunOwn;
-                    q.proc.damage = kStreamHitDamage * d->damage_fraction;
-                    q.proc.radius = d->radius;
-                    q.proc.targets = d->targets;
-                    g_queuedProcs.push_back(std::move(q));
-                }
-                break;
-            case rm::Element::Explosive:
-                break;  // its kills blow up as any gun's (the kill's procs)
+    std::vector<FlameTarget> hits;
+    int refused = 0;
+    const char* why = "";
+    for (std::size_t k = 0; k < use.count; ++k) {
+        const auto& hit = use.hits[k];
+        const auto unit = director::RegisteredDynamicEnemy(hit.enemy);
+        const auto* tracked = unit ? combat.tracker->Find(*unit) : nullptr;
+        const auto hp = unit ? engine::ReadHp(*unit) : std::nullopt;
+        if (!unit || !tracked || !hp || hp->hp <= 0) {
+            ++refused;
+            why = !unit ? "no such enemy" : !tracked ? "not an arena enemy" : "already dead";
+            continue;
         }
+        hits.push_back({*unit, online_specials::FlameSeconds(hit.damage)});
     }
+    if (refused && refusedLogs++ < 8) RM_LOGI("flamethrower: online, %d of seat 1's flame hits left out (%s)", refused, why);
+    if (hits.empty()) return;
+    auto& chill = g_guestFlame.chill;
+    for (auto it = chill.begin(); it != chill.end();) {  // out of the flame a second: the chill is gone
+        it = now - it->second.second > 1.0 ? chill.erase(it) : std::next(it);
+    }
+    const std::uintptr_t guest = combat.context.actors[1].object;
+    session.WithSeatRun(1, [&](rm::RunController& run) {
+        const FlameShooterScope by(FlameShooter{&run, guest, 1, true});
+        FlameDamage(hits, 0, {}, false, now);
+        FlameElements(g_guestFlame, hits, now);
+    });
 }
 
 // The effect gallery (settings effect_gallery, or Numpad * in an arena; 2026-11-11, the user: "how to
@@ -45961,7 +46227,7 @@ private:
             });
             HideHolsteredFlamethrower(now);
             UpdateFlameStreamLook(now);
-            DriveFlameStream(now);
+            WithSpecialsRun([&] { DriveFlameStream(now); });  // online too (desk flamethrower): the host's seat 0, the guest's shadow
             DriveGunLevelPerks(now);
             WatchReloads(now);  // the reload trace (Discord, 2026-12-14)
         }); }

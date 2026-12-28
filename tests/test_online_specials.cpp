@@ -185,6 +185,132 @@ TEST_CASE("a shock round's hits gather with the shock kept", "[online][online_sp
     CHECK(use.hits[0].reaction == sp::kShock);
 }
 
+// Desk flamethrower (2026-12-28, the user: "online flamethrower doesn't deal the damage it should deal"): the guest's flame
+// crosses as a stream, each enemy in it once a use with its seconds in the flame added up (kFlameTickShare a tick of it), no
+// reaction; the host deals it with the guest's own flamethrower.
+TEST_CASE("a guest's flame crosses as a stream, its seconds per enemy added up", "[online][online_specials][flamethrower]") {
+    CHECK(sp::kFlameTickShare == 60);  // mod.cpp's kStreamDps 300 a second, a tick every 0.2 s (its static_assert keeps them one)
+    sp::Outbox out;
+    out.Reset(77);
+    for (int tick = 0; tick < 5; ++tick) {  // a second of flame on two Majini
+        REQUIRE(out.Stream(sp::Move::Flame, {0x0102, sp::kFlameTickShare, -1}));
+        REQUIRE(out.Stream(sp::Move::Flame, {0x0104, sp::kFlameTickShare, -1}));
+    }
+    REQUIRE(out.count == 1);
+    const auto message = out.Build(0);
+    REQUIRE(sp::Valid(message));
+    sp::Packet packet{};
+    REQUIRE(sp::Encode(kGuest, message, packet));
+    sp::Message back;
+    REQUIRE(sp::Decode(kHost, packet, back));
+    CHECK(back == message);
+    REQUIRE(back.count == 1);
+    const sp::Action& use = back.actions[0];
+    CHECK(use.move == sp::Move::Flame);
+    REQUIRE(use.count == 2);
+    CHECK(use.hits[0].enemy == 0x0102);
+    CHECK(use.hits[0].damage == 300);
+    CHECK(use.hits[0].reaction == -1);
+    CHECK(sp::FlameSeconds(use.hits[0].damage) == Catch::Approx(1.0));
+    CHECK(sp::FlameSeconds(use.hits[1].damage) == Catch::Approx(1.0));
+
+    // Sent once, the use takes no more: the next tick opens the next use, a Twin Fury burst after it its own, and the flame
+    // after that waits (the last free use is never a stream's) until the host names the first applied.
+    REQUIRE(out.Stream(sp::Move::Flame, {0x0102, sp::kFlameTickShare, -1}));
+    REQUIRE(out.Stream(sp::Move::Smg, {0x0102, 40, -1}));
+    REQUIRE(out.Stream(sp::Move::Flame, {0x0102, sp::kFlameTickShare, -1}));
+    REQUIRE(out.count == 3);
+    CHECK(out.waiting[1].move == sp::Move::Flame);
+    CHECK(out.waiting[2].move == sp::Move::Smg);
+    CHECK(out.later.move == sp::Move::Flame);
+    CHECK(out.later.count == 1);
+    out.Acknowledged(use.revision);
+    REQUIRE(out.count == 3);
+    CHECK(out.waiting[2].move == sp::Move::Flame);
+    CHECK(out.waiting[2].hits[0].damage == sp::kFlameTickShare);
+    CHECK(sp::Valid(out.Build(0)));
+
+    // The flame's share alone: no reaction (a shock round's stun), hold, crits, heal or stacks.
+    auto bad = message;
+    bad.actions[0].hits[0].reaction = sp::kShock;
+    CHECK_FALSE(sp::Valid(bad));
+    CHECK_FALSE(sp::Encode(kGuest, bad, packet));
+    bad = message;
+    bad.actions[0].hits[0].reaction = 9;
+    CHECK_FALSE(sp::Valid(bad));
+    bad = message;
+    bad.actions[0].flags = sp::kHoldHits;
+    bad.actions[0].holdTenths = 10;
+    CHECK_FALSE(sp::Valid(bad));
+    bad = message;
+    bad.actions[0].crits = 1;
+    CHECK_FALSE(sp::Valid(bad));
+    bad = message;
+    bad.actions[0].heal = 5;
+    CHECK_FALSE(sp::Valid(bad));
+    bad = message;
+    bad.actions[0].stacks = 1;
+    CHECK_FALSE(sp::Valid(bad));
+    bad = message;
+    bad.actions[0].hits[0].damage = 0;  // an enemy in it was in the flame
+    CHECK_FALSE(sp::Valid(bad));
+}
+
+// The second read (2026-12-28): a flame held for minutes on a slow link took three of the four uses, so a dash or a skill had
+// one, and its hits after that use was sent were lost. The guest's flame keeps to two uses; its ticks wait in the hold, added
+// up by enemy, and go in the next use once the host answers one.
+TEST_CASE("a guest's flame keeps to two uses, its ticks held until the host answers", "[online][online_specials][flamethrower]") {
+    sp::Outbox out;
+    out.Reset(77);
+    sp::StreamHold hold(sp::Move::Flame);
+    const auto tick = [&](std::uint16_t enemy) {
+        REQUIRE(hold.Add({enemy, sp::kFlameTickShare, -1}));
+        return hold.Flush(out, 2);
+    };
+    CHECK(tick(0x0102) == 1);  // a use of its own
+    CHECK(tick(0x0102) == 1);  // the same use, not sent yet
+    REQUIRE(out.count == 1);
+    CHECK(out.waiting[0].hits[0].damage == 2 * sp::kFlameTickShare);
+    out.Build(0);
+    CHECK(tick(0x0104) == 1);  // the second use
+    out.Build(0);
+    CHECK(tick(0x0102) == 0);  // two wait for the host: held
+    CHECK(tick(0x0102) == 0);
+    CHECK(tick(0x0106) == 0);
+    REQUIRE(out.count == 2);
+    CHECK(out.Waiting(sp::Move::Flame) == 2);
+    REQUIRE(hold.held.count == 2);
+    CHECK(hold.held.hits[0].damage == 2 * sp::kFlameTickShare);
+    // A dash in the middle has two uses free: its hits after the first message still go.
+    auto* dash = out.Open(sp::Move::Dash);
+    REQUIRE(dash);
+    dash->hits[dash->count++] = {0x0108, 200, 9};
+    out.Build(0);
+    REQUIRE(out.Open(sp::Move::Dash));
+    CHECK(hold.Flush(out, 2) == 0);  // still two of the flame's wait
+    // The host applies the first flame use: one place free, kept for a move that is no stream (Outbox::StreamRoom).
+    out.Acknowledged(out.waiting[0].revision);
+    CHECK(out.count == 3);
+    CHECK(hold.Flush(out, 2) == 0);
+    out.Build(0);
+    // ... then the second and the dash's first: what was held goes in one use, nothing lost.
+    out.Acknowledged(out.waiting[1].revision);
+    REQUIRE(out.count == 1);
+    CHECK(hold.Flush(out, 2) == 2);
+    CHECK(hold.held.count == 0);
+    const sp::Action& last = out.waiting[out.count - 1];
+    CHECK(last.move == sp::Move::Flame);
+    REQUIRE(last.count == 2);
+    CHECK(last.hits[0].damage == 2 * sp::kFlameTickShare);
+    CHECK(last.hits[1].enemy == 0x0106);
+    CHECK(sp::Valid(out.Build(0)));
+    // A new arena: nothing held.
+    REQUIRE(hold.Add({0x0102, sp::kFlameTickShare, -1}));
+    hold.Clear();
+    CHECK(hold.held.count == 0);
+    CHECK(hold.held.move == sp::Move::Flame);
+}
+
 TEST_CASE("the host applies each guest use once and in order", "[online][online_specials]") {
     sp::Outbox out;
     out.Reset(77);
@@ -444,7 +570,7 @@ TEST_CASE("a guest's Call for Backup crosses as a use of its own, the call alone
     bad = message;
     bad.actions[0].stacks = 1;
     CHECK_FALSE(sp::Valid(bad));
-    CHECK(sp::kLastMove == sp::Move::Charge);  // the flash grenade's throw, then Claire's charge after it (2026-12-21)
+    CHECK(sp::kLastMove == sp::Move::Flame);  // the flash grenade's throw, Claire's charge (2026-12-21), the guest's flame (2026-12-28)
 }
 
 TEST_CASE("an online guest's shadow run plays its own specials in the host's arena", "[online][online_specials]") {

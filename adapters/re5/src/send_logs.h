@@ -472,7 +472,9 @@ inline Reply ReadReply(int status, std::string_view body, std::string_view error
     if (status == 400) {
         r.answer = Answer::Drop;
         r.why = field("error");
-        if (r.why.empty()) r.why = "the service refused them (400)";
+        // Not the service's own answer (its JSON) but the gateway's page: the request itself was refused, its meta header
+        // too big (desk flamethrower, 2026-12-28: 247 test checks in it).
+        if (r.why.empty()) r.why = json.is_object() ? "the service refused them (400)" : "the service's gateway refused them (400, not the service's answer: the meta too big?)";
         return r;
     }
     if (status == 413) {

@@ -48,9 +48,22 @@ using online_inventory::Binding;
 // with one (Flash Pouch), nothing else in it: the host watches where it goes off, as it does its own player's.
 // Charge (2026-12-21, "all skills have to work too"): Claire's Biker Charge, the enemies she rode down and her Shotgun Rush's
 // sure crits; with Rockfort Island's fire (the host's own copy of her build says so) they burn on the host.
+// Flame (desk flamethrower, 2026-12-28; the user: "online flamethrower doesn't deal the damage it should deal"): the guest's
+// flamethrower, the mod's own flame on what its PC sees in it (solo's DriveFlameStream), a stream as Twin Fury's bullets: each
+// hit an enemy in it and its base share of the flame (kFlameDps a second, before any multiplier), the seconds it was in the
+// flame added up. No reaction, hold, crit, heal or stacks: the host scales it by the guest's own flamethrower (its seat's
+// level, rarity, refine, perks) and sets its element's burn, poison, chill and arcs, as for its own player's flame.
 enum class Move : std::uint8_t { Other, Dash, Lunge, Burst, Flip, Dodge, Transform, Strike, Smg, Cover, Heal, End, Lash, Javelin, Slam,
-                                 Tornado, Surge, Eruption, ArmSweep, Vampire, ArmDance, Leap, Skill, Ally, Flash, Charge };
-constexpr Move kLastMove = Move::Charge;
+                                 Tornado, Surge, Eruption, ArmSweep, Vampire, ArmDance, Leap, Skill, Ally, Flash, Charge, Flame };
+constexpr Move kLastMove = Move::Flame;
+// The mod's own flame (mod.cpp kStreamDps, kStreamHitEvery): its damage a second before the gun's multiplier, and the share
+// of it one tick of the flame is.
+constexpr double kFlameDps = 300.0;
+constexpr double kFlameTick = 0.2;
+constexpr std::uint16_t kFlameTickShare = 60;  // kFlameDps * kFlameTick
+static_assert(kFlameTickShare == static_cast<std::uint16_t>(kFlameDps * kFlameTick + 0.5));
+// A Flame hit's seconds in the flame (its damage is kFlameDps a second of it): the host deals that much of the guest's flame.
+constexpr double FlameSeconds(std::uint16_t share) { return share / kFlameDps; }
 // The form's moves that hit (the host throws the bodies they kill, and knocks down the big ones that live).
 constexpr bool FormMove(Move m) {
     return m == Move::Lash || m == Move::Javelin || m == Move::Slam || m == Move::Tornado || m == Move::Surge || m == Move::Eruption ||
@@ -112,12 +125,14 @@ inline bool Valid(const Action& a) {
     if (a.move == Move::Vampire && (a.count != 1 || a.flags || a.crits)) return false;  // one hit: the mini-boss, the health
     if ((a.move == Move::Ally || a.move == Move::Flash) && (a.count || a.flags || a.holdTenths || a.crits)) return false;  // the call, the throw alone
     if ((a.flags & kGuards) && !(a.move == Move::Skill && a.stacks == 1)) return false;
+    if (a.move == Move::Flame && (a.flags || a.holdTenths || a.crits)) return false;  // the flame's share alone
     if (!a.revision || a.move > kLastMove || a.flags > (kHoldAll | kHoldHits | kGuards) ||
         (!(a.flags & (kHoldAll | kHoldHits)) && a.holdTenths) || a.count > kHits || a.crits > kMaxCrits) return false;
     for (std::size_t i = 0; i < kHits; ++i) {
         const Hit& h = a.hits[i];
         if (i >= a.count ? !(h == Hit{})
                          : (!h.enemy || (!h.damage && !(a.flags & kHoldHits)) || h.damage > kMaxDamage || h.reaction < kShock)) return false;
+        if (i < a.count && a.move == Move::Flame && h.reaction != -1) return false;  // the flame asks no reaction
     }
     return true;
 }
@@ -328,6 +343,47 @@ struct Outbox {
         for (std::size_t i = 0; i < count; ++i) m.actions[i] = waiting[i];
         sealed = count;
         return m;
+    }
+    // How many uses of `move` wait (sent or not).
+    std::size_t Waiting(Move move) const {
+        std::size_t n = 0;
+        for (std::size_t i = 0; i < count; ++i) n += waiting[i].move == move ? 1 : 0;
+        return n;
+    }
+};
+
+// A stream that keeps to `uses` places in the outbox (desk flamethrower, 2026-12-28: the guest's flame, held for minutes, took
+// three of the four uses on a slow link and left a dash or a skill one, its hits after the first message lost). Its hits wait
+// here, added up by enemy, while that many of its uses wait for the host, and go in the next one: late, not lost, until kHits
+// enemies or kMaxDamage on one of them wait here.
+struct StreamHold {
+    Action held{};  // its move and the hits waiting; no revision
+
+    explicit StreamHold(Move move) { held.move = move; }
+    void Clear() {
+        const Move move = held.move;
+        held = {};
+        held.move = move;
+    }
+    // False: no room here either, the hit is dropped.
+    bool Add(const Hit& hit) { return Outbox::Gather(held, hit); }
+    // Room in `out` for this stream: its use not sent yet, else a new one while fewer than `uses` of its wait.
+    bool Room(const Outbox& out, std::size_t uses) const {
+        if (out.count > out.sealed && out.waiting[out.count - 1].move == held.move) return true;
+        return out.Waiting(held.move) < uses && out.StreamRoom() && !out.later.count;
+    }
+    // What waits here into `out` when it has room; the hits that went.
+    std::size_t Flush(Outbox& out, std::size_t uses) {
+        if (!held.count || !Room(out, uses)) return 0;
+        Action keep{};
+        keep.move = held.move;
+        std::size_t went = 0;
+        for (std::size_t i = 0; i < held.count; ++i) {
+            if (out.Stream(held.move, held.hits[i])) ++went;
+            else keep.hits[keep.count++] = held.hits[i];
+        }
+        held = keep;
+        return went;
     }
 };
 

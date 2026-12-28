@@ -299,6 +299,11 @@ TEST_CASE("The service's answers: sent, dropped, not today, tried again", "[send
     CHECK(r.answer == Answer::Drop);
     CHECK(r.why == "meta is not JSON");
     CHECK(ReadReply(400, "").answer == Answer::Drop);
+    CHECK(ReadReply(400, R"({"ok":false})").why == "the service refused them (400)");
+    // The gateway's own page (2026-12-28, a meta header too big): said apart from the service's refusal.
+    r = ReadReply(400, "<html>\r\n<head><title>400 Bad Request</title></head>\r\n<body>\r\n<center><h1>400 Bad Request</h1></center>\r\n</body>\r\n</html>\r\n");
+    CHECK(r.answer == Answer::Drop);
+    CHECK(r.why.find("gateway") != std::string::npos);
     CHECK(ReadReply(413, "").answer == Answer::Drop);
     CHECK(ReadReply(429, "").answer == Answer::NotToday);
     CHECK(ReadReply(500, "").answer == Answer::Retry);
