@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-28T19:33:23+01:00",
+ "updated": "2026-12-28T21:29:42+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -32990,9 +32990,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 143,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-28T11:40:07+01:00",
-   "updated": "2026-12-28T19:26:43+01:00",
+   "updated": "2026-12-28T21:29:33+01:00",
    "history": [
     {
      "at": "2026-12-28T11:40:07+01:00",
@@ -33084,9 +33084,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Continuing with what this card still left out: the element flamethrower's coloured streams online (possible now the host deals the flame, main df360ce5), the Kijuju Majini looks online (reverse engineering the guest's spawn first), and the two open items (a Cursed start curse kept when you leave before arena 1's fight; an old one-purse online save's loan texts). STYLE RUN for two stays on its own card (Later). The 19 checks above are still yours to try on this PC and rjc1qut."
+    },
+    {
+     "at": "2026-12-28T21:29:33+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The card's leftovers built, landed (main 1a4c2447) and installed on this PC and desktop-rjc1qut (test DLL 2B54B40F with configs/maps.json, economy.json, stops.json, tests.json): the element flamethrower's coloured streams on both PCs (the gun message carries each gun's level now), the Kijuju Majini looks in online arenas (the partner's PC dresses its copy once it says it can, else plain Majini on both), and Irving's Loan closed in an online run saved with one purse for both. The Cursed start curse before arena 1's fight left as is (it is kept the moment it first shows). Both PCs need this buil",
+     "commit": "1a4c2447"
     }
    ],
-   "progress": "Continuing with what this card still left out: the element flamethrower's coloured streams online (possible now the host deals the flame, main df360ce5), the Kijuju Majini looks online (reverse engineering the guest's spawn first), and the two open items (a Cursed start curse kept when you leave before arena 1's fight; an old one-purse online save's loan texts). STYLE RUN for two stays on its own card (Later). The 19 checks above are still yours to try on this PC and rjc1qut.",
+   "progress": "The card's leftovers built, landed (main 1a4c2447) and installed on this PC and desktop-rjc1qut (test DLL 2B54B40F with configs/maps.json, economy.json, stops.json, tests.json): the element flamethrower's coloured streams on both PCs (the gun message carries each gun's level now), the Kijuju Majini looks in online arenas (the partner's PC dresses its copy once it says it can, else plain Majini on both), and Irving's Loan closed in an online run saved with one purse for both. The Cursed start curse before arena 1's fight left as is (it is kept the moment it first shows). Both PCs need this buil",
    "workshop": {
     "url": "https://claude.ai/artifact/QNiwo2m3dsPkAcsmrSNzdY",
     "title": "Online: the next batch"
@@ -33197,10 +33204,21 @@
      "text": "Skins: wear a skin mod the other PC doesn't have, in the same costume slot as their mod skin: their PC shows you in the game's own costume, not as a copy of them",
      "result": "",
      "note": ""
+    },
+    {
+     "text": "Flamethrower streams: an element flamethrower online (Cryo, Shock or Toxic, either player): both PCs show its stream in the element's colour, as long on the other PC as on its owner's; Shock's lightning shows on both; let go of the trigger and the stream stops at once on the other PC. As in solo, the game's own flame goes away under the colour and kills fly off: say if online kills feel slower",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Kijuju Majini online: on Public Assembly or the Civilian Checkpoint some Majini wear the campaign's Kijuju clothes on the host's PC, and the same enemy wears the same clothes on the guest's PC, moving and fighting normally there (no T-pose, no missing lower half, nothing invisible that still hurts)",
+     "result": "",
+     "note": ""
     }
    ],
    "commits": [
-    "911243b4"
+    "911243b4",
+    "1a4c2447"
    ]
   },
   {
@@ -33288,7 +33306,8 @@
     {
      "text": "An element flamethrower online (Inferno, Plague, Cryo or Shock, either player): its burn, poison, freeze or arcs land on what is in the flame, as in solo",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.4.0f"
     },
     {
      "text": "The guest dashes or uses a skill while flaming: those hits still land",
