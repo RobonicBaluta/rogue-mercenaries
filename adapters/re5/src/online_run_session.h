@@ -2178,7 +2178,8 @@ private:
             return rm::Status::Error(rm::ErrorCode::WrongPhase, "no stop is open");
         const auto serial = static_cast<std::uint32_t>(run_->state().stops_met.size());
         stopVote_.Open(serial);
-        const bool allowed = choice < stop->choices.size() && run_->StopChoiceOpen(choice, holds);
+        const bool allowed = choice < stop->choices.size() && run_->StopChoiceOpen(choice, holds) &&
+                             !online_stops::SharedPurseLoan(stop->choices[choice], run_->state().own_wallets);
         const auto refusal = stopVote_.Record(seat, serial, choice > 255 ? 256 : static_cast<int>(choice),
                                               static_cast<int>(stop->choices.size()), allowed);
         if (refusal != online_stops::Refusal::None) {

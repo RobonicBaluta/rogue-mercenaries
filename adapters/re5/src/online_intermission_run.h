@@ -200,7 +200,10 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             // One loan at a time (RunController::StopChoiceOpen): not while one is owed or its men are still to come, as solo's.
             const bool loanOpen = (c.win.loan.Any() || c.lose.loan.Any()) && (st.loan.Any() || st.loan_collectors > 0);
             if (loanOpen) detail = "Not while " + (st.loan.lender.empty() ? std::string("the last") : st.loan.lender + "'s") + " loan is still open";
-            if (!add(Kind::VoteStop, i, !mine && affordable && !loanOpen, c.label, detail)) return std::nullopt;
+            // ... nor with one purse for both (a run saved before own wallets): its lines lend to each (online_stops::SharedPurseLoan).
+            const bool sharedPurse = online_stops::SharedPurseLoan(c, run->own_wallets);
+            if (sharedPurse && !loanOpen) detail = online_stops::kSharedPurseLoanText;
+            if (!add(Kind::VoteStop, i, !mine && affordable && !loanOpen && !sharedPurse, c.label, detail)) return std::nullopt;
             auto& row = view.rows[view.count - 1];
             row.price = static_cast<std::uint64_t>(std::max<std::int64_t>(0, c.cost_naira));
             if (c.needs_item > 0 && c.needs_item <= UINT16_MAX) row.gameItem = static_cast<std::uint16_t>(c.needs_item);

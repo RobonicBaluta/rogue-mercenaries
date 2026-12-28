@@ -938,6 +938,38 @@ TEST_CASE("Online stop fights: Irving's Loan, each player's own Naira lent and o
 
 // The loan's block in the intermission's view (format 20): none at all or a whole one; refused past a run's arenas, with an
 // unknown flag, each player's share without own wallets, paid with something still owed.
+// ... and with one purse for both (a run saved before own wallets, 2026-12-21, and continued): the loan's online lines lend to each
+// and the core would lend once to the team, so both loan choices are greyed with why and their votes refused; Refuse stays.
+TEST_CASE("Online stop fights: Irving's Loan is closed in a run with one purse for both", "[online-stops][online-stop-fights][loan]") {
+    namespace im = rmre5::online_intermission;
+    OnlineStopRun run(OnlyStop("irving", 0.3), {}, {"sheva", "sheva_bsaa"}, false, "long");
+    auto& host = *run.host;
+    const auto& st = host.controller()->state();
+    REQUIRE_FALSE(st.own_wallets);
+    const std::int64_t before = host.controller()->TeamSupplies();
+    REQUIRE(run.Do(0, CommandKind::VoteRoute, run.stopRoute).status.ok());
+    REQUIRE(run.Do(1, CommandKind::VoteRoute, run.stopRoute).status.ok());
+    REQUIRE(host.phase() == Phase::Stop);
+    for (int seat = 0; seat < 2; ++seat) {
+        INFO("seat " << seat);
+        const auto v = im::RunView(host, seat, run.now);
+        REQUIRE(v);
+        REQUIRE(v->count == 3);
+        CHECK_FALSE(v->rows[0].enabled);
+        CHECK_FALSE(v->rows[1].enabled);
+        CHECK(v->rows[0].detail == rmre5::online_stops::kSharedPurseLoanText);
+        CHECK(v->rows[1].detail == rmre5::online_stops::kSharedPurseLoanText);
+        CHECK(v->rows[2].enabled);  // Refuse
+    }
+    CHECK_FALSE(run.Do(0, CommandKind::VoteStop, 0).status.ok());
+    CHECK_FALSE(run.Do(1, CommandKind::VoteStop, 1).status.ok());
+    REQUIRE(run.Do(0, CommandKind::VoteStop, 2).status.ok());
+    REQUIRE(run.Do(1, CommandKind::VoteStop, 2).status.ok());
+    run.Deliver();
+    CHECK_FALSE(st.loan.Any());
+    CHECK(host.controller()->TeamSupplies() == before);
+}
+
 TEST_CASE("Online stop fights: the view's loan block crosses whole and only as it can be", "[online][online-stop-fights][loan]") {
     namespace im = rmre5::online_intermission;
     im::View v;

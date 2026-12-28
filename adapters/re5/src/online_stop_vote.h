@@ -24,10 +24,19 @@ inline const char* RefusalText(Refusal r) {
         case Refusal::Settled: return "the stop's vote is already settled";
         case Refusal::AlreadyVoted: return "this player already voted";
         case Refusal::NoSuchChoice: return "no such choice at this stop";
-        case Refusal::ChoiceClosed: return "that choice cannot be taken (its Naira or its item)";
+        case Refusal::ChoiceClosed: return "that choice cannot be taken (its Naira, its item or an open loan)";
     }
     return "refused";
 }
+
+// A loan at a stop online with one purse for both (2026-12-28): online plays its choices' online version, whose lines say each
+// player gets the Naira and owes it whole (RunController::LoanEach), true only with each player's own Naira. A run saved
+// before own wallets (2026-12-21) and continued has one purse: the core would lend and collect it once for the team while the
+// lines promise each, so the choice is closed there (the vote refused, the row greyed with why). Refuse stays open.
+inline bool SharedPurseLoan(const rm::StopChoice& c, bool ownWallets) {
+    return !ownWallets && (c.win.loan.Any() || c.lose.loan.Any() || c.fight_win.loan.Any());
+}
+inline constexpr const char* kSharedPurseLoanText = "Not in this saved run: one purse for you both";
 
 // One stop's vote. A stop is named by its serial (the run's stops met so far): a vote for another one is late and refused.
 class StopVote {
