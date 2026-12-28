@@ -270,10 +270,14 @@ inline std::vector<Gun> LooksFor(int localSeat, const std::array<std::vector<Gun
     return out;
 }
 
-/// The host's last events, each with when it happened (its own clock, seconds): the message's six newest, how long ago in
-/// tenths; those past kEventFresh are no longer sent.
+/// The host's last events, each with when it happened (its own clock, seconds), how long ago in tenths; those past kEventFresh
+/// are no longer sent. A message carries six: every one not sent yet first (oldest first; the rest wait for the next message,
+/// a quarter second later), then the newest ones sent already again (a lost message's). A burst of more than six in one
+/// quarter second (a Chain Reaction in a crowd with its bomblets) reaches the guest whole (second read, 2026-12-28).
 class Events {
 public:
+    static constexpr std::size_t kKept = 32;  // the guest's Played remembers as many serials
+
     std::uint16_t Add(EventKind kind, std::uint16_t enemy, const std::array<float, 3>& at, double now, std::uint8_t reach = 0,
                       BlastFrom from = BlastFrom::Explosive) {
         serial_ = NextSerial(serial_);
@@ -284,26 +288,49 @@ public:
         e.at = at;
         e.reach = kind == EventKind::Blast ? reach : 0;
         e.from = kind == EventKind::Blast && from <= BlastFrom::Bomblet ? from : BlastFrom::Explosive;
-        list_.push_back({e, now});
-        while (list_.size() > kMaxEvents) list_.pop_front();
+        list_.push_back({e, now, false});
+        while (list_.size() > kKept) list_.pop_front();
         return serial_;
     }
     void Put(Message& m, double now) const {
         m.events = {};
         m.eventCount = 0;
-        for (const auto& [e, when] : list_) {
-            const double ago = now - when;
-            if (!(ago >= 0.0) || ago * 10.0 > kEventFresh || !detail::Finite(e.at)) continue;
-            Event out = e;
-            out.tenths = static_cast<std::uint8_t>(std::clamp(std::lround(ago * 10.0), 0L, static_cast<long>(kEventFresh)));
+        std::vector<const Entry*> pick;
+        for (const Entry& x : list_)
+            if (!x.sent && Fresh(x, now) && pick.size() < kMaxEvents) pick.push_back(&x);
+        for (auto it = list_.rbegin(); it != list_.rend() && pick.size() < kMaxEvents; ++it)
+            if (it->sent && Fresh(*it, now)) pick.push_back(&*it);
+        std::stable_sort(pick.begin(), pick.end(), [](const Entry* a, const Entry* b) { return a->when < b->when; });  // oldest first
+        for (const Entry* x : pick) {
+            Event out = x->event;
+            out.tenths = static_cast<std::uint8_t>(std::clamp(std::lround((now - x->when) * 10.0), 0L, static_cast<long>(kEventFresh)));
             m.events[m.eventCount++] = out;
         }
+    }
+    // `m` went out: its events are sent.
+    void Sent(const Message& m) {
+        for (Entry& x : list_)
+            for (std::size_t i = 0; i < m.eventCount && i < kMaxEvents; ++i)
+                if (m.events[i].serial == x.event.serial) x.sent = true;
+    }
+    // A fresh event not sent yet: the next message is due.
+    [[nodiscard]] bool Unsent(double now) const {
+        return std::any_of(list_.begin(), list_.end(), [&](const Entry& x) { return !x.sent && Fresh(x, now); });
     }
     [[nodiscard]] std::uint16_t Last() const { return serial_; }
 
 private:
+    struct Entry {
+        Event event;
+        double when = 0.0;
+        bool sent = false;
+    };
+    static bool Fresh(const Entry& x, double now) {
+        const double ago = now - x.when;
+        return ago >= 0.0 && ago * 10.0 <= kEventFresh && detail::Finite(x.event.at);
+    }
     std::uint16_t serial_ = 0;
-    std::deque<std::pair<Event, double>> list_;
+    std::deque<Entry> list_;
 };
 
 // ---- the guest's side --------------------------------------------------------------------------------------------------------

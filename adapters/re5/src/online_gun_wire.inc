@@ -9,7 +9,8 @@
 //    host's throw reached here (the game's own action message; the host logs what it sent: "thrown (Flyoff").
 //    The launcher's, a mine's and a thrown grenade's own blasts are the game's and show on both PCs already: not sent.
 
-bool RealBlast(const float at[3], int seat, const char* what, double now);  // below, with the explosions
+bool RealBlast(const float at[3], int seat, const char* what, double now, bool silent = false);  // below, with the explosions
+void AllowRealBlastsAgain();  // ... a new online session tries real explosions again
 int FlyoffActionOf(std::uintptr_t enemy);  // below, with the elements' reactions (-1: its class has none the mod knows)
 
 struct OnlineGunWireState {
@@ -180,6 +181,7 @@ void DriveOnlineGunWire(OnlineExperimentalStartup& startup, double now) {
         s.run = startup.firstEpoch;
         g_blastThrowWatches.clear();
         g_blastThrowLines = 0;
+        AllowRealBlastsAgain();  // a grenade with a network id last session: this one tries real explosions again
         RM_LOGI("online guns: %s: a new online run: both players' element guns %s", host ? "host" : "guest",
                 host ? "from this PC's run, sent to the guest's PC" : "from the host's word");
     }
@@ -213,7 +215,8 @@ void DriveOnlineGunWire(OnlineExperimentalStartup& startup, double now) {
             s.sentEpoch = startup.epoch;
             s.sent = m;
             s.sentAt = now;
-            s.eventsDue = false;
+            s.events.Sent(m);
+            s.eventsDue = s.events.Unsent(now);  // more than six at once: the rest in the next message
         } else if (s.sendFails++ < 6) {
             RM_LOGW("online guns: host: message %u not sent (no arena binding yet, or RE5's queue full); again next tick", m.sequence);
         }

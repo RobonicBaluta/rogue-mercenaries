@@ -473,7 +473,8 @@ std::string NamedInHands(int seat, bool split, std::uint32_t item) {
     }
     if (const auto& hud = g->onlineWave.combatHud) {
         for (const auto& held : online_gun_looks::HeldOf(*g->content, hud->named[g->onlineWave.isHost ? 0 : 1])) {
-            if (held.item == item) return held.named->id;
+            // The launcher's record is 0x010C whatever round it holds (launcher_record.h): the Thunderclap named by either.
+            if (launcher_record::RecordItemId(held.item) == launcher_record::RecordItemId(item)) return held.named->id;
         }
     }
     return std::string();

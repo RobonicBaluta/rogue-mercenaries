@@ -1,9 +1,11 @@
 // Guns as solo shows them, online (desk next-things-for-online, the "Online: the next batch" workshop's G, 2026-12-28;
 // adapters/re5/src/online_gun_wire.h): the host's message with both seats' element guns and its blasts and clouds, what it
 // refuses, the guest's inbox, which looks each PC paints, the events played once, and each PC's pack guns as the lobby carries them.
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <vector>
 
 #include <catch_amalgamated.hpp>
 
@@ -257,6 +259,26 @@ TEST_CASE("online gun wire: the host's blasts and clouds reach the guest's PC on
     for (int i = 0; i < 10; ++i) events.Add(gw::EventKind::Blast, 0, {0.0f, 0.0f, 0.0f}, 14.0);
     events.Put(m, 14.0);
     CHECK(m.eventCount == gw::kMaxEvents);
+    // Sent, the burst's rest goes in the next message (second read, 2026-12-28): all ten reach the guest, none twice.
+    {
+        gw::Events burst;
+        for (int i = 0; i < 10; ++i) burst.Add(gw::EventKind::Blast, 0, {1.0f, 0.0f, 0.0f}, 20.0);
+        gw::Played heard;
+        std::vector<std::uint16_t> got;
+        gw::Message one;
+        one.epoch = 12;
+        for (int n = 1; n <= 3; ++n) {
+            one.sequence = static_cast<std::uint16_t>(n);
+            burst.Put(one, 20.0 + 0.25 * n);
+            CHECK(one.eventCount == gw::kMaxEvents);
+            for (const auto& e : heard.Fresh(one)) got.push_back(e.serial);
+            burst.Sent(one);
+            if (n == 1) CHECK(burst.Unsent(20.25));
+        }
+        CHECK_FALSE(burst.Unsent(21.0));
+        std::sort(got.begin(), got.end());
+        CHECK(got == std::vector<std::uint16_t>{1, 2, 3, 4, 5, 6, 7, 8, 9, 10});
+    }
     CHECK(gw::NextSerial(0xFFFF) == 1);
     CHECK(gw::NextSerial(0) == 1);
     // The reach in decimetres: rounded, none for none, at most 25.5 m.

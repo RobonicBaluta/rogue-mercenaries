@@ -27128,6 +27128,8 @@ constexpr const char* kHandGrenadeLook = "effect\\efl\\core\\cr0014";
 // Online, a grenade the mod made had a network id (real_blasts.h MayGoOff): the look alone for the rest of the online session.
 bool g_realBlastsShared = false;
 
+void AllowRealBlastsAgain() { g_realBlastsShared = false; }
+
 // A made grenade online with a network id: taken away (the game would share it). True when it was.
 bool DropSharedRealBlast(std::uintptr_t grenade, const char* what, const char* when) {
     if (!engine::BlastGrenadeThere(grenade)) return false;  // gone: nothing to read or take away (the set-off says so)
@@ -27143,8 +27145,9 @@ bool DropSharedRealBlast(std::uintptr_t grenade, const char* what, const char* w
 }
 
 // A real explosion at `at` (feet height) for `seat`'s blast; `what` names it in the log. True when something was shown. Online
-// each PC makes its own for what it shows, owned by its own player (real_blasts.h Choose).
-bool RealBlast(const float at[3], int seat, const char* what, double now) {
+// each PC makes its own for what it shows, owned by its own player (real_blasts.h Choose). `silent`: its caller plays its own
+// boom (the drone's), the grenade goes off without its sound.
+bool RealBlast(const float at[3], int seat, const char* what, double now, bool silent) {
     const float place[3] = {at[0], at[1] + realblast::kLift, at[2]};
     std::size_t waiting = 0;
     for (const RealBlastGrenade& b : g_realBlasts) waiting += b.litAt < 0.0 ? 1 : 0;
@@ -27171,7 +27174,7 @@ bool RealBlast(const float at[3], int seat, const char* what, double now) {
     b.grenade = grenade;
     b.seat = seat;
     // Its sound goes through this PC's own player online (the guest's PC has no run: HumanPlayerInSlot found nobody there).
-    b.owner = online ? engine::LocalPlayer() : engine::HumanPlayerInSlot(seat > 0 && seat < g->run->SeatCount() ? seat : 0);
+    b.owner = silent ? 0 : online ? engine::LocalPlayer() : engine::HumanPlayerInSlot(seat > 0 && seat < g->run->SeatCount() ? seat : 0);
     b.made = now;
     b.what = what;
     if (online && LevelLog(std::string("real_blast_online:") + what)) {

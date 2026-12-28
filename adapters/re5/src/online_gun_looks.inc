@@ -308,8 +308,9 @@ void DriveAllyCopyWatch(double now) {
         const online_grid_mirror::CopyActions a = s.watch.Observe(g->matchGeneration, v, now);
         if (a.clearBackCache) {
             const bool cleared = SafeStore<std::uintptr_t>(unit + re5::off::kPlayerInventory + re5::off::kInventoryBackGun, 0);
-            RM_LOGI("online backup: guest: the host's %s's back gun named a record made anew (%08X): %s", AllyName(which),
-                    static_cast<unsigned>(v.backCache), cleared ? "forgotten" : "NOT forgotten");
+            if (LevelLog("online_backup_back_gun"))  // ten a match: a game that writes it again each frame says it once
+                RM_LOGI("online backup: guest: the host's %s's back gun named a record made anew (%08X): %s", AllyName(which),
+                        static_cast<unsigned>(v.backCache), cleared ? "forgotten" : "NOT forgotten");
         }
         if (a.equipAgain) {
             s.equipAt = now + 0.3;

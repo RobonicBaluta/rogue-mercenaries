@@ -199,7 +199,7 @@ void PlaceDroneBody(double now) {
 // hits are its own PC's (a guest's reach the host as its specials' do).
 void PartnerDroneBlast(const df::Pose& pose, const float here[3], double now) {
     const float place[3] = {pose.blastAt[0], pose.blastAt[1] - realblast::kLift, pose.blastAt[2]};
-    const bool shown = RealBlast(place, 0, "the partner's drone blast", now);
+    const bool shown = RealBlast(place, 0, "the partner's drone blast", now, true);  // its boom below, not the grenade's too
     const float heard = std::max(df::HeardAt(dv::Length(dv::Sub(pose.blastAt, {here[0], here[1], here[2]}))), 0.5f);
     droneaudio::Boom(heard);
     RM_LOGI("drone flight: the partner's drone blew up (blast %u) at (%.0f %.0f %.0f): %s here, the boom %.0f%% loud (its hits are its PC's)",
@@ -403,7 +403,7 @@ void DroneBlast(const dv::Vec3& at, const std::vector<dv::Vec3>& feet, const std
     ++g_fly.stats.blasts;
     g_fly.sentAt = -100.0;  // the next tick's pose carries it (before the view can end)
     const float place[3] = {at[0], at[1] - realblast::kLift, at[2]};
-    const bool shown = RealBlast(place, 0, "the drone's blast", now);
+    const bool shown = RealBlast(place, 0, "the drone's blast", now, true);  // its boom below, not the grenade's too
     droneaudio::Boom(1.0f);
     const std::vector<int> reach = df::BlastTargets(at, feet);
     std::string results;
