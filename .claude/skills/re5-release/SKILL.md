@@ -119,7 +119,9 @@ fresh link. The by-hand steps are in `re5-steam-deck`.
 The closed betas' changelogs live on the Nexus kit artifact (its URL is in memory). Read it first
 (`Artifact` action `read`), add the new version's textarea above the previous one (newest first, one change per line,
 player terms), update the hint's version range, republish to the same URL. Description rules: the Discord button block
-stays, no version number in the description.
+stays, no version number in the description, and the **Original soundtrack** section (above Requirements) stays: one
+list line per composer of music made for the mod, each with their own link (Stanley Cooper's Goin' Rogue on Bandcamp
+since 2026-12-28). A composer whose album joins the game joins that list.
 
 A public release also checks the page's images (`dist/nexus-images`, ten PNGs and captions.txt): run
 `python scripts/nexus_counts.py` and compare its numbers with the images and the description. A number or feature that
