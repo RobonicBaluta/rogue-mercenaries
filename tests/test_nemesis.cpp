@@ -158,6 +158,38 @@ TEST_CASE("Nemesis: his arenas are hidden copies, Public Assembly at night and t
     CHECK(cemetery->look.empty());  // a night of its own
     REQUIRE(cemetery->boss);
     CHECK(cemetery->boss->unit_class == "uEm23");
+
+    // Both arenas give him his gatling (MrPatriot's report "Nemesis Has no Gatling", 2026-12-28: he came as "uEm23 (arm
+    // FFFFFFFFFFFFFFFF, 0 fields)"): the Missile Area's Gatling Majini entry joins each arena's roster, its arm 0x7015D, so
+    // the director's boss takes it and the stage loads it (the adapter loads every roster entry's arms); the map's own
+    // roster is kept, and the map he is copied from gets nothing.
+    const MapDef* missile = Shipped()->FindMapByStage(5);
+    REQUIRE(missile != nullptr);
+    const auto gatling = [](const MapDef& m) {
+        return std::find_if(m.roster.begin(), m.roster.end(), [](const MapEnemy& e) { return e.unit_class == "uEm23"; });
+    };
+    REQUIRE(gatling(*missile) != missile->roster.end());
+    for (const MapDef* arena : {night, cemetery}) {
+        INFO(arena->name);
+        const auto entry = gatling(*arena);
+        REQUIRE(entry != arena->roster.end());
+        CHECK(entry->home == -1);
+        REQUIRE(entry->profiles.size() == gatling(*missile)->profiles.size());
+        bool armed = false;
+        for (const EnemyProfile& p : entry->profiles) armed = armed || ProfileArm(p) == 0x7015D;
+        CHECK(armed);
+        const MapDef* from = arena == night ? Shipped()->FindMapByStage(arena->LoadedStage()) : WithCemetery()->FindMapByStage(kCemeteryKey);
+        REQUIRE(from != nullptr);
+        CHECK(arena->roster.size() == from->roster.size() + 1);
+        CHECK(gatling(*from) == from->roster.end());
+        Director d(*arena, 1, 1, 3);
+        std::vector<SpawnRequest> r;
+        for (double t = 0.0; t < 10.0 && r.empty(); t += 1.0) r = d.Tick(t, std::array<double, 3>{0, 0, 0});
+        REQUIRE(r.size() == 1);
+        CHECK(r[0].boss);
+        CHECK(r[0].unit_class == "uEm23");
+        CHECK(r[0].arm == 0x7015D);
+    }
 }
 
 TEST_CASE("Nemesis: arena 4 offers him once Uroboros is beaten, with his mod only; his Nightmare once he was beaten", "[nemesis][nightmare]") {
@@ -249,6 +281,10 @@ TEST_CASE("Nemesis: his arena is fought at night in his mod's look, his numbers 
     CHECK(spawns[0].boss);
     CHECK(spawns[0].hp == 4000);
     CHECK(spawns[0].mod_enemy.empty());  // the mod's 9,000 health, speed and armor are his champion's, not his
+    // His gatling (MrPatriot's report "Nemesis Has no Gatling", 2026-12-28): the Gatling Majini's arm, which his arena's
+    // roster gives him from the Missile Area's entry, and the stage loads with it.
+    CHECK(spawns[0].arm == 0x7015D);
+    CHECK(ProfileArm(EnemyProfile{1.0, spawns[0].fields}) == 0x7015D);
 
     // Without the mod's files his arena would be a Gatling Majini's: a resumed run goes to another boss of arena 4.
     rc.DirectorSpawned(spawns[0].ticket, "boss");
@@ -334,6 +370,8 @@ TEST_CASE("Nemesis: the loader refuses what would not work", "[nemesis]") {
     refused("\"arena_name\": \"Public Assembly at Night\"", "\"arena_name\": \"Public Assembly\"", "another map's");
     refused("\"rocket_radius\": 350", "\"rocket_size\": 350", "unknown tuning");
     refused("\"fan_map\": \"fan_raccoon_cemetery\"", "\"fan_map\": \"fan_nowhere\"", "no fan_maps.known id");
+    // His gatling is his class's home entry's (run_rosters.guests): without one he would come empty-handed.
+    refused("\"uEm23\": 5,", "\"uEm2x\": 5,", "his weapon is its home map's entry's");
 }
 
 // ---- his fight (adapters/re5/src/nemesis_fight.h) -----------------------------------------------------------------------

@@ -5684,6 +5684,14 @@ private:
             if (c.economy_.ladder.Find(nem.length) == nullptr) nd.Error("length " + Q(nem.length) + " is no ladder length");
             if (!nem.look.empty() && c.economy_.map_looks.Find(nem.look) == nullptr) nd.Error("look " + Q(nem.look) + " is no map_looks id");
             if (nem.boss.hp <= 0) nd.Error("boss.hp must be > 0");
+            // His class's own roster entry (its home map's, run_rosters.guests: the Missile Area's Gatling Majini). A boss
+            // holds the weapon its arena's roster gives its class (Director's BossEntry), and the Gatling Majini holds his
+            // gatling only through that entry's arm (0x7015D); neither of his arenas has a Gatling Majini of its own, so he
+            // came empty-handed (MrPatriot's report "Nemesis Has no Gatling", 2026-12-28: "uEm23 (arm FFFFFFFFFFFFFFFF, 0
+            // fields)"). Joining the arena's roster, it also loads his gatling with the stage (the adapter loads every roster
+            // entry's arms), on both PCs online.
+            const std::optional<MapEnemy> own = GuestEntry(c, nem.boss.unit_class);
+            if (!own) nd.Error("boss.class " + nem.boss.unit_class + " must be one of run_rosters.guests (his weapon is its home map's entry's)");
             const auto arena = [&](const MapDef& on, int key, const std::string& id) {
                 MapDef map = on;
                 map.id = id;
@@ -5693,6 +5701,11 @@ private:
                 map.pack = 0;
                 map.home_of.clear();
                 map.boss = nem.boss;
+                if (own && std::none_of(map.roster.begin(), map.roster.end(), [&](const MapEnemy& e) { return e.unit_class == own->unit_class; })) {
+                    MapEnemy entry = *own;
+                    entry.home = -1;  // the arena's own, no run guest
+                    map.roster.push_back(std::move(entry));
+                }
                 return map;
             };
             const MapDef* on = c.FindMapByStage(nem.map);
