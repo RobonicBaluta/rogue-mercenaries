@@ -701,7 +701,8 @@ TEST_CASE("fan maps: a normal run meets them first, never next to the stage they
     CHECK(h.rc.FirstInLine({0, 1, fan::kFirstKey, 100}).size() == 4);
 }
 
-TEST_CASE("fan maps: never online, in a daily run or on the Style boards, whose maps stay what they were", "[fan_maps]") {
+// Online only those the host's session gives (the ones both PCs have, test_online_fan_maps.cpp): none there, its map is the same.
+TEST_CASE("fan maps: online only the ones both PCs have, never in a daily run or on the Style boards, whose maps stay what they were", "[fan_maps]") {
     const auto content = WithFans();
     const std::vector<int> pool = Pool(*content);
     const auto keys = [](const RunMap& map) {
@@ -718,7 +719,7 @@ TEST_CASE("fan maps: never online, in a daily run or on the Style boards, whose 
         std::vector<std::vector<int>> host, style;
         for (const auto& c : {content, Shipped()}) {
             RunController rc(c, Seasoned(*c), online);
-            rc.SetArenaPool(c == content ? pool : Pool(*c), 0);
+            rc.SetArenaPool(Pool(*Shipped()), 0);
             REQUIRE(rc.StartRun("chris", seed, "", "short").ok());
             host.push_back(keys(rc.state().run_map));
             test::Harness h(c, Seasoned(*c));

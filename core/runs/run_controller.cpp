@@ -851,7 +851,9 @@ std::vector<int> RunController::BossChoices(const EconomyConfig::Ladder::Length&
 int RunController::NemesisArena() const {
     const auto& nem = content_->economy().nemesis;
     if (!nem.enabled) return -1;
-    if (nem.fan_key >= 0 && FanMapsPlay() && content_->FindMapByStage(nem.fan_key) != nullptr) return nem.fan_key;
+    // Online (2026-12-28) the cemetery is the session's to give: among its boss arenas when both PCs have its fan map.
+    const bool cemetery = !online_run_ || std::find(boss_stages_.begin(), boss_stages_.end(), nem.fan_key) != boss_stages_.end();
+    if (nem.fan_key >= 0 && FanMapsPlay() && cemetery && content_->FindMapByStage(nem.fan_key) != nullptr) return nem.fan_key;
     return content_->FindMapByStage(nem.key) != nullptr ? nem.key : -1;
 }
 
@@ -872,6 +874,9 @@ void RunController::ReplaceNemesis() {
     for (std::size_t d = static_cast<std::size_t>(std::max(0, run_.map_layer)); d < layers.size(); ++d) {
         for (RunMapNode& n : layers[d]) {
             if (!nem.Is(n.map_key) || n.map_key == now) continue;
+            // Online the arena it goes on at is the one its lobby loaded (its stage chosen before the PCs knew which fan maps both
+            // have): Nemesis stays on the arena of his he was saved on there.
+            if (online_run_ && now >= 0 && static_cast<int>(d) == run_.map_layer) continue;
             int instead = now;
             if (instead < 0) {
                 // As El Gigante's (ReplaceGiant): a boss of his length not on this layer yet, its easy one last.
@@ -980,7 +985,9 @@ void RunController::ReplaceGoneMaps() {
     std::vector<std::vector<RunMapNode>>& layers = run_.run_map.layers;
     const auto gone = [&](int key) {
         const MapDef* map = key >= 0 ? content_->FindMapByStage(key) : nullptr;
-        return key >= fanmaps::kFirstKey && key <= fanmaps::kLastKey && (map == nullptr || (map->fan && !FanMapsPlay()));
+        // Online (2026-12-28) one its session's pool has not (the partner's PC lacks it); a session without a pool plays its stage.
+        return key >= fanmaps::kFirstKey && key <= fanmaps::kLastKey &&
+               (map == nullptr || (map->fan && !FanMapsPlay()) || (map->fan && online_run_ && !arena_pool_.empty() && !FanMapPlays(*map)));
     };
     const ThreatTable& table = content_->economy().enemy_threat.table;
     for (std::size_t d = static_cast<std::size_t>(std::max(0, run_.map_layer)); d < layers.size(); ++d) {
@@ -1163,7 +1170,12 @@ RunMap RunController::EndlessMap(int layers, Rng& rng) const {
 }
 
 bool RunController::FanMapsPlay() const {
-    return content_->economy().fan_maps.enabled && !online_run_ && !run_.style && run_.daily_date.empty();
+    return content_->economy().fan_maps.enabled && !run_.style && run_.daily_date.empty();
+}
+
+bool RunController::FanMapPlays(const MapDef& map) const {
+    return map.fan && FanMapsPlay() &&
+           (!online_run_ || std::find(arena_pool_.begin(), arena_pool_.end(), map.stage) != arena_pool_.end());
 }
 
 bool RunController::OurMapName(std::string_view name) const {
@@ -1180,7 +1192,7 @@ std::vector<int> RunController::MapPool() const {
     for (const int key : arena_pool_) {
         const MapDef* map = content_->FindMapByStage(key);
         // Online, only the bosses made to work there (boss_stages, 2026-12-09): a layer left without one is no boss layer.
-        if (map != nullptr && map->fan && !FanMapsPlay()) continue;
+        if (map != nullptr && map->fan && !FanMapPlays(*map)) continue;
         if (map == nullptr || !map->boss || (bosses && BossAllowed(key))) pool.push_back(key);
     }
     return pool;
@@ -6747,7 +6759,7 @@ void RunController::NoteMapWon(int map_key) {
 std::set<int> RunController::FreshMaps() const {
     std::set<int> out;
     for (const MapDef& map : content_->maps()) {
-        const bool brought = map.pack > 0 || (map.fan && FanMapsPlay());
+        const bool brought = map.pack > 0 || FanMapPlays(map);
         if (brought && !map.boss && profile_.stats.maps_fought.count(map.id) == 0) out.insert(map.stage);
     }
     return out;

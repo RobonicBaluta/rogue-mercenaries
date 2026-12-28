@@ -12,6 +12,10 @@ std::vector<int> OnlineBossStages() {
     std::vector<int> stages = online_bosses::SupportedStages();
     // Project Bingo online (2026-12-25, desk project-bingo-online): El Gigante's arena when both PCs run his part (V3 on both).
     if (OnlineBingoGiantShared()) stages.push_back(g->content->economy().project_bingo.giant.key);
+    // Nemesis in the Raccoon City Cemetery (2026-12-28, the "Online: the next batch" workshop's M): when both PCs have its fan map
+    // and Nemesis fights online (his Public Assembly at night is the run's otherwise: RunController::NemesisArena).
+    if (const auto& nem = g->content->economy().nemesis; online_bosses::SupportedOnline(nem.key) && OnlineNemesisFanShared())
+        stages.push_back(nem.fan_key);
     return stages;
 }
 
@@ -67,7 +71,7 @@ bool OnlineBossClass(const std::string& cls) {
 // stage is its host's).
 const rm::MapDef* OnlineBossMap() {
     const int stage = host::OnlineStageKey();
-    if (!(online_bosses::SupportedOnline(stage) || OnlineBingoGiantKey(stage)) || !g->content) return nullptr;
+    if (!(online_bosses::SupportedOnline(stage) || OnlineBingoGiantKey(stage) || OnlineNemesisFanKey(stage)) || !g->content) return nullptr;
     const rm::MapDef* map = g->content->FindMapByStage(stage);
     return map && map->boss ? map : nullptr;
 }

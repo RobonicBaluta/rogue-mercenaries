@@ -215,7 +215,7 @@ struct OnlineExperimentalStartup {
             const bool pool = autopilot::CanChangeStage() && autopilot::OnlineFlowAvailable();  // the bind's nativeRematch
             bool won = false;
             const auto resumed = online_run::ResumedArenaBudget(g->content, online_run::OnlineRunProfile(g->run->profile()), localCaps,
-                                                                pool ? OnlineRoutePool() : std::vector<int>{},
+                                                                pool ? OnlineRunMapPool() : std::vector<int>{},
                                                                 OnlineEnemyClasses(), g->settings.onlineBosses || OnlineBossChampion(),
                                                                 going->resume, loadedStage, now, g->settings.onlineElites, OnlineBossChampion(),
                                                                 OnlineBossStages(), &won, OnlineBingoParts());
@@ -258,7 +258,15 @@ struct OnlineExperimentalStartup {
             return OnlineValidateStartupSelection(selection, peer, catalog, shared);
         };
         callbacks.enemyClasses = OnlineEnemyClasses();  // M11b B7
-        callbacks.arenaPool = OnlineRoutePool();  // the Duo stages and, since 2026-12-06, the campaign areas that work online
+        // The Duo stages and, since 2026-12-06, the campaign areas that work online; since 2026-12-28 the fan maps both PCs have.
+        callbacks.arenaPool = OnlineRunMapPool();
+        if (host) {
+            std::string fans;
+            for (const int key : OnlineFanPool()) fans += (fans.empty() ? "" : ", ") + std::string(online_maps::Name(key)) + " (" + std::to_string(key) + ")";
+            const bool cemetery = OnlineNemesisFanShared();
+            RM_LOGI("online fan maps: host: the run's routes may take %s%s", fans.empty() ? "no fan map (none both PCs have, or not agreed yet)" : fans.c_str(),
+                    cemetery ? "; Nemesis may fight in the Raccoon City Cemetery" : "");
+        }
         callbacks.runLength = OnlineRunLengthId(*g->run);  // M11b B1: the host's choice in ONLINE CO-OP, while open
         // Champion fights at the boss arenas (the user's pick until bosses are seen online) come with the bosses (test builds;
         // the wider classes are on for every host since 2026-12-09, champion fights not yet).
@@ -389,8 +397,9 @@ struct OnlineExperimentalStartup {
                         g->onlineWave.arenaNumber, host ? "another arena's" : "the host goes on from its part before the arena",
                         forgot.ok() ? "forgotten" : forgot.message.c_str());
             }
-            // The part going on is the one kept: a guest's other part (an arena its host's save never reached) goes.
-            if (const auto kept = g->run->KeepOnlinePart(going->id, going->own); !kept.ok())
+            // The part going on is the one kept: a guest's other part (an arena its host's save never reached) goes. As saved: a
+            // fan map's part was moved to Public Assembly as CONTINUE armed it (OnlineContinueOffFanMap).
+            if (const auto kept = g->run->KeepOnlinePart(going->id, going->ownAsSaved); !kept.ok())
                 RM_LOGW("online resume: the part going on could not be kept: %s", kept.message.c_str());
             g->onlineContinue.reset();
         }

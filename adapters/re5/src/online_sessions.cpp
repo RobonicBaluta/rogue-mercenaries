@@ -22,6 +22,7 @@
 #include "memory.h"
 #include "online_bingo.h"
 #include "online_daily_two.h"
+#include "online_fan_maps.h"
 #include "online_handshake_codec.h"
 #include "online_invite.h"
 #include "online_maps.h"
@@ -389,6 +390,10 @@ constexpr std::size_t kBingoLimit = 12;
 // The pack guns each PC can show (desk next-things-for-online, G, 2026-12-28; online_gunwire::EncodePacks): "P1:" and the ids.
 constexpr char kLobbyPacksKey[] = "RogueMercenariesPacks";
 constexpr std::size_t kPacksLimit = 600;
+// Fan maps online (2026-12-28, online_fan_maps.h): each player's fan maps as member data (their identities, sorted), and the
+// digest of the ones both have as that PC reads the two words; the host's routes take them once the two digests are one.
+constexpr char kLobbyFanMapsKey[] = "RogueMercenariesFanMaps";
+constexpr char kLobbyFanBothKey[] = "RogueMercenariesFanMapsBoth";
 // AGAIN TOGETHER (q-again): the new lobby's id (online_rejoin::AgainId) as one player chose it, the host's in its lobby's data,
 // the guest's in its member data; each PC reads the other's on its way back to ONLINE CO-OP.
 constexpr char kLobbyAgainKey[] = "RogueMercenariesAgain";
@@ -585,6 +590,10 @@ std::string g_localPacks;               // this PC's pack guns' word (g_wearMute
 std::string g_partnerPacks;             // the other player's as last read (g_wearMutex)
 bool g_partnerPacksRead = false;        // ... read at all from this lobby's partner (g_wearMutex)
 std::string g_packsPublished = "-";
+std::string g_localFanMaps, g_localFanBoth;      // this player's fan maps and digest (g_wearMutex; online_fan_maps.h)
+std::string g_partnerFanMaps, g_partnerFanBoth;  // the other player's as last read (g_wearMutex)
+bool g_partnerFanRead = false;                   // ... read at all from this lobby's partner (g_wearMutex)
+std::string g_fanMapsPublished = "-", g_fanBothPublished = "-";
 void* g_netUtils = nullptr;
 std::atomic<int> g_netState{0};     // 0 not tried, 1 ready, -1 unavailable
 std::string g_localPing;            // this machine's place on the relay network (g_wearMutex; empty: not measured yet)
@@ -1406,7 +1415,9 @@ std::optional<std::uint64_t> Digits(const std::string& text, std::size_t digits)
 std::optional<int> HostLobbyStage() {
     // A Duo stage's row (one digit) or, for a saved run going on at one (2026-12-06), a campaign area's stage number.
     const auto stage = Digits(HostLobbyValue(kLobbyMapKey), 3);
-    return stage && online_maps::Supported(static_cast<int>(*stage)) ? std::optional<int>(static_cast<int>(*stage)) : std::nullopt;
+    // Never a fan map's key (2026-12-28): it is the host's own number, another map's or none on this PC.
+    return stage && online_maps::Supported(static_cast<int>(*stage)) && !online_maps::IsFan(static_cast<int>(*stage))
+               ? std::optional<int>(static_cast<int>(*stage)) : std::nullopt;
 }
 
 void SetHostRunArenas(int arenas) { g_hostRunArenas = std::clamp(arenas, 0, 99); }
@@ -1611,6 +1622,46 @@ void DriveOnlineView(std::uintptr_t matchmaking, std::uint64_t lobby, int role, 
             g_partnerPacksRead = true;
         }
     }
+    // Each player's fan maps and the digest of the ones both have (2026-12-28), once each change; the other's as last read.
+    std::string fanMaps, fanBoth;
+    {
+        std::lock_guard lock(g_wearMutex);
+        fanMaps = g_localFanMaps;
+        fanBoth = g_localFanBoth;
+    }
+    if (fanMaps != g_fanMapsPublished) {
+        setMember(matchmaking, lobby, kLobbyFanMapsKey, fanMaps.c_str());
+        g_fanMapsPublished = fanMaps;
+        const auto list = online_fans::Decode(fanMaps);
+        RM_LOGI("online fan maps: this player's fan maps published (%zu)", list ? list->size() : 0);
+    }
+    if (fanBoth != g_fanBothPublished) {
+        setMember(matchmaking, lobby, kLobbyFanBothKey, fanBoth.c_str());
+        g_fanBothPublished = fanBoth;
+        RM_LOGI("online fan maps: this player's digest of the fan maps both have published (%s)", fanBoth.empty() ? "none" : fanBoth.c_str());
+    }
+    if (!them) {
+        std::lock_guard lock(g_wearMutex);
+        g_partnerFanMaps.clear();
+        g_partnerFanBoth.clear();
+        g_partnerFanRead = false;
+    } else {
+        const std::string theirs =
+            ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, them, kLobbyFanMapsKey)), online_fans::kWordLimit);
+        const std::string both =
+            ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, them, kLobbyFanBothKey)), online_fans::kDigestLength);
+        std::lock_guard lock(g_wearMutex);
+        if (theirs != g_partnerFanMaps || !g_partnerFanRead) {
+            const auto list = online_fans::Decode(theirs);
+            RM_LOGI("online fan maps: the partner's fan maps read (%s)",
+                    !list ? "not readable" : list->empty() ? "none, or an older build" : (std::to_string(list->size()) + " map(s)").c_str());
+        }
+        if (both != g_partnerFanBoth || !g_partnerFanRead)
+            RM_LOGI("online fan maps: the partner's digest of the fan maps both have: %s", both.empty() ? "none" : both.c_str());
+        g_partnerFanMaps = theirs;
+        g_partnerFanBoth = both;
+        g_partnerFanRead = true;
+    }
 }
 
 void DriveWear(const std::string& localWear, const std::string& localPerks, bool active) {
@@ -1663,6 +1714,11 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_partnerPacks.clear();
         g_partnerPacksRead = false;
         g_packsPublished = "-";
+        g_partnerFanMaps.clear();
+        g_partnerFanBoth.clear();
+        g_partnerFanRead = false;
+        g_fanMapsPublished = "-";
+        g_fanBothPublished = "-";
         g_removedMe = false;
         g_partnerMember = 0;
         g_partnerPerson = 0;
@@ -1680,6 +1736,8 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_recordPublished = "-";
         g_bingoPublished = "-";
         g_packsPublished = "-";
+        g_fanMapsPublished = "-";
+        g_fanBothPublished = "-";
         g_memberPingPublished = false;
         RM_LOGI("online lobby: this guest's pick, perks, look and place go again (Steam's lobby entry landed)");
     }
@@ -1880,6 +1938,22 @@ void SetLocalPacks(const std::string& value) {
 std::optional<std::string> PartnerPacks() {
     std::lock_guard lock(g_wearMutex);
     return g_partnerPacksRead ? std::optional<std::string>(g_partnerPacks) : std::nullopt;
+}
+
+void SetLocalFanMaps(const std::string& list, const std::string& both) {
+    std::lock_guard lock(g_wearMutex);
+    g_localFanMaps = list.size() <= online_fans::kWordLimit ? list : std::string();
+    g_localFanBoth = online_fans::ValidDigest(both) ? both : std::string();
+}
+
+std::optional<std::string> PartnerFanMaps() {
+    std::lock_guard lock(g_wearMutex);
+    return g_partnerFanRead ? std::optional<std::string>(g_partnerFanMaps) : std::nullopt;
+}
+
+std::optional<std::string> PartnerFanMapsBoth() {
+    std::lock_guard lock(g_wearMutex);
+    return g_partnerFanRead ? std::optional<std::string>(g_partnerFanBoth) : std::nullopt;
 }
 
 bool SetAgainTogether(std::uint64_t id) {

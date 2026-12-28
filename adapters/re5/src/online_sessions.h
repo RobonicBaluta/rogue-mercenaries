@@ -169,6 +169,12 @@ std::optional<std::string> PartnerBingo();
 // an older build).
 void SetLocalPacks(const std::string& value);
 std::optional<std::string> PartnerPacks();
+// Fan maps online (2026-12-28, the "Online: the next batch" workshop's M): this player's fan maps (online_fan_maps.h Encode) and
+// the digest of the ones both have as this PC reads them, published as member data; the partner's as last read (nullopt: not
+// read from this lobby's partner yet; "" none, or an older build).
+void SetLocalFanMaps(const std::string& list, const std::string& both);
+std::optional<std::string> PartnerFanMaps();
+std::optional<std::string> PartnerFanMapsBoth();
 bool SetAgainTogether(std::uint64_t id);
 int HostRunAscension();  // the level this host's lobby publishes (SetHostRunAscension)
 std::uint64_t LobbyAgainTogether();

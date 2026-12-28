@@ -552,6 +552,9 @@ public:
                 if (!status.ok()) return status;
             }
         }
+        // The pool before the run comes back (2026-12-28): a fan map of its route the partner's PC lacks is another map then
+        // (RunController::ReplaceGoneMaps; the session's pool lists the fan maps both PCs have).
+        if (arenaPool_) candidate->SetArenaPool(*arenaPool_, -1);
         const auto own = candidate->ResumeRun();
         if (!own.ok()) return own.status();
         if (candidate->SeatCount() != 2) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "the saved run is not a two-player run");

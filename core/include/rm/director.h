@@ -168,8 +168,9 @@ struct MapDef {
     /// player's first win there and comes first in line until they have fought there once (the workshop's p-new, p-first).
     int pack = 0;
     /// A fan-made map out of the player's own mods\Maps folder (rm/fan_maps.h; the same workshop: "Each fan map is its own arena
-    /// beside the stage it replaces"): its file is a Mercenaries stage's, `loads`, made over. Only in this player's own offline
-    /// runs: never online, in a daily run or on the Style boards, where others have to fight on the same maps.
+    /// beside the stage it replaces"): its file is a Mercenaries stage's, `loads`, made over. Only in this player's own runs, never
+    /// in a daily run or on the Style boards, where others have to fight on the same maps; online (2026-12-28) only the ones both
+    /// PCs have (the host's session's pool, RunController::FanMapPlays).
     struct Fan {
         std::string maker;    // who made it ("" not known): credited as its arena starts
         int hourglasses = 0;  // its own Bonus Time pickups; none: the mod puts its own there, as on a campaign map

@@ -323,8 +323,9 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     if (m.fromHost) {
         p[37] = static_cast<std::uint8_t>(m.note.act);
         Write16(p.data() + 38, m.note.serial);
-        Write32(p.data() + 40, static_cast<std::uint32_t>(m.note.stuck));
-        Write32(p.data() + 44, static_cast<std::uint32_t>(m.note.stage));
+        // A fan map both PCs have as its place in the session (2026-12-28, online_maps::PartnerKey): its key is each PC's own.
+        Write32(p.data() + 40, static_cast<std::uint32_t>(online_maps::PartnerKey(m.note.stuck)));
+        Write32(p.data() + 44, static_cast<std::uint32_t>(online_maps::PartnerKey(m.note.stage)));
         Write16(p.data() + 48, m.note.leftTenths);
     } else {
         p[37] = m.answer.ready ? 1 : 2;
@@ -344,8 +345,8 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
     if (m.fromHost) {
         m.note.act = static_cast<Act>(p[37]);
         m.note.serial = Read16(p.data() + 38);
-        m.note.stuck = static_cast<int>(Read32(p.data() + 40));
-        m.note.stage = static_cast<int>(Read32(p.data() + 44));
+        m.note.stuck = online_maps::FromPartnerKey(static_cast<int>(Read32(p.data() + 40)));
+        m.note.stage = online_maps::FromPartnerKey(static_cast<int>(Read32(p.data() + 44)));
         m.note.leftTenths = Read16(p.data() + 48);
     } else {
         m.answer.ready = p[37] == 1;

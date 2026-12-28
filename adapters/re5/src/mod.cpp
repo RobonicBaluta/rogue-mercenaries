@@ -193,6 +193,8 @@
 #include "online_save_mark.h"
 #include "online_saved_board.h"
 #include "online_fight_keep.h"
+#include "online_fan_continue.h"
+#include "online_fan_maps.h"
 #include "online_stage_ui_host.h"
 #include "autopilot.h"
 #include "native_menu.h"
@@ -521,6 +523,7 @@ struct ModState {
         // Its fight kept in that arena (card E, 2026-12-22, online_fight_keep.h), when the run goes on from it: the host's
         // own when it is that part's, the guest's when its host's lobby says so too. Empty: the part as it was saved.
         std::string fight;
+        std::string ownAsSaved;  // `own` as the save has it (a fan map's arena moved to its stage: OnlineContinueOffFanMap)
     };
     std::optional<OnlineContinue> onlineContinue;
     int coopPlayers = 1;         // M10 local co-op: 1 solo, 2 split screen (the Play menu's PLAYERS)
@@ -7715,6 +7718,8 @@ std::optional<SavedOnlineRun> ReadSavedOnlineRun(const std::string& part) {
     } catch (const std::exception&) {
         return std::nullopt;
     }
+    // At a fan map (2026-12-28): Public Assembly, as CONTINUE goes on there (online_fan_continue.h).
+    if (g->content) out.stage = online_fans::ContinueStage(*g->content, out.stage);
     if (out.character.empty() || !online_maps::Supported(out.stage) || out.Mark() < 1) return std::nullopt;
     return out;
 }
@@ -7725,10 +7730,31 @@ int OnlineSaveMark(const std::string& own) {
 // The newest part of a saved run.
 std::optional<SavedOnlineRun> ReadSavedOnlineRun(const rm::OnlineRunCheckpoint& saved) { return ReadSavedOnlineRun(saved.own); }
 
+// A saved run at a fan map goes on at Public Assembly (2026-12-28, online_fan_continue.h): the part's arena and, the
+// host's, its save's. Not for an arena loaded again in its own session (online_stuck.inc), where both PCs have the map.
+void OnlineContinueOffFanMap(ModState::OnlineContinue& going, bool host) {
+    if (!g->content) return;
+    const int was = online_fans::PartStage(going.own);
+    const int to = online_fans::ContinueStage(*g->content, was);
+    if (was < 0 || to == was) return;
+    const rm::MapDef* map = g->content->FindMapByStage(was);
+    if (const auto own = online_fans::PartOnStage(going.own, to)) going.own = *own;
+    const auto resume = host ? online_fans::ResumeOnArena(going.resume, was, to) : std::nullopt;
+    if (resume) going.resume = *resume;
+    if (host && !resume)
+        RM_LOGW("online fan maps: the saved run's save does not stand at %s (%d): it may not go on here", map ? map->name.c_str() : "a fan map", was);
+    // Its fight there is not gone on from (no lobby says it for a fan map's stage): both PCs start the arena from their parts.
+    going.fight.clear();
+    RM_LOGI("online fan maps: the saved run goes on at %s in place of %s (%d): its lobby opens before the PCs know which fan maps both have",
+            online_maps::Name(to), map ? map->name.c_str() : "a fan map", was);
+}
+
 // Arms CONTINUE ONLINE RUN for the next online startup: the saved run's id and parts (`own`: the part it goes on with, its
 // newest unless given), and its character and skin as the SKINS screen chooses them (the lobby shows them, READY wears them).
-// False when the part names no skin of this content.
-bool ArmOnlineContinue(const rm::RunController& run, const rm::OnlineRunCheckpoint& saved, const std::string* own = nullptr) {
+// False when the part names no skin of this content. `inSession`: an arena loaded again in its own session (online_stuck.inc),
+// a fan map's too.
+bool ArmOnlineContinue(const rm::RunController& run, const rm::OnlineRunCheckpoint& saved, const std::string* own = nullptr,
+                       bool inSession = false) {
     const std::string& chosen = own ? *own : saved.own;
     const auto part = ReadSavedOnlineRun(chosen);
     if (!part) return false;
@@ -7748,8 +7774,10 @@ bool ArmOnlineContinue(const rm::RunController& run, const rm::OnlineRunCheckpoi
             g->onlineContinue->host = saved.host;
             g->onlineContinue->resume = saved.resume;
             g->onlineContinue->own = chosen;
+            g->onlineContinue->ownAsSaved = chosen;
             // A host goes on from its fight when it has one of that arena; a guest as its host's lobby says (OnlineLobbyContinue).
             if (saved.host) g->onlineContinue->fight = fightkeep::GoesOnFrom(true, saved.fight, chosen);
+            if (!inSession) OnlineContinueOffFanMap(*g->onlineContinue, saved.host);
             return true;
         }
     }
@@ -7926,7 +7954,7 @@ LobbyContinue OnlineLobbyContinue(const rm::RunController& run, bool host) {
                             (before ? " (and " + savemark::Name(before->Mark()) + ")" : ""));
         }
     }
-    if (!g->onlineContinue || g->onlineContinue->id != *hostRun || g->onlineContinue->own != *own) {
+    if (!g->onlineContinue || g->onlineContinue->id != *hostRun || g->onlineContinue->ownAsSaved != *own) {
         if (!ArmOnlineContinue(run, *saved, own)) return mismatch("your saved run names a character or skin this content lacks");
         const auto part = ReadSavedOnlineRun(*own);
         RM_LOGI("online resume: the host's lobby goes on with this player's saved run %llu at %s%s",
@@ -21280,6 +21308,17 @@ std::vector<int> OnlineRoutePool() {
     if (!g->content) return {};
     return online_maps::RoutePool(*g->content, g->settings.campaignArenas && host::Available(), g->settings.onlineMoreEnemies);
 }
+// The host's run's map pool (its session's, HostSession::SetArenaPool): the routes' maps and, since 2026-12-28 (the "Online: the
+// next batch" workshop's M), the fan maps both PCs have once their lobby words agree (OnlineFanPool), as many as the session's
+// pool holds (HostSession::SetArenaPool: 64). A "?" stop's fight may go to one too (its limits are the run's pool); a stuck
+// arena's stand-in and HOST ARENA keep to OnlineRoutePool.
+std::vector<int> OnlineRunMapPool() {
+    constexpr std::size_t kSessionPoolMost = 64;
+    std::vector<int> pool = OnlineRoutePool();
+    for (const int key : OnlineFanPool())
+        if (pool.size() < kSessionPoolMost && std::find(pool.begin(), pool.end(), key) == pool.end()) pool.push_back(key);
+    return pool;
+}
 
 // HOST ARENA's list (2026-12-22, card E's "any first arena"): every map the routes go to, the Duo stages first.
 std::vector<int> OnlineHostArenas() {
@@ -23649,6 +23688,8 @@ void DriveOnlineWear(double now) {
     // The pack guns this PC can show (desk next-things-for-online, G, 2026-12-28: "by each player's own packs"): the host offers
     // a pack gun only to a seat whose own PC has it (OnlineSeatPacks).
     if (active) online_sessions::SetLocalPacks(online_gunwire::EncodePacks(OnlinePacksHere()));
+    // Fan maps online (2026-12-28): this PC's fan maps and the ones both have, for the lobby; the session's shared list.
+    DriveOnlineFanMaps(active);
     online_sessions::DriveWear(wear, perks, active);
     // The players' Steam names, the lobby cards' titles (L1 "the name is the title"; every build, test builds' logs read them too).
     online_sessions::DriveNames(sendlogs::EncodeName(SteamName()), active);
@@ -24022,9 +24063,12 @@ void UpdatePreloads() {
                          std::to_string(g_onlineNextExtras->stage) + ")");
     // An online run's campaign area: its archives, roster and ladders load as an offline run's do (2026-12-06).
     const int onlineCampaign = onlineLoads ? OnlineCampaignArea() : -1;
+    // ... or a fan map both PCs have (2026-12-28, the "Online: the next batch" workshop's M): its roster's archives (a fan map's
+    // enemies may be another stage's) and a hidden boss arena's boss (Nemesis' cemetery), as a campaign area's.
+    const int onlineArena = onlineCampaign >= 0 ? onlineCampaign : onlineLoads ? OnlineFanArena() : -1;
     // A Nightmare boss's own (the Boss Alternative workshop): its second boss, crew, escort and hunter. Online (2026-12-23) a boss
     // stage's on both PCs alike (OnlineNightmareLoads).
-    const std::vector<std::string> nightmareClasses = onlineLoads ? OnlineNightmareLoads(onlineCampaign)
+    const std::vector<std::string> nightmareClasses = onlineLoads ? OnlineNightmareLoads(onlineArena)
                                                       : planned  ? g->run->PlannedNightmareClasses()
                                                                  : std::vector<std::string>{};
     for (const std::string& c : nightmareClasses) guests.push_back(c + " (nightmare)");
@@ -24107,7 +24151,7 @@ void UpdatePreloads() {
         flameLooks == lastFlameLooks &&
         plagueLook == lastPlagueLook && mapeditor::Serial() == lastEdits &&
         uroboros == lastUroboros &&
-        partnerTurns == lastPartnerTurns && bossProbe == lastProbe && onlineCampaign == lastOnlineCampaign && besideArchives == lastBeside &&
+        partnerTurns == lastPartnerTurns && bossProbe == lastProbe && onlineArena == lastOnlineCampaign && besideArchives == lastBeside &&
         lookArchives == lastLooks && finishArchives == lastFinish && poseArchives == lastPose) {
         return;
     }
@@ -24115,7 +24159,7 @@ void UpdatePreloads() {
     lastFinish = finishArchives;
     lastBeside = besideArchives;
     lastLooks = lookArchives;
-    lastOnlineCampaign = onlineCampaign;
+    lastOnlineCampaign = onlineArena;
     lastProbe = bossProbe;
     lastUroboros = uroboros;
     lastPartnerTurns = partnerTurns;
@@ -24240,7 +24284,7 @@ void UpdatePreloads() {
             }
         }
         // Online: the campaign area the session goes to, as maps.json has it on both machines (a Duo stage loads its own).
-        const rm::MapDef* own = onlineLoads ? (onlineCampaign >= 0 ? g->content->FindMapByStage(onlineCampaign) : nullptr) : CurrentMap();
+        const rm::MapDef* own = onlineLoads ? (onlineArena >= 0 ? g->content->FindMapByStage(onlineArena) : nullptr) : CurrentMap();
         const std::optional<rm::MapDef> map =
             own == nullptr ? std::nullopt : planned && !onlineLoads ? g->run->ArenaMap(CurrentMapKey()) : std::optional<rm::MapDef>(*own);
         if (map && onlineLoads) {
@@ -24252,7 +24296,7 @@ void UpdatePreloads() {
             layouts = map->layouts;
             if (map->boss) extras.enemyClasses.push_back(map->boss->unit_class);
             // Real bosses online (2026-12-09): the champion fight a boss arena falls back to, on both machines.
-            if (map->boss && onlineLoads && (online_bosses::SupportedOnline(map->stage) || OnlineBingoGiantKey(map->stage))) {
+            if (map->boss && onlineLoads && (online_bosses::SupportedOnline(map->stage) || OnlineBingoGiantKey(map->stage) || OnlineNemesisFanKey(map->stage))) {
                 extras.enemyClasses.push_back(std::string(online_bosses::kFallbackChampion));
                 RM_LOGI("online boss: stage %d loads the %s and its fallback champion %s", map->stage, map->boss->name.c_str(),
                         std::string(online_bosses::kFallbackChampion).c_str());
@@ -24395,7 +24439,7 @@ void UpdatePreloads() {
     for (const char* archive : skillArchives) extras.enemyArchives.push_back(archive);
     // Bonus Time's hourglass on a map without any of its own (the Hourglasses everywhere workshop, 2026-12-15): its model, which
     // only the Mercenaries stages bring. Online (2026-12-17) with the campaign area the session goes to, on both PCs.
-    const int hourglassStage = onlineLoads ? onlineCampaign : CurrentMapKey();
+    const int hourglassStage = onlineLoads ? onlineArena : CurrentMapKey();
     const rm::MapDef* hourglassMap = onlineLoads ? (hourglassStage >= 0 ? g->content->FindMapByStage(hourglassStage) : nullptr) : CurrentMap();
     if (runLoads && g->content->missions().bonus_time.enabled &&
         (hourglassMap != nullptr ? hourglassMap->NeedsHourglasses() : hourglassStage >= kFirstCampaignStage)) {
@@ -24447,8 +24491,8 @@ void UpdatePreloads() {
     std::vector<std::string> hidden;
     if (runLoads && !onlineLoads) {
         if (const std::optional<rm::MapDef> arena = g->run->ArenaMap(CurrentMapKey())) hidden = arena->hide_models;
-    } else if (onlineCampaign >= 0) {
-        if (const rm::MapDef* area = g->content->FindMapByStage(onlineCampaign)) hidden = area->hide_models;
+    } else if (onlineArena >= 0) {
+        if (const rm::MapDef* area = g->content->FindMapByStage(onlineArena)) hidden = area->hide_models;
     }
     world::SetHiddenModels(g_devHiddenModels ? *g_devHiddenModels : hidden);
     RM_LOGI("resources: %s, stage %d: %zu player items, %zu enemy classes, %zu enemy weapons and %zu archives go with every load",
@@ -24506,7 +24550,8 @@ void PlaceArenaChests() {
     // keeps some of its maker's grenades and herbs (floor_pickups.h).
     floorpickups::Rule floor;
     floor.guns = runLoads || onlineLoads;
-    if (runLoads && !onlineLoads && g->content && FanMapOf(CurrentMapKey()) != nullptr) {
+    // Online (2026-12-28) on a fan map both PCs have, the same rule on both.
+    if (g->content && ((runLoads && !onlineLoads && FanMapOf(CurrentMapKey()) != nullptr) || (onlineLoads && OnlineFanArena() >= 0))) {
         floor.grenades = g->content->economy().fan_maps.floor_grenades;
         floor.herbs = g->content->economy().fan_maps.floor_herbs;
     }

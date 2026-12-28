@@ -1414,8 +1414,10 @@ void SetOnlineMercenariesRole(int role) {
     else RM_LOGI("online entry: joining the host's arena from Rogue");
 }
 
+// A fan map is never a lobby's arena (2026-12-28): its key is this PC's own and the lobby publishes it as a number; the routes
+// take the shared ones once the run is under way (online_maps.h).
 void SetOnlineHostStage(int stage) {
-    if (online_maps::Supported(stage) && OnlineEntryStatus() == OnlineEntryPhase::Idle) g_onlineHostStage = stage;
+    if (online_maps::Supported(stage) && !online_maps::IsFan(stage) && OnlineEntryStatus() == OnlineEntryPhase::Idle) g_onlineHostStage = stage;
 }
 
 int OnlineHostStage() { return g_onlineHostStage.load(); }
@@ -1425,7 +1427,7 @@ int OnlineHostStage() { return g_onlineHostStage.load(); }
 // replay does), so the host may change it while the lobby waits for READY; not once RE5 starts the arena.
 bool SetLobbyHostStage(int stage) {
     const auto phase = OnlineEntryStatus();
-    if (!online_maps::Supported(stage) || (phase != OnlineEntryPhase::Idle && phase != OnlineEntryPhase::WaitingForPartner) ||
+    if (!online_maps::Supported(stage) || online_maps::IsFan(stage) || (phase != OnlineEntryPhase::Idle && phase != OnlineEntryPhase::WaitingForPartner) ||
         (phase == OnlineEntryPhase::WaitingForPartner && (g_entryRole.load() != 0 || OnlineRematchStage() >= 0)))
         return false;
     g_onlineHostStage = stage;

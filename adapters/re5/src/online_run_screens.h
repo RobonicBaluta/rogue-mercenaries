@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "online_maps.h"
 #include "online_nightmare.h"
 #include "rm/content.h"
 #include "rm/routes.h"
@@ -57,6 +58,14 @@ struct RunMap {
     bool operator==(const RunMap&) const = default;
 };
 
+// A map's key in the two bytes (2026-12-28, fan maps online): a fan map both PCs have as its place in the session
+// (online_maps::PartnerKey), each PC's own key for it read back; a fan map of this PC's alone as none.
+inline std::uint16_t WireStage(int stage) {
+    const int key = stage < 0 ? -1 : online_maps::PartnerKey(stage);
+    return static_cast<std::uint16_t>(key < 0 || key >= kNoStage ? kNoStage : key);
+}
+inline int StageOfWire(std::uint16_t stage) { return stage == kNoStage ? -1 : online_maps::FromPartnerKey(stage); }
+
 constexpr std::size_t kNodeBytes = 8;  // 7 until the Nightmare's traits (format 18)
 inline std::size_t MapBytes(const RunMap& m) {
     if (m.layers.empty()) return 1;
@@ -94,7 +103,7 @@ inline bool PutMap(std::uint8_t*& t, const std::uint8_t* end, const RunMap& m) {
     for (const MapLayer& l : m.layers) {
         *t++ = static_cast<std::uint8_t>(l.nodes.size()); *t++ = l.played; *t++ = l.letter; *t++ = l.stop;
         for (const MapNode& n : l.nodes) {
-            const auto stage = static_cast<std::uint16_t>(n.stage < 0 ? kNoStage : n.stage);
+            const auto stage = WireStage(n.stage);
             *t++ = static_cast<std::uint8_t>(stage & 0xFF); *t++ = static_cast<std::uint8_t>(stage >> 8);
             *t++ = n.tier; *t++ = n.flags; *t++ = n.look; *t++ = n.next; *t++ = n.choice; *t++ = n.traits;
         }
@@ -118,8 +127,7 @@ inline bool GetMap(const std::uint8_t*& t, const std::uint8_t* end, RunMap& m) {
         if (!count || count > kMapWidth || static_cast<std::size_t>(end - t) < count * kNodeBytes) return false;
         for (std::size_t i = 0; i < count; ++i) {
             MapNode n;
-            const auto stage = static_cast<std::uint16_t>(t[0] | (t[1] << 8));
-            n.stage = stage == kNoStage ? -1 : stage;
+            n.stage = StageOfWire(static_cast<std::uint16_t>(t[0] | (t[1] << 8)));
             n.tier = t[2]; n.flags = t[3]; n.look = t[4]; n.next = t[5]; n.choice = t[6]; n.traits = t[7];
             t += kNodeBytes;
             layer.nodes.push_back(n);
@@ -206,7 +214,7 @@ inline bool PutEnd(std::uint8_t*& t, const std::uint8_t* end, const RunEnd& e) {
     Put32(t, e.seconds); Put32(t, e.kills); Put64(t, e.naira); Put64(t, e.spent);
     *t++ = e.bought; *t++ = e.curses[0]; *t++ = e.curses[1]; Put32(t, e.nairaLeft);
     for (const EndArena& a : e.arenas) {
-        const auto stage = static_cast<std::uint16_t>(a.stage < 0 ? kNoStage : a.stage);
+        const auto stage = WireStage(a.stage);
         *t++ = static_cast<std::uint8_t>(stage & 0xFF); *t++ = static_cast<std::uint8_t>(stage >> 8);
         *t++ = a.flags; *t++ = a.rating; *t++ = a.stop;
         Put32(t, a.score); Put32(t, a.par);
@@ -233,8 +241,7 @@ inline bool GetEnd(const std::uint8_t*& t, const std::uint8_t* end, RunEnd& e) {
     if (count > kEndArenas || static_cast<std::size_t>(end - t) < count * kEndArenaBytes) return false;
     for (std::size_t i = 0; i < count; ++i) {
         EndArena a;
-        const auto stage = static_cast<std::uint16_t>(t[0] | (t[1] << 8));
-        a.stage = stage == kNoStage ? -1 : stage;
+        a.stage = StageOfWire(static_cast<std::uint16_t>(t[0] | (t[1] << 8)));
         a.flags = t[2]; a.rating = t[3]; a.stop = t[4];
         t += 5;
         a.score = Get32(t); a.par = Get32(t);

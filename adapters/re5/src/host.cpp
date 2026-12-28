@@ -58,6 +58,9 @@ void __cdecl SetupDetour() {
     // Campaign areas online (2026-12-06): the campaign area this online setup loads in place of its carrier row, on both
     // machines (-1: a Duo stage, as RE5 negotiated it).
     int onlineCampaign = -1;
+    // A fan map both PCs have (2026-12-28): its own Mercenaries row loads, its maker's file in the game's place (mod.cpp's file
+    // redirects); the gate below is given its key.
+    int onlineFan = -1;
     // Why an online setup loads no campaign area (2026-12-23, lobby 109775244189015183: the host's setup on the way to The
     // Gorge chose stage 400 and loaded it as it was, and nothing said why).
     std::string noCampaign;
@@ -101,6 +104,8 @@ void __cdecl SetupDetour() {
                 }
             }
             if (const int stage = OnlineSetupStage(host); online_maps::IsCarried(stage)) onlineCampaign = stage;
+            else if (online_maps::IsFan(stage)) onlineFan = stage, noCampaign = "its online key " + std::to_string(stage) + " is a fan map both PCs have (" +
+                                                                    online_maps::Name(stage) + ", on its own row " + std::to_string(online_maps::NativeRow(stage)) + ")";
             else if (autopilot::OnlineRematchArmed() && stage < 0) noCampaign = "the trip's replay is armed on another Duo session than RE5's live one";
             else noCampaign = "its online key " + std::to_string(stage) + " is not a campaign area";
             // Both seats load the match in what their players readied in the lobby (online_costume_watch.h, 2026-12-20): RE5
@@ -155,7 +160,8 @@ void __cdecl SetupDetour() {
     bool acquired = false;
     {
         std::lock_guard lock(g_earlyMutex);
-        acquired = g_earlyGate.Setup(GetTickCount(), loaded, role == 0 && director::Available() && onlineHost, role == 1, onlineCampaign);
+        acquired = g_earlyGate.Setup(GetTickCount(), loaded, role == 0 && director::Available() && onlineHost, role == 1,
+                                     onlineCampaign >= 0 ? onlineCampaign : onlineFan);
     }
     if (acquired) {
         director::BlockNativeSpawns(true);

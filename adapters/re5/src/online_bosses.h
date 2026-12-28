@@ -64,7 +64,8 @@ inline constexpr std::array<Boss, 9> kBosses{{
      "the online director's, Uroboros Mkono among them since 2026-12-22 (BossAdd); counted dead at his last point (his own hits stop there) "
      "and his Shrink started as his fall"},
     // Nemesis (desk nemesis-as-a-boss, 2026-12-25: "Online in the same build: the host's mod decides"): his hidden arena 128 on
-    // Public Assembly at night (EconomyConfig::Nemesis key), never the cemetery online (fan maps stay offline).
+    // Public Assembly at night (EconomyConfig::Nemesis key); since 2026-12-28 the Raccoon City Cemetery (fan_key) too when both
+    // PCs have its fan map (online_boss_runtime.inc OnlineBossStages, fan_maps_runtime.inc OnlineNemesisFanKey).
     {128, "uEm23", "Nemesis",  true,
      "the Gatling Majini's class in his mod's look (each PC wears it when its own mods folder has it, else the Gatling Majini); "
      "his acts, knees, rockets and hunt on the host (nemesis_fight.inc), the laser, blasts and supply case on the guest's PC "

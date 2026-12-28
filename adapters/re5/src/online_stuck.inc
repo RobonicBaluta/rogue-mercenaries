@@ -115,7 +115,7 @@ bool SaveStuckRun(const OnlineStuckRun& run, bool host, const std::string& resum
         RM_LOGW("online stuck: the run could not be saved on its new arena: %s", saved.message.c_str());
         return false;
     }
-    return ArmOnlineContinue(*g->run, *g->run->profile().online_run, &own);
+    return ArmOnlineContinue(*g->run, *g->run->profile().online_run, &own, true);
 }
 
 // Both PCs: the arena loads again (`stage` the one that stuck, or another in its place). The guest's save goes to the new arena
@@ -136,7 +136,7 @@ const char* BeginOnlineReload(bool host, int stuck, int stage, double now) {
     if (g_onlineMapRematch) autopilot::EndOnlineRematch();
     if (!autopilot::ArmOnlineRematch(host, stage, live)) return "RE5's Duo menus are busy";
     if (run->going && !(own ? host || SaveStuckRun(*run, false, {}, *own)
-                            : g->onlineContinue || ArmOnlineContinue(*g->run, *g->run->profile().online_run, &run->own))) {
+                            : g->onlineContinue || ArmOnlineContinue(*g->run, *g->run->profile().online_run, &run->own, true))) {
         autopilot::EndOnlineRematch();
         return "the saved run could not be made ready";
     }

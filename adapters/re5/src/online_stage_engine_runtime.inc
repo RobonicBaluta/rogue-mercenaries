@@ -1283,7 +1283,9 @@ void BeginOnlineMapRematch(OnlineExperimentalStartup& startup, int stage, double
     g->onlineWave.message = std::string("Traveling to ") + online_maps::Name(stage) + ".";
     if (startup.host && g_onlineStageIntermission) g_onlineStageIntermission->HostTravelArmed();  // the guest's receipt can go now
     RM_LOGI("online map: %s captured equipment and armed native replay %d -> %d (%s%s)", startup.host ? "host" : "guest", startup.stage, stage,
-            online_maps::Name(stage), online_maps::IsCarried(stage) ? ", a campaign area on the Duo carrier row" : "");
+            online_maps::Name(stage), online_maps::IsCarried(stage) ? ", a campaign area on the Duo carrier row"
+                                      : online_maps::IsFan(stage)   ? ", a fan map both PCs have, on its own stage's row"
+                                                                    : "");
 }
 
 void TickOnlineMapRematch(double now) {

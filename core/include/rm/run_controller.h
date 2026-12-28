@@ -2071,8 +2071,11 @@ private:
     /// Whether a map's name may stand on the online boards: the game's own maps' and the fan maps' the mod names itself. Another fan
     /// map's is whatever its file or the player's own folder is called.
     [[nodiscard]] bool OurMapName(std::string_view name) const;
-    /// Whether the run now has the player's own fan maps (MapDef::fan): an offline one that is no daily and no style run.
+    /// Whether the run now has the player's own fan maps (MapDef::fan): one that is no daily and no style run. Online (2026-12-28,
+    /// the "Online: the next batch" workshop's M) only those in its arena pool: the host's session lists the ones both PCs have.
     [[nodiscard]] bool FanMapsPlay() const;
+    /// Whether the fan map `map` plays in this run (FanMapsPlay, and online in the arena pool).
+    [[nodiscard]] bool FanMapPlays(const MapDef& map) const;
     /// Plans the new enemies of the run map's layers (rm/new_enemies.h): its band's heavyweights before the break-ins
     /// (`heavy`), its mods, plagas and variants after them. Offline runs only.
     void PlanNewEnemiesBefore(std::uint64_t seed);

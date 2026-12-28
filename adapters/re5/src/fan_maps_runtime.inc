@@ -4,8 +4,8 @@
 // starts, each Mercenaries stage archive found there (s401.arc) is read for its floor and its maker's own enemy places
 // (rm/fan_maps.h) and joins the content as an arena with a key of its own (40..91). The game reads the maker's file instead
 // of its own while an arena plays there (UpdateModRedirects), and reads the stage again when two maps in a row share a
-// stage's name (stage_files.h). Offline, normal runs only: the partner's PC has not the file, and a day's run and a style
-// run are the same for everyone.
+// stage's name (stage_files.h). Normal runs only: a day's run and a style run are the same for everyone. Online since 2026-12-28
+// (the "Online: the next batch" workshop's M, "The ones both PCs have"): the maps both PCs have, by the lobby's words (below).
 
 std::string Upper(std::string s);  // below, with the menus
 
@@ -18,6 +18,7 @@ struct FanMap {
     std::filesystem::path picture;              // the menus' picture of it: ours, or its floor plan ("": neither)
     std::string out;                            // why it does not play; "": it does
     bool needsPatch = false;                    // ... a game limited to 2 GB has no room for it
+    std::uint64_t bytes = 0, subBytes = 0;      // its archive's size and its Sub's (0: none), its identity online
 };
 std::vector<FanMap> g_fanMaps;    // what mods\Maps held when the game started; read only after
 bool g_fanFolderUsed = false;     // mods\Maps held something then
@@ -168,11 +169,15 @@ std::vector<FanMap> ScanFanMaps(const Paths& paths, const rm::EconomyConfig::Fan
         const std::string tail = "Image\\Archive\\s" + std::to_string(400 + stage);
         map.files.push_back({fileredirect::NormaliseTail(Widened(tail + ".arc")), file.wstring()});
         const std::filesystem::path sub = file.parent_path() / Widened("s" + std::to_string(400 + stage) + "Sub.arc");
-        if (std::filesystem::is_regular_file(sub, ec) && modfiles::IsArcFile(sub))
+        if (std::filesystem::is_regular_file(sub, ec) && modfiles::IsArcFile(sub)) {
             map.files.push_back({fileredirect::NormaliseTail(Widened(tail + "Sub.arc")), sub.wstring()});
+            const auto subSize = std::filesystem::file_size(sub, ec);
+            map.subBytes = ec ? 0 : static_cast<std::uint64_t>(subSize);
+        }
 
         rm::fanmaps::File source;
         source.size = static_cast<std::uint64_t>(std::filesystem::file_size(file, ec));
+        map.bytes = ec ? 0 : source.size;
         const auto stream = std::make_shared<std::ifstream>(file, std::ios::binary);
         source.read = [stream](std::uint64_t at, std::uint8_t* to, std::size_t bytes) {
             stream->clear();
@@ -267,7 +272,7 @@ void AddFanMaps(const Paths& paths, const rm::ContentSources& sources, rm::Conte
     for (const FanMap& m : g_fanMaps) {
         if (m.out.empty()) portraits::SetMapPicture(m.entry.key, m.picture, floorplan::Credit(Plain(m.entry.maker)));
     }
-    RM_LOGI("fan maps: %zu play in offline runs (read in %lld ms)", entries.size(),
+    RM_LOGI("fan maps: %zu play in runs, online the ones both PCs have (read in %lld ms)", entries.size(),
             static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count()));
 }
 
@@ -277,8 +282,174 @@ bool FanMapLoadsOwned() {
     return !onlineLoads && (g->run->HasActiveRun() || g->rogueModePending || autopilot::Armed());
 }
 
-// The fan map the stage loads are for now: its arena's, in a run; the game's own files otherwise (its own Mercenaries, online).
-const FanMap* FanMapForLoads() { return !g_fanMaps.empty() && FanMapLoadsOwned() ? FanMapOf(CurrentMapKey()) : nullptr; }
+// ---- Fan maps online (2026-12-28, desk next-things-for-online, the "Online: the next batch" workshop's M) ----
+// The user's pick, "The ones both PCs have": the lobby swaps a list of each PC's fan maps (name and size) and the host's routes
+// take the ones both have, quietly (no lobby line, no prompt). online_fan_maps.h has the words, online_maps.h the session's list.
+
+// A fan map's identity online (online_fan_maps.h): "" for one that does not play here (as RotationMaps: without the loader's
+// hook a stage would keep the other map's file, stage_files.h).
+std::string OnlineFanIdentity(const FanMap& m) {
+    if (!m.out.empty() || !g->content || !resources::Available()) return {};
+    const rm::MapDef* map = g->content->FindMapByStage(m.entry.key);
+    if (map == nullptr || !map->rotation) return {};
+    return rmre5::online_fans::Identity(m.entry.id, m.entry.stage, m.bytes, m.subBytes);
+}
+
+struct OnlineFanState {
+    std::string word, digest;     // this PC's lobby word and its digest of the shared list
+    std::size_t mine = 0, partner = 0, shared = 0;
+    bool partnerRead = false;
+    // Both PCs agreed (their digests equal) with this partner (Steam id) on the partner's word: kept so until the online menus are
+    // left, another partner comes or this one's word changes (a second read, 2026-12-28: a member read that fails mid-run reads
+    // as no fan maps, and the session's list and the host's pool went with it).
+    bool held = false;
+    std::uint64_t heldWith = 0;
+    std::string heldWord;
+};
+OnlineFanState g_onlineFans;
+
+// The session's list from the shared identities: each shared fan map with its key here, and each hidden map made over one
+// (rm::MapDef::fan_of: Nemesis' Raccoon City Cemetery) after it, all in one order on both PCs (the content's hidden maps are in
+// the handshake's hash).
+std::vector<online_maps::FanSlot> OnlineFanSlots(const std::vector<std::string>& shared) {
+    std::vector<std::pair<std::string, online_maps::FanSlot>> named;
+    for (const FanMap& m : g_fanMaps) {
+        const std::string id = OnlineFanIdentity(m);
+        if (id.empty() || !std::binary_search(shared.begin(), shared.end(), id)) continue;
+        named.push_back({id, {m.entry.key, m.entry.stage, m.entry.name}});
+        for (const rm::MapDef& hidden : g->content->hidden_maps()) {
+            if (hidden.fan_of == m.entry.key) named.push_back({id + "@" + std::to_string(hidden.stage), {hidden.stage, m.entry.stage, hidden.name}});
+        }
+    }
+    std::sort(named.begin(), named.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<online_maps::FanSlot> out;
+    for (auto& [id, slot] : named) {
+        if (out.size() == online_maps::kMaxFan) break;
+        out.push_back(std::move(slot));
+    }
+    return out;
+}
+
+// Twice a second with the online wear (DriveOnlineWear): this PC's word and digest for the lobby, the session's list once the
+// partner's word is read, held once both PCs agree (OnlineFanState::held), none once the online menus are left.
+void DriveOnlineFanMaps(bool active) {
+    OnlineFanState& s = g_onlineFans;
+    if (!active) {
+        if (!online_maps::FanSession().empty()) RM_LOGI("online fan maps: the online menus are left: no shared fan map");
+        online_maps::SetFanSession({});
+        s = {};
+        return;
+    }
+    const std::uint64_t person = online_sessions::PartnerPerson();  // the last partner's Steam id, kept once they leave
+    std::vector<std::string> identities;
+    if (g->content && g->content->economy().fan_maps.enabled) {
+        for (const FanMap& m : g_fanMaps)
+            if (std::string id = OnlineFanIdentity(m); !id.empty()) identities.push_back(std::move(id));
+    }
+    const std::string word = rmre5::online_fans::Encode(std::move(identities));
+    const std::vector<std::string> mine = rmre5::online_fans::Decode(word).value_or(std::vector<std::string>{});
+    const std::optional<std::string> partnerWord = online_sessions::PartnerFanMaps();
+    const auto theirs = partnerWord ? rmre5::online_fans::Decode(*partnerWord) : std::nullopt;
+    // Held: a read that fails, is gone or comes back empty changes nothing; another partner or a new word of theirs lets go.
+    if (s.held) {
+        const bool other = person != 0 && person != s.heldWith;
+        const bool changed = theirs && !theirs->empty() && *partnerWord != s.heldWord;
+        if (!other && !changed && word == s.word) {
+            online_sessions::SetLocalFanMaps(s.word, s.digest);
+            return;
+        }
+        RM_LOGI("online fan maps: the agreed list is let go (%s)", other ? "another partner" : changed ? "the partner's list changed" : "this PC's list changed");
+        s.held = false;
+        if (other) online_maps::SetFanSession({});  // none of the last partner's numbers stay for the next one's
+    }
+    const std::vector<std::string> shared = theirs ? rmre5::online_fans::Shared(mine, *theirs) : std::vector<std::string>{};
+    const std::string digest = rmre5::online_fans::Digest(shared);
+    online_sessions::SetLocalFanMaps(word, digest);
+    if (partnerWord) {
+        std::vector<online_maps::FanSlot> slots = OnlineFanSlots(shared);
+        if (slots != online_maps::FanSession()) {
+            std::string names;
+            for (const auto& slot : slots) names += (names.empty() ? "" : ", ") + slot.name + " (" + std::to_string(slot.key) + ")";
+            if (!online_maps::SetFanSession(slots)) RM_LOGW("online fan maps: the shared list could not be kept: none this session");
+            else RM_LOGI("online fan maps: the session's shared fan maps: %s", names.empty() ? "none" : names.c_str());
+        }
+    }
+    if (word != s.word || digest != s.digest || mine.size() != s.mine || shared.size() != s.shared || partnerWord.has_value() != s.partnerRead ||
+        (theirs ? theirs->size() : 0) != s.partner) {
+        RM_LOGI("online fan maps: this PC has %zu, the partner %s, both %zu%s", mine.size(),
+                !partnerWord ? "not read yet" : !theirs ? "not readable" : std::to_string(theirs->size()).c_str(), shared.size(),
+                digest.empty() ? "" : (" (digest " + digest + ")").c_str());
+    }
+    s.word = word;
+    s.digest = digest;
+    s.mine = mine.size();
+    s.partner = theirs ? theirs->size() : 0;
+    s.shared = shared.size();
+    s.partnerRead = partnerWord.has_value();
+    if (partnerWord && theirs && person != 0 && !online_maps::FanSession().empty() &&
+        rmre5::online_fans::Agreed(digest, online_sessions::PartnerFanMapsBoth())) {
+        s.held = true;
+        s.heldWith = person;
+        s.heldWord = *partnerWord;
+        RM_LOGI("online fan maps: both PCs agree on %zu shared fan map(s) (digest %s): kept with this partner", shared.size(), digest.c_str());
+    }
+}
+
+// Whether the host's routes may take the shared fan maps: the guest's digest of them is this PC's (both read the same words),
+// held so once seen (OnlineFanState::held).
+bool OnlineFanMapsAgreed() {
+    return g_onlineFans.held && !online_maps::FanSession().empty();
+}
+
+// The shared fan maps the host's routes may take (its session's map pool, beside OnlineRoutePool): none until both PCs agree.
+// A hidden map over one (Nemesis' cemetery) is a boss's arena: OnlineBossStages.
+std::vector<int> OnlineFanPool() {
+    std::vector<int> out;
+    if (!g->content || !OnlineFanMapsAgreed()) return out;
+    for (const online_maps::FanSlot& slot : online_maps::FanSession()) {
+        const rm::MapDef* map = g->content->FindMapByStage(slot.key);
+        if (map != nullptr && map->fan && !map->boss) out.push_back(slot.key);
+    }
+    return out;
+}
+
+// Nemesis' Raccoon City Cemetery online (2026-12-28, the workshop's M): his hidden arena made over that fan map, a boss arena
+// of the session when both PCs have the fan map (the session lists it after it). Either PC's check of an arena's key.
+bool OnlineNemesisFanKey(int stage) {
+    if (!g->content || stage < 0) return false;
+    const auto& nem = g->content->economy().nemesis;
+    return nem.enabled && nem.fan_key >= 0 && stage == nem.fan_key && online_maps::IsFan(stage);
+}
+// ... and the host's: among its run's boss arenas, once both PCs agree on their shared fan maps.
+bool OnlineNemesisFanShared() {
+    return g->content && OnlineNemesisFanKey(g->content->economy().nemesis.fan_key) && OnlineFanMapsAgreed();
+}
+
+// The shared fan map this PC's online session travels to or plays now (-1: none): the trip's destination once its replay is
+// armed, else the loaded online stage in a match.
+int OnlineFanArena() {
+    int stage = autopilot::OnlineRematchStage();
+    if (stage < 0 && g->match.inMatch) stage = host::OnlineStageKey();
+    return online_maps::IsFan(stage) ? stage : -1;
+}
+
+// The fan map the stage loads are for now: its arena's, in a run; online, a shared fan map's the session goes to or plays;
+// the game's own files otherwise (its own Mercenaries).
+const FanMap* FanMapForLoads() {
+    if (g_fanMaps.empty()) return nullptr;
+    if (FanMapLoadsOwned()) return FanMapOf(CurrentMapKey());
+    if (!(g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6)) return nullptr;
+    const int key = OnlineFanArena();
+    const FanMap* map = key >= 0 ? FanMapOf(key) : nullptr;
+    static int told = -2;
+    if (key != told) {
+        told = key;
+        if (map != nullptr)
+            RM_LOGI("online fan maps: the session's arena %d is %s: its stage %d's loads read %s", key, map->entry.id.c_str(), 400 + map->entry.stage,
+                    map->where.c_str());
+    }
+    return map;
+}
 
 void FanMapArenaBegan() {
     const FanMap* map = FanMapOf(CurrentMapKey());
@@ -348,7 +519,7 @@ std::string FanMapsRowHelp() {
         to += (to.empty() ? "" : ", ") + Plain(m.entry.name);
     }
     if (g_fanMaps.empty()) return "No map found in mods\\Maps: put a map's download\ninto its folder there (HOW TO ADD MODS.txt).";
-    std::string help = names.empty() ? std::string() : names + ".\nArenas of offline runs, beside the game's own.";
+    std::string help = names.empty() ? std::string() : names + ".\nArenas beside the game's own; online, the ones both\nPCs have.";
     if (!patch.empty()) help += (help.empty() ? "" : "\n") + std::string("Only with the 4GB Patch: ") + patch + ".";
     if (!refused.empty()) help += (help.empty() ? "" : "\n") + std::string("Not playable: ") + refused + " (why: the log).";
     return help;
