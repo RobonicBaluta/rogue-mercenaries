@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-28T12:00:30+01:00",
+ "updated": "2026-12-28T14:08:48+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -33000,6 +33000,101 @@
     "title": "Online: the next batch"
    },
    "waiting": ""
+  },
+  {
+   "id": "flamethrower",
+   "title": "flamethrower",
+   "ask": "it seems like online flamethrower doesn't deal the damage it should deal. check latest logs from my online game with Doro, also check the crash and all that",
+   "source": "You, 2026-12-28",
+   "area": "online",
+   "priority": "next",
+   "rank": 144,
+   "stage": "testing",
+   "created": "2026-12-28T12:47:53+01:00",
+   "updated": "2026-12-28T14:08:48+01:00",
+   "history": [
+    {
+     "at": "2026-12-28T12:47:53+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-28T12:47:53+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Claude: build it"
+    },
+    {
+     "at": "2026-12-28T12:47:59+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading the logs and the crash from the online game with Doro"
+    },
+    {
+     "at": "2026-12-28T12:51:40+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found: online the flame deals only the game's own damage (the mod's 300/s stream is solo only); Doro's game dropped at 12:31 in arena 12; every session log upload was refused (400). Reading the code next."
+    },
+    {
+     "at": "2026-12-28T12:59:11+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Building: the mod's flame damage (and its burns, poison, freeze, arcs) online for both players; the guest's flame streamed to the host like Twin Fury's bullets; plus the log upload's header trimmed (247 test checks made Supabase refuse every session's logs with a 400)"
+    },
+    {
+     "at": "2026-12-28T13:09:17+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The fix is written: the mod's own flame (300 a second, the gun's level, rarity and perks, its element's burns, poison, freeze and arcs) now runs online for the host and the guest (the guest's flame streams to the host, which deals it). The log upload fix too: 247 test checks in each upload's header made Supabase refuse every tester build's logs since 25 Dec, Doro's crash among them. Building and a second read now."
+    },
+    {
+     "at": "2026-12-28T13:41:13+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (the whole suite, a negative control, a second read whose six findings were checked and five fixed). Landing through the gate now; then the install on this PC, rjc1qut and the Deck."
+    },
+    {
+     "at": "2026-12-28T14:08:48+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "The mod's own flamethrower flame now works online for both players, as in solo: 300 a second on each enemy in it, times the gun's level, rarity, refine and perks, with its element's burn, poison, freeze or arcs. The host deals it; the guest's PC sends what is in its flame to the host. In your 0.4.0d game with Doro only the game's own flame hit. Doro's crash (12:31:11, arena 12) couldn't be read: since 25 Dec every tester build's log upload was refused (the 247 test checks made the upload's header too big), so his logs never arrived. Uploads are fixed in this build. Landed df360ce5, test DLL F6",
+     "commit": "df360ce5"
+    }
+   ],
+   "progress": "The mod's own flamethrower flame now works online for both players, as in solo: 300 a second on each enemy in it, times the gun's level, rarity, refine and perks, with its element's burn, poison, freeze or arcs. The host deals it; the guest's PC sends what is in its flame to the host. In your 0.4.0d game with Doro only the game's own flame hit. Doro's crash (12:31:11, arena 12) couldn't be read: since 25 Dec every tester build's log upload was refused (the 247 test checks made the upload's header too big), so his logs never arrived. Uploads are fixed in this build. Landed df360ce5, test DLL F6",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Online host (this PC or rjc1qut) with a Flamethrower (any shop's; Hound Wolf Sheva starts with one): hold the flame on a group of Majini. They burn down about as fast as in solo, and the host's adapter.log shows 'flamethrower: online, seat 0's flame dealt N to K enemies in 10.x s' every 10 s",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online guest with a Flamethrower (the other PC joins): enemies in the guest's flame burn down on both screens. Guest's log: 'flamethrower: online, K in this guest's flame go to the host to deal'. Host's log: 'seat 1's flame dealt ...'",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "An element flamethrower online (Inferno, Plague, Cryo or Shock, either player): its burn, poison, freeze or arcs land on what is in the flame, as in solo",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "The guest dashes or uses a skill while flaming: those hits still land",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After the online session, back in the menus: LOGS SENT with a 4-letter code on both PCs. adapter.log has no 'dropped, not tried again: the service refused them (400)'",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "df360ce5"
+   ]
   }
  ],
  "workshops": [
