@@ -39,7 +39,7 @@ std::vector<std::string> MoreEnemies(const Content& content) {
     std::vector<std::string> classes{"uEm10"};
     for (const int stage : rmre5::online_maps::ArenaPool(content)) {
         for (const auto& e : content.FindMapByStage(stage)->roster) {
-            if (e.offline) continue;  // as the adapter's OnlineEnemyClasses: the New Enemies workshop's stay offline
+            if (e.offline) continue;  // as the adapter's OnlineEnemyClasses (maps.json "offline": none shipped since 2026-12-28)
             if (e.weight > 0 && std::find(classes.begin(), classes.end(), e.unit_class) == classes.end()) classes.push_back(e.unit_class);
         }
     }

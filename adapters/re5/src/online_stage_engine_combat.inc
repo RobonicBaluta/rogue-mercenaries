@@ -1056,6 +1056,9 @@ struct OnlineStageCombat {
                 for (const auto& [name, value] : request.fields)
                     if (name == "plaga") plaga = static_cast<int>(value);
                 rm::SpawnRequest made = request;  // as it is made: without what the guest's PC lacks
+                // A Kijuju look in its own body on both PCs (2026-12-28, desk next-things-for-online R; majini_look.h "A look
+                // online") once the guest's PC has said it dresses it (its pulse's Extras::looks), else its plain fighter on both.
+                bool lookCrosses = false;
                 // One this PC cannot make itself goes to the older checks below (left out as not in memory on this stage).
                 if ((regularOne || isBreakIn) && OnlineSpawnableClass(request.unit_class)) {
                     static std::set<std::string> told;
@@ -1065,14 +1068,14 @@ struct OnlineStageCombat {
                         told.clear();
                     }
                     const auto verdict = OnlineNewEnemyVerdict(startup.epoch, now, request.unit_class, plaga, request.variant);
+                    if (verdict.wait) {
+                        session->SpawnDeferred(request.ticket);  // not yet: no failure (a break-in keeps its tries)
+                        newEnemiesWait = true;
+                        if (told.insert("wait " + request.unit_class).second)
+                            RM_LOGI("online new enemies: host: %s waits for the partner's PC to say it holds it", request.unit_class.c_str());
+                        continue;
+                    }
                     if (!verdict.allow.unit) {
-                        if (verdict.wait) {
-                            session->SpawnDeferred(request.ticket);  // not yet: no failure (a break-in keeps its tries)
-                            newEnemiesWait = true;
-                            if (told.insert("wait " + request.unit_class).second)
-                                RM_LOGI("online new enemies: host: %s waits for the partner's PC to say it holds it", request.unit_class.c_str());
-                            continue;
-                        }
                         session->SpawnFailed(request.ticket);
                         session->ClassUnavailable(request.unit_class);
                         RM_LOGW("online new enemies: host: %s%s is not in memory on the partner's PC; this arena goes on without it",
@@ -1090,6 +1093,15 @@ struct OnlineStageCombat {
                             RM_LOGW("online new enemies: host: the %s variant's weapon is not in memory on both PCs; its enemies come plain",
                                     request.variant.c_str());
                         made.variant.clear();
+                    }
+                    lookCrosses = verdict.allow.look;
+                    // Said once an arena for each answer and reason (a word that comes late is told too).
+                    if (const char* fighter = LookFighter(request.unit_class);
+                        fighter != nullptr && told.insert("look " + request.unit_class + " " + verdict.lookWhy).second) {
+                        if (verdict.allow.look)
+                            RM_LOGI("online kijuju: host: the partner's PC dresses %s: they go there in their own bodies", request.unit_class.c_str());
+                        else
+                            RM_LOGW("online kijuju: host: %s comes as a plain %s on both PCs: %s", request.unit_class.c_str(), fighter, verdict.lookWhy);
                     }
                 } else {
                     plaga = 0;  // a boss, its adds, a champion: no plaga (a profile's look still crosses: OnlinePlacementFields)
@@ -1190,6 +1202,7 @@ struct OnlineStageCombat {
                     std::tie(spec.modCodeBegin, spec.modCodeEnd) = bingounits::CodeRange();
                 }
                 spec.dynamicNetworkPlacement = true;
+                spec.lookCrosses = lookCrosses;
                 director::DynamicAnnouncementResult announcement = director::DynamicAnnouncementResult::NotAttempted;
                 spec.dynamicAnnouncementResult = &announcement;
                 const auto unit = director::Spawn(spec);

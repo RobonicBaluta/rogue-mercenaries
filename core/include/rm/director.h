@@ -49,8 +49,9 @@ struct MapEnemy {
     /// A guest (ROADMAP M3.3, rm::WithGuests): the map key of the map whose roster entry this is;
     /// -1 for the map's own enemies.
     int home = -1;
-    /// Offline runs only (maps.json "offline"; the New Enemies workshop's Town looks and Lost in Nightmares' Executioner, until
-    /// they are seen on both PCs): an online run's arena leaves it out (RunController::ArenaMap), and so do its loads.
+    /// Offline runs only (maps.json "offline"): an online run's arena leaves it out (RunController::ArenaMap), and so do its
+    /// loads. No shipped entry has it since 2026-12-28: Lost in Nightmares' Executioner went online on 2026-12-23, the Kijuju
+    /// looks (`look`) on 2026-12-28 (their copy on the partner's PC made in their own body: the adapter's majini_look.h).
     bool offline = false;
     /// Another look of the map's own Majini (maps.json "look"; the New Enemies workshop's g-town: the Town Majini in the
     /// campaign's Kijuju clothes, uEm1d and uEm1e): it fights like them, so it is no kind of its own and leaves run_rosters'

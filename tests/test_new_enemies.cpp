@@ -741,15 +741,19 @@ TEST_CASE("a run plans its new enemies and keeps them through a resume; an onlin
     CHECK(onlinePlagas > 0);
     CHECK(onlineVariants > 0);
     CHECK(onlineBreakIns > 0);
-    // An online arena never holds an offline-only enemy (the Kijuju looks; Lost in Nightmares' Executioner since 2026-12-23 is
-    // online too).
+    // An online arena holds the same enemies as solo's: Lost in Nightmares' Executioner since 2026-12-23, the Kijuju looks since
+    // 2026-12-28 (their copy on the partner's PC dressed as the host's: test_online_kijuju.cpp).
     for (const int stage : {0, 100}) {
         const std::optional<MapDef> arena = online.ArenaMap(stage);
         REQUIRE(arena);
         for (const MapEnemy& e : arena->roster) CHECK_FALSE(e.offline);
         const std::optional<MapDef> solo = h.rc.ArenaMap(stage);
         REQUIRE(solo);
-        CHECK(std::any_of(solo->roster.begin(), solo->roster.end(), [](const MapEnemy& e) { return e.offline; }));
+        CHECK(std::any_of(arena->roster.begin(), arena->roster.end(), [](const MapEnemy& e) { return e.look; }));
+        for (const MapEnemy& own : solo->roster) {
+            if (!own.look) continue;
+            CHECK(std::any_of(arena->roster.begin(), arena->roster.end(), [&](const MapEnemy& e) { return e.unit_class == own.unit_class && e.look; }));
+        }
     }
 }
 

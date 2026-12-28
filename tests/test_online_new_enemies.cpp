@@ -160,7 +160,7 @@ TEST_CASE("Online new enemies: what an arena brings crosses in 8 bytes, a stray 
     stray[6] = 16;  // past Project Bingo's three parts and the Zealots among the Majini
     CHECK_FALSE(ne::Get(stray.data()));
     stray = bytes;
-    stray[7] = 1;
+    stray[7] = 4;  // past the two Kijuju looks (test_online_kijuju.cpp)
     CHECK_FALSE(ne::Get(stray.data()));
     stray = bytes;
     stray[5] = ne::kMaxMods + 1;  // past the mods' numbers
@@ -206,7 +206,8 @@ TEST_CASE("Online new enemies: the host makes a class from elsewhere, a plaga or
           "[online][online_new_enemies]") {
     const auto c = Shipped();
     const std::set<std::string> stage0 = ne::StageClasses(*c, 0);  // Public Assembly
-    CHECK(stage0 == std::set<std::string>{"uEm10", "uEm11", "uEm20", "uEm21"});  // not the Kijuju looks (offline-only)
+    // The Kijuju looks too since 2026-12-28 (uEm1d here: test_online_kijuju.cpp).
+    CHECK(stage0 == std::set<std::string>{"uEm10", "uEm11", "uEm1d", "uEm20", "uEm21"});
     const ne::Extras host = ne::Held(*c, [](const std::string&) { return true; }, [](std::int64_t) { return true; }, 0);
     ne::Extras guest = host;
     guest.classes &= ~Bit(*c, "uEm27");
@@ -220,6 +221,14 @@ TEST_CASE("Online new enemies: the host makes a class from elsewhere, a plaga or
         CHECK(v.allow.unit);
         CHECK_FALSE(v.wait);
     }
+    // A Kijuju look is the stage's own too; one the host dresses waits for the guest's word that it dresses it as well, one the
+    // host cannot dress has nothing to wait for (test_online_kijuju.cpp).
+    CHECK(ne::Gate(*c, host, std::nullopt, false, stage0, "uEm1d", 0, "").allow.unit);
+    CHECK_FALSE(ne::Gate(*c, host, std::nullopt, false, stage0, "uEm1d", 0, "").wait);
+    ne::Extras dressing = host;
+    dressing.looks = ne::kLookBits;
+    CHECK(ne::Gate(*c, dressing, std::nullopt, false, stage0, "uEm1d", 0, "").allow.unit);
+    CHECK(ne::Gate(*c, dressing, std::nullopt, false, stage0, "uEm1d", 0, "").wait);
     // A class from elsewhere waits for the guest's word on this arena: none yet, or only the last arena's (not fresh).
     for (const auto& [said, fresh] : {std::pair{false, false}, std::pair{true, false}, std::pair{false, true}}) {
         const auto v = ne::Gate(*c, host, said ? std::optional<ne::Extras>(guest) : std::nullopt, fresh, stage0, "uEm27", 0, "");
@@ -336,7 +345,7 @@ TEST_CASE("Online new enemies: the next arena's extras cross with the destinatio
     bad[im::wire::kExtrasOffset + 1 + 6] = 16;  // past Project Bingo's three parts and the Zealots among the Majini
     CHECK_FALSE(im::wire::DecodeBody(bad, 10, 1, got));
     bad = body;
-    bad[im::wire::kExtrasOffset + 1 + 7] = 1;
+    bad[im::wire::kExtrasOffset + 1 + 7] = 4;  // past the two Kijuju looks
     CHECK_FALSE(im::wire::DecodeBody(bad, 10, 1, got));
     bad = body;
     bad[im::wire::kExtrasOffset + 1 + 6] = 1;  // the cult's arena (Project Bingo online, 2026-12-25)
@@ -370,10 +379,11 @@ TEST_CASE("Online new enemies: a readiness pulse says what the sender's PC holds
     CHECK_FALSE(aw::Encode(beat, packet));
     pulse.loads = ne::Extras{1, 0, 0};
     REQUIRE(aw::Encode(pulse, packet));
-    for (const std::size_t at : {aw::kLoadsAt + 1, aw::kLoadsAt + 4 + 7, aw::kLoadsEnd}) {
+    // (The loads' last byte is the Kijuju looks the sender's PC dresses, two bits: a stray one is past them.)
+    for (const auto& [at, value] : {std::pair{aw::kLoadsAt + 1, 1}, std::pair{aw::kLoadsAt + 4 + 7, 4}, std::pair{aw::kLoadsEnd, 1}}) {
         INFO(at);
         auto stray = packet;
-        stray[at] = 1;
+        stray[at] = static_cast<std::uint8_t>(value);
         CHECK_FALSE(aw::Decode(stray.data(), stray.size(), got));
     }
     // Project Bingo's parts in memory (2026-12-25): its byte, up to the three parts.
@@ -384,6 +394,17 @@ TEST_CASE("Online new enemies: a readiness pulse says what the sender's PC holds
     CHECK(got.loads->bingo == 5);
     withBingo[aw::kLoadsAt + 4 + 6] = 16;  // past the three parts and the Zealots among the Majini (8: their bit, never in a pulse)
     CHECK_FALSE(aw::Decode(withBingo.data(), withBingo.size(), got));
+    // The Kijuju looks the sender's PC dresses (2026-12-28): the last byte, both looks' bits.
+    auto withLooks = packet;
+    withLooks[aw::kLoadsAt + 4 + 7] = 3;
+    REQUIRE(aw::Decode(withLooks.data(), withLooks.size(), got));
+    REQUIRE(got.loads);
+    CHECK(got.loads->looks == 3);
+    pulse.loads->looks = 2;
+    REQUIRE(aw::Encode(pulse, packet));
+    REQUIRE(aw::Decode(packet.data(), packet.size(), got));
+    REQUIRE(got.loads);
+    CHECK(got.loads->looks == 2);
 }
 
 TEST_CASE("Online new enemies: the heartbeat names the host's variants, mod enemies and big ones for the guest's copies",

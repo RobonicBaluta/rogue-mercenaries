@@ -80,6 +80,10 @@ struct SpawnSpec {
     // The class id RE5's enemy message (event 6) carries for it in place of its class's own (online_bingo.h NetClass: a mod's
     // class, which the partner's PC makes through SetAnnouncedClasses); 0: its own. Only with dynamicNetworkPlacement.
     std::uint32_t networkClass = 0;
+    // A Kijuju look (majini_look.h "A look online"): the partner's PC said it dresses the host's copies in it (its pulse's
+    // Extras::looks, online_new_enemies::Allow::look); without that word it comes as its plain fighter on both PCs. Only with
+    // dynamicNetworkPlacement.
+    bool lookCrosses = false;
     // The code of the mod whose class it is (unitDti's): its look initializer (the table's slot 0x1BC) may be the mod's own,
     // called before the announcement as the game's is. {0, 0}: the game's only.
     std::uintptr_t modCodeBegin = 0, modCodeEnd = 0;
@@ -98,6 +102,12 @@ void SetAnnouncedClasses(const AnnouncedClasses& hooks);
 std::uintptr_t StockClass(const char* unitClass);
 /// The two calls are ours (Install): the host's mark on the message it sends and the partner's lookup of the class it names.
 bool AnnouncedClassesReady();
+/// The Kijuju look a unit wears ("uEm1d", "uEm1e"; majini_look.h): one the director fielded, or online the partner's copy of the
+/// host's, made in its own body. nullptr for any other unit (its class reads as its fighter's, engine::ClassName).
+const char* LookOf(std::uintptr_t unit);
+/// A Kijuju look's table is made from this game's code and sEnemy::Create's detour is there to put it on a copy (majini_look.h
+/// LookHeld::tableReady, for the readiness pulse's DressedLooks).
+bool LookTableReady(const char* look);
 
 /// E1: an enemy of `unitClass` ("uEm10") at `pos` (x, y, z) with descriptor weapon id
 /// `weapon` (-1 = the descriptor's default). Returns the unit or 0.

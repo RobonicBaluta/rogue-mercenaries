@@ -21372,7 +21372,7 @@ std::vector<std::string> OnlineEnemyClasses() {
         const auto* map = g->content->FindMapByStage(key);
         if (!map || map->boss) continue;
         for (const auto& enemy : map->roster) {
-            if (enemy.offline) continue;  // the New Enemies workshop's: offline runs only
+            if (enemy.offline) continue;  // maps.json "offline": offline runs only
             if (enemy.weight > 0 && std::find(classes.begin(), classes.end(), enemy.unit_class) == classes.end())
                 classes.push_back(enemy.unit_class);
         }
@@ -23987,10 +23987,11 @@ void DriveHostPublicNext(double now) {
 
 #include "online_lobby_gate.inc"
 
-// Campaign areas online (2026-12-06): the campaign area this machine's online session loads next or plays now (-1: none):
-// the route's destination once its replay is armed, the loaded online stage in a match, else the first match's (a saved run
-// going on there: the host's own arena, the guest's from its host's lobby, read once a second).
-int OnlineCampaignArea() {
+// The stage this machine's online session loads next or plays now (-1: not known yet): the route's destination once its replay
+// is armed, the loaded online stage in a match, else the first match's (a saved run going on there: the host's own arena, the
+// guest's from its host's lobby, read once a second). A campaign area (online_maps::IsCarried, 2026-12-06) loads its roster as
+// solo's; a Duo stage its Kijuju looks (2026-12-28, online_new_enemies::StageLooks).
+int OnlineLoadStage() {
     int stage = autopilot::OnlineRematchStage();
     if (stage < 0 && g->match.inMatch) stage = host::OnlineStageKey();
     if (stage < 0 && !g->match.inMatch && !autopilot::OnlineRematchArmed()) {
@@ -24007,7 +24008,7 @@ int OnlineCampaignArea() {
             stage = lobby;
         }
     }
-    return online_maps::IsCarried(stage) ? stage : -1;
+    return stage;
 }
 
 // M3: from START RUN on, every load of the run brings every item the content hands out with the
@@ -24101,10 +24102,18 @@ void UpdatePreloads() {
         guests.push_back("online " + online_new_enemies::Line(*g->content, g_onlineNextExtras->extras) + " (for stage " +
                          std::to_string(g_onlineNextExtras->stage) + ")");
     // An online run's campaign area: its archives, roster and ladders load as an offline run's do (2026-12-06).
-    const int onlineCampaign = onlineLoads ? OnlineCampaignArea() : -1;
+    const int onlineStage = onlineLoads ? OnlineLoadStage() : -1;
+    const int onlineCampaign = online_maps::IsCarried(onlineStage) ? onlineStage : -1;
     // ... or a fan map both PCs have (2026-12-28, the "Online: the next batch" workshop's M): its roster's archives (a fan map's
     // enemies may be another stage's) and a hidden boss arena's boss (Nemesis' cemetery), as a campaign area's.
     const int onlineArena = onlineCampaign >= 0 ? onlineCampaign : onlineLoads ? OnlineFanArena() : -1;
+    // ... or a Duo stage, whose own set data's enemies load with it: its Kijuju looks besides, on both PCs (2026-12-28, desk
+    // next-things-for-online R; online_new_enemies::StageLooks). A PC that does not know the stage yet loads none: its copies of
+    // the host's looks come plain (director.cpp ResolveLook).
+    const online_new_enemies::Loads duoLooks = onlineLoads && onlineArena < 0 && onlineStage >= 0
+                                                   ? online_new_enemies::StageLooks(*g->content, onlineStage)
+                                                   : online_new_enemies::Loads{};
+    for (const std::string& c : duoLooks.classes) guests.push_back(c + " (look, stage " + std::to_string(onlineStage) + ")");
     // A Nightmare boss's own (the Boss Alternative workshop): its second boss, crew, escort and hunter. Online (2026-12-23) a boss
     // stage's on both PCs alike (OnlineNightmareLoads).
     const std::vector<std::string> nightmareClasses = onlineLoads ? OnlineNightmareLoads(onlineArena)
@@ -24322,6 +24331,14 @@ void UpdatePreloads() {
                 }
             }
         }
+        // An online Duo stage's Kijuju looks with their weapons (their fighters come along: resources.cpp AddLookFighters).
+        for (const std::string& cls : duoLooks.classes) {
+            if (std::find(extras.enemyClasses.begin(), extras.enemyClasses.end(), cls) == extras.enemyClasses.end()) extras.enemyClasses.push_back(cls);
+        }
+        for (const std::int64_t arm : duoLooks.arms) addWeapon(arm);
+        if (!duoLooks.classes.empty())
+            RM_LOGI("resources: online Duo stage %d: its Kijuju looks (%zu classes, %zu weapons) go with the next loads", onlineStage,
+                    duoLooks.classes.size(), duoLooks.arms.size());
         // Online: the campaign area the session goes to, as maps.json has it on both machines (a Duo stage loads its own).
         const rm::MapDef* own = onlineLoads ? (onlineArena >= 0 ? g->content->FindMapByStage(onlineArena) : nullptr) : CurrentMap();
         const std::optional<rm::MapDef> map =
@@ -24401,7 +24418,7 @@ void UpdatePreloads() {
             }
             int leftOut = 0;
             for (const rm::MapEnemy& e : enemies) {
-                // Online: none of the New Enemies workshop's (the Kijuju looks, Lost in Nightmares' Executioner).
+                // Online: no offline-only entry (maps.json "offline"; none ship since the Kijuju looks went online, 2026-12-28).
                 if (e.offline && onlineLoads) {
                     ++leftOut;
                     continue;

@@ -23,6 +23,7 @@
 #include <string_view>
 #include <vector>
 
+#include "majini_look.h"
 #include "online_bingo.h"
 #include "online_extras.h"
 #include "rm/content.h"
@@ -136,9 +137,11 @@ inline Loads LoadsOf(const rm::Content& content, const Extras& e) {
 
 // What this PC holds now: each class of Classes() whose archive is in memory (`classLoaded(name)`), each variant whose weapon
 // is (`armLoaded(arm)`, every form the game may turn it into; a variant without one always), and the arena's mod when its
-// look is worn here (`modWorn`, Extras::mod's number or 0), and Project Bingo's parts in memory here (`bingo`, its bits).
+// look is worn here (`modWorn`, Extras::mod's number or 0), Project Bingo's parts in memory here (`bingo`, its bits) and the
+// Kijuju looks this PC dresses the host's copies in (`looks`, majini_look.h DressedLooks).
 template <class ClassLoaded, class ArmLoaded>
-Extras Held(const rm::Content& content, ClassLoaded classLoaded, ArmLoaded armLoaded, std::uint8_t modWorn, std::uint8_t bingo = 0) {
+Extras Held(const rm::Content& content, ClassLoaded classLoaded, ArmLoaded armLoaded, std::uint8_t modWorn, std::uint8_t bingo = 0,
+            std::uint8_t looks = 0) {
     Extras e;
     const std::vector<std::string> list = Classes(content);
     for (std::size_t i = 0; i < list.size(); ++i)
@@ -150,23 +153,26 @@ Extras Held(const rm::Content& content, ClassLoaded classLoaded, ArmLoaded armLo
     }
     e.mod = ModOf(content, modWorn) != nullptr ? modWorn : 0;
     e.bingo = static_cast<std::uint8_t>(bingo & kBingoBits);
+    e.looks = static_cast<std::uint8_t>(looks & kLookBits);
     return e;
 }
 
-// What both PCs hold: the classes, variants and Project Bingo's parts each holds (the mod is each PC's own look: the host's).
+// What both PCs hold: the classes, variants, Project Bingo's parts and Kijuju looks each holds (the mod is each PC's own look:
+// the host's).
 inline Extras Both(const Extras& host, const Extras& guest) {
     return {host.classes & guest.classes, static_cast<std::uint8_t>(host.variants & guest.variants), host.mod,
-            static_cast<std::uint8_t>(host.bingo & guest.bingo)};
+            static_cast<std::uint8_t>(host.bingo & guest.bingo), static_cast<std::uint8_t>(host.looks & guest.looks)};
 }
 
 // Whether the host may make a spawn as the director asked for it online. `both`: what both PCs hold (Both); nullopt while the
 // partner's PC has said nothing yet (an older pulse, or none). `stageClasses`: the loaded map's own classes, which both PCs load
 // with the stage as before. A class of Classes() from elsewhere needs both PCs to hold it; a carrier's plaga its form; a
-// variant its weapon (a variant without one needs nothing).
+// variant its weapon (a variant without one needs nothing); a Kijuju look both PCs to dress it (Extras::looks).
 struct Allow {
     bool unit = true;     // false: the class cannot come (the director takes it as unavailable here)
     bool plaga = true;    // false: it comes without its plaga (type 0)
     bool variant = true;  // false: it comes as a plain one of its class (no variant, its weapon the class's own)
+    bool look = true;     // false: a Kijuju look comes as its plain fighter on both PCs (SpawnSpec::lookCrosses)
     bool operator==(const Allow&) const = default;
 };
 inline Allow Check(const rm::Content& content, const std::optional<Extras>& both, const std::set<std::string>& stageClasses,
@@ -184,26 +190,56 @@ inline Allow Check(const rm::Content& content, const std::optional<Extras>& both
         const auto& kinds = content.economy().variants.kinds;
         a.variant = i >= 0 && (VariantArm(kinds[static_cast<std::size_t>(i)]) <= 0 || ((held.variants >> i) & 1u));
     }
+    if (const std::uint8_t bit = LookBit(cls)) a.look = (held.looks & bit) != 0;
     return a;
 }
 
 // The host's verdict on one spawn: Check against what both PCs hold, once the guest's PC has said so for this arena (`fresh`: a
 // pulse came after the arena began; the one before may be the last map's). A class that needs the guest's word and has none yet
-// waits (`wait`: tried again shortly) rather than leave the arena.
+// waits (`wait`: tried again shortly) rather than leave the arena; so does a Kijuju look the host dresses itself (rather than
+// come plain; one the host cannot dress has nothing to wait for).
 struct Verdict {
     Allow allow;
     bool wait = false;
+    const char* lookWhy = "";  // why a Kijuju look comes plain on both PCs (allow.look false), for the host's log
 };
 inline Verdict Gate(const rm::Content& content, const Extras& host, const std::optional<Extras>& guest, bool fresh,
                     const std::set<std::string>& stageClasses, std::string_view cls, int plaga, std::string_view variant) {
     const std::optional<Extras> both = fresh && guest ? std::optional<Extras>(Both(host, *guest)) : std::nullopt;
     Verdict v{Check(content, both, stageClasses, cls, plaga, variant), false};
-    v.wait = !v.allow.unit && !both;
+    const bool hostDresses = (host.looks & LookBit(cls)) != 0;
+    v.wait = (!v.allow.unit || (!v.allow.look && hostDresses)) && !both;
+    if (!v.allow.look)
+        v.lookWhy = !hostDresses ? "this PC does not dress it itself (its table, its hooks or its loads)"
+                    : !both      ? "the partner's PC has said nothing of what it holds in this arena"
+                                 : "the partner's PC does not dress it (its lookup not the mod's, or the look's archive not in memory there)";
     return v;
 }
 
-// The classes a stage loads with its own enemies on both PCs, as maps.json has them (online: no offline-only one), and the Town
-// Majini (every online arena makes it); for Check's `stageClasses`.
+// An online Duo stage loads its own set data's enemies with it, not its roster (a campaign area's roster loads as solo's does):
+// its Kijuju looks (maps.json "look": the Town Majini in the campaign's clothes, Public Assembly's men) load besides on both PCs,
+// with their profiles' weapons (2026-12-28, desk next-things-for-online R). Their fighters come with them (resources.cpp
+// AddLookFighters); a carrier's plaga is the host's gate's (Gate). Empty for a stage without them.
+inline Loads StageLooks(const rm::Content& content, int stage) {
+    Loads out;
+    const rm::MapDef* map = content.FindMapByStage(stage);
+    if (map == nullptr) return out;
+    const auto addArm = [&](std::int64_t arm) {
+        if (arm > 0 && std::find(out.arms.begin(), out.arms.end(), arm) == out.arms.end()) out.arms.push_back(arm);
+    };
+    for (const rm::MapEnemy& e : map->roster) {
+        if (!e.look || e.offline || e.weight <= 0.0) continue;
+        if (std::find(out.classes.begin(), out.classes.end(), e.unit_class) == out.classes.end()) out.classes.push_back(e.unit_class);
+        for (const std::int64_t arm : e.arms) addArm(arm);
+        for (const rm::EnemyProfile& p : e.profiles)
+            for (const auto& [field, value] : p.fields)
+                if (field == "arm") addArm(static_cast<std::int64_t>(value));
+    }
+    return out;
+}
+
+// The classes a stage loads with its own enemies on both PCs, as maps.json has them (online: no offline-only one; a Duo stage's
+// Kijuju looks by StageLooks), and the Town Majini (every online arena makes it); for Check's `stageClasses`.
 inline std::set<std::string> StageClasses(const rm::Content& content, int stage) {
     std::set<std::string> out{"uEm10"};
     if (const rm::MapDef* map = content.FindMapByStage(stage))
@@ -240,7 +276,7 @@ inline bool Fits(const rm::Content& content, const Extras& e) {
     const std::size_t classes = Classes(content).size();
     const std::size_t kinds = std::min(content.economy().variants.kinds.size(), kMaxVariants);
     return (classes >= 32 || (e.classes >> classes) == 0) && (kinds >= 8 || (e.variants >> kinds) == 0) &&
-           (e.mod == 0 || ModOf(content, e.mod) != nullptr) && e.bingo <= kBingoBits;
+           (e.mod == 0 || ModOf(content, e.mod) != nullptr) && e.bingo <= kBingoBits && e.looks <= kLookBits;
 }
 
 // The placement fields the host's spawn keeps online. RE5's own enemy message (event 6) carries a dynamic enemy's class, its
@@ -263,7 +299,7 @@ inline rm::SpawnFields OnlinePlacementFields(const rm::SpawnFields& fields, int 
     return out;
 }
 
-// The log's line of Extras ("uEm0d uEm23 variants shield,brute mod shrieker"; "none").
+// The log's line of Extras ("uEm0d uEm23 variants shield,brute mod shrieker kijuju looks uEm1d"; "none").
 inline std::string Line(const rm::Content& content, const Extras& e) {
     std::string out;
     const Loads loads = LoadsOf(content, e);
@@ -275,6 +311,10 @@ inline std::string Line(const rm::Content& content, const Extras& e) {
     if (!kinds.empty()) out += (out.empty() ? "variants " : " variants ") + kinds;
     if (loads.mod != nullptr) out += (out.empty() ? "mod " : " mod ") + loads.mod->id;
     if (e.bingo) out += (out.empty() ? "project bingo " : " project bingo ") + online_bingo::Names(e.bingo);
+    std::string looks;
+    for (const char* look : kLooks)
+        if (e.looks & LookBit(look)) looks += (looks.empty() ? "" : ",") + std::string(look);
+    if (!looks.empty()) out += (out.empty() ? "kijuju looks " : " kijuju looks ") + looks;
     return out.empty() ? std::string("none") : out;
 }
 

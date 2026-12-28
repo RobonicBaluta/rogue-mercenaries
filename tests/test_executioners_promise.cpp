@@ -299,7 +299,7 @@ TEST_CASE("Take the bet: his 12 men from the map's regulars, refilled to the ali
     for (int i = 0; i < 20; ++i, now += 0.5) Answer(h.rc, h.rc.DirectorTick(now, std::nullopt), out, serial);
     CHECK_FALSE(out.boss.empty());
     CHECK(static_cast<int>(out.men.size()) == atOnce);
-    // The map's regulars: its Majini and their Kijuju look (MapEnemy::look, offline).
+    // The map's regulars: its Majini and their Kijuju look (MapEnemy::look; online too since 2026-12-28).
     for (const std::string& cls : out.classes) CHECK((cls == "uEm10" || cls == "uEm11" || cls == "uEm1d"));
     CHECK(h.rc.ChampionGuardsLeft() == 12);
     // His health falling calls no adds (he cannot be hurt now anyway: the adapter refuses it).

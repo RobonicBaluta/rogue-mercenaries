@@ -337,6 +337,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_perk_ideas.cpp
         tests/test_online_new_enemies.cpp
         tests/test_online_bingo.cpp
+        tests/test_online_kijuju.cpp
         tests/test_online_fan_maps.cpp
         tests/test_online_grid_mirror.cpp
         tests/test_daily_two.cpp

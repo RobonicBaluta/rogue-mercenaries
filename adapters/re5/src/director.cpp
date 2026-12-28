@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstdio>
 #include <map>
+#include <mutex>
 #include <set>
 #include <cstring>
 #include <utility>
@@ -70,6 +71,7 @@ using LinkFn = void(__thiscall*)(std::uintptr_t self, std::uintptr_t unit);
 SetSpawnFn g_origSetSpawn = nullptr;
 CreateFn g_origCreate = nullptr;
 std::atomic<bool> g_installed{false};
+std::atomic<bool> g_createHooked{false};  // sEnemy::Create's detour queued (a Kijuju look's copy is dressed there)
 std::atomic<bool> g_blocked{false};
 std::atomic<int> g_blockedAttempts{0};
 std::atomic<int> g_createLogged{0};
@@ -224,10 +226,13 @@ std::uintptr_t __fastcall SetSpawnDetour(std::uintptr_t self, void*, int group, 
     return unit;
 }
 
+void TakeLookOnCreate(std::uintptr_t dti, std::uintptr_t unit);  // a Kijuju look's copy online (below, with the looks)
+
 // Debug probe: class, arguments and caller of every enemy creation.
 std::uintptr_t __fastcall CreateDetour(std::uintptr_t self, void*, std::uintptr_t dti, int group, int mode, int flag) {
     const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
     const std::uintptr_t unit = g_origCreate(self, dti, group, mode, flag);
+    TakeLookOnCreate(dti, unit);
     if (g_createLogged.fetch_add(1) < 60) {
         const auto name = ReadOr<std::uintptr_t>(dti + 4, 0);
         RM_LOGD("sEnemy::Create %s group %d mode %d flag %d -> %08X (caller %08X)", name ? ReadCString(name, 32).c_str() : "?",
@@ -324,6 +329,8 @@ std::uintptr_t __fastcall LookStart(std::uintptr_t unit, void*) {
 
 // The look's table, made once from the game's own; nullptr when the game's code is not the known one (the look is then placed
 // as a plain Majini of its fighter's class).
+// Made under a lock: the host's spawn and the guest's pulse ask on the game thread, the guest's receiver on its own.
+std::mutex g_lookPrepare;
 const LookTable* PreparedLook(const std::string& unitClass) {
     LookTable* t = nullptr;
     for (LookTable& each : g_lookTables) {
@@ -335,6 +342,7 @@ const LookTable* PreparedLook(const std::string& unitClass) {
         said = true;
         return nullptr;
     }
+    const std::lock_guard<std::mutex> lock(g_lookPrepare);
     if (t->tried) return t->ready ? t : nullptr;
     t->tried = true;
     const bool known = BytesMatch(kFnMajiniStart, "53 55 56 57 8B F1 E8") && BytesMatch(kFnMajiniResourceCount, "B8 1B 00 00 00 C3") &&
@@ -362,6 +370,90 @@ const LookTable* PreparedLook(const std::string& unitClass) {
     RM_LOGI("director: %s is fielded as %s in its own body (%d of its resources are the %s's: motions, sounds, collision)", t->look, LookFighter(t->look), taken,
             LookFighter(t->look));
     return t;
+}
+
+// ---- A Kijuju look across RE5's enemy message (majini_look.h "A look online"; desk next-things-for-online R) ------------------
+// The partner's PC: the receiver's lookup asks a look's id (ResolveLook answers its fighter), sEnemy::Create's detour puts the
+// look's table on the unit made for it right after the create (TakeLookOnCreate: before the receiver sets its fields, as the
+// host's spawn does before its descriptor), and the receiver's detour says what came (NoteLookArrival). One message, one unit,
+// all on the receiver's thread.
+struct LookArrival {
+    std::uint32_t id = 0;  // the message's class id (a look's); 0: none under way
+    const char* look = nullptr;
+    const char* make = nullptr;
+    const char* why = "";
+    const LookTable* table = nullptr;  // the look's table, when the unit made is to take it
+    std::uintptr_t dti = 0;            // the class the lookup answered
+    std::uint16_t netId = 0;
+    int montage = -1;                  // the message's look number (byte 0x16)
+    std::uintptr_t unit = 0;           // the unit sEnemy::Create made for it
+    bool dressed = false;
+};
+thread_local LookArrival t_lookArrival;
+std::atomic<unsigned> g_lookDressed{0}, g_lookPlain{0};  // lines said (each kind its own, so a plain one is always told)
+
+// What this PC holds of a look (majini_look.h LookHeld). Its table goes on in sEnemy::Create's detour: without that detour,
+// none to put on. Resources unread: its fighter counted in memory (as the host's spawn counts it; a stage's own class), its
+// look not (no dressed copy on a guess).
+LookHeld LookHeldHere(const char* look) {
+    LookHeld h;
+    const char* fighter = LookFighter(look != nullptr ? look : "");
+    if (fighter == nullptr) return h;
+    const bool known = resources::Available();
+    h.tableReady = LookTableReady(look);
+    h.lookLoaded = known && resources::ArchiveLoaded(look);
+    h.fighterLoaded = !known || resources::ArchiveLoaded(fighter);
+    return h;
+}
+
+std::uintptr_t ResolveLook(std::uint32_t id, const std::uint8_t* packet) {
+    const char* look = LookOfNetClass(id);
+    const LookTable* table = look != nullptr ? PreparedLook(look) : nullptr;
+    const LookHeld held = LookHeldHere(look);
+    const GuestLook plan = GuestLookPlan(id, held.tableReady, held.lookLoaded, held.fighterLoaded);
+    LookArrival a;
+    a.id = id;
+    a.look = plan.look;
+    a.make = plan.make;
+    a.why = plan.why;
+    a.dti = StockClass(plan.make);
+    a.table = plan.dress && a.dti != 0 ? table : nullptr;
+    if (packet != nullptr) {
+        const auto address = reinterpret_cast<std::uintptr_t>(packet);
+        (void)SafeRead(address + 4, a.netId);
+        std::uint8_t montage = 0xFF;
+        if (SafeRead(address + 0x16, montage)) a.montage = montage;
+    }
+    t_lookArrival = a;
+    return a.dti;  // 0: the receiver makes nothing
+}
+
+void TakeLookOnCreate(std::uintptr_t dti, std::uintptr_t unit) {
+    LookArrival& a = t_lookArrival;
+    if (a.id == 0 || unit == 0 || a.unit != 0 || dti != a.dti) return;
+    const bool takes = a.table != nullptr && TakesLook(dti, a.dti, unit, ReadOr<std::uintptr_t>(unit, 0), a.table->fighterVtable, a.unit);
+    a.unit = unit;
+    if (takes) a.dressed = SafeStore(unit, reinterpret_cast<std::uintptr_t>(a.table->vtable));
+}
+
+// `made`: the unit the message's network id holds now when sEnemy::Create's detour saw none (0: none, or the one held before).
+void NoteLookArrival(const LookArrival& a, std::uintptr_t made) {
+    if ((a.dressed ? g_lookDressed : g_lookPlain).fetch_add(1) >= 32) return;
+    const char* look = a.look != nullptr ? a.look : "?";
+    if (a.unit == 0 && made != 0) {
+        RM_LOGW("online kijuju: guest: the host's enemy %u (%s, look %d) is unit %08X here as a plain %s: sEnemy::Create's detour did not see it",
+                static_cast<unsigned>(a.netId), look, a.montage, static_cast<unsigned>(made), a.make != nullptr ? a.make : "?");
+    } else if (a.unit == 0) {
+        RM_LOGW("online kijuju: guest: the host's enemy %u (%s, look %d) made no unit here (class %s%s)", static_cast<unsigned>(a.netId), look,
+                a.montage, a.make != nullptr ? a.make : "?", a.dti != 0 ? "" : ", not found");
+    } else if (a.dressed) {
+        RM_LOGI("online kijuju: guest: the host's enemy %u is unit %08X here: %s look %d in its own body, fighting as %s (as on the host's PC)",
+                static_cast<unsigned>(a.netId), static_cast<unsigned>(a.unit), look, a.montage, a.make);
+    } else {
+        RM_LOGW("online kijuju: guest: the host's enemy %u (%s, look %d) is unit %08X here as a plain %s: %s", static_cast<unsigned>(a.netId), look,
+                a.montage, static_cast<unsigned>(a.unit), a.make != nullptr ? a.make : "?",
+                a.table != nullptr ? "its class table was not the game's when it was made" : a.why);
+    }
 }
 
 // Descriptor writes prepared before SpawnNative (no C++ unwinding inside its __try).
@@ -438,6 +530,13 @@ void __cdecl MarkAnnouncement(std::uint8_t* packet, std::uintptr_t unit) {
     const std::uint32_t id = t_announceClass;
     if (id == 0 || packet == nullptr || !WriteAnnouncedClass(packet, id)) return;
     t_announceClass = 0;  // once: the dispatch sends one message
+    if (const char* look = LookOfNetClass(id)) {
+        static std::atomic<unsigned> looks{0};
+        if (looks.fetch_add(1) < 40)
+            RM_LOGI("online kijuju: host: unit %08X (%s look %d) goes to the partner's PC as class %08X", static_cast<unsigned>(unit), look,
+                    ReadOr<std::int32_t>(unit + kUnitMontage, -1), static_cast<unsigned>(id));
+        return;
+    }
     if (g_announceMarked.fetch_add(1) < 24)
         RM_LOGI("online bingo: host: unit %08X goes to the partner's PC as class %08X", static_cast<unsigned>(unit), static_cast<unsigned>(id));
 }
@@ -464,6 +563,8 @@ std::uintptr_t CallClassById(std::uint32_t id) {
 
 std::uintptr_t __cdecl ResolveAnnounced(std::uint32_t id, const std::uint8_t* packet) {
     t_madeFrom = {};
+    t_lookArrival = {};
+    if (LookOfNetClass(id) != nullptr) return ResolveLook(id, packet);  // a Kijuju look: its fighter, dressed as it is made
     if (g_announced.resolve != nullptr) {
         if (const std::uintptr_t dti = g_announced.resolve(id); dti != 0) {
             std::uint16_t netId = 0;
@@ -506,6 +607,11 @@ void __fastcall EnemyCreateReceiveDetour(std::uintptr_t self, void*, int sender,
     if (dynamic && g_enemyCreateReceiveLogged.fetch_add(1) < 16) log = true;
     if (dynamic) before = RegisteredDynamicEnemy(id).value_or(0);
     g_origEnemyCreateReceive(self, sender, packet);
+    // A Kijuju look made from this message (ResolveLook, TakeLookOnCreate): what came.
+    if (const LookArrival look = std::exchange(t_lookArrival, LookArrival{}); look.id != 0) {
+        const std::uintptr_t now = look.unit == 0 && look.netId != 0 ? RegisteredDynamicEnemy(look.netId).value_or(0) : 0;
+        NoteLookArrival(look, now != before ? now : 0);
+    }
     // A mod's class made from this message (ResolveAnnounced): its unit by its network id, to whoever asked; only a unit this
     // message made (a repeated message, or one that made nothing while the slot held an older unit, is not a new one: the
     // second read, 2026-12-25).
@@ -862,8 +968,8 @@ bool Install() {
     }
     const bool gate = Queue(re5::addr::kFnEnemySetSpawn, reinterpret_cast<void*>(&SetSpawnDetour),
                             reinterpret_cast<void**>(&g_origSetSpawn), "set spawn");
-    Queue(re5::addr::kFnEnemyCreate, reinterpret_cast<void*>(&CreateDetour), reinterpret_cast<void**>(&g_origCreate),
-          "sEnemy::Create");
+    g_createHooked = Queue(re5::addr::kFnEnemyCreate, reinterpret_cast<void*>(&CreateDetour), reinterpret_cast<void**>(&g_origCreate),
+                           "sEnemy::Create");
     // The event observer is passive and bounded; check this exact prologue before the hook
     // patches it. Normal spawning stays available even if diagnostics cannot be installed.
     if (BytesMatch(kEnemyAnnounceReceiver, "55 8B EC 83 E4 F0 A1 A4 40 23 01 8B 88 2C 04 01 00 8B 55 08") &&
@@ -992,6 +1098,19 @@ std::uintptr_t Spawn(const SpawnSpec& spec) {
         return 0;
     }
     const LookTable* look = fighter != nullptr ? PreparedLook(spec.unitClass) : nullptr;
+    // Online its message carries the look's own id (majini_look.h "A look online"), the partner's PC dressing its copy; without
+    // the mod's send and lookup here, the plain fighter on both PCs.
+    std::uint32_t lookClass = 0;
+    if (fighter != nullptr && spec.dynamicNetworkPlacement) {
+        const HostLook online = HostLookPlan(spec.unitClass, look != nullptr, true, AnnouncedClassesReady(), spec.lookCrosses);
+        if (look != nullptr && !online.dress) {
+            static std::atomic<int> said{0};
+            if (said.fetch_add(1) < 8)
+                RM_LOGW("online kijuju: host: %s comes as a plain %s on both PCs: %s", spec.unitClass.c_str(), fighter, online.why);
+            look = nullptr;
+        }
+        lookClass = online.netClass;
+    }
     const ResolvedInfo& info = ResolveInfo(unitClass);
     if (info.infoClass.empty()) return 0;
     SpawnPlan plan;
@@ -1057,12 +1176,14 @@ std::uintptr_t Spawn(const SpawnSpec& spec) {
         // If the call or value is invalid, keep the failure visible and never announce it.
         // A mod's class (spec.networkClass) crosses as its own id, its look initializer maybe the mod's (spec.modCode*).
         const bool prepared = PrepareDynamicEm10Appearance(unit, spec.modCodeBegin, spec.modCodeEnd);
-        t_announceClass = prepared && g_announceSendOurs ? spec.networkClass : 0;
+        // A Kijuju look's own id (lookClass) when no mod's class is asked for.
+        const std::uint32_t networkClass = spec.networkClass != 0 ? spec.networkClass : lookClass;
+        t_announceClass = prepared && g_announceSendOurs ? networkClass : 0;
         const auto result = prepared ? AnnounceDynamicEnemy(unit) : DynamicAnnouncementResult::Refused;
-        if (spec.networkClass != 0 && t_announceClass != 0) {
+        if (networkClass != 0 && t_announceClass != 0) {
             t_announceClass = 0;  // never sent (the dispatch refused before its message): no other enemy takes it
-            RM_LOGW("online bingo: host: unit %08X's message was not sent (announcement %d); class %08X not marked", static_cast<unsigned>(unit),
-                    static_cast<int>(result), static_cast<unsigned>(spec.networkClass));
+            RM_LOGW("online %s: host: unit %08X's message was not sent (announcement %d); class %08X not marked", lookClass != 0 ? "kijuju" : "bingo",
+                    static_cast<unsigned>(unit), static_cast<int>(result), static_cast<unsigned>(networkClass));
         }
         if (spec.dynamicAnnouncementResult) *spec.dynamicAnnouncementResult = result;
     }
@@ -1070,7 +1191,16 @@ std::uintptr_t Spawn(const SpawnSpec& spec) {
 }
 
 void SetAnnouncedClasses(const AnnouncedClasses& hooks) { g_announced = hooks; }
+
+const char* LookOf(std::uintptr_t unit) {
+    const auto table = unit != 0 ? ReadOr<std::uintptr_t>(unit, 0) : 0;
+    if (table == 0) return nullptr;
+    for (const LookTable& t : g_lookTables)
+        if (t.ready && table == reinterpret_cast<std::uintptr_t>(t.vtable)) return t.look;
+    return nullptr;
+}
 bool AnnouncedClassesReady() { return g_announceSendOurs.load() && g_announceLookupOurs.load(); }
+bool LookTableReady(const char* look) { return look != nullptr && PreparedLook(look) != nullptr && g_createHooked.load(); }
 
 std::uintptr_t StockClass(const char* unitClass) {
     if (unitClass == nullptr || !*unitClass) return 0;

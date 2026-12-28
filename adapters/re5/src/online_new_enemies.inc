@@ -34,6 +34,14 @@ void TickOnlineEnemyLoads(double now) {
     if (director::AnnouncedClassesReady())
         for (const std::uint8_t bit : {online_bingo::kCult, online_bingo::kSisters, online_bingo::kGiant})
             if (bingounits::InMemory(online_bingo::PartOf(bit))) bingo = static_cast<std::uint8_t>(bingo | bit);
+    // The Kijuju looks this PC dresses the host's copies in (majini_look.h "A look online"): the host marks them only then. The
+    // receiver's rule (director.cpp LookHeldHere: a look's archive counts with its fighter's, as resources::ArchiveLoaded), read
+    // from this tick's list.
+    const std::uint8_t looks = DressedLooks(director::AnnouncedClassesReady(), [&](const char* look) {
+        const char* fighter = LookFighter(look);
+        const bool fighterHeld = fighter != nullptr && has(fighter);
+        return LookHeld{director::LookTableReady(look), fighterHeld && has(look), fighterHeld};
+    });
     const online_new_enemies::Extras held = online_new_enemies::Held(
         *g->content, [&](const std::string& cls) { return cls == "uEm10" || has(cls); },
         [&](std::int64_t arm) {
@@ -44,7 +52,7 @@ void TickOnlineEnemyLoads(double now) {
             }
             return true;
         },
-        modWorn, bingo);
+        modWorn, bingo, looks);
     if (!g_heldEnemyLoadsKnown || !(held == g_heldEnemyLoads))
         RM_LOGI("online new enemies: this PC holds %s", online_new_enemies::Line(*g->content, held).c_str());
     g_heldEnemyLoads = held;
@@ -217,7 +225,9 @@ void NoteOnlineMetEnemies(double now) {
     g_onlineMet.next = now + 0.5;
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
         if (e.hp <= 0 || !g_onlineMet.read.insert(e.object).second) continue;
-        std::string key = engine::ClassName(e.object);
+        // A Kijuju look reads as the Majini it fights as: its own note by the table it wears (2026-12-28, online too).
+        const char* look = director::LookOf(e.object);
+        std::string key = look != nullptr ? std::string(look) : engine::ClassName(e.object);
         if (key.empty()) continue;
         for (const int type : {1, 2, 4, 8})
             if (const char* plaga = PlagaClass(type); plaga != nullptr && key == plaga) key = "plaga:" + std::to_string(type);
