@@ -1,7 +1,49 @@
 {
-  "version": "0.4.0d",
-  "made": "2026-12-28T00:18:36+01:00",
+  "version": "0.4.0e",
+  "made": "2026-12-28T15:00:48+01:00",
   "checks": [
+    {
+      "id": "flamethrower#1",
+      "card": "flamethrower",
+      "label": "FLAMETHROWER ONLINE #1",
+      "text": "Online, the host with a Flamethrower (any shop's; Hound Wolf Sheva starts with one): hold the flame on a group of Majini. They burn down about as fast as in solo",
+      "since": "0.4.0e"
+    },
+    {
+      "id": "flamethrower#2",
+      "card": "flamethrower",
+      "label": "FLAMETHROWER ONLINE #2",
+      "text": "Online, the guest with a Flamethrower: enemies in the guest's flame burn down on both screens, about as fast as in solo",
+      "since": "0.4.0e"
+    },
+    {
+      "id": "flamethrower#3",
+      "card": "flamethrower",
+      "label": "FLAMETHROWER ONLINE #3",
+      "text": "An element Flamethrower online (Inferno, Plague, Cryo or Shock, either player): its burn, poison, freeze or arcs land on what is in the flame, as in solo",
+      "since": "0.4.0e"
+    },
+    {
+      "id": "flamethrower#4",
+      "card": "flamethrower",
+      "label": "FLAMETHROWER ONLINE #4",
+      "text": "The guest dashes or uses a skill while flaming: those hits still land",
+      "since": "0.4.0e"
+    },
+    {
+      "id": "flamethrower#5",
+      "card": "flamethrower",
+      "label": "FLAMETHROWER ONLINE #5",
+      "text": "After the online session, back in the menus: LOGS SENT with a short code on both PCs",
+      "since": "0.4.0e"
+    },
+    {
+      "id": "nightmare-u-8-is-just-too-annoying-licke#8",
+      "card": "nightmare-u-8-is-just-too-annoying-licke",
+      "label": "NIGHTMARE U-8 PAIRS #8",
+      "text": "Nightmare U-8 online (the host's lobby START AT tile on NIGHTMARE U-8 with TEST BUILD ON is quickest): both see 'Something crawls in the vents.' at the same moment and the same two Lickers, and a Licker's pounce on either of you ends in its flinch, never the kill",
+      "since": "0.4.0e"
+    },
     {
       "id": "shop#8",
       "card": "shop",
@@ -989,8 +1031,8 @@
       "id": "nightmare-online#3",
       "card": "nightmare-online",
       "label": "NIGHTMARE ONLINE #3",
-      "text": "Nightmare Popokarimu, U-8 and Aheri online: the second Popokarimu (two bars), U-8's Lickers (3 at a time) and Aheri's armed Majini (4 at a time) on both PCs; each crew death drops ammo for the player nearest it",
-      "since": "0.3.9n"
+      "text": "Nightmare Popokarimu, U-8 and Aheri online: the second Popokarimu (two bars), U-8's Lickers (two at a time, 40 s apart) and Aheri's armed Majini (4 at a time) on both PCs; each crew death drops ammo for the player nearest it",
+      "since": "0.4.0e"
     },
     {
       "id": "nightmare-online#4",

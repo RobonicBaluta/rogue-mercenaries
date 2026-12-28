@@ -683,7 +683,8 @@ burns at its own damage a second until one and a half times it is dealt (Inferno
 poison stack once a second (6 percent of the flame's damage, up to 10; Plague 8 percent) that lasts until the enemy
 dies, and Plague's victims let out a green cloud (the incendiary grenade's fire, recoloured). Burns and poison hurt
 bosses too and end when one goes down for its next phase; Jill, Wesker and Uroboros Wesker flinch when the flame
-takes 5 percent of their health within 4 s. Since 0.2.71 the "recharge flamethrower" prompt no longer takes the gun in
+takes 5 percent of their health within 4 s. Online (since 0.4.0e) both players' flames are the mod's: the host deals its own and the
+guest's (the guest's PC sends what is in its flame), each by its own gun's level, rarity, refine, perks and element. Since 0.2.71 the "recharge flamethrower" prompt no longer takes the gun in
 a run's match: the game's charge mode (`0x00BA5470`, the story's pump) is kept off, as the mod refills the fuel.
 
 **Levels of the guns the game gives none** (since 0.2.7, `weapons.json` `per_level`; the SHOP's upgrade line says

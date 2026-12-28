@@ -1824,6 +1824,18 @@ ONLINE LEADERBOARDS
       20 s with it in, her front cores break (they only flinched) and out it comes, on
       Nightmare too.
     - New in 0.4.0d: fixed: Arena 13 (the Hangar) no longer starts on a black screen.
+    - New in 0.4.0e: Nightmare U-8 gives you room to breathe. Its Lickers come two at a
+      time on a 40 s clock: none at the start, the first pair 40 s in, the next 40 s
+      after the last of a pair fell, and none while U-8 is away. "Something crawls in
+      the vents." warns you 5 s before, and they drop in on the far side of the
+      platform. Each one killed drops ammo for the nearest player, a pounce can't finish
+      you (the Licker flinches off), and those still out drop dead with U-8. Online the
+      same on both PCs.
+    - New in 0.4.0e: the flamethrower burns online as in solo runs, for both of you: its
+      level, rarity, refine and perks count, and its element's burn, poison, freeze or
+      arcs land on what is in the flame. Online only the game's own flame hit before.
+    - New in 0.4.0e: fixed: a tester build's logs, sent after an online session or a
+      crash, reach us again (from 0.4.0b they were turned away).
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
