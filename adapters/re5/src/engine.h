@@ -410,6 +410,8 @@ bool BlastGrenadeSoundReady(std::uintptr_t grenade);
 bool SetOffBlastGrenade(std::uintptr_t grenade, std::uintptr_t owner);
 /// It has gone off (its own byte, set by its flight update).
 bool BlastGrenadeGoneOff(std::uintptr_t grenade);
+/// It is still a hand grenade (its vtable and flight update; false once the game took it away).
+bool BlastGrenadeThere(std::uintptr_t grenade);
 bool FireTwinGun(std::uintptr_t gun, const float muzzle[3], const float dir[3]);
 /// Where bone `bone` of `unit`'s model is in the world, the game's way (0x00B56650, which the
 /// boss Jill's guns use for their muzzles: her bones 11 and 6, the hands); a bone the model lacks

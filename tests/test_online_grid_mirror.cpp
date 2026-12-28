@@ -383,6 +383,7 @@ TEST_CASE("o-looks: each seat's named guns as a mask, and back to the guns and t
     REQUIRE(held.size() == 1);
     CHECK(held[0].named == red9);
     CHECK(static_cast<std::int64_t>(held[0].item) == content.FindWeapon(red9->base)->game_item);
+    CHECK(held[0].record == held[0].item);  // a handgun's record carries its own item
     CHECK(gl::Names(content, hostMask | guestMask) == "red9, longshot");
     CHECK(gl::Names(content, 0) == "none");
     // A bit past the list names nothing; a named gun the list does not have is counted as left out.
@@ -425,6 +426,11 @@ TEST_CASE("o-looks: both PCs: the heartbeat carries each seat's named guns to th
     REQUIRE(theirs.size() == 1);
     CHECK(mine[0].named == thunderclap);
     CHECK(theirs[0].named == red9);
+    // The Thunderclap's gun is the grenade launcher's Explosive rounds, filed in the grid as the launcher's one record (0x010C):
+    // its look is found on that record (the game's 0x0125 never names a record).
+    CHECK(mine[0].item == 0x0125);
+    CHECK(mine[0].record == 0x010C);
+    CHECK(theirs[0].record == theirs[0].item);
     // None held: the block is zero, and the packet reads as before.
     hud.named = {};
     REQUIRE(aw::Encode(m, packet));

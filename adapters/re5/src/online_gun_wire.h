@@ -45,14 +45,25 @@ struct Gun {
 
 /// What the host's run set off on its enemies that the guest's PC shows too.
 enum class EventKind : std::uint8_t { None, Cloud, Blast };
+/// What set a blast off: an Explosive kill (Chain Reaction's too), or a Thunderclap's bomblet landing (the mod's own: the
+/// launcher's, a mine's and a thrown grenade's blasts are the game's and show on both PCs already).
+enum class BlastFrom : std::uint8_t { Explosive, Bomblet };
 struct Event {
     std::uint16_t serial = 0;  // the run's own count, never 0 (65535 is followed by 1)
     EventKind kind = EventKind::None;
     std::uint16_t enemy = 0;   // the dead enemy's network id (a cloud's; 0 none)
     std::uint8_t tenths = 0;   // how long ago, as the host sent it
     std::array<float, 3> at{};
+    std::uint8_t reach = 0;                 // a blast's reach on the host, decimetres (0 unknown; a cloud's 0)
+    BlastFrom from = BlastFrom::Explosive;  // a blast's (a cloud's Explosive)
     bool operator==(const Event&) const = default;
 };
+
+/// A blast's reach in metres as the wire carries it (decimetres, 0..25.5 m).
+inline std::uint8_t ReachTenths(double metres) {
+    if (!(metres > 0.0)) return 0;
+    return static_cast<std::uint8_t>(std::clamp(std::lround(metres * 10.0), 0L, 255L));
+}
 
 struct Message {
     std::uint64_t epoch = 0;     // the arena's
@@ -87,7 +98,8 @@ inline float Float(std::uint32_t b) {
 inline bool Valid(const Gun& g) { return g.item >= 0x0100 && g.item <= 0x01FF && g.element < kElementKinds; }
 inline bool Valid(const Event& e) {
     return e.serial != 0 && (e.kind == EventKind::Cloud || e.kind == EventKind::Blast) && detail::Finite(e.at) &&
-           (e.kind == EventKind::Cloud || e.enemy == 0);
+           (e.kind == EventKind::Cloud || e.enemy == 0) && e.from <= BlastFrom::Bomblet &&
+           (e.kind == EventKind::Blast || (e.reach == 0 && e.from == BlastFrom::Explosive));
 }
 
 inline bool Valid(const Message& m) {
@@ -108,7 +120,8 @@ inline bool Valid(const Message& m) {
 
 /// The wire: 15, the slot, protocol 33, 0, "RMW1", the two challenges, the arena's epoch, the sequence; the direction (1, the
 /// host's: nothing else is sent), the host's gun count, the guest's, the event count; each seat's ten guns (40-79 the host's,
-/// 80-119 the guest's: item 2, element, flags 1 evolved); six events (120-239, 20 each: serial 2, kind, tenths, enemy 2, 0, 0,
+/// 80-119 the guest's: item 2, element, flags 1 evolved); six events (120-239, 20 each: serial 2, kind, tenths, enemy 2, a
+/// blast's reach in decimetres, what set it off (0 an Explosive kill, 1 a bomblet),
 /// where 12). Every other byte is 0 (Decode encodes again and compares).
 inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     using namespace online_inventory;
@@ -143,6 +156,8 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
         at[3] = e.tenths;
         at[4] = static_cast<std::uint8_t>(e.enemy & 0xFFu);
         at[5] = static_cast<std::uint8_t>(e.enemy >> 8);
+        at[6] = e.reach;
+        at[7] = static_cast<std::uint8_t>(e.from);
         for (std::size_t k = 0; k < 3; ++k) Write32(at + 8 + k * 4, detail::Bits(e.at[k]));
     }
     return true;
@@ -177,6 +192,9 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
         e.kind = static_cast<EventKind>(at[2]);
         e.tenths = at[3];
         e.enemy = static_cast<std::uint16_t>(at[4] | (at[5] << 8));
+        e.reach = at[6];
+        if (at[7] > static_cast<std::uint8_t>(BlastFrom::Bomblet)) return false;
+        e.from = static_cast<BlastFrom>(at[7]);
         for (std::size_t k = 0; k < 3; ++k) e.at[k] = detail::Float(Read32(at + 8 + k * 4));
     }
     Packet expected{};
@@ -256,13 +274,16 @@ inline std::vector<Gun> LooksFor(int localSeat, const std::array<std::vector<Gun
 /// tenths; those past kEventFresh are no longer sent.
 class Events {
 public:
-    std::uint16_t Add(EventKind kind, std::uint16_t enemy, const std::array<float, 3>& at, double now) {
+    std::uint16_t Add(EventKind kind, std::uint16_t enemy, const std::array<float, 3>& at, double now, std::uint8_t reach = 0,
+                      BlastFrom from = BlastFrom::Explosive) {
         serial_ = NextSerial(serial_);
         Event e;
         e.serial = serial_;
         e.kind = kind;
         e.enemy = kind == EventKind::Cloud ? enemy : 0;
         e.at = at;
+        e.reach = kind == EventKind::Blast ? reach : 0;
+        e.from = kind == EventKind::Blast && from <= BlastFrom::Bomblet ? from : BlastFrom::Explosive;
         list_.push_back({e, now});
         while (list_.size() > kMaxEvents) list_.pop_front();
         return serial_;

@@ -4289,12 +4289,34 @@ std::filesystem::path LookSource(const std::string& skin, const std::string& cla
     return {};
 }
 
+// The game's own class archive of a costume slot ("uPl06BarryNormal" -> nativePC_MT\Image\Archive\uPl06BarryNormal.arc).
+std::filesystem::path GameClassArchive(const std::string& classArchive) {
+    return g->paths.gameDir / L"nativePC_MT" / L"Image" / L"Archive" / std::filesystem::path(classArchive + ".arc");
+}
+
+// Where each of ShownSkins' looks comes from here (rm/costume_looks.h LookSources): a mod skin is here when this mods folder
+// holds its mod's copy of its slot's class archive (LookSource).
+std::vector<rm::looks::LookFrom> LookSourcesShown(const std::vector<std::string>& skins) {
+    std::vector<rm::looks::LookWearer> wearers;
+    for (const std::string& skin : skins) {
+        rm::looks::LookWearer w{skin, skin.empty() || !g->content ? -1 : SkinCostume(*g->content, skin)};
+        const rm::SkinDef* def = skin.empty() || !g->content ? nullptr : FindAnySkin(*g->content, skin);
+        w.mod = def != nullptr && def->mod.has_value();
+        const std::string classArchive = rm::looks::CostumeArchive(w.costume);
+        w.here = !w.mod || (!classArchive.empty() && !LookSource(skin, classArchive).empty());
+        wearers.push_back(w);
+    }
+    return rm::looks::LookSources(wearers);
+}
+
 // The archive each of ShownSkins is shown in here, for their own motion lists (lookpack moves): their skin's (LookSource);
 // for a mod skin whose mod is not in this mods folder, the game's own archive of its slot, unless an earlier player wears
-// that slot (they show in that player's: left out). Empty for a player with no skin or no Mercenaries slot.
+// that slot (they show in that player's: left out) and the slot is not a mod's here (LookFrom::GameSlot: they show in the
+// game's costume, so its archive). Empty for a player with no skin or no Mercenaries slot.
 std::vector<std::filesystem::path> ShownArchives(const std::vector<std::string>& skins) {
     std::vector<std::filesystem::path> out(skins.size());
     std::vector<std::int64_t> costumes(skins.size(), -1);
+    const std::vector<rm::looks::LookFrom> from = LookSourcesShown(skins);
     for (std::size_t i = 0; i < skins.size(); ++i) {
         if (skins[i].empty() || !g->content) continue;
         costumes[i] = SkinCostume(*g->content, skins[i]);
@@ -4303,7 +4325,7 @@ std::vector<std::filesystem::path> ShownArchives(const std::vector<std::string>&
         out[i] = LookSource(skins[i], classArchive);
         if (!out[i].empty()) continue;
         const auto earlier = costumes.begin() + static_cast<std::ptrdiff_t>(i);
-        if (std::find(costumes.begin(), earlier, costumes[i]) != earlier) continue;
+        if (std::find(costumes.begin(), earlier, costumes[i]) != earlier && from[i] != rm::looks::LookFrom::GameSlot) continue;
         out[i] = g->paths.gameDir / L"nativePC_MT" / L"Image" / L"Archive" / std::filesystem::path(classArchive + ".arc");
     }
     return out;
@@ -4411,12 +4433,25 @@ void UpdateModRedirects() {
     {
         const std::vector<std::string> shown = ShownSkins();
         const std::vector<bool> own = OwnLooksShown(shown);
+        const std::vector<rm::looks::LookFrom> from = LookSourcesShown(shown);
         for (std::size_t i = 0; i < shown.size(); ++i) {
             if (!own[i]) continue;
             const std::string& skin = shown[i];
             ownLooks.insert(skin);
             const std::string classArchive = rm::looks::CostumeArchive(SkinCostume(*g->content, skin));
-            const std::filesystem::path source = classArchive.empty() ? std::filesystem::path() : LookSource(skin, classArchive);
+            std::filesystem::path source = classArchive.empty() ? std::filesystem::path() : LookSource(skin, classArchive);
+            // Their mod is not here and the slot is another player's mod here: their look from the game's own costume of the
+            // slot (desk next-things-for-online, 2026-12-28; before, they showed in that other player's mod).
+            if (source.empty() && from[i] == rm::looks::LookFrom::GameSlot && !classArchive.empty()) {
+                source = GameClassArchive(classArchive);
+                static std::string toldGame;
+                if (toldGame != skin) {
+                    toldGame = skin;
+                    RM_LOGI("looks: %s shares costume slot %lld with another player's mod here but its own mod is not in this mods folder: "
+                            "its look is built from the game's own %s.arc (they show in that costume, not the other player's mod)",
+                            skin.c_str(), static_cast<long long>(SkinCostume(*g->content, skin)), classArchive.c_str());
+                }
+            }
             if (source.empty()) {
                 static std::string told;
                 if (told != skin) {
@@ -4426,7 +4461,7 @@ void UpdateModRedirects() {
                 }
                 continue;
             }
-            lookpack::Request(g->paths, skin, source, g->paths.gameDir / L"nativePC_MT" / L"Image" / L"Archive" / std::filesystem::path(classArchive + ".arc"));
+            lookpack::Request(g->paths, skin, source, GameClassArchive(classArchive));
             const auto look = lookpack::Ready(skin);
             if (!look) continue;  // the slot's look until it is built (from the loads after that)
             const std::string tail = "Image\\Archive\\" + rm::looks::LookArchiveName(skin) + ".arc";
@@ -27085,17 +27120,42 @@ std::vector<RealBlastGrenade> g_realBlasts;
 // The hand grenade's own explosion (its flight update 0x00B9FF90 starts {0, 0, 0, 0x14} at its place on the ground).
 constexpr const char* kHandGrenadeLook = "effect\\efl\\core\\cr0014";
 
-// A real explosion at `at` (feet height) for `seat`'s blast; `what` names it in the log. True when something was shown.
+// Online, a grenade the mod made had a network id (real_blasts.h MayGoOff): the look alone for the rest of the online session.
+bool g_realBlastsShared = false;
+
+// A made grenade online with a network id: taken away (the game would share it). True when it was.
+bool DropSharedRealBlast(std::uintptr_t grenade, const char* what, const char* when) {
+    if (!engine::BlastGrenadeThere(grenade)) return false;  // gone: nothing to read or take away (the set-off says so)
+    const auto id = ReadOr<std::uint32_t>(grenade + re5::off::kUnitNetworkId, 0);
+    if (realblast::MayGoOff(IsOnlineMercenaries(), id)) return false;
+    const bool gone = engine::DeleteUnit(grenade);
+    if (!g_realBlastsShared) {
+        RM_LOGW("explosions: %s: online, its hand grenade %08X had network id %08X %s (the game would share it): %s; the hand grenade's "
+                "look alone this session", what, static_cast<unsigned>(grenade), static_cast<unsigned>(id), when, gone ? "taken away" : "NOT taken away");
+    }
+    g_realBlastsShared = true;
+    return true;
+}
+
+// A real explosion at `at` (feet height) for `seat`'s blast; `what` names it in the log. True when something was shown. Online
+// each PC makes its own for what it shows, owned by its own player (real_blasts.h Choose).
 bool RealBlast(const float at[3], int seat, const char* what, double now) {
     const float place[3] = {at[0], at[1] + realblast::kLift, at[2]};
     std::size_t waiting = 0;
     for (const RealBlastGrenade& b : g_realBlasts) waiting += b.litAt < 0.0 ? 1 : 0;
-    const realblast::Choice choice = realblast::Choose(IsOnlineMercenaries(), engine::Caps().grenadeBlasts,
-                                                       !resources::Available() || resources::ArchiveLoaded("uWp06"), waiting);
+    const bool online = IsOnlineMercenaries();
+    if (!online) g_realBlastsShared = false;
+    const realblast::Choice choice = realblast::Choose(online, engine::Caps().grenadeBlasts,
+                                                       !resources::Available() || resources::ArchiveLoaded("uWp06"), waiting, g_realBlastsShared);
     std::uintptr_t grenade = 0;
     if (choice.way == realblast::Way::Grenade) grenade = engine::MakeBlastGrenade(place);
+    bool shared = false;
+    if (grenade != 0 && online && DropSharedRealBlast(grenade, what, "as it was made")) {
+        grenade = 0;
+        shared = true;
+    }
     if (grenade == 0) {
-        const char* why = choice.way == realblast::Way::Grenade ? "the grenade was not made" : choice.why;
+        const char* why = shared ? "it had a network id" : choice.way == realblast::Way::Grenade ? "the grenade was not made" : choice.why;
         const bool shown = engine::Caps().effectsAt && engine::StartEffectAt(kHandGrenadeLook, place, 1.0f) != 0;
         if (LevelLog(std::string("real_blast_look:") + what)) {
             RM_LOGI("explosions: %s: the hand grenade's look only, %s (%s)", what, shown ? "shown" : "not in memory", why);
@@ -27105,9 +27165,14 @@ bool RealBlast(const float at[3], int seat, const char* what, double now) {
     RealBlastGrenade b;
     b.grenade = grenade;
     b.seat = seat;
-    b.owner = engine::HumanPlayerInSlot(seat > 0 && seat < g->run->SeatCount() ? seat : 0);
+    // Its sound goes through this PC's own player online (the guest's PC has no run: HumanPlayerInSlot found nobody there).
+    b.owner = online ? engine::LocalPlayer() : engine::HumanPlayerInSlot(seat > 0 && seat < g->run->SeatCount() ? seat : 0);
     b.made = now;
     b.what = what;
+    if (online && LevelLog(std::string("real_blast_online:") + what)) {
+        RM_LOGI("explosions: %s: online, a hand grenade %08X made here (network id 0: this PC's alone), its sound through %s", what,
+                static_cast<unsigned>(grenade), b.owner ? "this PC's player" : "nobody (silent)");
+    }
     g_realBlasts.push_back(std::move(b));
     return true;
 }
@@ -27139,6 +27204,11 @@ void DriveRealBlasts(double now, bool hurry) {
             continue;
         }
         const bool withSound = step == realblast::Step::WithSound;
+        // Online: still no network id (one given since it was made would be the game's to share).
+        if (IsOnlineMercenaries() && DropSharedRealBlast(b.grenade, b.what.c_str(), "before it went off")) {
+            it = g_realBlasts.erase(it);
+            continue;
+        }
         if (!engine::SetOffBlastGrenade(b.grenade, withSound ? b.owner : 0)) {
             RM_LOGW("explosions: %s: its grenade %08X is gone before it went off", b.what.c_str(), static_cast<unsigned>(b.grenade));
             it = g_realBlasts.erase(it);
@@ -27258,6 +27328,29 @@ const ClassReactions* ReactionsOf(std::uintptr_t enemy) {
     return &it->second;
 }
 
+// Its class's "blown away" action (ActDmgFlyoff), -1 when its class has none the mod knows (online_gun_wire.inc's watch).
+int FlyoffActionOf(std::uintptr_t enemy) {
+    const ClassReactions* cr = ReactionsOf(enemy);
+    return cr != nullptr ? cr->id[static_cast<std::size_t>(Reaction::Flyoff)] : -1;
+}
+
+// Online, the host: an enemy the mod throws (a blast's Flyoff). Its new action reaches the guest's PC only through the game's
+// own action message: ChangeAction (0x00B59030) asks 0x00793670, which sends an enemy's only with its for-the-network byte set
+// (re5_layout.h kEnemyForNet), a network id and this PC its owner (0x007F2930). What each says, for the guest's log to match
+// (online_gun_wire.inc: "thrown here"). Bounded.
+void NoteOnlineThrow(std::uintptr_t enemy, bool started) {
+    static int lines = 0;
+    if (lines >= 24) return;
+    ++lines;
+    const auto id = ReadOr<std::uint32_t>(enemy + re5::off::kUnitNetworkId, 0);
+    const auto forNet = ReadOr<std::uint8_t>(enemy + re5::off::kEnemyForNet, 0);
+    const bool owned = engine::EnemyOwnedHere(enemy);
+    RM_LOGI("online guns: host: %s %08X thrown (Flyoff %s): network id %u, for-the-network byte %u, owned here %s: the game %s its new "
+            "action to the guest's PC", engine::ClassName(enemy).c_str(), static_cast<unsigned>(enemy), started ? "started" : "NOT started",
+            static_cast<unsigned>(id), static_cast<unsigned>(forNet), owned ? "yes" : "no",
+            started && id != 0 && forNet != 0 && owned ? "sends" : "does NOT send");
+}
+
 // Not while it grabs the player, climbs, falls, flies, gets up or dies: a reaction then could
 // leave the player held or the enemy stuck.
 bool CanReact(std::uintptr_t enemy) {
@@ -27282,7 +27375,9 @@ bool React(std::uintptr_t enemy, Reaction r, double now, bool force = false, boo
     ElementStatus& st = g_elementStatus[enemy];
     if (!force && now - st.reactedAt < kReactionCooldown) return false;
     if (!dead && !CanReact(enemy)) return false;
-    if (!engine::StartAction(enemy, id, cr->name[k].c_str(), dead)) return false;
+    const bool started = engine::StartAction(enemy, id, cr->name[k].c_str(), dead);
+    if (r == Reaction::Flyoff && OnlineHostSpecialsSession()) NoteOnlineThrow(enemy, started);
+    if (!started) return false;
     st.reactedAt = now;
     return true;
 }
@@ -29500,7 +29595,8 @@ void ApplyProc(const QueuedProc& q, double now) {
                 if (RealBlast(q.at, q.seat >= 0 ? q.seat : q.localSeat, p.evolved ? "Chain Reaction" : "Explosive", now)) {
                     note = ", a real explosion";
                 }
-                NoteOnlineGunEvent(online_gunwire::EventKind::Blast, 0, q.at, now);  // the online host's: its look on the guest's PC too
+                // The online host's: its explosion on the guest's PC too, with its reach (the guest's log of the throws near it).
+                NoteOnlineGunEvent(online_gunwire::EventKind::Blast, 0, q.at, now, static_cast<float>(p.radius), online_gunwire::BlastFrom::Explosive);
             }
             PlayLook(p, q.enemy, now);
             for (const auto& [enemy, d] : EnemiesNear(q.at, static_cast<float>(p.radius), q.enemy)) {
@@ -33308,6 +33404,8 @@ void DriveLevelHits(double now) {
         it->prop = 0;
         std::uintptr_t on = 0;
         bool shown = RealBlast(at.data(), seat, "a bomblet", now);
+        // The online host's (DriveLevelHits runs on the host alone online): its explosion on the guest's PC too, on the gun wire.
+        NoteOnlineGunEvent(online_gunwire::EventKind::Blast, 0, at.data(), now, it->radius, online_gunwire::BlastFrom::Bomblet);
         const auto look = g->settings.elementEffects.find("cluster");
         const std::string paths = look != g->settings.elementEffects.end() ? look->second
                                                                            : "effect\\efl\\wp\\wp0a\\wp0a01|effect\\efl\\wp\\wp0a\\wp0a00|effect\\efl\\core\\cr0012";
@@ -33770,6 +33868,10 @@ struct Partner {
     std::uint32_t gunItem = 0;
     double gunShare = 0.0;
     bool gunGiven = false;
+    // Online, the host's: the cell her gun was given in, sent to the guest's copy of her (co-op message 0x11) a few times.
+    int gunCell = -1;
+    int gunSends = 0;
+    double gunSendAt = 0.0;
 };
 // 0: Josh's backup Sheva (or a stop's radio partner), the first call's; 1: the second call's while she is out (the Two Joshes
 // workshop, 2026-12-23: "a second partner, right now", "Jill"), in the slot after hers. g_partner is the first.
@@ -34054,6 +34156,10 @@ std::uintptr_t AddPartner(int character, int costume, const char* why, std::uint
     return unit;
 }
 
+bool SendCoopRecord(std::uintptr_t player, int cell);  // online_gun_looks.inc
+constexpr int kBackupGunSends = 6;           // her gun's cell to the guest's copy of her: this many times ...
+constexpr double kBackupGunSendEvery = 2.0;  // ... this far apart (the guest's copy can come seconds after her: its adds retry)
+
 // Each tick, for one partner: once the game has placed him (at the slot's own start, tens of metres away: adapter.log
 // 2026-11-03) he is moved beside the player; the save's entries go back once he has set himself up. His state is logged
 // every few seconds. The match's end is DrivePartner's.
@@ -34097,33 +34203,57 @@ void DriveOnePartner(Partner& partner, int which, double now) {
         const bool ok = engine::RestorePlayerArea(partner.saveCopy);
         RM_LOGI("partner%s: the save's player entries put back: %s", which == 1 ? " 2" : "", ok ? "ok" : "FAILED");
     }
-    // Josh's Backup at Lv 2: once she is set up, his best gun and some of its rounds in her hands (not online: ArmBackupPartner).
+    // Online, the host: her gun's cell to the guest's copy of her, as the game's own co-op message 0x11 from her network part (the
+    // receiving game finds her copy by her player number, her slot, and makes the record there; its watch puts it in her copy's
+    // hands, online_gun_looks.inc DriveAllyCopyWatch). The game sends no such message for a gun it did not give itself.
+    if (partner.gunCell >= 0 && partner.gunSends < kBackupGunSends && now >= partner.gunSendAt && partner.unit && g->match.inMatch &&
+        g->matchGeneration == partner.generation && OnlineArenaOwnsMatch() && g->onlineWave.isHost) {
+        partner.gunSendAt = now + kBackupGunSendEvery;
+        ++partner.gunSends;
+        const bool sent = SendCoopRecord(partner.unit, partner.gunCell);
+        RM_LOGI("online backup: host: %s's gun (%s, %04X) in her cell %d, sent to the guest's copy of her (try %d of %d): %s", AllyName(which),
+                partner.gunBase.c_str(), partner.gunItem, partner.gunCell, partner.gunSends, kBackupGunSends,
+                sent ? "ok" : "NOT sent (her network part is not hers, or the call faulted)");
+    }
+    // Josh's Backup at Lv 2: once she is set up, his best gun and some of its rounds for her. Online the host's game gives it (her
+    // AI is the host's) and sends her cell to the guest's PC (above); the guest's PC gives nothing (ArmBackupPartner is the host's).
     if (partner.gunItem && !partner.gunGiven && partner.restoreSaveAt < 0.0 && now >= partner.addedAt + 1.5 && partner.unit &&
         g->match.inMatch && g->matchGeneration == partner.generation) {
         partner.gunGiven = true;
-        if (OnlineArenaOwnsMatch() || !engine::ReadHp(partner.unit)) return;
+        const bool online = OnlineArenaOwnsMatch();
+        if ((online && !g->onlineWave.isHost) || !engine::ReadHp(partner.unit)) return;
         if (!WeaponModelLoaded(partner.gunItem)) {
             RM_LOGW("partner%s: his best gun %04X is not loaded here: she keeps her own (her hits still take its level)", which == 1 ? " 2" : "",
                     partner.gunItem);
             return;
         }
         engine::ActingPlayerScope acting(partner.unit);
-        const int gave = GiveItem("backup: his best gun for her", partner.gunItem, 1, true);
+        std::uintptr_t made = 0;
+        const int gave = GiveItem("backup: his best gun for her", partner.gunItem, 1, true, &made);
         int rounds = 0;
         if (const std::uint32_t ammo = AmmoItemForGun(partner.gunItem); gave && ammo) {
             const auto record = ItemRecord(partner.gunItem);
             const int magazine = record ? std::max(1, ReadOr<std::int32_t>(record + 8, 1)) : 10;
             rounds = GiveItem("backup: its rounds for her", ammo, std::clamp(magazine * 3, 10, 150));
         }
-        RM_LOGI("partner%s: his best gun (%s, %04X) %s, %d rounds; her hits with it x%.2f", which == 1 ? " 2" : "", partner.gunBase.c_str(),
-                partner.gunItem, gave ? "in her hands" : "NOT given (see the line before)", rounds, partner.gunShare);
+        const int cell = made ? ReadOr<std::int32_t>(made + re5::off::kSlotCell, -1) : -1;
+        if (online && gave && cell >= 0 && cell < kGridCells) {
+            partner.gunCell = cell;
+            partner.gunSends = 0;
+            partner.gunSendAt = now;
+        }
+        RM_LOGI("partner%s: his best gun (%s, %04X) %s, %d rounds; her hits with it x%.2f%s", which == 1 ? " 2" : "", partner.gunBase.c_str(),
+                partner.gunItem, gave ? "in her hands" : "NOT given (see the line before)", rounds, partner.gunShare,
+                !online ? "" : partner.gunCell >= 0 ? Fmt(" (online: her cell %d goes to the guest's copy of her)", partner.gunCell).c_str()
+                                                    : " (online: no cell of her grid to send)");
     }
 }
 
 // Josh's Backup at Lv 2 (the Skills Upgrade workshop, 2026-12-27: "Sheva carries your best gun at its level"): the caller's best
-// gun (RunController::BestGun) goes with her: solo and on a split screen in her hands (DriveOnePartner; the game's partner AI
-// chooses when she fires it), online not (the other PC's copy of her could not show a gun its game never gave her). Her hits
-// deal its level's damage (BackupGunShare): with it in her hands, online with whatever she holds.
+// gun (RunController::BestGun) goes with her (DriveOnePartner; the game's partner AI chooses when she fires it): solo and on a
+// split screen, and online on the host's PC (her AI is the host's), which sends her gun's cell to the guest's copy of her (the
+// game's co-op message 0x11, as each player's own grid: online_gun_looks.inc; desk next-things-for-online, 2026-12-28). Her
+// hits deal its level's damage (BackupGunShare): with it in her hands, online with whatever she holds.
 void ArmBackupPartner(int which, rm::RunController& run) {
     Partner& p = g_partners[which & 1];
     p.gunBase.clear();
@@ -46378,7 +46508,10 @@ private:
             // sound into the screens after it); forgotten when the match is (the stage takes its units away).
             ProfileScope p("tick:DriveRealBlasts");
             if (g->match.inMatch) {
-                DriveRealBlasts(now, g->run->phase() != rm::Phase::ArenaActive && !OnlineHostSpecialsSession());
+                // Online the guest's PC has no run: the host's heartbeat says whether its arena is on (displayPhase 1).
+                const bool guest = OnlineArenaOwnsMatch() && !g->onlineWave.isHost;
+                DriveRealBlasts(now, guest ? g->onlineWave.displayPhase != 1
+                                           : g->run->phase() != rm::Phase::ArenaActive && !OnlineHostSpecialsSession());
             } else {
                 DropRealBlasts();
             }

@@ -1519,6 +1519,8 @@ bool BlastGrenadeGoneOff(std::uintptr_t grenade) {
     return IsBlastGrenade(grenade) && ReadOr<std::uint8_t>(grenade + re5::off::kGrenadeGoneOff, 0) != 0;
 }
 
+bool BlastGrenadeThere(std::uintptr_t grenade) { return IsBlastGrenade(grenade); }
+
 bool JointPosition(std::uintptr_t unit, int bone, float out[3]) {
     if (!g_caps.jointPosition || !unit || bone < 0 || !out) return false;
     using JointPositionFn = void(__thiscall*)(std::uintptr_t unit, float* out, int bone, const float* offset);

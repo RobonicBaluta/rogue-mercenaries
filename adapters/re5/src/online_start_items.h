@@ -17,6 +17,7 @@
 
 #include "rm/content.h"
 #include "build_weapons.h"
+#include "launcher_record.h"
 #include "online_intermission_run.h"
 #include "online_inventory_plan.h"
 #include "online_run_session.h"
@@ -28,14 +29,14 @@ constexpr std::uint32_t kUnarmed = 0x0100;
 constexpr std::uint32_t kKnife = 0x0101;
 // The grenade launcher is one item per round type loaded (0x0125 explosive, 0x0126, 0x0127, 0x0139..0x013B; the Organize
 // table), and the game files the gun as a 0x010C record: records are compared by their record id and the gun is made
-// again as 0x0125 (mod.cpp's RecordItemId and MakeItemId are these).
-constexpr std::uint32_t kGrenadeLauncher = 0x010C;
-constexpr std::uint32_t kLauncherExplosive = 0x0125;
-inline bool IsLauncherRounds(std::uint32_t id) { return (id >= 0x0125 && id <= 0x0127) || (id >= 0x0139 && id <= 0x013B); }
+// again as 0x0125 (mod.cpp's RecordItemId and MakeItemId are these; the rules themselves are launcher_record.h's).
+constexpr std::uint32_t kGrenadeLauncher = launcher_record::kRecord;
+constexpr std::uint32_t kLauncherExplosive = launcher_record::kExplosive;
+inline bool IsLauncherRounds(std::uint32_t id) { return launcher_record::IsRounds(id); }
 // The id an inventory record of this item carries.
-inline std::uint32_t RecordItemId(std::uint32_t id) { return IsLauncherRounds(id) ? kGrenadeLauncher : id; }
+inline std::uint32_t RecordItemId(std::uint32_t id) { return launcher_record::RecordItemId(id); }
 // The item to create for a record id.
-inline std::uint32_t MakeItemId(std::uint32_t id) { return id == kGrenadeLauncher ? kLauncherExplosive : id; }
+inline std::uint32_t MakeItemId(std::uint32_t id) { return launcher_record::MakeItemId(id); }
 // Every character's knife: 0x0101, Excella's 0x010E, Wesker's 0x0123, the others' 0x0124.
 inline bool IsKnife(std::uint32_t id) { return id == kKnife || id == 0x010E || id == 0x0123 || id == 0x0124; }
 

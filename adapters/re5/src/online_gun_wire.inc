@@ -3,9 +3,14 @@
 //  - Element colours: the host's run holds both seats' guns; its PC paints both from its session, and sends them; the guest's PC
 //    paints both from the host's word (its own player's first). UpdateGunLooks hands them to gunlooks as solo's run does.
 //  - Plague's death cloud and an Explosive kill's blast: the host's run sets them off on its enemies (ApplyProc, PlagueOnDeath in
-//    the online kill), notes each here, and the guest's PC plays its look where it happened, once.
+//    the online kill), notes each here, and the guest's PC plays its look where it happened, once. A Thunderclap's bomblets too
+//    (DriveLevelHits, the host's alone online), and each blast's reach: the guest's PC makes its own real grenade there
+//    (real_blasts.h: a hand grenade with no network id and its attacks off, this PC's alone) and logs which enemies near it the
+//    host's throw reached here (the game's own action message; the host logs what it sent: "thrown (Flyoff").
+//    The launcher's, a mine's and a thrown grenade's own blasts are the game's and show on both PCs already: not sent.
 
 bool RealBlast(const float at[3], int seat, const char* what, double now);  // below, with the explosions
+int FlyoffActionOf(std::uintptr_t enemy);  // below, with the elements' reactions (-1: its class has none the mod knows)
 
 struct OnlineGunWireState {
     std::uint64_t run = 0;  // the online run's first epoch these are of
@@ -51,16 +56,85 @@ std::vector<online_gunwire::Gun> OnlineGunLooksWanted() {
     return online_gunwire::LooksFor(g->onlineWave.isHost ? 0 : 1, s.seats);
 }
 
-// The host's run set off a blast or a cloud on its enemies (ApplyProc): its look for the guest's PC too, with the next message.
-void NoteOnlineGunEvent(online_gunwire::EventKind kind, std::uintptr_t enemy, const float at[3], double now) {
+const char* OnlineBlastName(online_gunwire::BlastFrom from) {
+    return from == online_gunwire::BlastFrom::Bomblet ? "a bomblet" : "an Explosive kill's blast";
+}
+
+// The host's run set off a blast or a cloud on its enemies (ApplyProc, a bomblet's landing): its look for the guest's PC too,
+// with the next message. `reachCm`: a blast's reach (centimetres).
+void NoteOnlineGunEvent(online_gunwire::EventKind kind, std::uintptr_t enemy, const float at[3], double now, float reachCm = 0.0f,
+                        online_gunwire::BlastFrom from = online_gunwire::BlastFrom::Explosive) {
     if (!OnlineHostSpecialsSession()) return;
     const auto id = enemy ? static_cast<std::uint16_t>(ReadOr<std::uint32_t>(enemy + 0xD80, 0) & 0xFFFFu) : std::uint16_t{0};
-    const std::uint16_t serial = g_onlineGunWire.events.Add(kind, id, {at[0], at[1], at[2]}, now);
+    const std::uint8_t reach = online_gunwire::ReachTenths(reachCm / 100.0);
+    const std::uint16_t serial = g_onlineGunWire.events.Add(kind, id, {at[0], at[1], at[2]}, now, reach, from);
     g_onlineGunWire.eventsDue = true;
     static int told = 0;
-    if (told++ < 20)
-        RM_LOGI("online guns: host: %s %u at %.0f %.0f %.0f (enemy %u) goes to the guest's PC", kind == online_gunwire::EventKind::Cloud ? "Plague's cloud" : "a blast",
-                serial, at[0], at[1], at[2], id);
+    if (told++ < 30)
+        RM_LOGI("online guns: host: %s %u at %.0f %.0f %.0f (enemy %u, reach %.1f m) goes to the guest's PC",
+                kind == online_gunwire::EventKind::Cloud ? "Plague's cloud" : OnlineBlastName(from), serial, at[0], at[1], at[2], id,
+                kind == online_gunwire::EventKind::Blast ? reach / 10.0 : 0.0);
+}
+
+// ---- the guest's PC: did the host's throw reach the enemies here? ---------------------------------------------------------------
+// After each of the host's blasts the guest's PC plays, the enemies standing within its reach here (a metre more: the two PCs'
+// places differ a little), each with its class's Flyoff action, watched for a moment: those whose action becomes it were thrown
+// here too (the host's game's own action message). One line a blast (bounded).
+struct BlastThrowWatch {
+    std::uint16_t serial = 0;
+    online_gunwire::BlastFrom from = online_gunwire::BlastFrom::Explosive;
+    float reach = 0.0f;  // cm
+    double until = 0.0;
+    std::map<std::uintptr_t, int> nearby;  // enemy -> its class's Flyoff action (-1 none)
+    std::set<std::uintptr_t> thrown;
+};
+std::vector<BlastThrowWatch> g_blastThrowWatches;
+int g_blastThrowLines = 0;
+constexpr double kBlastThrowWatch = 1.5;  // seconds an enemy near a blast is watched
+constexpr int kBlastThrowLines = 30;
+
+void WatchBlastThrows(const online_gunwire::Event& e, double now) {
+    if (e.reach == 0 || g_blastThrowLines >= kBlastThrowLines || g_blastThrowWatches.size() >= 8) return;
+    BlastThrowWatch w;
+    w.serial = e.serial;
+    w.from = e.from;
+    w.reach = e.reach * 10.0f;
+    w.until = now + kBlastThrowWatch;
+    for (const engine::EnemyState& en : engine::ReadEnemyStates()) {
+        if (en.hp <= 0) continue;
+        const float x = ReadOr<float>(en.object + re5::off::kUnitPosition, 0.0f), z = ReadOr<float>(en.object + re5::off::kUnitPosition + 8, 0.0f);
+        if (std::hypot(x - e.at[0], z - e.at[2]) > w.reach + 100.0f) continue;
+        w.nearby[en.object] = FlyoffActionOf(en.object);
+    }
+    g_blastThrowWatches.push_back(std::move(w));
+}
+
+void DriveBlastThrowWatches(double now) {
+    for (auto it = g_blastThrowWatches.begin(); it != g_blastThrowWatches.end();) {
+        BlastThrowWatch& w = *it;
+        for (const auto& [enemy, flyoff] : w.nearby) {
+            if (flyoff >= 0 && engine::CurrentActionId(enemy) == flyoff) w.thrown.insert(enemy);
+        }
+        if (now < w.until) {
+            ++it;
+            continue;
+        }
+        std::size_t can = 0;
+        std::string thrown, still;
+        for (const auto& [enemy, flyoff] : w.nearby) {
+            if (flyoff < 0) continue;
+            ++can;
+            std::string& to = w.thrown.count(enemy) ? thrown : still;
+            if (to.size() < 160) to += (to.empty() ? "" : ", ") + engine::ClassName(enemy);
+        }
+        if (g_blastThrowLines < kBlastThrowLines) {
+            ++g_blastThrowLines;
+            RM_LOGI("online guns: guest: %zu of %zu enemies near %s %u (%.1f m) thrown here in %.1f s%s%s%s%s%s", w.thrown.size(), can,
+                    OnlineBlastName(w.from), w.serial, w.reach / 100.0, kBlastThrowWatch, thrown.empty() ? "" : " (", thrown.c_str(),
+                    thrown.empty() ? "" : ")", still.empty() ? "" : "; not thrown: ", still.c_str());
+        }
+        it = g_blastThrowWatches.erase(it);
+    }
 }
 
 // The guest's PC: one of the host's events, its look here.
@@ -87,10 +161,12 @@ void PlayOnlineGunEvent(const online_gunwire::Event& e, double now) {
                     unit ? "here" : "not here", e.at[0], e.at[1], e.at[2], e.tenths / 10.0, shown ? "its look played" : "its look NOT in memory");
         return;
     }
-    shown = RealBlast(e.at.data(), 0, "the host's Explosive kill", now);
-    if (s.eventLines++ < 20)
-        RM_LOGI("online guns: guest: received %s %u at %.0f %.0f %.0f, %.1f s old: %s", what, e.serial, e.at[0], e.at[1], e.at[2], e.tenths / 10.0,
-                shown ? "its look played" : "its look NOT shown");
+    what = OnlineBlastName(e.from);
+    shown = RealBlast(e.at.data(), 0, e.from == online_gunwire::BlastFrom::Bomblet ? "the host's bomblet" : "the host's Explosive kill", now);
+    if (s.eventLines++ < 30)
+        RM_LOGI("online guns: guest: received %s %u at %.0f %.0f %.0f (reach %.1f m), %.1f s old: %s", what, e.serial, e.at[0], e.at[1], e.at[2],
+                e.reach / 10.0, e.tenths / 10.0, shown ? "its explosion played here" : "its explosion NOT shown");
+    WatchBlastThrows(e, now);
 }
 
 // Each tick of an online arena and its intermission (online_stage_engine_runtime.inc, with Nemesis'): the host's guns and events
@@ -102,6 +178,8 @@ void DriveOnlineGunWire(OnlineExperimentalStartup& startup, double now) {
         const bool host = g->onlineWave.isHost;
         s = {};
         s.run = startup.firstEpoch;
+        g_blastThrowWatches.clear();
+        g_blastThrowLines = 0;
         RM_LOGI("online guns: %s: a new online run: both players' element guns %s", host ? "host" : "guest",
                 host ? "from this PC's run, sent to the guest's PC" : "from the host's word");
     }
@@ -141,6 +219,7 @@ void DriveOnlineGunWire(OnlineExperimentalStartup& startup, double now) {
         }
         return;
     }
+    DriveBlastThrowWatches(now);
     const auto m = netprobe::LatestGunWire(startup.epoch);
     if (!m) return;
     const std::array<std::vector<online_gunwire::Gun>, 2> seats{online_gunwire::GunsOf(*m, 0), online_gunwire::GunsOf(*m, 1)};

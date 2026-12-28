@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "launcher_record.h"
 #include "rm/content.h"
 #include "rm/weapons.h"
 
@@ -37,10 +38,13 @@ inline std::uint32_t Mask(const rm::Content& content, const std::vector<rm::Weap
     return mask;
 }
 
-/// One named gun a player holds, as the dressing needs it: its entry and its base gun's item.
+/// One named gun a player holds, as the dressing needs it: its entry, its base gun's item and the item its record in the grid
+/// carries (the same item, but for the grenade launcher: the Thunderclap's Explosive rounds 0x0125 are filed as the launcher's
+/// one record 0x010C, launcher_record.h).
 struct Held {
     const rm::NamedWeaponDef* named = nullptr;
-    std::uint16_t item = 0;  // its base gun's game item (the record in the grid)
+    std::uint16_t item = 0;    // its base gun's game item
+    std::uint16_t record = 0;  // the item of its record in the grid
     bool operator==(const Held&) const = default;
 };
 
@@ -52,7 +56,8 @@ inline std::vector<Held> HeldOf(const rm::Content& content, std::uint32_t mask) 
         if (!(mask & (1u << i))) continue;
         const rm::WeaponBaseDef* base = content.FindWeapon(named[i].base);
         if (base == nullptr || base->game_item <= 0 || base->game_item > 0xFFFF) continue;
-        out.push_back(Held{&named[i], static_cast<std::uint16_t>(base->game_item)});
+        const auto item = static_cast<std::uint16_t>(base->game_item);
+        out.push_back(Held{&named[i], item, static_cast<std::uint16_t>(launcher_record::RecordItemId(item))});
     }
     return out;
 }

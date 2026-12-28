@@ -1413,6 +1413,10 @@ constexpr std::size_t kSlotCell = 0x18;      // int32: the record's cell of the 
 constexpr std::size_t kSlotUpgrades = 0x20;
 // The weapon's unit (uWpNN), live once the item manager lists it: the units the game made this tick are not yet.
 constexpr std::size_t kSlotUnit = 0x2C;
+// The grenade launcher's unit (uWp0c, for every round's item: the unit maker 0x00C4C9B0 writes 0x010C as the record's item at
+// 0x00C4CA1E and makes ClassById(7, 0x010C)): its round, u32 0x0140 explosive, 0x0141, 0x0142, 0x014D..0x014F (0x00C4CA55).
+// Co-op message 0x11 sends its low byte (0x0078BB80, packet +0x13) and the receiver 0x0078BC90 writes it back | 0x0100.
+constexpr std::size_t kLauncherRound = 0x1C80;
 // Scene manager ([addr::kSceneManager]): pending scene request and its argument.
 constexpr std::size_t kSceneRequest = 0xF8;
 constexpr std::size_t kSceneRequestArg = 0xFC;
@@ -1607,6 +1611,10 @@ constexpr std::size_t kNetUnitSize = 0xC;
 constexpr std::size_t kNetUnitOwner = 0x3;  // uint8
 constexpr std::size_t kNetUnitUnit = 0x8;
 constexpr std::size_t kUnitNetworkId = 0xD80;
+// An enemy's "for the network" byte: ChangeAction (0x00B59030) asks 0x00793670 to send the enemy's new action to the other PCs
+// only when it is set, the unit has a network id (+0xD80), the owner test 0x007F2930 holds and the call's net flag (bit 0) is
+// clear (engine::StartAction passes 0). Read for the log alone (the host's thrown enemies online).
+constexpr std::size_t kEnemyForNet = 0x1980;
 constexpr std::size_t kGameOwnSlot = 0x574;   // int32: this PC's player slot online
 constexpr std::size_t kGameHostSlot = 0x578;  // int32: the host's player slot online (== kGameOwnSlot on the host)
 // cHit

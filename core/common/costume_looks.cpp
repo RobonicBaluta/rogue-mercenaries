@@ -40,6 +40,24 @@ std::vector<bool> OwnLooks(const std::vector<LookWearer>& players) {
     return out;
 }
 
+std::vector<LookFrom> LookSources(const std::vector<LookWearer>& players) {
+    const std::vector<bool> own = OwnLooks(players);
+    std::vector<LookFrom> out(players.size(), LookFrom::Slot);
+    for (std::size_t i = 0; i < players.size(); ++i) {
+        if (!own[i]) continue;
+        if (players[i].here) {
+            out[i] = LookFrom::Skin;
+            continue;
+        }
+        for (std::size_t j = 0; j < i; ++j) {
+            if (players[j].skin.empty() || players[j].costume != players[i].costume) continue;
+            if (players[j].mod && players[j].here) out[i] = LookFrom::GameSlot;  // the slot's first wearer, in a mod here
+            break;
+        }
+    }
+    return out;
+}
+
 std::string CostumeArchive(std::int64_t costume) {
     // Slots 0..17 as the game's costume table and the mod skins' archives name them (characters.json).
     static constexpr std::array<const char*, 18> kArchives = {

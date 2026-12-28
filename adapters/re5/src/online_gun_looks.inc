@@ -2,7 +2,8 @@
 // in mod.cpp after DriveFinishModels (its archive loading here, ModelPathOf). Three parts, each tick of an online arena:
 //  - your grid to the partner's copy of you: online_grid_mirror.h's Sender through the game's co-op message 0x11;
 //  - the partner's copy here: a new gun in the cell its hands hold goes to its hands, and its back-gun cache forgets a record
-//    made anew (online_grid_mirror.h CopyWatch);
+//    made anew (online_grid_mirror.h CopyWatch); the same for the guest's copy of the host's backup partner (Josh's Backup Lv 2:
+//    the host's game gives her the caller's best gun and sends her cell);
 //  - each player's named guns in their mods' models, as the host's heartbeat says who holds which (online_gun_looks.h), when
 //    this PC's mods folder has the mod: UpdateModRedirects builds their own archives beside the base guns' (as solo's two guns
 //    of a base), the stage's loads bring them, and here each one goes on its record's gun object.
@@ -63,7 +64,6 @@ struct GridMirrorState {
     int generation = -1;
     int lines = 0;
     bool refusedTold = false;
-    bool launcherTold = false;
 };
 GridMirrorState g_gridMirror;
 constexpr int kGridMirrorLines = 40;  // the log's change lines an arena
@@ -92,18 +92,10 @@ void DriveGridMirror(double now) {
     std::string sent, refused;
     for (const int c : due) {
         const auto& cell = grid[static_cast<std::size_t>(c)];
-        // The grenade launcher's record (0x010C, whatever round it holds): a Mercenaries stage loads only 0x0125's model, so the
-        // partner's game could not make it (mod.cpp kItemGrenadeLauncher: "could not make 010C"). Its cell is left as the copy
-        // has it.
-        if (cell.item == kItemGrenadeLauncher) {
-            s.sender.Sent(c, cell);
-            if (!s.launcherTold) {
-                s.launcherTold = true;
-                RM_LOGI("online looks: your grenade launcher (cell %d) is not sent: the partner's game cannot make its 010C record on a "
-                        "Mercenaries stage; their copy of you keeps its own item there", c);
-            }
-            continue;
-        }
+        // The grenade launcher's record (0x010C, whatever round it holds) goes too: the partner's game makes it as any gun
+        // (0x0078BC90 -> 0x00C4B480 -> the unit maker 0x00C4C9B0, a uWp0c for 0x010C) and puts the round the message carries at
+        // its unit's +0x1C80 (re5_layout.h kLauncherRound). Its model is pawn\wp\wp0c\model\wp0c00, which every round's
+        // archive holds (uWp25.arc among them, which an online run loads on both PCs: UpdatePreloads' onlineLoads).
         if (SendCoopRecord(local, c)) {
             s.sender.Sent(c, cell);
             if (cell.item != 0) sent += (sent.empty() ? "" : ", ") + std::to_string(c) + " " + GridCellText(cell);
@@ -146,21 +138,16 @@ struct CopyWatchState {
     int lines = 0;
     double equipAt = -1.0;  // a new gun in the hands' cell goes to the hands this soon after it was made (its unit live)
     int equipCell = -1;
+    std::uintptr_t launcherUnit = 0;  // the copy's grenade launcher's unit as last told
+    int launcherLines = 0;
 };
 CopyWatchState g_copyWatch;
+constexpr int kCopyLauncherLines = 6;  // the log's lines about the copy's grenade launcher an arena
 
-void DriveCopyWatch(double now) {
-    CopyWatchState& s = g_copyWatch;
-    if (!OnlineArenaOwnsMatch() || !g->match.inMatch || !engine::Caps().inventory) return;
-    const auto copy = OnlinePartnerUnit();
-    if (!copy) return;
-    if (s.generation != g->matchGeneration || s.copy != copy) {
-        s = CopyWatchState{};
-        s.generation = g->matchGeneration;
-        s.copy = copy;
-    }
+// A copy's grid as CopyWatch reads it (online_grid_mirror.h CopyView), and its nine cells' items.
+online_grid_mirror::CopyView ReadCopyView(std::uintptr_t copy, std::array<std::uint16_t, online_grid_mirror::kCells>& cells) {
     online_grid_mirror::CopyView v;
-    std::array<std::uint16_t, online_grid_mirror::kCells> cells{};
+    cells = {};
     v.handsCell = ReadOr<std::int32_t>(copy + re5::off::kPlayerWeaponCell, -1);
     const auto inv = copy + re5::off::kPlayerInventory;
     for (int i = 0; i < re5::off::kInventorySlots; ++i) {
@@ -174,6 +161,43 @@ void DriveCopyWatch(double now) {
         if (cell == v.handsCell) v.handsRecord = slot;
     }
     v.backCache = ReadOr<std::uintptr_t>(inv + re5::off::kInventoryBackGun, 0);
+    return v;
+}
+
+// The partner's grenade launcher as their message 0x11 made it on their copy here (bounded): its unit's class, its round
+// (unit +0x1C80, 0x0140 explosive; the message sets it, re5_layout.h kLauncherRound) and its model, which should be
+// pawn\wp\wp0c\model\wp0c00 (or the Thunderclap's own when this PC has its pack: DriveNamedLooks).
+void TellCopyLauncher(CopyWatchState& s, const online_grid_mirror::CopyView& v) {
+    std::uintptr_t record = 0;
+    for (const auto& [slot, item] : v.records) {
+        if (item == kItemGrenadeLauncher) record = slot;
+    }
+    const std::uintptr_t unit = record ? ReadOr<std::uintptr_t>(record + re5::off::kSlotUnit, 0) : 0;
+    if (unit == s.launcherUnit) return;
+    s.launcherUnit = unit;
+    if (!unit || s.launcherLines >= kCopyLauncherLines) return;
+    ++s.launcherLines;
+    const auto it = v.cells.find(record);
+    RM_LOGI("online looks: the partner's copy here holds their grenade launcher (cell %d): unit %08X %s, round %03X, model %s",
+            it != v.cells.end() ? it->second : -1, static_cast<unsigned>(unit), engine::ClassName(unit).c_str(),
+            static_cast<unsigned>(ReadOr<std::uint32_t>(unit + re5::off::kLauncherRound, 0)),
+            ModelPathOf(ReadOr<std::uintptr_t>(unit + re5::addr::kUnitModel, 0)).c_str());
+}
+
+void DriveCopyWatch(double now) {
+    CopyWatchState& s = g_copyWatch;
+    if (!OnlineArenaOwnsMatch() || !g->match.inMatch || !engine::Caps().inventory) return;
+    const auto copy = OnlinePartnerUnit();
+    if (!copy) return;
+    if (s.generation != g->matchGeneration || s.copy != copy) {
+        s = CopyWatchState{};
+        s.generation = g->matchGeneration;
+        s.copy = copy;
+    }
+    std::array<std::uint16_t, online_grid_mirror::kCells> cells{};
+    online_grid_mirror::CopyView v = ReadCopyView(copy, cells);
+    const auto inv = copy + re5::off::kPlayerInventory;
+    TellCopyLauncher(s, v);
     // What the partner's PC sent, as this copy now holds it (bounded: the passes repeat the same).
     if (s.cellsKnown && cells != s.cells && s.lines < kGridMirrorLines) {
         std::string changes;
@@ -217,6 +241,90 @@ void DriveCopyWatch(double now) {
             ++s.lines;
             RM_LOGI("online looks: the partner's copy's hands take the new %04X of cell %d: %s", v.records[v.handsRecord], cell,
                     done ? "done" : "NOT done");
+        }
+    }
+}
+
+// ---- the backup partner's copy here (the guest's) ------------------------------------------------------------------------
+// Josh's Backup at Lv 2 online (desk next-things-for-online, 2026-12-28): the host's game gives Sheva (or Jill) the caller's best
+// gun and sends her new cell to this PC (mod.cpp DriveOnePartner: co-op message 0x11 from her network part, found here by her
+// player number, the slot the heartbeat named). The receiving game makes the record anew in her copy's grid without telling its
+// hands, as for the partner's copy: a new gun in the cell her hands hold goes to her hands (0x00B73B50 (cell, 0)), a back-gun
+// cache naming a record made anew is forgotten. Her copy's grid changes are logged for her first seconds.
+struct AllyCopyWatchState {
+    online_grid_mirror::CopyWatch watch;
+    std::array<std::uint16_t, online_grid_mirror::kCells> cells{};
+    bool cellsKnown = false;
+    int generation = -1;
+    std::uintptr_t copy = 0;
+    double since = 0.0;  // her copy first seen
+    int lines = 0;
+    double equipAt = -1.0;
+    int equipCell = -1;
+};
+std::array<AllyCopyWatchState, 2> g_allyCopyWatch;  // as g_partners: 0 Sheva, 1 Jill
+constexpr double kAllyCopyLogFor = 20.0;  // her copy's grid changes logged this long after she came
+constexpr int kAllyCopyLines = 12;
+
+void DriveAllyCopyWatch(double now) {
+    if (!OnlineArenaOwnsMatch() || g->onlineWave.isHost || !g->match.inMatch || !engine::Caps().inventory) return;
+    for (int which = 0; which < 2; ++which) {
+        AllyCopyWatchState& s = g_allyCopyWatch[static_cast<std::size_t>(which)];
+        const std::uintptr_t unit = g_partners[which].unit;
+        // The host's partner here: added on its heartbeat's slot (GuestFollowsAlly), the network's (control 2).
+        if (!PartnerOut(which) || !unit || g_onlineAllies[which].unit != unit || ReadOr<std::int32_t>(unit + re5::off::kPlayerControl, -1) != 2) continue;
+        if (s.generation != g->matchGeneration || s.copy != unit) {
+            s = AllyCopyWatchState{};
+            s.generation = g->matchGeneration;
+            s.copy = unit;
+            s.since = now;
+        }
+        std::array<std::uint16_t, online_grid_mirror::kCells> cells{};
+        const online_grid_mirror::CopyView v = ReadCopyView(unit, cells);
+        if (s.cellsKnown && cells != s.cells && s.lines < kAllyCopyLines && now - s.since <= kAllyCopyLogFor) {
+            std::string changes;
+            for (std::size_t c = 0; c < cells.size(); ++c) {
+                if (cells[c] == s.cells[c]) continue;
+                char text[40];
+                std::snprintf(text, sizeof text, "%s%zu %04X -> %04X", changes.empty() ? "" : ", ", c, s.cells[c], cells[c]);
+                changes += text;
+            }
+            ++s.lines;
+            RM_LOGI("online backup: guest: the host's %s here (slot %d): cell %s (the host's game sent it), her hands on cell %d", AllyName(which),
+                    static_cast<int>(g_onlineAllies[which].slot), changes.c_str(), v.handsCell);
+        } else if (!s.cellsKnown) {
+            std::string grid;
+            for (std::size_t c = 0; c < cells.size(); ++c) {
+                if (!cells[c]) continue;
+                char text[16];
+                std::snprintf(text, sizeof text, "%s%zu %04X", grid.empty() ? "" : ", ", c, cells[c]);
+                grid += text;
+            }
+            RM_LOGI("online backup: guest: the host's %s here (slot %d) starts with %s, her hands on cell %d", AllyName(which),
+                    static_cast<int>(g_onlineAllies[which].slot), grid.empty() ? "nothing" : grid.c_str(), v.handsCell);
+        }
+        s.cells = cells;
+        s.cellsKnown = true;
+        const online_grid_mirror::CopyActions a = s.watch.Observe(g->matchGeneration, v, now);
+        if (a.clearBackCache) {
+            const bool cleared = SafeStore<std::uintptr_t>(unit + re5::off::kPlayerInventory + re5::off::kInventoryBackGun, 0);
+            RM_LOGI("online backup: guest: the host's %s's back gun named a record made anew (%08X): %s", AllyName(which),
+                    static_cast<unsigned>(v.backCache), cleared ? "forgotten" : "NOT forgotten");
+        }
+        if (a.equipAgain) {
+            s.equipAt = now + 0.3;
+            s.equipCell = v.handsCell;
+        }
+        if (s.equipAt >= 0.0 && now >= s.equipAt) {
+            const int cell = s.equipCell;
+            s.equipAt = -1.0;
+            const bool still = v.handsCell == cell && v.handsRecord != 0;
+            const bool done = still && engine::Caps().equipCell && CallCopyEquip(unit, cell);
+            if (still && s.lines < kAllyCopyLines) {
+                ++s.lines;
+                RM_LOGI("online backup: guest: the host's %s here takes the new %04X of cell %d in her hands: %s", AllyName(which),
+                        v.records.count(v.handsRecord) ? v.records.at(v.handsRecord) : 0, cell, done ? "done" : "NOT done");
+            }
         }
     }
 }
@@ -330,8 +438,9 @@ void DriveNamedLooks(double now) {
             const std::string& id = h.named->id;
             const auto model = g_besideModels.find(id);
             if (model == g_besideModels.end() || model->second.empty()) continue;  // no mod here, or its archive not built yet
-            const std::uintptr_t record = GridRecordOf(player, h.item);
-            const std::uintptr_t unit = record ? ReadOr<std::uintptr_t>(record + 0x2C, 0) : 0;
+            // Its record's item (the Thunderclap's is the launcher's 0x010C, not its rounds' 0x0125).
+            const std::uintptr_t record = GridRecordOf(player, h.record);
+            const std::uintptr_t unit = record ? ReadOr<std::uintptr_t>(record + re5::off::kSlotUnit, 0) : 0;
             if (!unit) continue;
             const auto wearing = ReadOr<std::uintptr_t>(unit + re5::addr::kUnitModel, 0);
             if (!wearing) continue;
@@ -376,5 +485,6 @@ void DriveNamedLooks(double now) {
 void DriveOnlineGunLooks(double now) {
     DriveGridMirror(now);
     DriveCopyWatch(now);
+    DriveAllyCopyWatch(now);
     DriveNamedLooks(now);
 }

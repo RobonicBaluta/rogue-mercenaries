@@ -56,6 +56,34 @@ TEST_CASE("a gun archive's base model path, by its file name", "[gun-models]") {
     CHECK(folder.size() == std::string("pawn\\wp\\rm\\u12345678").size());
 }
 
+TEST_CASE("the grenade launcher's archives all hold the one launcher's model; the Thunderclap's own archive builds", "[gun-models]") {
+    // The online next batch, 2026-12-28: weapons.json's grenade launcher is item 0x0125, so its archive is uWp25.arc, which holds
+    // pawn\wp\wp0c\model\wp0c00 (the game's six round archives and uWp0c.arc hold the same files, checked against the game's
+    // and the Super Weapon Pack's), never a wp25 model: the Thunderclap's own archive could not be built.
+    for (const char* name : {"uWp0c.arc", "uWp25.arc", "UWP26.ARC", "uWp27.arc", "uWp39.arc", "uWp3a.arc", "uWp3B.arc"}) {
+        INFO(name);
+        CHECK(gunmodel::BaseModelPath(name) == "pawn\\wp\\wp0c\\model\\wp0c00");
+    }
+    // The rocket launcher and the others keep their own number.
+    CHECK(gunmodel::BaseModelPath("uWp0d.arc") == "pawn\\wp\\wp0d\\model\\wp0d00");
+    CHECK(gunmodel::BaseModelPath("uWp28.arc") == "pawn\\wp\\wp28\\model\\wp2800");
+    // The Super Weapon Pack's uWp25.arc as the Thunderclap's mod has it: the launcher's model and its own textures.
+    const Bytes model = Model({"pawn\\wp\\wp0c\\model\\wp0c00_BM", "pawn\\wp\\wp0c\\model\\wp1071_00_BM", "effect\\tex\\0004\\tx0004_BM"});
+    const Bytes archive = fx::WriteArchive({
+        {"pawn\\wp\\wp0c\\model\\wp0c00_BM", gunmodel::kTypeTexture, Texture(4)},
+        {"pawn\\wp\\wp0c\\model\\wp1071_00_BM", gunmodel::kTypeTexture, Texture(5)},
+        {"pawn\\wp\\wp0c\\model\\wp0c00", gunmodel::kTypeModel, model},
+    });
+    REQUIRE_FALSE(archive.empty());
+    std::vector<std::string> log;
+    const auto built = gunmodel::BuildBesideArchive(archive, gunmodel::BaseModelPath("uWp25.arc"), "thunderclap", &log);
+    for (const std::string& line : log) UNSCOPED_INFO(line);
+    REQUIRE(built.has_value());
+    CHECK(built->model_path == "pawn\\wp\\rm\\thunderclap\\wp0c00");
+    CHECK(built->textures_renamed == 2);
+    CHECK(built->textures_kept == 1);
+}
+
 TEST_CASE("the unique's archive: its model and the textures the mod holds, renamed; the others kept", "[gun-models]") {
     // A mod's uWp02.arc: the model (its folder in another case, as RE4 VR's uWp10 has "Model"), two of its three textures,
     // and a file the build leaves out.

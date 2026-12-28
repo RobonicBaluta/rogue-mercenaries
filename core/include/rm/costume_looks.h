@@ -30,16 +30,31 @@ inline constexpr std::uint32_t kTypeMotionList = 0x76820D81;  // rMotionList (.l
 /// Raised when what BuildLookArchive makes changes (a look built before is built again).
 inline constexpr int kBuilderVersion = 1;
 
-/// One player a machine shows: their skin and the game costume slot it is worn in (-1: none known).
+/// One player a machine shows: their skin and the game costume slot it is worn in (-1: none known), whether it is a mod's skin
+/// and whether this machine has its archive (a mod skin's mod in its mods folder; the game's own skins are always here).
 struct LookWearer {
     std::string skin;
     std::int64_t costume = -1;
+    bool mod = false;
+    bool here = true;
 };
 
 /// For each player (in the order their looks are given: the machine's own player first), whether they wear their own look:
 /// an earlier player wears the same costume slot in another skin. The first of a slot wears the slot's archive; the same skin
 /// twice is one look.
 std::vector<bool> OwnLooks(const std::vector<LookWearer>& players);
+
+/// Where a player's look comes from on this machine (2026-12-28, online: two mod skins in one costume slot, the partner's mod
+/// not in this mods folder, showed the partner in this PC's player's mod).
+enum class LookFrom {
+    Slot,      // the slot's archive as the game loads it: the slot's first wearer, or a player who has no look of their own here
+    Skin,      // their own look, built from their skin's archive (OwnLooks, and this machine has it)
+    GameSlot,  // their own look built from the game's own class archive of the slot: their skin's mod is not here and the slot's
+               // first wearer is a mod skin that is (the slot shows that mod: they show in the game's costume instead)
+};
+
+/// For each player, where their look comes from (OwnLooks' players, then whether this machine has their archive).
+std::vector<LookFrom> LookSources(const std::vector<LookWearer>& players);
 
 /// The class archive the game loads for costume slot `costume` ("uPl06BarryNormal" for 16; the 18 Mercenaries costumes);
 /// empty for any other.

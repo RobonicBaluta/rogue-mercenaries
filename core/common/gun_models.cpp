@@ -33,6 +33,10 @@ std::string BaseModelPath(std::string_view archive_name) {
     if (name.size() != 9 || name.compare(0, 3, "uwp") != 0 || name.compare(5, 4, ".arc") != 0) return {};
     const std::string nn = name.substr(3, 2);
     if (!std::isxdigit(static_cast<unsigned char>(nn[0])) || !std::isxdigit(static_cast<unsigned char>(nn[1]))) return {};
+    // The grenade launcher is one gun (uWp0c) with an item per round (0x0125..0x0127, 0x0139..0x013B): each round's archive
+    // holds the launcher's own files, its model at pawn\wp\wp0c\model\wp0c00 (the game's uWp25/26/27/39/3A/3B.arc, and the
+    // Super Weapon Pack's uWp25.arc the Thunderclap's look comes from; the unit maker 0x00C4C9B0 makes a uWp0c for each).
+    if (nn == "0c" || nn == "25" || nn == "26" || nn == "27" || nn == "39" || nn == "3a" || nn == "3b") return "pawn\\wp\\wp0c\\model\\wp0c00";
     return "pawn\\wp\\wp" + nn + "\\model\\wp" + nn + "00";
 }
 

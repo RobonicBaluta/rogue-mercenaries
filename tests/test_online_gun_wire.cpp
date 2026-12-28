@@ -24,7 +24,7 @@ gw::Message Full() {
     gw::PutGuns(m, 0, {{0x0100, 0, false}, {0x0112, 3, true}});
     gw::PutGuns(m, 1, {{0x0104, 2, true}});
     m.events[0] = {5, gw::EventKind::Cloud, 0x2A1, 4, {1200.5f, 150.0f, -845.25f}};
-    m.events[1] = {6, gw::EventKind::Blast, 0, 0, {-400.0f, 10.0f, 77.0f}};
+    m.events[1] = {6, gw::EventKind::Blast, 0, 0, {-400.0f, 10.0f, 77.0f}, 30, gw::BlastFrom::Bomblet};
     m.eventCount = 2;
     return m;
 }
@@ -114,7 +114,21 @@ TEST_CASE("online gun wire: what the message refuses", "[online_gun_wire]") {
     m = Full();
     m.eventCount = gw::kMaxEvents + 1;
     CHECK_FALSE(Goes(m));
-    // A packet whose evolved flag or event kind is no known value.
+    // A cloud carries no reach and nothing that set it off; a blast's source is one of the two.
+    m = Full();
+    m.events[0].reach = 5;
+    CHECK_FALSE(Goes(m));
+    m = Full();
+    m.events[0].from = gw::BlastFrom::Bomblet;
+    CHECK_FALSE(Goes(m));
+    m = Full();
+    m.events[1].from = static_cast<gw::BlastFrom>(2);
+    CHECK_FALSE(Goes(m));
+    m = Full();
+    m.events[1].reach = 255;  // 25.5 m: any byte is a reach
+    m.events[1].from = gw::BlastFrom::Explosive;
+    CHECK(Goes(m));
+    // A packet whose evolved flag, event kind or blast source is no known value.
     gw::Packet p{};
     REQUIRE(gw::Encode(kHost, Full(), p));
     gw::Message got;
@@ -124,6 +138,18 @@ TEST_CASE("online gun wire: what the message refuses", "[online_gun_wire]") {
     bad = p;
     bad[122] = 3;  // the first event's kind
     CHECK_FALSE(gw::Decode(kGuest, bad, got));
+    bad = p;
+    bad[147] = 2;  // the second event's (a blast's) source
+    CHECK_FALSE(gw::Decode(kGuest, bad, got));
+    bad = p;
+    bad[126] = 7;  // the first event's (a cloud's) reach
+    CHECK_FALSE(gw::Decode(kGuest, bad, got));
+    // The blast's reach and source as they were sent.
+    REQUIRE(gw::Decode(kGuest, p, got));
+    CHECK(p[146] == 30);
+    CHECK(p[147] == 1);
+    CHECK(got.events[1].reach == 30);
+    CHECK(got.events[1].from == gw::BlastFrom::Bomblet);
 }
 
 TEST_CASE("online gun wire: the guest keeps the host's newest message of the arena", "[online_gun_wire]") {
@@ -189,8 +215,8 @@ TEST_CASE("online gun wire: each seat's element guns as the host's run holds the
 
 TEST_CASE("online gun wire: the host's blasts and clouds reach the guest's PC once, while fresh", "[online_gun_wire]") {
     gw::Events events;
-    CHECK(events.Add(gw::EventKind::Cloud, 0x77, {1.0f, 2.0f, 3.0f}, 10.0) == 1);
-    CHECK(events.Add(gw::EventKind::Blast, 0x99, {4.0f, 5.0f, 6.0f}, 11.0) == 2);
+    CHECK(events.Add(gw::EventKind::Cloud, 0x77, {1.0f, 2.0f, 3.0f}, 10.0, 40, gw::BlastFrom::Bomblet) == 1);
+    CHECK(events.Add(gw::EventKind::Blast, 0x99, {4.0f, 5.0f, 6.0f}, 11.0, gw::ReachTenths(3.5), gw::BlastFrom::Bomblet) == 2);
     gw::Message m;
     m.epoch = 12;
     m.sequence = 1;
@@ -202,6 +228,10 @@ TEST_CASE("online gun wire: the host's blasts and clouds reach the guest's PC on
     CHECK(m.events[1].kind == gw::EventKind::Blast);
     CHECK(m.events[1].enemy == 0);  // a blast names none
     CHECK(m.events[1].tenths == 5);
+    CHECK(m.events[0].reach == 0);  // a cloud keeps neither a reach nor a source
+    CHECK(m.events[0].from == gw::BlastFrom::Explosive);
+    CHECK(m.events[1].reach == 35);  // 3.5 m
+    CHECK(m.events[1].from == gw::BlastFrom::Bomblet);
     CHECK(Goes(m));
     gw::Played played;
     const auto first = played.Fresh(m);
@@ -229,6 +259,13 @@ TEST_CASE("online gun wire: the host's blasts and clouds reach the guest's PC on
     CHECK(m.eventCount == gw::kMaxEvents);
     CHECK(gw::NextSerial(0xFFFF) == 1);
     CHECK(gw::NextSerial(0) == 1);
+    // The reach in decimetres: rounded, none for none, at most 25.5 m.
+    CHECK(gw::ReachTenths(0.0) == 0);
+    CHECK(gw::ReachTenths(-2.0) == 0);
+    CHECK(gw::ReachTenths(std::numeric_limits<double>::quiet_NaN()) == 0);
+    CHECK(gw::ReachTenths(2.04) == 20);
+    CHECK(gw::ReachTenths(4.0) == 40);
+    CHECK(gw::ReachTenths(100.0) == 255);
 }
 
 TEST_CASE("online gun wire: each PC's pack guns as the lobby carries them", "[online_gun_wire][online_named]") {

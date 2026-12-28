@@ -45,6 +45,13 @@ std::string Field(const Bytes& model, std::size_t i) {
 
 std::vector<bool> Own(const std::vector<looks::LookWearer>& players) { return looks::OwnLooks(players); }
 
+using From = looks::LookFrom;
+std::vector<From> Sources(const std::vector<looks::LookWearer>& players) { return looks::LookSources(players); }
+// A mod skin whose mod is in this mods folder, one whose mod is not, and a game skin.
+looks::LookWearer ModHere(const std::string& skin, std::int64_t slot) { return {skin, slot, true, true}; }
+looks::LookWearer ModAway(const std::string& skin, std::int64_t slot) { return {skin, slot, true, false}; }
+looks::LookWearer Game(const std::string& skin, std::int64_t slot) { return {skin, slot, false, true}; }
+
 }  // namespace
 
 TEST_CASE("who wears their own look: a later player in a slot the first wears in another skin", "[costume-looks]") {
@@ -63,6 +70,30 @@ TEST_CASE("who wears their own look: a later player in a slot the first wears in
     CHECK(Own({}).empty());
     // Chris BSAA and Leon in slot 0, HUNK in slot 2: Leon wears his own; a third in slot 0 too.
     CHECK(Own({{"chris_bsaa", 0}, {"hunk_re2r", 2}, {"leon_dsc", 0}, {"chris_bsaa", 0}}) == std::vector<bool>{false, false, true, false});
+}
+
+TEST_CASE("where each look comes from: a partner's mod not here in a slot this PC's mod holds wears the game's costume", "[costume-looks]") {
+    // Online, both in Barry's slot 16: this PC's player as Piers (its mod here), the partner in another mod of that slot whose
+    // mod is not here: the slot shows Piers, so the partner's look is built from the game's own uPl06BarryNormal (not Piers).
+    CHECK(Sources({ModHere("piers_asia", 16), ModAway("hunk_slot16", 16)}) == std::vector<From>{From::Slot, From::GameSlot});
+    // Their mod here: their own look from it, as before; the game's Barry beside a mod: the game's archive is that skin's own.
+    CHECK(Sources({ModHere("piers_asia", 16), ModHere("hunk_slot16", 16)}) == std::vector<From>{From::Slot, From::Skin});
+    CHECK(Sources({ModHere("piers_asia", 16), Game("barry_stars", 16)}) == std::vector<From>{From::Slot, From::Skin});
+    CHECK(Sources({Game("barry_stars", 16), ModHere("piers_asia", 16)}) == std::vector<From>{From::Slot, From::Skin});
+    // The slot is the game's own here (its first wearer the game's skin, or a mod not here): a partner whose mod is not here
+    // shows in it already, no look of their own.
+    CHECK(Sources({Game("barry_stars", 16), ModAway("piers_asia", 16)}) == std::vector<From>{From::Slot, From::Slot});
+    CHECK(Sources({ModAway("piers_retro", 16), ModAway("piers_asia", 16)}) == std::vector<From>{From::Slot, From::Slot});
+    // The same skin twice, other slots, a partner not known yet: the slot's.
+    CHECK(Sources({ModHere("piers_asia", 16), ModAway("piers_asia", 16)}) == std::vector<From>{From::Slot, From::Slot});
+    CHECK(Sources({ModHere("leon_dsc", 0), ModAway("hunk_slot16", 16)}) == std::vector<From>{From::Slot, From::Slot});
+    CHECK(Sources({ModHere("piers_asia", 16), ModAway("", 16)}) == std::vector<From>{From::Slot, From::Slot});
+    CHECK(Sources({}).empty());
+    // The slot's first wearer decides, past a player of another slot.
+    CHECK(Sources({ModHere("leon_dsc", 0), Game("hunk_re2r", 2), ModAway("chris_other", 0)}) ==
+          std::vector<From>{From::Slot, From::Slot, From::GameSlot});
+    CHECK(Sources({Game("chris_bsaa", 0), ModHere("leon_dsc", 0), ModAway("chris_other", 0)}) ==
+          std::vector<From>{From::Slot, From::Skin, From::Slot});
 }
 
 TEST_CASE("each costume slot's class archive", "[costume-looks]") {
