@@ -45,6 +45,10 @@ struct Selection {
     Digest catalogDigest{};
     Bits unlockedPerks{};
     Bits unlockedWeapons{};
+    // Ascension's kept curse of this player (AscensionRecord::kept_curse's first): 1 + its index in the stops' curses (the
+    // shipped stops.json, the same file on both PCs: the content hash says so), 0 none. Header byte 44 (2026-12-28, "Online:
+    // the next batch"); bytes 45-47 stay zero.
+    std::uint8_t keptCurse = 0;
     bool operator==(const Selection&) const = default;
 };
 
@@ -75,7 +79,7 @@ inline bool Valid(const Selection& s) {
 inline bool Empty(const Selection& s) {
     return s.character.empty() && s.skin.empty() &&
            std::all_of(s.equipped.begin(), s.equipped.end(), [](const std::string& id) { return id.empty(); }) &&
-           !s.perkCount && !s.weaponCount && !s.capabilities &&
+           !s.perkCount && !s.weaponCount && !s.capabilities && !s.keptCurse &&
            std::all_of(s.catalogDigest.begin(), s.catalogDigest.end(), [](std::uint8_t v) { return v == 0; }) &&
            std::all_of(s.unlockedPerks.begin(), s.unlockedPerks.end(), [](std::uint8_t v) { return v == 0; }) &&
            std::all_of(s.unlockedWeapons.begin(), s.unlockedWeapons.end(), [](std::uint8_t v) { return v == 0; });
@@ -150,6 +154,7 @@ inline bool Encode(const Message& m, Packet& packet) {
     online_inventory::Write16(packet.data() + 38, m.selection.perkCount);
     online_inventory::Write16(packet.data() + 40, m.selection.weaponCount);
     online_inventory::Write16(packet.data() + 42, m.selection.capabilities);
+    packet[44] = m.selection.keptCurse;
     auto writeId = [&](std::size_t at, const std::string& id) {
         std::copy(id.begin(), id.end(), packet.begin() + static_cast<std::ptrdiff_t>(at));
     };
@@ -169,13 +174,14 @@ inline bool ReadId(const std::uint8_t* p, std::string& id) {
 inline bool Decode(const std::uint8_t* p, std::size_t size, Message& out) {
     if (!p || size != kPacketSize || p[0] != 15 || p[2] != 7 || p[3] ||
         p[4] != 'R' || p[5] != 'M' || p[6] != 'S' || p[7] != '1') return false;
-    for (std::size_t i = 44; i < kHeaderSize; ++i) if (p[i]) return false;
+    for (std::size_t i = 45; i < kHeaderSize; ++i) if (p[i]) return false;
     Message m;
     m.senderSlot = p[1]; m.senderChallenge = online_inventory::Read64(p + 8);
     m.recipientChallenge = online_inventory::Read64(p + 16); m.epoch = online_inventory::Read64(p + 24);
     m.revision = online_inventory::Read32(p + 32); m.type = static_cast<Type>(p[36]); m.ownerSlot = p[37];
     m.selection.perkCount = online_inventory::Read16(p + 38); m.selection.weaponCount = online_inventory::Read16(p + 40);
     m.selection.capabilities = online_inventory::Read16(p + 42);
+    m.selection.keptCurse = p[44];
     if (!ReadId(p + 48, m.selection.character) || !ReadId(p + 112, m.selection.skin)) return false;
     for (std::size_t i = 0; i < kPerkSlots; ++i) if (!ReadId(p + 176 + i * kIdSize, m.selection.equipped[i])) return false;
     std::copy(p + 368, p + 400, m.selection.catalogDigest.begin());

@@ -329,6 +329,9 @@ struct RunSummary {
     std::int64_t supplies_spent = 0;
     std::int64_t credits_pending = 0;
     std::int64_t credits_banked = 0;
+    // A Nightmare beaten at an online run's last arena (2026-12-28, "Online: the next batch"): the Credits it added to
+    // credits_pending (the run's times last_credits_mult, as solo's ArenaResult::nightmare_credits; BankOnlineEarnings).
+    std::int64_t nightmare_credits = 0;
     bool already_banked = false;  // EndRun called again / ledger already had this run
     // Free Credits crates this run's end gave (rm/crates.h, qp-free: a Marathon won, the week's first daily): its screen says so.
     int free_crates = 0;

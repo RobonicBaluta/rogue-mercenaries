@@ -90,7 +90,7 @@ TEST_CASE("Online selection codec refuses malformed data", "[online_selection]")
     REQUIRE_FALSE(Decode(packet.data(), packet.size() - 1, out));
     SECTION("wrong protocol") { packet[2] = 6; }
     SECTION("wrong magic") { packet[7] = '2'; }
-    SECTION("reserved byte") { packet[44] = 1; }
+    SECTION("reserved byte") { packet[45] = 1; }  // byte 44 is the kept curse since 2026-12-28 (test_online_ascension)
     SECTION("unknown capability") { packet[43] |= 0x02; }
     SECTION("invalid type") { packet[36] = 9; }
     SECTION("different sender and owner") { packet[37] = 0; }

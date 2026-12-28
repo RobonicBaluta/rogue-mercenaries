@@ -555,6 +555,8 @@ public:
     /// when that is above the arena's).
     [[nodiscard]] int threat_level() const { return threat_.level; }
     [[nodiscard]] double elite_chance() const { return threat_.elite_chance; }
+    /// The specials that may roll as elites here (ArenaThreat::elite_specials: Ascension's BOW elites).
+    [[nodiscard]] const StringSet& elite_specials() const { return threat_.elite_specials; }
     [[nodiscard]] int pick_level() const { return pick_level_; }
     /// ArenaThreat::break_in asked for (or dropped: its class not loaded here, or three failed spawns).
     [[nodiscard]] bool break_in_done() const { return break_in_done_; }

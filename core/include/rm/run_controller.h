@@ -456,6 +456,9 @@ struct OnlineSeatContext {
     // One optional id in each slot: style, supply, support; empty style uses
     // the character's normal starting trait, as in the menu.
     std::array<std::string, 3> equipped{};
+    // Ascension's kept curse (AscensionRecord::kept_curse) of this seat's player, from their own PC's profile (the lobby's
+    // selection; "" none): an online run's Cursed start gives that seat this one again when it is one of the run's curses.
+    std::string kept_curse;
 };
 
 /// Single facade the game adapter (and the simulator) drives.
@@ -917,9 +920,16 @@ public:
     /// `unranked`: the host picked UNRANKED (its lobby's): the checkpoint is marked, and once marked stays so: the run's record
     /// is never sent (BankOnlineEarnings, QueueOnlineReceipt).
     /// `feats`: the arena's feats beyond the record (every achievement online, 2026-12-28), awarded with it.
+    /// A cleared arena (not one cut short) of a run whose level has a Cursed start lets go of this PC's player's kept curse
+    /// (AscensionRecord::kept_curse's first, as solo's ReleaseKeptCurse; 2026-12-28, "Online: the next batch").
     Status RecordOnlineEarnings(std::uint64_t first_epoch, std::string_view character, int arena,
                                 const OnlineArenaEarnings& earnings, bool replay = false, int ascension = 0,
                                 std::string_view daily = {}, bool unranked = false, const OnlineArenaFeats* feats = nullptr);
+    /// Ascension's Cursed start online (2026-12-28, "Online: the next batch"): the curse this PC's player drew at the start of
+    /// an online run (the host's run says it: its curse card's Ascension one), kept as solo's run keeps its own
+    /// (AscensionRecord::kept_curse's first) until an arena is cleared (RecordOnlineEarnings), and saved. One of the stops'
+    /// curses only; the same again changes nothing.
+    Status KeepOnlineCurse(std::string_view curse);
     /// Bank this owner's durable online checkpoint once. Only a verified final uses the completion rate. `facts`: the run's
     /// end as this PC saw it (its length; at a win the host's run end's shopping, curses and purse), for the run's end's
     /// achievements (none: a run left before its end, none counted). The summary has the run's arenas as the record has them

@@ -305,8 +305,14 @@ void ServiceOnlineProfileWrites(double now) {
             // Saved with the earnings; noting the same arena again on a retry changes nothing. A stop's place: no map fought.
             if (!write.award->stop) g->run->NoteMapFought(write.map, write.arena == 1);
             if (write.award->rating && !write.award->cut) g->run->NoteMapWon(write.map);
+            const auto& keptCurse = g->run->profile().ascension.kept_curse;
+            const std::string keptBefore = keptCurse.empty() ? std::string() : keptCurse.front();
             status = g->run->RecordOnlineEarnings(write.firstEpoch, write.character, write.arena, *write.award, write.replay,
                                                   write.ascension, write.daily, write.unranked, write.feats ? &*write.feats : nullptr);
+            // Ascension's kept curse lets go at a cleared arena (2026-12-28, "Online: the next batch").
+            if (status.ok() && !keptBefore.empty() && (keptCurse.empty() || keptCurse.front().empty()))
+                RM_LOGI("online ascension: arena %d cleared: this player's kept curse %s lets go (the next Cursed start draws a new one)",
+                        write.arena, keptBefore.c_str());
             // Each PC's record of the arena for the boards and the run's end's feats (L): the two PCs' lines should match but
             // for each player's own kinds.
             if (status.ok() && !write.award->stop) {
@@ -321,6 +327,11 @@ void ServiceOnlineProfileWrites(double now) {
             const auto receipt = g->run->BankOnlineEarnings(write.firstEpoch, write.complete, write.facts ? &*write.facts : nullptr);
             status = receipt.status();
             if (receipt.ok() && !receipt->already_banked) {
+                // A Nightmare beaten at the run's last arena (2026-12-28, "Online: the next batch"): the run's Credits grown.
+                if (receipt->nightmare_credits > 0)
+                    RM_LOGI("online run end: a Nightmare beaten at the run's last arena: the run's Credits x%.2f (+%lld before the "
+                            "complete bonus and Ascension), %lld banked", g->content->economy().nightmare.pay.last_credits_mult,
+                            static_cast<long long>(receipt->nightmare_credits), static_cast<long long>(receipt->credits_banked));
                 g->toasts.Push("Banked " + std::to_string(receipt->credits_banked) + " Rogue credits.");
                 rm::RunSummary banked = *receipt;
                 PostOnlineRun(write, banked);  // its record for the boards (L)
@@ -347,6 +358,35 @@ int OnlineRecordAscension(const OnlineExperimentalStartup& startup) {
     const auto* session = startup.bridge ? startup.bridge->Session() : nullptr;
     const auto* run = session ? session->controller() : nullptr;
     return run ? run->RunAscension() : 0;
+}
+
+// Ascension's Cursed start online (2026-12-28, "Online: the next batch"): the curse the host's run drew for this PC's player
+// (the curse card's Ascension one, OnlineSeatCurses: the host's from its own run, the guest's from the host's crates message)
+// kept in this PC's profile as solo's run keeps its own, so a run left or lost before an arena is cleared gives it again in
+// the next one, solo or online (the lobby's selection carries it: OnlineSeatContext::kept_curse). Only at a new run's first
+// arena, before its record (RecordOnlineEarnings lets it go at a cleared arena); once a run. A START AT run keeps nothing.
+std::uint64_t g_onlineCurseKeptRun = 0;
+
+void KeepOnlineAscensionCurse(const OnlineExperimentalStartup& startup) {
+    if (!g || !g->run || !g->content || !startup.firstEpoch || g_onlineCurseKeptRun == startup.firstEpoch || startup.startAt > 1 ||
+        startup.continuedArena > 0 || startup.checkpointArena > 0 || startup.settlementQueued || !startup.daily.empty() ||
+        g->onlineWave.arenaNumber != 1) return;
+    const int level = OnlineRecordAscension(startup);
+    if (level <= 0 || !rm::ResolveAscension(g->content->economy().ascension, level).cursed_start) return;
+    std::array<std::uint32_t, 2> seats{};
+    if (!OnlineSeatCurses(seats)) return;
+    const cursecard::Wire wire = cursecard::Unpack(seats[startup.host ? 0u : 1u]);
+    const auto& curses = g->content->stops().curses;
+    if (!cursecard::Valid(wire) || wire.ascension == 0 || wire.ascension > curses.size()) return;
+    const std::string& curse = curses[wire.ascension - 1u];
+    g_onlineCurseKeptRun = startup.firstEpoch;
+    if (const rm::Status kept = g->run->KeepOnlineCurse(curse); kept.ok()) {
+        RM_LOGI("online ascension: %s: this player's Cursed start curse %s (A%d) is kept until an arena is cleared: leave or die before "
+                "that and the next run, solo or online, has it again", startup.host ? "host" : "guest", curse.c_str(), level);
+    } else {
+        RM_LOGW("online ascension: %s: this player's Cursed start curse %s could not be kept: %s", startup.host ? "host" : "guest",
+                curse.c_str(), kept.message.c_str());
+    }
 }
 
 // A "?" stop passed with no fight (2026-12-21): the core's run counts it as its layer's arena (ChooseStop), so this PC's
@@ -1851,6 +1891,7 @@ void DriveOnlineStage(double now) {
     if (wave.displayPhase == 1 || wave.displayPhase == 2) g_onlineBonus.Tick(startup, fighting, now);
     if (wave.displayPhase == 1 || wave.displayPhase == 2) {
         DriveOnlineSupply(startup, fighting, now);  // the supply crates; the guest hears what its guns cost it
+        KeepOnlineAscensionCurse(startup);          // ... and each seat's curses: this player's Cursed start one, kept
         DriveOnlineNemesis(startup, fighting, now);  // Nemesis' fight: the host's message, the guest's PC playing it
         DriveOnlineGunWire(startup, now);  // both players' element guns, the host's blasts and clouds on the guest's PC (G)
         ClearOnlineLeftoverDeath(startup, now);  // the arena over too: a kill broken off by the boss's death ends it

@@ -74,6 +74,10 @@ std::optional<rm::OnlineSeatContext> OnlineStartupSeatContext(const online_selec
     // is drawn from each machine's own files, so the other one sees the costume it has there.
     ClaimCharacter(*g->content, selection.character, selection.skin, context);
     context.placeable_weapons = start_items::PlaceableWeapons(*g->content, OnlineStartItemFacts());
+    // Ascension's kept curse of the seat's player (2026-12-28, "Online: the next batch"): the run's Cursed start gives it again
+    // (RunController::GrantAscensionCurse). Numbered in the stops' curses, the same file on both PCs; out of range: none.
+    const auto& curses = g->content->stops().curses;
+    if (selection.keptCurse > 0 && selection.keptCurse <= curses.size()) context.kept_curse = curses[selection.keptCurse - 1u];
     return context;
 }
 
@@ -201,6 +205,20 @@ std::optional<online_selection::Selection> OnlineCaptureStartupSelection(const O
             selection.equipped[static_cast<std::size_t>(slot)] = id;
         }
     }
+    // Ascension's kept curse (2026-12-28, "Online: the next batch"): this player's own, as this PC's profile keeps it (a run
+    // left or lost before an arena was cleared, solo or online), for the host's run's Cursed start. The co-op daily has no
+    // levels: none goes.
+    if (!dailySeat && !profile.ascension.kept_curse.empty() && !profile.ascension.kept_curse.front().empty()) {
+        const auto& curses = g->content->stops().curses;
+        const auto at = std::find(curses.begin(), curses.end(), profile.ascension.kept_curse.front());
+        if (at != curses.end() && at - curses.begin() < 255) selection.keptCurse = static_cast<std::uint8_t>(at - curses.begin() + 1);
+        static std::string told;
+        if (told != profile.ascension.kept_curse.front()) {
+            told = profile.ascension.kept_curse.front();
+            RM_LOGI("online ascension: this player's kept curse %s goes with the selection%s", told.c_str(),
+                    selection.keptCurse ? " (a Cursed start gives it again)" : " (not one of the stops' curses: not sent)");
+        }
+    }
     if (!OnlineValidateStartupSelection(selection, false, catalog, localCaps)) return std::nullopt;
     return selection;
 }
@@ -220,6 +238,10 @@ std::optional<online_startup::SandboxSetup> OnlineMakeStartupSandbox(const onlin
     setup.profile = online_run::OnlineRunProfile(g->run->profile());  // M11b B2: the host's bosses beaten open the run's content
     setup.host = *one;
     setup.guest = *two;
+    if (!setup.host.kept_curse.empty() || !setup.guest.kept_curse.empty())
+        RM_LOGI("online ascension: kept curses from the lobby: the host's %s, the guest's %s (a Cursed start gives each its own again)",
+                setup.host.kept_curse.empty() ? "none" : setup.host.kept_curse.c_str(),
+                setup.guest.kept_curse.empty() ? "none" : setup.guest.kept_curse.c_str());
     RM_LOGI("online startup: the run opens with the host's %zu bosses beaten", setup.profile.stats.bosses_beaten.size());
     std::string missing;
     for (const rm::WeaponBaseDef& w : g->content->weapons())

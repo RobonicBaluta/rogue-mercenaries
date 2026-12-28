@@ -332,9 +332,11 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
     }
     // A pack unique only with its mod: online the seat's own PC's packs (the lobby's word; none known: none), solo this PC's.
     ctx.installed_named = online != nullptr ? &online->installed_named : online_run_ ? nullptr : &installed_mod_weapons_;
-    // More flash grenades where plagas are common (pq-flash): from the config's threat level, offline.
+    // More flash grenades where plagas are common (pq-flash): from the config's threat level. Online too since 2026-12-28 (desk
+    // next-things-for-online's "Online: the next batch"): the host's run draws each seat's shop and the chests (plaga forms come
+    // online since 2026-12-23), and a flash grenade reaches its player as any shop item or chest's (a consumable online).
     const EconomyConfig::FlashGrenades& flash = content_->economy().flash_grenades;
-    if (!ctx.online && !flash.item.empty() && flash.from_level > 0 && ArenaThreatLevel() >= flash.from_level) {
+    if (!flash.item.empty() && flash.from_level > 0 && ArenaThreatLevel() >= flash.from_level) {
         ctx.favoured_item = flash.item;
         ctx.favoured_weight = flash.weight_mult;
     }
@@ -2472,8 +2474,7 @@ void RunController::EquipSeat(const CharacterDef& character) {
 void RunController::GrantAscensionCurse() {
     std::vector<std::vector<std::string>> kinds;
     std::vector<std::string> names;
-    // Stops(): an online run's own (OnlineStops: only the curses that work between two machines, Frailty, Dull Blades and
-    // Shaky Hands).
+    // Stops(): an online run's own (OnlineStops: only the curses that work between two machines, PerkWorksOnline).
     for (const std::string& id : Stops().curses) {
         const PerkDef* def = content_->FindPerk(id);
         if (def == nullptr || CheckPerk(*def, MakeGateInput(CursePolicy::Only)) != PerkGate::Eligible) continue;
@@ -2491,27 +2492,31 @@ void RunController::GrantAscensionCurse() {
     const auto& kind = kinds[rng.Index(kinds.size())];
     std::string curse = kind[rng.Index(kind.size())];
     // The last one drawn with no arena cleared since comes again (the Frailty Rework workshop, "It sticks until you clear an
-    // arena"). An online run draws its own: the host's copy of the profile is never saved.
-    if (!online_run_) {
-        auto& kept = profile_.ascension.kept_curse;
-        const auto seat = static_cast<std::size_t>(std::max(0, run_.active_seat));
-        if (kept.size() <= seat) kept.resize(seat + 1);
-        const bool stands = std::any_of(kinds.begin(), kinds.end(), [&](const std::vector<std::string>& k) {
-            return std::find(k.begin(), k.end(), kept[seat]) != k.end();
-        });
-        if (stands) {
-            curse = kept[seat];
-            Event e = MakeEvent(EventType::PerkTriggered);
-            e.Add("source", "ascension").Add("trigger", "curse_kept").Add("perk", curse).Add("seat", run_.active_seat);
-            Emit(std::move(e));
-        }
-        kept[seat] = curse;
+    // arena"). Online too since 2026-12-28 (desk next-things-for-online's "Online: the next batch"): each seat its own player's,
+    // as their PC's profile keeps it (OnlineSeatContext::kept_curse, from the lobby's selection); the host's copy of the profile
+    // is never saved, so each PC records its own player's drawn curse and lets it go at a cleared arena (KeepOnlineCurse,
+    // RecordOnlineEarnings).
+    const auto seat = static_cast<std::size_t>(std::max(0, run_.active_seat));
+    const OnlineSeatContext* online = online_run_ ? OnlineContext(run_.active_seat) : nullptr;
+    auto& kept = profile_.ascension.kept_curse;
+    if (!online_run_ && kept.size() <= seat) kept.resize(seat + 1);
+    const std::string keptNow = online_run_ ? (online != nullptr ? online->kept_curse : std::string()) : kept[seat];
+    const bool stands = !keptNow.empty() && std::any_of(kinds.begin(), kinds.end(), [&](const std::vector<std::string>& k) {
+        return std::find(k.begin(), k.end(), keptNow) != k.end();
+    });
+    if (stands) {
+        curse = keptNow;
+        Event e = MakeEvent(EventType::PerkTriggered);
+        e.Add("source", "ascension").Add("trigger", "curse_kept").Add("perk", curse).Add("seat", run_.active_seat);
+        Emit(std::move(e));
     }
+    if (!online_run_) kept[seat] = curse;
     if (const Status st = GrantPerk(curse, "ascension", CursePolicy::Only, true); !st.ok()) EmitError("ascension_curse", st);
 }
 
 void RunController::ReleaseKeptCurse() {
-    if (online_run_ || !Ascension().cursed_start) return;  // another run's clear leaves it for the next Cursed start
+    // Another run's clear leaves it for the next Cursed start. Online each PC lets its own player's go (RecordOnlineEarnings).
+    if (online_run_ || !Ascension().cursed_start) return;
     // Its own players': a solo run's clear leaves a split-screen partner's.
     auto& kept = profile_.ascension.kept_curse;
     for (std::size_t seat = 0; seat < kept.size() && static_cast<int>(seat) < SeatCount(); ++seat) kept[seat].clear();
@@ -2906,7 +2911,9 @@ Status RunController::BeginArena(double now) {
             }
             // The New Enemies workshop: the arena's plaga forms, variant kinds and enemy from the mods folder as its node planned
             // them (online too since 2026-12-23, desk new-enemies-online: the host makes only what both PCs hold), Ascension's BOW
-            // elites and packs (offline).
+            // elites and packs (online too since 2026-12-28, desk next-things-for-online's "Online: the next batch": the host's
+            // director rolls them, the heartbeat lists its elites for the partner's PC as any other's, a pack is more of a class
+            // the map's stage loads on both PCs).
             const RunMapNode* planned = map_stage_ == PlannedMapKey() ? NodeNow() : nullptr;
             const EconomyConfig::EnemyMod* modEnemy = planned != nullptr ? PlannedModEnemy() : nullptr;
             {
@@ -2927,12 +2934,10 @@ Status RunController::BeginArena(double now) {
                     threat.mod_classes.insert(modEnemy->bases.begin(), modEnemy->bases.end());
                 }
             }
-            if (!online_run_) {
-                threat.elite_specials = asc.bow_elites;
-                for (MapEnemy& e : arena.roster) {
-                    const auto pack = asc.packs.find(e.unit_class);
-                    if (e.special && pack != asc.packs.end()) e.max_alive = std::max(e.max_alive, pack->second);
-                }
+            threat.elite_specials = asc.bow_elites;
+            for (MapEnemy& e : arena.roster) {
+                const auto pack = asc.packs.find(e.unit_class);
+                if (e.special && pack != asc.packs.end()) e.max_alive = std::max(e.max_alive, pack->second);
             }
             // Los Iluminados (EconomyConfig::ProjectBingo::Cult): every regular enemy a Zealot, their Leader among them; no
             // other kind's plaga, variant or elite (the Leader is theirs).
@@ -5157,8 +5162,9 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
             if (eco.keys.enabled) run_.keys += pay.keys;  // past the most one carries too: it is a prize
             if (pay.run_perks > 0) run_.nightmare_owed = (1 << std::clamp(SeatCount(), 1, 4)) - 1;
         } else if (pay.last_credits_mult > 1.0 && !online_run_) {
-            // Not online (NIGHTMARE online, 2026-12-23): each PC banks the arena's own Credits, checked against the economy
-            // (RecordOnlineEarnings), which knows nothing of the run's; there the win is the length's hard one alone.
+            // Online (2026-12-28, "Online: the next batch") each PC's banking pays it instead: the arena's record is checked
+            // against the plain economy (RecordOnlineEarnings), and a won run whose record ends with a Nightmare beaten banks the
+            // run's Credits times last_credits_mult (BankOnlineEarnings), from that PC's own record of the run.
             result.nightmare_credits = RoundAmount(static_cast<double>(run_.credits_pending) * (pay.last_credits_mult - 1.0));
             run_.credits_pending += result.nightmare_credits;
             a.credits_accrued += result.nightmare_credits;

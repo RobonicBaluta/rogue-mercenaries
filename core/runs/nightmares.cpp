@@ -382,7 +382,7 @@ std::string RunController::BossPays(bool nightmare, const RouteDef* route) const
         return RewardsAfterNextArena() ? buf : std::string("The end of the run");
     }
     if (!RewardsAfterNextArena()) {  // the run's last arena: no reward follows (CompleteArena)
-        if (online_run_) return "The length's hard win";  // online its Credits are the arena's own (CompleteArena)
+        // Online too since 2026-12-28 ("Online: the next batch"): each PC's banking grows the run's Credits (BankOnlineEarnings).
         std::snprintf(buf, sizeof buf, "Your run's Credits x%.2g", pay.last_credits_mult);
         return buf;
     }

@@ -1,3 +1,4 @@
+#include "rm/ascension.h"
 #include "rm/receipt.h"
 #include "rm/run_controller.h"
 #include "rm/stops.h"
@@ -123,6 +124,15 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
     }
     cp->arenas.push_back(award);
     if (enhanced_movement_) cp->enhanced_movement = true;  // the boards' WITH EM side, kept to the banking (OnlineRunCheckpoint)
+    // Ascension's kept curse online (2026-12-28, "Online: the next batch"): an arena cleared (not cut short) in a run whose level
+    // has a Cursed start lets go of this PC's player's, as solo's ReleaseKeptCurse; a split-screen partner's stays.
+    auto& keptCurse = profile_.ascension.kept_curse;
+    const std::vector<std::string> keptBefore = keptCurse;
+    if (award.rating && !award.cut && !keptCurse.empty() && !keptCurse.front().empty() &&
+        ResolveAscension(content_->economy().ascension, cp->ascension).cursed_start) {
+        keptCurse.front().clear();
+        while (!keptCurse.empty() && keptCurse.back().empty()) keptCurse.pop_back();
+    }
     const bool wasUnranked = cp->unranked;
     if (unranked) cp->unranked = true;  // UNRANKED (the host's pick): once marked, the run never posts
     // The co-op daily's first arena is over, cleared or wiped: its try is used (CountCoopDaily).
@@ -134,6 +144,7 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
     const Status saved = store_ ? store_->Save(profile_) : Status::Success();
     if (!saved.ok()) {
         if (opened != nullptr) opened->open = true;
+        keptCurse = keptBefore;
         cp->unranked = wasUnranked;
         cp->arenas.pop_back();
         cp->arenas.insert(cp->arenas.end(), dropped.begin(), dropped.end());
@@ -151,6 +162,20 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
         ach_online_ = false;
         (void)SaveProfile("achievements");
     }
+    return saved;
+}
+
+Status RunController::KeepOnlineCurse(std::string_view curse) {
+    const std::vector<std::string>& list = content_->stops().curses;
+    if (curse.empty() || std::find(list.begin(), list.end(), curse) == list.end())
+        return Status::Error(ErrorCode::UnknownId, "'" + std::string(curse) + "' is not one of the stops' curses");
+    auto& kept = profile_.ascension.kept_curse;
+    if (!kept.empty() && kept.front() == curse) return Status::Success();
+    const std::vector<std::string> before = kept;
+    if (kept.empty()) kept.resize(1);
+    kept.front() = std::string(curse);
+    const Status saved = store_ ? store_->Save(profile_) : Status::Success();
+    if (!saved.ok()) kept = before;
     return saved;
 }
 
@@ -346,6 +371,19 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
         } else if (a.stop) {
             ++s.arenas_cleared;  // as solo's: a stop's result is one of the run's (BEST RUN, an Ascension climb's length)
         }
+    }
+    // A Nightmare beaten at the run's last arena (2026-12-28, "Online: the next batch"): no reward follows it, so the run's
+    // Credits grow by last_credits_mult, as solo's CompleteArena grows them. Each PC from its own record of the run: its last
+    // arena a Nightmare beaten, as the host's clear said it (OnlineArenaEarnings::nightmare), each arena's own amount checked
+    // against the plain economy as ever (MatchesEconomy). An endless run has no last arena; a run that stopped none won.
+    const double nightmareMult = economy.nightmare.pay.last_credits_mult;
+    if (const OnlineArenaEarnings& last = cp->arenas.back();
+        completed && !s.endless && nightmareMult > 1.0 && last.nightmare && last.boss >= 0 && last.rating && !last.cut) {
+        const double grown = std::round(static_cast<double>(s.credits_pending) * (nightmareMult - 1.0));
+        if (!(grown >= 0.0 && grown < 9.0e15) || !Fits(s.credits_pending, static_cast<std::int64_t>(grown)))
+            return Status::Error(ErrorCode::InvalidAmount, "online Nightmare Credits exceed the profile limits");
+        s.nightmare_credits = static_cast<std::int64_t>(grown);
+        s.credits_pending += s.nightmare_credits;
     }
     // Never fewer arenas than it cleared (the boards refuse that): a run whose length was not known went on past the first's.
     if (!s.endless) s.arena_count = std::max(s.arena_count, s.arenas_cleared);
