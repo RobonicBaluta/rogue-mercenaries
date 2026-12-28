@@ -61,7 +61,7 @@ std::string OnlineDailyBlocked(const rm::RunController& run, const std::string& 
     const int stage = OnlineDailyStage(plan);
     if (stage < 0) return "NO DAILY FOR TWO";
     // This host's HOST ARENA list leaves the day's map out (campaign_arenas or online_more_enemies off in adapter.json).
-    if (const auto arenas = OnlineHostArenas(); std::find(arenas.begin(), arenas.end(), stage) == arenas.end()) return "NO DAILY FOR TWO";
+    if (const auto arenas = OnlineHostArenas(); std::find(arenas.begin(), arenas.end(), stage) == arenas.end()) return "MAP OFF HERE";
     if (!run.CoopDailyOpen(today)) return "PLAYED TODAY";
     return {};
 }

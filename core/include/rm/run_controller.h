@@ -805,7 +805,7 @@ public:
     [[nodiscard]] BuildFeatFacts BuildFeats() const;
     /// Online (every achievement online, 2026-12-28): a "?" stop taken in the online run `epoch`, counted in this player's own
     /// profile (Wanderer; the host session's run has none) and listed with the run's achievements. Saved.
-    void CountOnlineStop(std::uint64_t epoch);
+    void CountOnlineStop(std::uint64_t epoch, int arena = 0);
     /// A blast, a barrel or another hit no player's own weapon made landed on the boss (Sharp is the knife's alone).
     void NoteAchievementBossBlast();
     /// The hour on the player's clock (Night Shift); tests set their own.

@@ -14,7 +14,7 @@ OnlineStopCredits g_onlineStopCredits;
 // A fight-less stop's place in this PC's record of the run (2026-12-21; online_stage_engine_runtime.inc): `arena`, the number
 // the core's run gave it, so the arenas after it are recorded in order.
 void RecordOnlineStopArena(std::uint64_t run, int arena);
-void CountOnlineStopTaken(std::uint64_t run);  // Wanderer online (the same file)
+void CountOnlineStopTaken(std::uint64_t run, int arena);  // Wanderer online (the same file)
 int TakeAmmo(std::uint32_t ammo, int want);
 // The test guide sees each view this machine shows (test_guide.inc: the "?" stops' proofs, the Online: The Next Level
 // workshop, T6 "desk").
@@ -108,8 +108,15 @@ public:
             if (!view || view->epoch != epoch_ || !g->content) return;  // its guns come with the host's first view
             guns = online_restock::Guns(*g->content, *view);
         }
-        restocked_ = true;
-        for (const std::uint16_t item : guns) OnlineRestockOneAtClear(item, session_ ? "host" : "guest");
+        // Each gun once; one whose bag cannot be touched now waits for the next tick (OnlineRestockOneAtClear), the travel's
+        // restock behind it when the shop opens first.
+        bool waiting = false;
+        for (const std::uint16_t item : guns) {
+            if (std::find(restockedGuns_.begin(), restockedGuns_.end(), item) != restockedGuns_.end()) continue;
+            if (OnlineRestockOneAtClear(item, session_ ? "host" : "guest")) restockedGuns_.push_back(item);
+            else waiting = true;
+        }
+        if (!waiting) restocked_ = true;
     }
 
     // The host's own travel is armed (it captured its equipment for the next map): only then is the guest's readiness taken,
@@ -506,7 +513,9 @@ private:
             ++g_onlineStopArenas;
             RecordOnlineStopArena(run_, g->onlineWave.arenaNumber + g_onlineStopArenas);
         }
-        if (choice) CountOnlineStopTaken(run_);  // Wanderer, in this player's own profile (every achievement online, 2026-12-28)
+        // Wanderer, in this player's own profile (every achievement online, 2026-12-28), once its arena number (a fight's stop: the
+        // fight's arena), so the same stop after CONTINUE does not count again.
+        if (choice) CountOnlineStopTaken(run_, g->onlineWave.arenaNumber + g_onlineStopArenas + (fight.empty() ? 0 : 1));
         const auto player = engine::LocalPlayer();
         const auto hp = player ? engine::ReadHp(player) : std::nullopt;
         if (hp && hp->max > 0 && (s.hurt || s.heal)) {
@@ -1078,6 +1087,7 @@ private:
     bool armed_ = false;
     bool dirty_ = true;
     bool restocked_ = false;  // RestockAtClear's one look
+    std::vector<std::uint16_t> restockedGuns_;  // ... each gun done (its bag busy: tried again the next tick)
     bool guestMapReady_ = false;
     bool hostTravelArmed_ = false;
     bool toldChosen_ = false;

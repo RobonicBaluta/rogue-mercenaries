@@ -159,8 +159,14 @@ void RunController::AwardOnlineEarly(std::uint64_t epoch) {
     }
 }
 
-void RunController::CountOnlineStop(std::uint64_t epoch) {
+void RunController::CountOnlineStop(std::uint64_t epoch, int arena) {
     if (!AchievementsCount()) return;
+    // Once a stop (the second read, 2026-12-28): its arena number in this run's checkpoint, so a stop met again after CONTINUE
+    // from the arena before it never counts twice.
+    if (auto& cp = profile_.online_run; cp && cp->first_epoch == epoch && arena > 0) {
+        if (arena <= cp->stops_counted) return;
+        cp->stops_counted = arena;
+    }
     CountAchievement("stops");  // CAREER's Wanderer, as solo's ChooseStopChoice counts it
     AwardOnlineEarly(epoch);
     (void)SaveProfile("achievements");

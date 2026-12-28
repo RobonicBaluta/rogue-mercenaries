@@ -530,6 +530,7 @@ TEST_CASE("the profile keeps achievements and an online arena's S+ and own kills
     a.own_kills = 12;
     cp.arenas.push_back(a);
     cp.ach_counted = 1;
+    cp.stops_counted = 3;  // Wanderer online's last stop (2026-12-28)
     p.online_run = cp;
     const auto parsed = ParseProfile(SerializeProfile(p));
     REQUIRE(parsed.ok());
@@ -537,6 +538,7 @@ TEST_CASE("the profile keeps achievements and an online arena's S+ and own kills
     REQUIRE(parsed.value().profile.online_run.has_value());
     CHECK(parsed.value().profile.online_run->arenas == cp.arenas);
     CHECK(parsed.value().profile.online_run->ach_counted == 1);
+    CHECK(parsed.value().profile.online_run->stops_counted == 3);
     // A profile from before achievements has none, and reads.
     Profile old;
     const auto plain = ParseProfile(SerializeProfile(old));

@@ -196,6 +196,9 @@ struct OnlineRunCheckpoint {
     std::string fight;
     /// Achievements (rm/achievements.h): arenas 1..N of this run counted already (a replayed arena never counts again).
     int ach_counted = 0;
+    /// Wanderer online (every achievement online, 2026-12-28): the last arena number whose "?" stop counted (CountOnlineStop); a
+    /// stop met again after CONTINUE from the arena before it never counts twice.
+    int stops_counted = 0;
     /// NIGHTMARE online (2026-12-23): made by a build whose online runs plan Nightmares with their bosses (the economy's on):
     /// a boss beaten as it is banks as its length's easy win, a Nightmare as the hard one (BankOnlineEarnings, as solo's).
     /// False: a run begun before (resumed on this build), its boss's own rule.

@@ -41,6 +41,15 @@ struct OnlineStageCombat {
     // first's time and how many): their best is seatKills' bestBlast.
     std::array<double, 2> blastAt{-1.0, -1.0};
     std::array<int, 2> blastKills{};
+    // The clear's feats as its first Cleared publish found them (every achievement online, 2026-12-28): the clear is sent again
+    // every second through the results, the shop and the route vote, and the wire refuses a result that changes, so a gun
+    // upgraded in the shop, a stat bought or the next route's par (its half-par time) must not change what it says.
+    struct ClearFeats {
+        int arena = -1;
+        bool halfPar = false;
+        std::array<netprobe::ArenaSeatKills, 2> seats{};  // bestBlast, bossKnife, bossOther, statsFull, topLevel
+    };
+    std::optional<ClearFeats> clearFeats;
     bool waitingForEnemies = false;
     double nextScan = 0.0, nextSpawn = 0.0, nextSnapshot = 0.0, lastActivity = 0.0;
     online_stage_combat::SpawnSetbacks setbacks;  // M11b A1: one failed spawn is skipped, a run of them ends the stage
@@ -550,16 +559,34 @@ struct OnlineStageCombat {
                     for (const auto& a : run->state().arenas)
                         if (a.arena == r.arena)
                             for (std::size_t i = 0; i < detail.seats.size(); ++i) detail.seats[i].hit = a.seat_damage_taken[i] > 0.0;
-                    // Every achievement online (2026-12-28, desk next-things-for-online's A): Blitz the team's, as solo's par.
-                    detail.halfPar = !r.cut && run->ArenaHalfPar(r.time_seconds);
                 }
-                // ... and each player's build at this clear, for All of It and Old Reliable at their run's end (the guest's run is
-                // the host's seat 1: its shadow has no stats or gun levels).
-                for (int seat = 0; seat < 2; ++seat) {
-                    const auto build = session->SeatBuildFeats(seat);
-                    auto& k = detail.seats[static_cast<std::size_t>(seat)];
-                    k.statsFull = build.stats_full;
-                    k.topLevel = static_cast<std::uint8_t>(std::clamp(build.top_level, 0, 255));
+                // Every achievement online (2026-12-28, desk next-things-for-online's A), read once at the first publish (ClearFeats):
+                // Blitz the team's, as solo's par; each player's blast and boss hits; and each player's build at this clear, for All
+                // of It and Old Reliable at their run's end (the guest's run is the host's seat 1: its shadow has no stats or gun levels).
+                if (!clearFeats || clearFeats->arena != r.arena) {
+                    ClearFeats f;
+                    f.arena = r.arena;
+                    const auto* run = session->controller();
+                    f.halfPar = run != nullptr && !r.cut && run->ArenaHalfPar(r.time_seconds);
+                    for (int seat = 0; seat < 2; ++seat) {
+                        const auto build = session->SeatBuildFeats(seat);
+                        auto& k = f.seats[static_cast<std::size_t>(seat)];
+                        k.bestBlast = detail.seats[static_cast<std::size_t>(seat)].bestBlast;
+                        k.bossKnife = detail.seats[static_cast<std::size_t>(seat)].bossKnife;
+                        k.bossOther = detail.seats[static_cast<std::size_t>(seat)].bossOther;
+                        k.statsFull = build.stats_full;
+                        k.topLevel = static_cast<std::uint8_t>(std::clamp(build.top_level, 0, 255));
+                    }
+                    clearFeats = f;
+                }
+                detail.halfPar = clearFeats->halfPar;
+                for (std::size_t i = 0; i < detail.seats.size(); ++i) {
+                    const auto& k = clearFeats->seats[i];
+                    detail.seats[i].bestBlast = k.bestBlast;
+                    detail.seats[i].bossKnife = k.bossKnife;
+                    detail.seats[i].bossOther = k.bossOther;
+                    detail.seats[i].statsFull = k.statsFull;
+                    detail.seats[i].topLevel = k.topLevel;
                 }
                 // GIANT SLAYERS (Project Bingo online, 2026-12-25): who climbed El Gigante in this arena, the climb record's RE5
                 // player slot against each seat's (game work; each PC's achievements read their own seat).

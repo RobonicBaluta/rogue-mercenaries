@@ -11491,7 +11491,9 @@ private:
                     if (!blocked.empty()) {
                         daily.detail = blocked;
                         daily.help = blocked == "PLAYED TODAY" ? "You played today's co-op daily. A new one comes\nat midnight UTC."
-                                                               : "This version's daily has no second character.";
+                                     : blocked == "MAP OFF HERE"
+                                         ? "Today's daily starts on a map your game leaves out\nof online runs (campaign_arenas or\nonline_more_enemies off in adapter.json)."
+                                         : "This version's daily has no second character.";
                     } else {
                         const rm::DailyPlan plan = run.Daily(today);
                         daily.detail = "ONE TRY";
@@ -21444,7 +21446,7 @@ netprobe::ArenaTraits OnlineTraitsForHeartbeat(online_run::HostSession& session,
 // word (the host's session's offers; online_gun_wire.inc), a one-use gun back in this PC's bag at the clear (the intermission).
 std::vector<rm::WeaponProc> OnlineKillProcs(online_run::HostSession& session, std::uint64_t run, int seat, const std::vector<rm::WeaponProc>& procs);
 std::array<rm::StringSet, 2> OnlineSeatPacks();
-void OnlineRestockOneAtClear(std::uint16_t item, const char* who);
+bool OnlineRestockOneAtClear(std::uint16_t item, const char* who);
 #include "online_boss_runtime.inc"
 #include "online_arena_runtime.inc"
 #include "online_stage_engine_startup.inc"
@@ -21534,15 +21536,22 @@ void OnlineNoteHurt(std::uintptr_t enemy, int seat, int amount, int max, double 
 }
 // A thrown grenade's or a bomb's hit on the online boss, for Bonus Time's Mixed Arsenal: its thrower's, as offline's.
 void OnlineThrownOnBoss(std::uintptr_t enemy, std::uintptr_t attacker) {
-    if (!enemy || !attacker || !g_missionFacts || !g->onlineWave.isHost) return;
-    if (enemy != OnlineBossUnit() && (g_onlineStageCombat.championUnit == 0 || enemy != g_onlineStageCombat.championUnit)) return;
+    if (!enemy || !attacker || !g->onlineWave.isHost) return;
+    const std::uintptr_t second = NightmareSecondUnit();
+    const bool boss = enemy == OnlineBossUnit() || (second != 0 && enemy == second);
+    if (!boss && (g_onlineStageCombat.championUnit == 0 || enemy != g_onlineStageCombat.championUnit)) return;
     const std::string by = engine::ClassName(attacker);
     const char* kind = by == "uWp06" || by == "uWp07" ? "grenade" : by == "uWp0a" ? "proximity_bomb" : nullptr;
     auto* session = g_onlineStageStartup && g_onlineStageStartup->bridge ? g_onlineStageStartup->bridge->Session() : nullptr;
     const int seat = kind && session ? OnlineGrenadeThrower(*session, by) : -1;
-    if (seat >= 0) session->WithSeatRun(seat, [&](rm::RunController& run) { run.NoteBonusBossHit(kind, Now()); });
-    // Sharp online (every achievement online, 2026-12-28): the thrower's blast on the boss is no knife's (a barrel's is nobody's).
-    if (seat >= 0 && seat <= 1 && enemy == OnlineBossUnit()) g_onlineStageCombat.seatKills[static_cast<std::size_t>(seat)].bossOther = true;
+    if (g_missionFacts && seat >= 0) session->WithSeatRun(seat, [&](rm::RunController& run) { run.NoteBonusBossHit(kind, Now()); });
+    // Sharp online (every achievement online, 2026-12-28): any blast on the boss (a Nightmare's second too) is no knife's, as solo's
+    // NoteAchievementBossBlast: the thrower's for its seat, a barrel's or one nobody threw for both (the second read: online
+    // was easier than solo). Never after the clear (its feats are read once: OnlineStageCombat::ClearFeats).
+    if (boss && g_onlineStageCombat.started && !g_onlineStageCombat.cleared) {
+        for (int s = 0; s < 2; ++s)
+            if (seat < 0 || seat > 1 || s == seat) g_onlineStageCombat.seatKills[static_cast<std::size_t>(s)].bossOther = true;
+    }
 }
 
 struct LevelSeatState;
@@ -21704,6 +21713,9 @@ std::optional<rm::IncomingResult> OnlineIncoming(const rm::IncomingContext& ctx,
 void QueueOnlineGuestHeal(int amount);  // M11b B3: below, with the guest's specials outbox
 std::optional<int> OnlineHeal(std::uintptr_t player, int amount) {
     if (!OnlineArenaOwnsMatch() || !g_onlineStageStartup || amount <= 0) return std::nullopt;
+    // Iron Will, Field Medic (every achievement online, 2026-12-28): this PC's player's every heal of the online run, as solo's
+    // OnPlayerHealed counts them, in the fight or out of it (the results, the shop, before the start).
+    if (player == engine::LocalPlayer()) CountOnlineOwnHeal();
     const auto hp = engine::ReadHp(player);
     rm::HealContext ctx;
     ctx.now = Now();
@@ -21717,11 +21729,9 @@ std::optional<int> OnlineHeal(std::uintptr_t player, int amount) {
         const auto healed = session->Healed(0, ctx);
         if (!healed) return std::nullopt;
         out = *healed;
-        if (player == engine::LocalPlayer()) CountOnlineOwnHeal();  // Iron Will, Field Medic (every achievement online, 2026-12-28)
     } else {
         const auto hud = OnlineCombatHud();
         if (!hud || !hud->guestIncoming) return std::nullopt;
-        if (player == engine::LocalPlayer()) CountOnlineOwnHeal();  // Iron Will, Field Medic (every achievement online, 2026-12-28)
         const auto& in = *hud->guestIncoming;
         out.amount = amount * in.healMult;
         if (in.healBuffFraction > 0.0f && ctx.hp_max > 0.0 && amount >= in.healBuffFraction * ctx.hp_max) {
@@ -29421,8 +29431,10 @@ void ApplyProc(const QueuedProc& q, double now) {
         }
         case rm::ProcKind::Execute: {
             const auto hp = engine::ReadHp(q.enemy);
-            // Online the host's boss and Nightmare's second too (an online hit's run knows no boss: 2026-12-28, Last Word online).
-            if (!hp || hp->hp <= 0 || q.enemy == g->boss.unit || (q.enemy != 0 && (q.enemy == OnlineBossUnit() || q.enemy == NightmareSecondUnit()))) {
+            // Online the host's boss, its champion and Nightmare's second too (an online hit's run knows no boss: 2026-12-28, Last Word
+            // online; the second read: Pale Rider's Executioner Rounds took the champion in one hit).
+            if (!hp || hp->hp <= 0 || IsArenaBoss(q.enemy) ||
+                (q.enemy != 0 && (q.enemy == OnlineBossUnit() || q.enemy == NightmareSecondUnit()))) {
                 note = ", the target already dead";
                 break;
             }

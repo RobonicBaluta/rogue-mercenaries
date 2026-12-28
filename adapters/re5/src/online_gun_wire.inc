@@ -183,7 +183,8 @@ std::array<rm::StringSet, 2> OnlineSeatPacks() {
         told = line;
         RM_LOGI("online packs: host: pack guns offered to the host's player: %s; to the guest: %s%s", OnlinePacksText(seats[0]).c_str(),
                 OnlinePacksText(seats[1]).c_str(),
-                !text ? " (the partner's word not read)" : !theirs ? " (the partner's word is not one this build reads: an older build)" : "");
+                !text || text->empty() ? " (the partner's word not read yet: no pack gun for the guest this run)"
+                : !theirs ? " (the partner's word is not one this build reads: an older build)" : "");
     }
     return seats;
 }
@@ -191,26 +192,48 @@ std::array<rm::StringSet, 2> OnlineSeatPacks() {
 // ---- the rocket launcher back at the clear (item 5) ----------------------------------------------------------------------------
 
 // One one-use gun back in this PC's player's bag at the online clear (OnlineStageIntermission::RestockAtClear): loaded where it is
-// when the bag kept it empty, left alone when it is there loaded, else made in a free cell (GiveItem: never without its model in
-// memory or a free cell; then the next arena's start puts it back, as before).
-void OnlineRestockOneAtClear(std::uint16_t item, const char* who) {
+// when the bag kept it empty, left alone when it is there loaded, else made in a free cell as the travel's restock makes one
+// (OnlineCreateLocalRecord, the online bag write: never GiveItem's, which clears every player's back-gun cache, the partner's
+// copy's too); never without its model in memory or a free cell (then the next arena's start puts it back, as before). False: the
+// bag cannot be touched now, as every other online bag write waits (the player reloading, using an item or changing weapons, its
+// control not its own, the partner's copy's gun cache pointing into it): the next tick tries again (the second read, 2026-12-28).
+bool OnlineRestockOneAtClear(std::uint16_t item, const char* who) {
     const auto player = engine::LocalPlayer();
     if (!player || !engine::Caps().inventory || ItemScreenOpen()) {
         RM_LOGI("online restock: %s: %04X not at the clear (no player or inventory now): the next arena's start puts it back", who, item);
-        return;
+        return true;
     }
+    const std::string action = engine::CurrentActionName(player);
+    if (ReadOr<int>(player + re5::off::kPlayerControl, -1) != 0 || !OnlineRemoteCachesDisjoint(player) ||
+        (!(ReadOr<std::uint32_t>(player + re5::off::kPlayerActionFlags, 0) & re5::off::kActionDone) &&
+         (action.find("reload") != std::string::npos || action.find("item_use") != std::string::npos ||
+          action.find("weapon_change") != std::string::npos)))
+        return false;
     if (ReloadEmptyRestock(item, "the next arena")) {
         RM_LOGI("online restock: %s: at the clear: %04X loaded where it is in the bag", who, item);
-        return;
+        return true;
     }
     for (const auto& [id, count] : ReadInventoryOf(player)) {
         if (id != item) continue;
         RM_LOGI("online restock: %s: at the clear: %04X is in the bag already (%d)", who, item, count);
-        return;
+        return true;
     }
-    const int placed = GiveItem("online restock", item, 1);
+    const auto grid = ReadGrid();
+    const auto free = std::find_if(grid.begin(), grid.end(), [](const GridCell& c) { return !c.record; });
+    std::uintptr_t record = 0;
+    if (free != grid.end() && WeaponModelLoaded(item)) {
+        const auto make = MakeItemId(item);
+        const int full = std::max(1, ReadOr<std::int32_t>(ItemRecord(make) + 8, 1));
+        const auto made = OnlineCreateLocalRecord(player, make, 1);
+        if (made && OnlineOwnsRecord(player, made) && SlotItemId(made) == item && ReadOr<int>(made + re5::off::kSlotEquipped, -1) == 0 &&
+            OnlineForgetLocalBackGun(player, made) && SafeStore<int>(made + kSlotCell, static_cast<int>(free - grid.begin())) &&
+            SafeStore<int>(made + re5::off::kSlotMax, full) && SafeStore<int>(made + re5::off::kSlotCount, full))
+            record = made;
+    }
     RM_LOGI("online restock: %s: at the clear: %04X %s", who, item,
-            placed > 0 ? "back in the bag for the next arena (SHOP and ORGANIZE show it)"
-                       : "not made now (no free cell, or its model is not in memory): the next arena's start puts it back");
-    if (placed > 0) g->toasts.Push(GridItemName(item) + " is back for the next arena");
+            record ? "back in the bag for the next arena (SHOP and ORGANIZE show it)"
+                   : free == grid.end() ? "not made now (no free cell): the next arena's start puts it back"
+                                        : "not made now (its model is not in memory, or the record could not be made): the next arena's start puts it back");
+    if (record) g->toasts.Push(GridItemName(item) + " is back for the next arena");
+    return true;
 }

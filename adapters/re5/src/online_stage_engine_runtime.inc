@@ -419,10 +419,10 @@ rm::OnlineArenaFeats OnlineArenaFeatsOf(OnlineExperimentalStartup& startup, int 
 
 // A "?" stop taken in the online run `run` (every achievement online, 2026-12-28): CAREER's Wanderer in this player's own
 // profile, as solo's choice counts it (a START AT run counts nothing).
-void CountOnlineStopTaken(std::uint64_t run) {
+void CountOnlineStopTaken(std::uint64_t run, int arena) {
     if (!g_onlineStageStartup || !g || !g->run || !run || g_onlineStageStartup->firstEpoch != run || g_onlineStageStartup->startAt > 1)
         return;
-    g->run->CountOnlineStop(run);
+    g->run->CountOnlineStop(run, arena);
     RM_LOGI("online feats: a stop taken counts for Wanderer (%lld stops in this profile)",
             static_cast<long long>(g->run->profile().achievements.counters.count("stops") ? g->run->profile().achievements.counters.at("stops") : 0));
 }
@@ -627,16 +627,15 @@ void SettleOnlineProfile() {
         facts.bought = ((end->bought >> seat) & 1u) != 0;
         facts.curses = end->curses[static_cast<std::size_t>(seat)];
         facts.naira_left = end->PurseOf(seat).left;
-        // Every achievement online (2026-12-28): this player's build at the last clear (the run's end's), as the host's clear said it.
-        const auto& own = OnlineOwnFeatsOf(startup.firstEpoch);
-        facts.stats_full = own.statsFull;
-        facts.top_level = own.topLevel;
     } else if (const auto published = startup.host ? std::optional<int>(online_sessions::HostRunArenas()) : online_sessions::HostLobbyRunArenas()) {
         arenas = *published;
     }
     facts.length = arenas >= 0 ? OnlineLengthIdOf(arenas) : std::string();
-    {  // Every achievement online (2026-12-28): this player's heals in the run and RANDOM's draw.
+    {  // Every achievement online (2026-12-28): this player's heals in the run and RANDOM's draw; its build at the last clear, as
+       // the host's clear said it (at any run's end, a wipe's too, as solo's RunFeats).
         const auto& own = OnlineOwnFeatsOf(startup.firstEpoch);
+        facts.stats_full = own.statsFull;
+        facts.top_level = own.topLevel;
         facts.heals = startup.continuedArena > 0 ? std::max(own.heals, 1) : own.heals;  // a saved run's: at least one, as solo's
         facts.random = startup.randomPick;
     }

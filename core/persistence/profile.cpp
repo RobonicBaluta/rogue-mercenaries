@@ -241,6 +241,7 @@ json Body(const Profile& p) {
         j["online_run"] = {{"first_epoch", cp.first_epoch}, {"character", cp.character_id}, {"arenas", std::move(rows)}};
         if (cp.ascension > 0) j["online_run"]["ascension"] = cp.ascension;
         if (cp.ach_counted > 0) j["online_run"]["ach_counted"] = cp.ach_counted;
+        if (cp.stops_counted > 0) j["online_run"]["stops_counted"] = cp.stops_counted;  // Wanderer online (2026-12-28)
         if (cp.nightmares) j["online_run"]["nightmares"] = true;  // NIGHTMARE online (2026-12-23); absent in older saves
         if (cp.enhanced_movement) j["online_run"]["enhanced_movement"] = true;  // Enhanced Movement in runs (2026-12-23)
         if (cp.unranked) j["online_run"]["unranked"] = true;  // UNRANKED (2026-12-24); absent in older saves
@@ -676,6 +677,8 @@ Result<ParsedProfile> ParseV1(const json& doc) {
         }
         if (const auto counted = online->find("ach_counted"); counted != online->end() && counted->is_number_integer())
             cp.ach_counted = static_cast<int>(std::clamp<std::int64_t>(counted->get<std::int64_t>(), 0, 100000));
+        if (const auto stops = online->find("stops_counted"); stops != online->end() && stops->is_number_integer())
+            cp.stops_counted = static_cast<int>(std::clamp<std::int64_t>(stops->get<std::int64_t>(), 0, 100000));
         if (const auto planned = online->find("nightmares"); planned != online->end()) {
             if (!planned->is_boolean()) {
                 err = "invalid online run nightmares";

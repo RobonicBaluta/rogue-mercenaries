@@ -1121,6 +1121,19 @@ TEST_CASE("Every achievement online: an arena's feats, a stop, a Bonus Time map 
         REQUIRE(h.rc.OnlineArenaAchievements(45, 3) != nullptr);
         CHECK(h.rc.OnlineArenaAchievements(45, 3)->empty());  // listed once
     }
+    SECTION("the same stop again after CONTINUE: Wanderer counts it once, the next stop again") {
+        test::Harness h(content);
+        h.rc.SetAchievements(cat);
+        h.rc.SetClockHour([] { return 12; });
+        (void)record(h, 47, 1, nullptr);
+        h.rc.CountOnlineStop(47, 2);
+        h.rc.CountOnlineStop(47, 2);  // CONTINUE from arena 1's won save: its layer's stop at arena 2 again
+        CHECK(h.rc.profile().achievements.counters.at("stops") == 1);
+        REQUIRE(h.rc.profile().online_run.has_value());
+        CHECK(h.rc.profile().online_run->stops_counted == 2);
+        h.rc.CountOnlineStop(47, 4);
+        CHECK(h.rc.profile().achievements.counters.at("stops") == 2);
+    }
     SECTION("the run's end: no heals in a long run, Barry's M29 past 10, RANDOM's draw won") {
         for (const bool known : {true, false}) {
             test::Harness h(content);

@@ -341,7 +341,15 @@ struct OnlineExperimentalStartup {
         }
         bridge = std::move(candidate);
         firstEpoch = sittingEpoch = epoch;
-        randomPick = !going && g->random;
+        // RANDOM's draw (WHEEL OF FORTUNE, ROLL THE DICE), as solo's run end checks it: the character it drew (online at once, in
+        // the lobby: PickRandom) the one this PC plays, never a daily's fixed seat (the second read, 2026-12-28: a menu RANDOM left
+        // on counted a DAILY FOR TWO).
+        {
+            const auto characters = g->run->Characters();
+            randomPick = !going && dailyHere.empty() && g->random && g->selectedCharacter >= 0 &&
+                         g->selectedCharacter < static_cast<int>(characters.size()) &&
+                         characters[static_cast<std::size_t>(g->selectedCharacter)].id == localSelection->character;
+        }
         daily = dailyHere;
         dailyToCount = !dailyHere.empty();
         if (dailyToCount)
