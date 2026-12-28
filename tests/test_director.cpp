@@ -926,6 +926,68 @@ TEST_CASE("a boss's adds come at their time from map points and never count towa
     CHECK(none.adds_waiting() == 0);
 }
 
+// The Nightmare U-8 rework workshop (2026-12-28, "A pack never lands on you"): a crew pack's Lickers come from the points
+// farthest from every player (the nearest player's distance), the next of a pack from the next farthest.
+TEST_CASE("a far add comes from the point farthest from every player, the next of a pack from the next farthest", "[director]") {
+    MapDef map = TestMap(5);
+    map.boss = MapBoss{"uEm43", "U-8", 15000};
+    map.points = {{0, 0, 0}, {1000, 0, 0}, {0, 0, 1000}, {2000, 0, 2000}, {-1500, 0, 0}};
+    const std::vector<PlayerSpot> players{{0, {100, 0, 150}}, {1, {1900, 0, 1900}}};
+    for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+        Director d(map, 1, 3, seed);
+        const auto boss = d.Tick(0.0, players);
+        REQUIRE(boss.size() == 1);
+        d.Spawned(boss[0].ticket, "boss");
+        // The points by their nearest player, farthest first: the first add's is the farthest but the last point used (the
+        // boss's), the second's the farthest but the first add's.
+        std::vector<std::array<double, 3>> all = map.points;
+        const auto nearest = [&](const std::array<double, 3>& p) {
+            double best = 1e300;
+            for (const PlayerSpot& s : players) best = std::min(best, std::hypot(p[0] - s.pos[0], p[2] - s.pos[2]));
+            return best;
+        };
+        std::stable_sort(all.begin(), all.end(), [&](const auto& a, const auto& b) { return nearest(a) > nearest(b); });
+        const auto farthestBut = [&](const std::array<double, 3>& but) { return all[0] != but ? all[0] : all[1]; };
+        const std::array<double, 3> first = farthestBut(boss[0].pos);
+        const std::array<double, 3> second = farthestBut(first);
+        Director::AddSpec crew{MapEnemy{"uEm32"}, 0};
+        crew.crew = true;
+        crew.farthest = true;
+        d.AddWave({crew, crew}, 1.0);
+        const auto pack = d.Tick(1.0, players);
+        REQUIRE(pack.size() == 2);
+        CHECK(pack[0].pos == first);
+        CHECK(pack[1].pos == second);
+        CHECK(nearest(first) >= 900.0);  // (-1500, 0, 0) or (1000, 0, 0): never by a player
+        // An add without it as before; with no player known a far one comes all the same.
+        Director none(map, 1, 3, seed);
+        const auto b2 = none.Tick(0.0, std::nullopt);
+        REQUIRE(b2.size() == 1);
+        none.Spawned(b2[0].ticket, "boss");
+        none.AddWave({crew}, 1.0);
+        CHECK(none.Tick(1.0, std::nullopt).size() == 1);
+        // A far one the game refused tries again from the next farthest point, not the one that failed it.
+        d.Spawned(pack[1].ticket, "crew2");
+        d.SpawnFailed(pack[0].ticket);
+        CHECK(d.Tick(1.5, players).empty());
+        const auto again = d.Tick(2.5, players);
+        REQUIRE(again.size() == 1);
+        CHECK(again[0].crew);
+        CHECK(again[0].pos != first);
+        // Nor the last point used (the pack's other one): the farthest of the rest.
+        const auto rest = std::find_if(all.begin(), all.end(), [&](const auto& p) { return p != first && p != second; });
+        REQUIRE(rest != all.end());
+        CHECK(again[0].pos == *rest);
+        d.SpawnFailed(again[0].ticket);
+        const auto third = d.Tick(4.0, players);
+        REQUIRE(third.size() == 1);
+        CHECK(third[0].pos != again[0].pos);
+        d.SpawnFailed(third[0].ticket);  // the third failure drops it
+        CHECK(d.Tick(6.0, players).empty());
+        CHECK(d.adds_waiting() == 0);
+    }
+}
+
 // The Caves (the user, 2026-12-04: "I don't like any of the maps except the caves, that one give the same treatment as I do
 // for spawners and make sure that special enemy spawners are never behind walls only majini can climb"): in the rotation, its
 // big enemies' points the ones in its start's walkable area (scripts/special_points.py; its east side is behind a 90 cm

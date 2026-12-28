@@ -168,7 +168,16 @@ TEST_CASE("Nightmares: the shipped numbers are the user's answers", "[nightmare]
     const auto* u8 = n.OwnOf("uEm43");
     REQUIRE(u8 != nullptr);
     CHECK(u8->crew_class == "uEm32");
-    CHECK(u8->crew_alive == 3);
+    // The Nightmare U-8 rework workshop (2026-12-28): clock, two, full health (the game's), U-8 fights on, nothing more; their
+    // ammo, and a pounce that can't finish you.
+    CHECK(u8->crew_alive == 2);
+    CHECK(u8->crew_packs);
+    CHECK(u8->crew_first == Catch::Approx(40.0));
+    CHECK(u8->crew_refill == Catch::Approx(40.0));
+    CHECK(u8->crew_paid == 12);
+    CHECK(u8->crew_line == "Something crawls in the vents.");
+    CHECK(u8->crew_warn == Catch::Approx(5.0));
+    CHECK_FALSE(u8->crew_finish);
     const auto* pop = n.OwnOf("uEm44");
     REQUIRE(pop != nullptr);
     CHECK(pop->second_class == "uEm44");
@@ -179,7 +188,9 @@ TEST_CASE("Nightmares: the shipped numbers are the user's answers", "[nightmare]
     CHECK(aheri->crew_class == "uEm14");
     CHECK(aheri->crew_alive == 4);
     CHECK(aheri->crew_ammo == Catch::Approx(0.5));  // "drop ammo"
-    CHECK(u8->crew_ammo == 0.0);
+    CHECK_FALSE(aheri->crew_packs);  // one back 8 s after one falls, as before
+    CHECK(aheri->crew_finish);
+    CHECK(u8->crew_ammo == Catch::Approx(0.5));  // p-ammo "do": half a shop bundle, as Aheri's
     const auto* jill = n.OwnOf("uEm84");
     REQUIRE(jill != nullptr);
     CHECK(jill->second_class == "uEm83");
@@ -507,55 +518,100 @@ TEST_CASE("Nightmares: its pay is its own arena's, not a \"?\" stop's right afte
     CHECK_FALSE(rc.NightmareNow());
 }
 
-TEST_CASE("Nightmare U-8: Lickers hold the dome, 3 at a time, back 8 s after one falls; only 12 of them pay", "[nightmare]") {
-    Run run({"short:easy", "short:hard"});
-    const std::uint64_t seed = SeedWhere(run, "long", 3, [](const RunMapNode& n) { return n.map_key == 304; });
-    REQUIRE(run.Start(seed, "long"));
-    RunController& rc = run.h.rc;
-    GoTo(rc, 3, 1);
-    REQUIRE(rc.BeginArena(10.0).ok());
-    CHECK(rc.RemainingEnemies() == 1);
+// The Nightmare U-8 rework workshop (desk nightmare-u-8-is-just-too-annoying-licke, answered 2026-12-28; the ask: "Nightmare
+// U-8 is just too annoying, lickers instantly spawn and give you no room to breath"): packs on a clock, two a pack, none at the
+// start, the first 40 s in, the next 40 s after the last of a pack fell, for as long as U-8 stands.
+namespace {
+// A Nightmare with its own crew, at the long run's boss arena `layer` on the map of stage `mapKey`.
+struct CrewFight {
+    Run run;
+    RunController& rc;
+    std::string crewClass, bossId;
     std::vector<std::string> crew;
-    const auto tick = [&](double now) {
+    CrewFight(std::set<std::string> beaten, std::size_t layer, int mapKey, std::string cls, std::string boss)
+        : run(std::move(beaten)), rc(run.h.rc), crewClass(std::move(cls)), bossId(std::move(boss)) {
+        const std::uint64_t seed = SeedWhere(run, "long", layer, [mapKey](const RunMapNode& n) { return n.map_key == mapKey; });
+        REQUIRE(run.Start(seed, "long"));
+        GoTo(rc, layer, 1);
+    }
+    int Tick(double now) {
         int came = 0;
         for (const SpawnRequest& s : rc.DirectorTick(now, kNoOne)) {
-            const std::string id = s.boss ? std::string("u8") : "crew" + std::to_string(s.ticket);
+            const std::string id = s.boss ? bossId : "crew" + std::to_string(s.ticket);
             rc.DirectorSpawned(s.ticket, id);
-            if (s.crew) {
-                CHECK(s.unit_class == "uEm32");
-                crew.push_back(id);
-                ++came;
-            }
+            if (!s.crew) continue;
+            CHECK(s.unit_class == crewClass);
+            crew.push_back(id);
+            ++came;
         }
         return came;
-    };
-    CHECK(tick(11.0) == 3);
-    CHECK(tick(12.0) == 0);
-    double t = 13.0;
+    }
+    int Until(double from, double to) {  // ticks of half a second
+        int came = 0;
+        for (double t = from; t < to - 0.001; t += 0.5) came += Tick(t);
+        return came;
+    }
+    KillOutcome Kill(double now) {
+        KillEvent k;
+        k.now = now;
+        k.by_player = true;
+        k.enemy_id = crew.front();
+        crew.erase(crew.begin());
+        const KillOutcome o = rc.OnEnemyKilled(k);
+        REQUIRE(o.counted);
+        return o;
+    }
+};
+struct U8Fight : CrewFight {
+    U8Fight() : CrewFight({"short:easy", "short:hard"}, 3, 304, "uEm32", "u8") {}
+};
+// Nightmare Aheri (Uroboros Aheri's Nightmare at arena 8): her crew one by one as before the U-8 rework.
+struct AheriFight : CrewFight {
+    AheriFight() : CrewFight({"short:easy", "short:hard", "long:easy"}, 7, 511, "uEm14", "aheri") {}
+};
+}  // namespace
+
+TEST_CASE("Nightmare U-8: no Licker with U-8, two 40 s after it comes, two more 40 s after both fell; only 12 pay", "[nightmare]") {
+    U8Fight f;
+    RunController& rc = f.rc;
+    REQUIRE(rc.BeginArena(10.0).ok());
+    CHECK(rc.RemainingEnemies() == 1);
+    CHECK(f.Tick(11.0) == 0);  // U-8 comes alone; its clock starts as it is out (the next tick)
+    CHECK(f.Until(11.5, 46.5) == 0);
+    CHECK_FALSE(rc.NightmareCrewSoon(46.0));
+    CHECK(rc.NightmareCrewSoon(46.5));  // 5 s before: the line
+    CHECK(f.Until(46.5, 51.5) == 0);
+    CHECK(f.Until(51.5, 52.0) == 2);  // 40 s after U-8 came
+    CHECK_FALSE(rc.NightmareCrewSoon(52.0));
+    CHECK(rc.NightmareCrewPacks() == 1);
+    // One falls: nobody takes its place, however long the other stands.
+    (void)f.Kill(60.0);
+    CHECK(f.Until(60.0, 140.0) == 0);
+    CHECK_FALSE(rc.NightmareCrewSoon(140.0));
+    // The other falls at 140: the next pair 40 s on.
+    (void)f.Kill(140.0);
+    CHECK(f.Until(140.0, 180.0) == 0);
+    CHECK(f.Until(180.0, 180.5) == 2);
+    CHECK(rc.NightmareCrewPacks() == 2);
+    // 13 more of them over the fight (15 in all): the first 12 pay, then none (no farm with U-8 left standing).
+    double t = 190.0;
     std::int64_t paidFirst = -1, paidLast = -1;
     for (int k = 1; k <= 13; ++k) {
-        KillEvent kill;
-        kill.now = t;
-        kill.by_player = true;
-        kill.enemy_id = crew.front();
-        crew.erase(crew.begin());
-        const int playerKills = rc.state().arenas.back().player_kills, otherKills = rc.state().arenas.back().non_player_kills;
-        const KillOutcome o = rc.OnEnemyKilled(kill);
-        REQUIRE(o.counted);
-        if (k == 1) {
-            paidFirst = o.supplies_awarded;
-            CHECK(rc.state().arenas.back().player_kills == playerKills + 1);
-        }
-        if (k == 13) {
-            paidLast = o.supplies_awarded;
-            // past those that pay: no player kill either (nothing to farm), nor counted as another's
+        const int playerKills = rc.state().arenas.back().player_kills;
+        const KillOutcome o = f.Kill(t);
+        if (k == 1) paidFirst = o.supplies_awarded;  // the 3rd of the fight
+        if (k == 11) {
+            paidLast = o.supplies_awarded;  // the 13th of the fight
             CHECK(rc.state().arenas.back().player_kills == playerKills);
-            CHECK(rc.state().arenas.back().non_player_kills == otherKills);
             CHECK(o.score_gained == 0);
         }
-        CHECK(tick(t + 1.0) == 0);   // not before its 8 s
-        CHECK(tick(t + 9.5) == 1);   // then one back
-        t += 10.0;
+        if (f.crew.empty()) {
+            CHECK(f.Until(t, t + 40.0) == 0);
+            CHECK(f.Until(t + 40.0, t + 40.5) == 2);
+            t += 41.0;
+        } else {
+            t += 1.0;
+        }
     }
     CHECK(paidFirst > 0);
     CHECK(paidLast == 0);
@@ -563,75 +619,230 @@ TEST_CASE("Nightmare U-8: Lickers hold the dome, 3 at a time, back 8 s after one
 }
 
 // The user, 2026-12-20: "Lickers keep spawning and they still don't stay still when something else happens, like when the U-8
-// goes to the ceiling and you can't do much".
-TEST_CASE("Nightmare U-8: no Licker comes while U-8 is out of reach, and the wait for one stands still", "[nightmare]") {
-    Run run({"short:easy", "short:hard"});
-    const std::uint64_t seed = SeedWhere(run, "long", 3, [](const RunMapNode& n) { return n.map_key == 304; });
-    REQUIRE(run.Start(seed, "long"));
-    RunController& rc = run.h.rc;
-    GoTo(rc, 3, 1);
+// goes to the ceiling and you can't do much". The pack's clock stands still with it (the rework workshop, "U-8 fights on; the
+// Lickers still freeze during its trips and scenes").
+TEST_CASE("Nightmare U-8: the Lickers' clock stands still while U-8 is out of reach, and no pack comes then", "[nightmare]") {
+    U8Fight f;
+    RunController& rc = f.rc;
     rc.HoldNightmareAdds(true);  // left over from a fight before: a new arena starts without it
     REQUIRE(rc.BeginArena(10.0).ok());
-    std::vector<std::string> crew;
-    const auto tick = [&](double now) {
-        int came = 0;
-        for (const SpawnRequest& s : rc.DirectorTick(now, kNoOne)) {
-            const std::string id = s.boss ? std::string("u8") : "crew" + std::to_string(s.ticket);
-            rc.DirectorSpawned(s.ticket, id);
-            if (!s.crew) continue;
-            crew.push_back(id);
-            ++came;
+    CHECK(f.Tick(11.0) == 0);
+    CHECK(f.Until(11.5, 30.0) == 0);
+    // Up on the ceiling for 20 s, with 21.5 s of the clock left: the pack comes 20 s later than it would have.
+    rc.HoldNightmareAdds(true);
+    CHECK(f.Until(30.0, 50.0) == 0);
+    CHECK_FALSE(rc.NightmareCrewSoon(49.5));
+    rc.HoldNightmareAdds(false);
+    CHECK(f.Until(50.0, 71.5) == 0);
+    CHECK(f.Until(71.5, 72.0) == 2);
+    // Both fall at 80 (the next due at 120); U-8 goes up at 110 for 30 s: no line and no pack meanwhile, the pack at 150.
+    (void)f.Kill(80.0);
+    (void)f.Kill(80.0);
+    CHECK(f.Until(80.0, 110.0) == 0);
+    rc.HoldNightmareAdds(true);
+    CHECK(f.Until(110.0, 140.0) == 0);
+    CHECK_FALSE(rc.NightmareCrewSoon(139.5));
+    rc.HoldNightmareAdds(false);
+    CHECK(f.Until(140.0, 145.0) == 0);
+    CHECK(rc.NightmareCrewSoon(145.0));
+    CHECK(f.Until(145.0, 150.0) == 0);
+    CHECK(f.Until(150.0, 150.5) == 2);
+}
+
+// The second read of the rework (2026-12-28): the line once a pack. Online the host's session ticks DriveNightmare a second or so
+// apart while the line is asked every frame: a hold's clock stands still between ticks too, and once said the line stays said.
+TEST_CASE("Nightmare U-8: the line once a pack, a hold at the edge of its five seconds or inside them", "[nightmare]") {
+    U8Fight f;
+    RunController& rc = f.rc;
+    REQUIRE(rc.BeginArena(10.0).ok());
+    CHECK(f.Tick(11.0) == 0);
+    CHECK(f.Until(11.5, 46.0) == 0);
+    CHECK(f.Tick(46.0) == 0);  // the pack due at 51.5: 5.5 s left
+    CHECK(rc.NightmareCrewDueIn(46.0) == Catch::Approx(5.5));
+    // U-8 goes up between two ticks: 1.4 s later the clock still says 5.5 s, not 4.1 (no line yet).
+    rc.HoldNightmareAdds(true);
+    CHECK(rc.NightmareCrewDueIn(47.4) == Catch::Approx(5.5));
+    CHECK_FALSE(rc.NightmareCrewSoon(47.4));
+    CHECK(f.Tick(47.5) == 0);
+    CHECK(f.Until(48.0, 60.0) == 0);
+    CHECK_FALSE(rc.NightmareCrewSoon(59.9));
+    rc.HoldNightmareAdds(false);
+    CHECK(rc.NightmareCrewSoon(60.0));  // 5 s left once it is back
+    CHECK(f.Until(60.0, 65.0) == 0);
+    CHECK(f.Until(65.0, 65.5) == 2);
+    CHECK_FALSE(rc.NightmareCrewSoon(65.5));
+    // Both fall at 70: the next due at 110. A tick at 104.7 (5.3 s left), the line asked between two ticks at 105.1 (4.9 s
+    // left); U-8 goes up before the next tick, its clock back at the last tick's 5.3 s for 20 s: the line said stays said (one
+    // rising edge for the guest), the pack 5.3 s after it is back.
+    (void)f.Kill(70.0);
+    (void)f.Kill(70.0);
+    CHECK(f.Until(70.0, 104.5) == 0);
+    CHECK(f.Tick(104.7) == 0);
+    CHECK_FALSE(rc.NightmareCrewSoon(104.7));
+    CHECK(rc.NightmareCrewSoon(105.1));
+    rc.HoldNightmareAdds(true);
+    CHECK(rc.NightmareCrewDueIn(105.15) == Catch::Approx(5.3));
+    for (double t = 105.2; t < 125.2 - 0.001; t += 0.5) {
+        CHECK(f.Tick(t) == 0);
+        CHECK(rc.NightmareCrewSoon(t + 0.25));
+    }
+    CHECK(rc.NightmareCrewDueIn(124.95) == Catch::Approx(5.3));
+    rc.HoldNightmareAdds(false);
+    CHECK(f.Until(125.2, 130.0) == 0);
+    CHECK(rc.NightmareCrewSoon(129.5));
+    CHECK(f.Until(130.0, 130.5) == 2);
+    CHECK_FALSE(rc.NightmareCrewSoon(130.5));
+    CHECK(rc.NightmareCrewDueIn(130.5) < 0.0);  // a pack out: none on the clock
+}
+
+TEST_CASE("Nightmare U-8: once U-8 fell no pack comes, and none is said to come", "[nightmare]") {
+    U8Fight f;
+    RunController& rc = f.rc;
+    REQUIRE(rc.BeginArena(10.0).ok());
+    CHECK(f.Tick(11.0) == 0);
+    CHECK(f.Until(11.5, 48.0) == 0);
+    REQUIRE(rc.NightmareCrewSoon(48.0));
+    KillEvent k;
+    k.now = 48.0;
+    k.by_player = true;
+    k.enemy_id = "u8";
+    k.target_is_boss = true;
+    REQUIRE(rc.OnEnemyKilled(k).counted);
+    REQUIRE(rc.IsArenaComplete());
+    CHECK_FALSE(rc.NightmareCrewSoon(48.5));
+    CHECK(f.Until(48.0, 120.0) == 0);
+}
+
+// Her crew kept the one-by-one refill the U-8 rework took off U-8 (these were U-8's tests before it, with its 3 and 12).
+TEST_CASE("Nightmare Aheri: Armed Majini hold the deck with her, 4 at a time, back 8 s after one falls; only 20 of them pay",
+          "[nightmare]") {
+    AheriFight f;
+    RunController& rc = f.rc;
+    REQUIRE(rc.BeginArena(10.0).ok());
+    REQUIRE(rc.Nightmare() != nullptr);
+    REQUIRE(rc.Nightmare()->own != nullptr);
+    CHECK_FALSE(rc.Nightmare()->own->crew_packs);
+    CHECK(rc.RemainingEnemies() == 1);
+    CHECK(f.Tick(11.0) == 4);
+    CHECK(f.Tick(12.0) == 0);
+    CHECK_FALSE(rc.NightmareCrewSoon(12.0));  // no packs: no line
+    CHECK(rc.NightmareCrewDueIn(12.0) < 0.0);
+    double t = 13.0;
+    std::int64_t paidFirst = -1, paidLast = -1;
+    for (int k = 1; k <= 21; ++k) {
+        const int playerKills = rc.state().arenas.back().player_kills, otherKills = rc.state().arenas.back().non_player_kills;
+        const KillOutcome o = f.Kill(t);
+        if (k == 1) {
+            paidFirst = o.supplies_awarded;
+            CHECK(rc.state().arenas.back().player_kills == playerKills + 1);
         }
-        return came;
-    };
-    const auto kill = [&](double now) {
-        KillEvent k;
-        k.now = now;
-        k.by_player = true;
-        k.enemy_id = crew.front();
-        crew.erase(crew.begin());
-        REQUIRE(rc.OnEnemyKilled(k).counted);
-    };
-    const auto until = [&](double from, double to) {  // ticks of half a second
-        int came = 0;
-        for (double t = from; t < to - 0.001; t += 0.5) came += tick(t);
-        return came;
-    };
-    REQUIRE(tick(11.0) == 3);
-    // One falls at 12 (its place 8 s from the next tick); U-8 goes up at 15, with 5 s of it left, and stays 20 s.
-    kill(12.0);
-    CHECK(until(12.0, 15.0) == 0);
+        if (k == 21) {
+            paidLast = o.supplies_awarded;
+            // past those that pay: no player kill either (nothing to farm), nor counted as another's
+            CHECK(rc.state().arenas.back().player_kills == playerKills);
+            CHECK(rc.state().arenas.back().non_player_kills == otherKills);
+            CHECK(o.score_gained == 0);
+        }
+        CHECK(f.Tick(t + 1.0) == 0);  // not before its 8 s
+        CHECK(f.Tick(t + 9.5) == 1);  // then one back
+        t += 10.0;
+    }
+    CHECK(paidFirst > 0);
+    CHECK(paidLast == 0);
+    CHECK(rc.RemainingEnemies() == 1);  // the crew is no part of the arena's count
+}
+
+TEST_CASE("Nightmare Aheri: none of her crew comes while she is held, and the wait for one stands still", "[nightmare]") {
+    AheriFight f;
+    RunController& rc = f.rc;
+    rc.HoldNightmareAdds(true);  // left over from a fight before: a new arena starts without it
+    REQUIRE(rc.BeginArena(10.0).ok());
+    REQUIRE(f.Tick(11.0) == 4);
+    // One falls at 12 (its place 8 s from the next tick); she is held at 15, with 5 s of it left, for 20 s.
+    (void)f.Kill(12.0);
+    CHECK(f.Until(12.0, 15.0) == 0);
     rc.HoldNightmareAdds(true);
-    CHECK(until(15.0, 25.0) == 0);
-    // Another falls while it is up there: its place waits too.
-    kill(25.0);
-    CHECK(until(25.0, 35.0) == 0);
-    CHECK(rc.director()->CrewOut() == 1);
-    // Back in reach at 35: the first place has some 5 s left, the second its whole 8.
+    CHECK(f.Until(15.0, 25.0) == 0);
+    // Another falls while she is held: its place waits too.
+    (void)f.Kill(25.0);
+    CHECK(f.Until(25.0, 35.0) == 0);
+    CHECK(rc.director()->CrewOut() == 2);
+    // Let go at 35: the first place has some 5 s left, the second its whole 8.
     rc.HoldNightmareAdds(false);
-    CHECK(until(35.0, 39.0) == 0);
-    CHECK(until(39.0, 41.5) == 1);
-    CHECK(until(41.5, 42.0) == 0);
-    CHECK(until(42.0, 44.5) == 1);
-    CHECK(rc.director()->CrewOut() == 3);
+    CHECK(f.Until(35.0, 39.0) == 0);
+    CHECK(f.Until(39.0, 41.5) == 1);
+    CHECK(f.Until(41.5, 42.0) == 0);
+    CHECK(f.Until(42.0, 44.5) == 1);
+    CHECK(rc.director()->CrewOut() == 4);
     // One asked for as the hold began (its place due that very moment) waits for its end, and comes then.
-    kill(50.0);
-    CHECK(until(50.0, 57.5) == 0);
+    (void)f.Kill(50.0);
+    CHECK(f.Until(50.0, 57.5) == 0);
     rc.HoldNightmareAdds(true);
-    CHECK(until(57.5, 70.0) == 0);
+    CHECK(f.Until(57.5, 70.0) == 0);
     rc.HoldNightmareAdds(false);
-    CHECK(until(70.0, 72.0) == 1);
+    CHECK(f.Until(70.0, 72.0) == 1);
     // One already asked of the game whose spawn fails is asked for again a second later: not while held.
-    kill(80.0);
-    CHECK(until(80.0, 88.0) == 0);
+    (void)f.Kill(80.0);
+    CHECK(f.Until(80.0, 88.0) == 0);
     std::vector<SpawnRequest> asked;
     for (double t = 88.0; t < 90.0 && asked.empty(); t += 0.5) asked = rc.DirectorTick(t, kNoOne);
     REQUIRE(asked.size() == 1);
     rc.DirectorSpawnFailed(asked.front().ticket);
     rc.HoldNightmareAdds(true);
-    CHECK(until(90.0, 100.0) == 0);
+    CHECK(f.Until(90.0, 100.0) == 0);
     rc.HoldNightmareAdds(false);
-    CHECK(until(100.0, 101.0) == 1);
+    CHECK(f.Until(100.0, 101.0) == 1);
+}
+
+TEST_CASE("Nightmare U-8's test switch: arena 4 offers it as the Nightmare, whatever was beaten", "[nightmare]") {
+    const int u8 = ClassKey("uEm43");
+    REQUIRE(u8 >= 0);
+    // Nothing beaten (a short run: no Nightmare at all without the switch), and a long run's arena 4 once its short was won.
+    for (const char* length : {"short", "long"}) {
+        Run run(std::string(length) == "short" ? std::set<std::string>{} : std::set<std::string>{"short:easy", "short:hard"});
+        run.h.rc.SetNightmareU8Test(true);
+        for (std::uint64_t seed = 1; seed <= 12; ++seed) {
+            REQUIRE(run.Start(seed, length));
+            const auto& nodes = run.Layers()[3];
+            REQUIRE(nodes.size() == 2);
+            CHECK(nodes[0].nightmare.empty());
+            CHECK(nodes[0].map_key != u8);
+            CHECK(nodes[1].map_key == u8);
+            CHECK(nodes[1].nightmare == std::vector<std::string>{std::string(nightmare::kOwn)});
+        }
+    }
+}
+
+TEST_CASE("Nightmare crews: packs' keys are checked", "[nightmare][content]") {
+    const auto load = [](const nlohmann::json& crew) {
+        std::vector<std::string> errors;
+        ContentSources src = ReadContentSources(test::ConfigDir(), &errors);
+        REQUIRE(errors.empty());
+        nlohmann::json eco = nlohmann::json::parse(src.economy);
+        for (nlohmann::json& o : eco["nightmare"]["own"]) {
+            if (o["boss"] == "uEm43") o["crew"] = crew;
+        }
+        src.economy = eco.dump();
+        return Content::LoadFromStrings(src);
+    };
+    const auto has = [](const ContentLoadResult& r, const std::string& what) {
+        return std::any_of(r.errors.begin(), r.errors.end(), [&](const std::string& e) { return e.find(what) != std::string::npos; });
+    };
+    const nlohmann::json ok = {{"class", "uEm32"}, {"alive", 2}, {"refill", 40}, {"packs", true}, {"first", 40}, {"line", "Hm."}, {"warn", 5},
+                               {"finish", false}};
+    CHECK(load(ok).ok());
+    nlohmann::json noPacks = ok;
+    noPacks.erase("packs");
+    CHECK(has(load(noPacks), "first, line and warn are for packs"));
+    nlohmann::json noLine = ok;
+    noLine.erase("line");
+    CHECK(has(load(noLine), "warn needs a line"));
+    nlohmann::json late = ok;
+    late["warn"] = 31;
+    CHECK_FALSE(load(late).ok());
+    nlohmann::json typo = ok;
+    typo["pack"] = true;
+    CHECK_FALSE(load(typo).ok());
 }
 
 TEST_CASE("Nightmares: an escort called while the boss is out of reach comes once it is back; a second boss is never held", "[nightmare]") {

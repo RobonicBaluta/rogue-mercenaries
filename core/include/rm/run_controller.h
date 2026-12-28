@@ -559,6 +559,9 @@ public:
     /// His Nightmare's test (adapter.json "test_nightmare_gigante"; the Nightmare El Gigante workshop's quick path): El Gigante
     /// is the Nightmare of the first boss arena where he can be (the first length's end), whatever was beaten.
     void SetNightmareGiganteTest(bool on) { nightmare_gigante_test_ = on; }
+    /// Nightmare U-8's test (adapter.json "test_nightmare_u8"; the Nightmare U-8 rework workshop's quick path): U-8 is the
+    /// Nightmare of the first boss arena where it can be (arena 4), whatever was beaten.
+    void SetNightmareU8Test(bool on) { nightmare_u8_test_ = on; }
     /// Nemesis' test (adapter.json "test_nemesis"; the Nemesis as a boss workshop's quick path): with his mod found he is the
     /// first boss arena's boss (arena 4, the simple one of a Nightmare offer), whatever was beaten.
     void SetNemesisTest(bool on) { nemesis_test_ = on; }
@@ -688,6 +691,15 @@ public:
     /// Its boss is out of the player's reach or in a scene (the adapter, each tick: U-8 up on the ceiling): until let go none
     /// of what it calls in comes, and the wait for its fallen crew's places (crew_refill) stands still.
     void HoldNightmareAdds(bool held) { nightmare_held_ = held; }
+    /// Its crew's next pack (Own::crew_packs) comes within Own::crew_warn seconds: the adapter says Own::crew_line once as this
+    /// turns true. False without a pack on the clock (none yet, one out, the arena over). While the boss is held the clock
+    /// stands still (between DriveNightmare's ticks too). Once true it stays true until that pack comes or the arena ends, so
+    /// a hold starting at the edge of the window never says the line twice (online: one rising edge of kCrewSoon a pack).
+    [[nodiscard]] bool NightmareCrewSoon(double now);
+    /// Seconds until its crew's next pack (Own::crew_packs; the hold's clock as above), -1 without a pack on the clock.
+    [[nodiscard]] double NightmareCrewDueIn(double now) const;
+    /// The packs of its crew called so far this arena (Own::crew_packs).
+    [[nodiscard]] int NightmareCrewPacks() const { return nightmare_packs_; }
     /// Its second boss (nullopt without one); its health in this arena.
     [[nodiscard]] Director::SecondBoss NightmareSecond() const { return director_ ? director_->second_boss() : Director::SecondBoss::None; }
     /// The Nightmare's health is down to `share` of its maximum: its escort, when it has one. Returns how many it called.
@@ -1995,6 +2007,7 @@ private:
     StringSet bingo_parts_;            // SetProjectBingo
     bool bingo_test_ = false;          // SetProjectBingoTest
     bool nightmare_gigante_test_ = false;  // SetNightmareGiganteTest
+    bool nightmare_u8_test_ = false;       // SetNightmareU8Test
     bool nemesis_test_ = false;            // SetNemesisTest
     StringSet bingo_ready_;            // SetBingoReady
     /// The arena about to begin was marked for a part that is not ready: it is the ordinary one again. The part, or empty.
@@ -2015,6 +2028,7 @@ private:
     std::vector<Director::AddSpec> BeginNightmare(MapBoss& boss, const std::vector<std::string>& traits);
     /// Each tick: its crew refilled, and an arena no longer waiting for a second boss that can't come.
     void DriveNightmare(double now);
+    void DriveNightmarePacks(const EconomyConfig::Nightmare::Own& own, double now);
     /// Its pick of run-only perks, after the reward; false when there is none left to offer.
     bool BuildNightmarePick();
     /// The poster's lines of the boss arena ahead: what it pays, and where beating it leads.
@@ -2101,6 +2115,10 @@ private:
     bool nightmare_second_off_ = false;
     bool nightmare_held_ = false;      // HoldNightmareAdds
     double nightmare_tick_at_ = -1.0;  // DriveNightmare's last tick (the refills wait while held)
+    double nightmare_pack_at_ = -1.0;  // its crew's next pack comes then (Own::crew_packs; -1: none on the clock)
+    bool nightmare_pack_out_ = false;  // a pack was called and not all of it fell yet
+    int nightmare_packs_ = 0;          // packs called this arena
+    bool nightmare_pack_said_ = false; // NightmareCrewSoon turned true for the pack on the clock
     double nightmare_second_since_ = -1.0;  // its second boss still on its way since (DriveNightmare writes it off after a while)
     // Ascension's Enraged bosses this arena (EnragedBossHealth): its add and the boss_add_at shares it fell past.
     std::optional<MapEnemy> enraged_add_;

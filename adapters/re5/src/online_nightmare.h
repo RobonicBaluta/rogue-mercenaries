@@ -95,7 +95,8 @@ inline constexpr std::uint8_t kSecondFell = 2;   // its second boss is beaten
 inline constexpr std::uint8_t kSecondGone = 4;   // its second never came: the boss goes faster in its place
 inline constexpr std::uint8_t kScene = 8;        // a scene of the boss's holds its others still (their hits on players taken away)
 inline constexpr std::uint8_t kEnraged = 16;     // last stand: the boss goes faster now
-inline constexpr std::uint8_t kAllStates = 31;
+inline constexpr std::uint8_t kCrewSoon = 32;    // its crew's next pack is due (Own::crew_warn): the guest says Own::crew_line
+inline constexpr std::uint8_t kAllStates = 63;
 
 // What the guest's PC does with its copy of the boss or the second boss from the host's states.
 // The one left once the other fell goes left_speed faster (EconomyConfig::Nightmare::Own::left_speed).

@@ -47418,6 +47418,7 @@ void ModInit(const Paths& paths, const Settings& settings) {
     g->run->SetTesterCharacters(settings.testCharacter);
     g->run->SetProjectBingoTest(settings.testProjectBingo);
     g->run->SetNightmareGiganteTest(settings.testNightmareGigante);
+    g->run->SetNightmareU8Test(settings.testNightmareU8);
     g->run->SetNemesisTest(settings.testNemesis);
     g->run->SetEnvironment(RunEnvironment(paths, settings));
     // The online leaderboards (rm/receipt.h): the version on each record; the unlocked package's never post.

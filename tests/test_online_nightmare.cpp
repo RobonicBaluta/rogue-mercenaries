@@ -146,7 +146,7 @@ TEST_CASE("START AT's budget, the route row's pays line and the heartbeat's stat
     CHECK(on::KeepsLastPoint("uEm84", true));        // Jill's own death ends the fight: kept while her clone stands
     CHECK_FALSE(on::KeepsLastPoint("uEm84", false));
     CHECK_FALSE(on::KeepsLastPoint("uEm44", true));  // Popokarimu falls as the game has it
-    CHECK(on::kAllStates == (on::kBossFell | on::kSecondFell | on::kSecondGone | on::kScene | on::kEnraged));
+    CHECK(on::kAllStates == (on::kBossFell | on::kSecondFell | on::kSecondGone | on::kScene | on::kEnraged | on::kCrewSoon));
 }
 
 TEST_CASE("START AT a Nightmare: the host's session opens at the boss's Nightmare, its second boss with it",

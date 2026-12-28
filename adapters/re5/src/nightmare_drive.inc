@@ -20,6 +20,11 @@ struct NightmareFight {
     std::uint16_t secondId = 0;  // its network id (online: the heartbeat's Nightmare block names it to the guest's PC)
     std::map<std::uintptr_t, std::array<float, 3>> crew;  // its crew alive, where each last stood (their deaths give ammo there)
     int crewDeaths = 0;
+    // Its crew in packs (Own::crew_packs; the Nightmare U-8 rework workshop, 2026-12-28): the next pack due within
+    // Own::crew_warn at the last tick (Own::crew_line is said as it turns so; the guest's from kCrewSoon), and the crew still out
+    // dropped dead with the boss.
+    bool crewSoon = false;
+    bool finishSlipped = false;  // a player was seen in a Licker's kill all the same (logged once)
     // Its scenes (boss_holds.h: kBossScenes, U-8's fall and grenade; a player in one of its events or on the floor from its
     // hit; U-8 out of reach, U8Away): the others held still.
     struct Held {
@@ -126,6 +131,17 @@ rm::Director::SecondBoss NightmareSecondState() {
         return session != nullptr ? session->NightmareSecond() : rm::Director::SecondBoss::None;
     }
     return g->run->NightmareSecond();
+}
+// Its crew's next pack is due (RunController::NightmareCrewSoon): a solo run's, or the online host's arena's.
+bool NightmareCrewSoonNow(double now) {
+    if (!OnlineArenaOwnsMatch()) return g->run->NightmareCrewSoon(now);
+    auto* session = NightmareHostSession();
+    return session != nullptr && session->NightmareCrewSoon(now);
+}
+double NightmareCrewDueInNow(double now) {
+    if (!OnlineArenaOwnsMatch()) return g->run->NightmareCrewDueIn(now);
+    const auto* session = NightmareHostSession();
+    return session != nullptr ? session->NightmareCrewDueIn(now) : -1.0;
 }
 void NightmareHoldAdds(bool held) {
     if (!OnlineArenaOwnsMatch()) {
@@ -1156,10 +1172,40 @@ void DriveJillClone(NightmareFight& f, const rm::RunController::NightmareView& v
     c.last = action;
 }
 
+// The crew still out once the boss fell (Own::crew_packs; the Nightmare U-8 rework workshop: "When U-8 falls, the win is yours.
+// Lickers still out drop dead with it"): each at zero with its own death started. They give no ammo (gone from f.crew here;
+// one the players killed in the same moment stays for the ammo below).
+void DropNightmareCrew(NightmareFight& f, const rm::RunController::NightmareView& view) {
+    int dropped = 0, refused = 0;
+    for (auto it = f.crew.begin(); it != f.crew.end();) {
+        const std::uintptr_t unit = it->first;
+        const auto hp = NightmareUnitLive(unit) ? engine::ReadHp(unit) : std::nullopt;
+        if (!hp || hp->hp <= 0) {
+            ++it;
+            continue;
+        }
+        std::string how;
+        const std::string cls = engine::ClassName(unit);
+        const bool zero = engine::WriteHp(unit, 0);
+        ++(zero && StartOwnDeath(unit, cls, how) ? dropped : refused);
+        ++f.crewDeaths;
+        it = f.crew.erase(it);
+    }
+    if (dropped + refused > 0)
+        RM_LOGI("nightmare: %s fell: %d of its crew still out dropped dead with it%s", view.name.c_str(), dropped,
+                refused ? Fmt(" (%d at zero, its death refused: the arena's end takes it)", refused).c_str() : "");
+}
+
+bool GuestNightmareNoFinish();  // the guest's (below)
 void DriveGuestNightmare(double now);  // the guest's (below)
 void DriveNightmareFight(double now) {
     DriveGuestNightmare(now);
     const auto* view = NightmareNow();
+    // Its crew's grabs never finish a player (Own::crew_finish false: Nightmare U-8's Lickers; hooks SetCrewNoFinish). Both PCs
+    // online: the PC that runs a Licker grabbing its own player is the one that asks for the kill.
+    SetCrewNoFinish(g->match.inMatch && ((view != nullptr && view->own != nullptr && !view->own->crew_finish) || GuestNightmareNoFinish()));
+    if (const int turned = TakeCrewFinishesTurned(); turned > 0)
+        RM_LOGI("nightmare: a Licker's pounce ended in its flinch, not its kill (%d): the player gets up", turned);
     if (view == nullptr || !g->match.inMatch) {
         NightmareHoldAdds(false);
         ReleaseJillClone();
@@ -1168,6 +1214,23 @@ void DriveNightmareFight(double now) {
     NightmareFight& f = NightmareFightNow();
     DriveNightmareScenes(f, *view, now);
     DriveJillClone(f, *view, now);
+    // Its crew's next pack (Own::crew_packs): its line once as it is due, a few seconds before it drops in.
+    const bool soon = NightmareCrewSoonNow(now);
+    if (soon && !f.crewSoon && view->own != nullptr && !view->own->crew_line.empty()) {
+        g->toasts.Push(view->own->crew_line);
+        RM_LOGI("nightmare: its crew's next pack in %.1f s: \"%s\"", NightmareCrewDueInNow(now), view->own->crew_line.c_str());
+    }
+    f.crewSoon = soon;
+    // A kill the turn above did not see (the flinch's answer to the playtest: send the log).
+    if (view->own != nullptr && !view->own->crew_finish && !f.finishSlipped) {
+        for (int slot = 0; slot < 4; ++slot) {
+            const auto p = engine::HumanPlayerInSlot(slot);
+            if (!p || engine::CurrentActionName(p) != "cEm32PlEvent_MountFinish") continue;
+            f.finishSlipped = true;
+            RM_LOGW("nightmare: player %d is in cEm32PlEvent_MountFinish all the same: a Licker's kill came past the flinch", slot + 1);
+            break;
+        }
+    }
     // The second boss's fall (the director's: it counts dead at 1 health, then dives or falls: TameAddDeaths).
     if (f.second != 0 && !f.secondFell && NightmareSecondState() == rm::Director::SecondBoss::Fallen) {
         f.secondFell = true;
@@ -1193,6 +1256,8 @@ void DriveNightmareFight(double now) {
         f.bossFell = true;
         if (f.second != 0 && !f.secondFell) NightmareOneLeft(f.second, f.secondName, view->name, now);
     }
+    // The crew drops dead with it (packs only: the others' crews stay as they were), and so does any still on its way in.
+    if (f.bossFell && view->own != nullptr && view->own->crew_packs && (f.second == 0 || f.secondFell)) DropNightmareCrew(f, *view);
     // Its crew's deaths: the ammo they drop (Aheri's deck: "drop ammo").
     const double ammo = view->own != nullptr ? view->own->crew_ammo : 0.0;
     for (auto it = f.crew.begin(); it != f.crew.end();) {
@@ -1230,6 +1295,7 @@ std::optional<netprobe::ArenaNightmare> HostNightmareBlock() {
     bit(f.second != 0 && (f.secondFell || session->NightmareSecond() == rm::Director::SecondBoss::Fallen), online_nightmare::kSecondFell);
     bit(f.secondGone, online_nightmare::kSecondGone);
     bit(f.sceneFrom >= 0.0, online_nightmare::kScene);
+    bit(f.crewSoon, online_nightmare::kCrewSoon);
     if (const auto it = f.boss != 0 ? g_traits.find(f.boss) : g_traits.end(); it != g_traits.end()) bit(it->second.enraged, online_nightmare::kEnraged);
     n.boss = g_onlineStageCombat.boss.id;
     if (f.second != 0 && f.secondId != 0) {
@@ -1298,6 +1364,7 @@ struct GuestNightmare {
     bool burning = false, vampiric = false;
     bool over = false;  // the host's arena is over: what still stands goes as the host's did
     bool secondTold = false, enragedTold = false, goneTold = false, hunterTold = false, bossLeft = false, secondLeft = false;
+    bool crewSoon = false;  // the host's kCrewSoon at the last heartbeat (its crew's line said as it turns on)
     double bossBurstAt = -1.0, secondFellAt = -1.0;
     std::set<std::uintptr_t> hidden;  // copies out of sight after their burst (the host's removal did not reach this PC)
     std::map<std::uintptr_t, std::array<float, 3>> crew;  // its crew's copies standing, where each last stood
@@ -1594,6 +1661,13 @@ void DriveGuestNightmare(double now) {
     if (n.bossBurstAt >= 0.0) GuestNightmareBurst(n, states, n.boss, n.bossBurstAt, now, n.name.c_str());
     if (n.secondLeft && n.second && !online_nightmare::FallSafe(engine::ClassName(n.second)))
         GuestNightmareBurst(n, states, n.second, n.secondFellAt, now, n.secondName.c_str());
+    // Its crew's next pack, as the host's clock says (kCrewSoon): the line once as it turns on.
+    const bool crewSoon = !n.over && !bossFell && (n.state & online_nightmare::kCrewSoon) != 0;
+    if (crewSoon && !n.crewSoon && n.own != nullptr && !n.own->crew_line.empty()) {
+        g->toasts.Push(n.own->crew_line);
+        RM_LOGI("nightmare: guest: the host's crew comes within %.0f s: \"%s\"", n.own->crew_warn, n.own->crew_line.c_str());
+    }
+    n.crewSoon = crewSoon;
     // Its hunter's banner, as the host's.
     if (!n.hunterName.empty() && !n.hunterTold) {
         const std::string& cls = g->content->economy().nightmare.hunter_class;
@@ -1621,10 +1695,18 @@ void DriveGuestNightmare(double now) {
                 continue;
             }
             ++n.crewDeaths;
-            if (!n.over && NightmareNearestIsLocal(it->second)) GiveAheriAmmo(ammo, "a Nightmare crew's death (guest)");
+            // Not those that drop dead with the boss on the host (packs: DropNightmareCrew gives them none).
+            if (!n.over && !(bossFell && n.own->crew_packs) && NightmareNearestIsLocal(it->second))
+                GiveAheriAmmo(ammo, "a Nightmare crew's death (guest)");
             it = n.crew.erase(it);
         }
     }
+}
+
+// The host's Nightmare's crew never finishes a player (Own::crew_finish false), while its fight goes on here.
+bool GuestNightmareNoFinish() {
+    const GuestNightmare& n = g_guestNightmare;
+    return n.traits && !n.over && n.generation == g->matchGeneration && n.own != nullptr && !n.own->crew_finish;
 }
 
 // The boss bar's words and the second boss's bar online, on both PCs: the host's from its fight, the guest's from the heartbeat.

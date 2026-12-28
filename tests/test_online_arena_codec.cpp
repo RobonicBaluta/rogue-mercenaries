@@ -992,7 +992,7 @@ TEST_CASE("The host's Nightmare fight crosses the heartbeat intact and only when
     ArenaHud hud;
     ArenaNightmare n;
     n.traits = on::TraitMask({"own", "burning"});
-    n.state = on::kBossFell | on::kEnraged;
+    n.state = on::kBossFell | on::kEnraged | on::kCrewSoon;
     n.boss = 0x0123;
     n.second = 0x0456;
     n.secondHp = 900;
@@ -1029,7 +1029,7 @@ TEST_CASE("The host's Nightmare fight crosses the heartbeat intact and only when
     // No traits, bits that name nothing, more health than its most, health without a second boss: neither sent nor taken.
     for (const auto bad : std::initializer_list<void (*)(ArenaNightmare&)>{
              [](ArenaNightmare& v) { v.traits = 0; }, [](ArenaNightmare& v) { v.traits = 0x80; },
-             [](ArenaNightmare& v) { v.state = 0x20; }, [](ArenaNightmare& v) { v.secondHp = 13000; },
+             [](ArenaNightmare& v) { v.state = 0x40; }, [](ArenaNightmare& v) { v.secondHp = 13000; },
              [](ArenaNightmare& v) { v.second = 0; }}) {
         ArenaNightmare wrong = n;
         bad(wrong);
@@ -1042,7 +1042,7 @@ TEST_CASE("The host's Nightmare fight crosses the heartbeat intact and only when
     forged[kNightmareAt + 3] = 1;  // the spare byte
     CHECK_FALSE(Decode(forged.data(), forged.size(), copy));
     forged = packet;
-    forged[kNightmareAt + 2] = 0x40;  // a state past the known ones
+    forged[kNightmareAt + 2] = 0x80;  // a state past the known ones
     CHECK_FALSE(Decode(forged.data(), forged.size(), copy));
     forged = packet;
     forged[kNightmareAt] = 0;  // its bytes without its flag

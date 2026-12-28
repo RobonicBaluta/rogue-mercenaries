@@ -656,6 +656,18 @@ struct EconomyConfig {
             double crew_refill = 0.0;
             int crew_paid = 0;
             double crew_ammo = 0.0;  // each of the crew's deaths gives the nearest player this share of a shop bundle of ammo
+            /// The crew in packs (the Nightmare U-8 rework workshop, answered 2026-12-28; the ask: "lickers instantly spawn and
+            /// give you no room to breath"): none with the boss; `crew_alive` at once crew_first seconds after the boss is out,
+            /// the next pack crew_refill seconds after the last of one fell (not each one as it falls), each from the map's
+            /// points farthest from the players. crew_line is said crew_warn seconds before a pack comes ("" none). The
+            /// boss's trips and scenes stop the clock (HoldNightmareAdds).
+            bool crew_packs = false;
+            double crew_first = 0.0;
+            std::string crew_line;
+            double crew_warn = 0.0;
+            /// false: their grabs never finish a player (the same workshop: a Licker's pounce ends in its flinch, never its kill;
+            /// the adapter turns the kill away).
+            bool crew_finish = true;
             StringMap<std::vector<double>> tuning;  // over its map's (MapBoss::tuning)
         };
         std::vector<Own> own;

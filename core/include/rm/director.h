@@ -432,6 +432,7 @@ public:
         bool second = false;    // a second boss beside the first (a Nightmare's, rm/nightmare.h): the arena waits for it too
         bool crew = false;      // a Nightmare's crew (CrewOut): counted apart from its other adds
         bool on_call = false;   // waits until CallSecondBoss (El Gigante's second: after the first one's first climb)
+        bool farthest = false;  // from the map's point farthest from every player (a Nightmare's crew pack: room to breathe)
     };
     /// The second boss: none asked for, on its way, standing, fallen, or written off (three failed spawns, its class not loaded
     /// here, the boss itself never made): the arena then clears on the first alone.
@@ -577,6 +578,9 @@ private:
     [[nodiscard]] std::size_t PickSeat(const std::vector<PlayerSpot>& players) const;  // an index into players
     // `big`: a special or a boss's big add, kept off the map's small_only_points while another will do.
     int PickPointFor(const std::vector<PlayerSpot>& players, std::size_t who, const PointFilter& prefer, bool big = false, bool ground = false);
+    // AddSpec::farthest: the usable point farthest from every player (the preferred first; -1 with no player known).
+    // `avoid`: the point this add failed at last (skipped while another will do).
+    int PickFarPoint(const std::vector<PlayerSpot>& players, const PointFilter& prefer, bool big, bool ground, int avoid = -1);
     [[nodiscard]] bool SpecialPoint(const std::array<double, 3>& p) const;
     [[nodiscard]] bool GroundPoint(const std::array<double, 3>& p) const;
     // The points the big and ground-bound ones come from: the map's special points, without them the ground points.
@@ -650,6 +654,7 @@ private:
         AddSpec spec;
         double at = 0.0;
         int tries = 0;
+        int point = -1;  // the map point it was asked at (AddSpec::farthest: a failed spawn counts against it, the retry avoids it)
     };
     struct CalledIn {
         const MapEnemy* enemy = nullptr;  // in called_enemies_

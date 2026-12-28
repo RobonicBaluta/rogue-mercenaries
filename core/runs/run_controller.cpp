@@ -2831,6 +2831,10 @@ Status RunController::BeginArena(double now) {
     nightmare_second_since_ = -1.0;
     nightmare_held_ = false;
     nightmare_tick_at_ = -1.0;
+    nightmare_pack_at_ = -1.0;
+    nightmare_pack_out_ = false;
+    nightmare_packs_ = 0;
+    nightmare_pack_said_ = false;
     std::string guests;
     std::string breakIn;
     std::string bingoUsed;

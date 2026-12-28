@@ -3541,13 +3541,21 @@ void ParseNightmare(const Diag& d, const json& s, EconomyConfig::Nightmare& n) {
                 }
                 if (const json* c = Get(o, "crew"); c != nullptr && c->is_object()) {
                     const Diag cd = od.Sub(": crew");
-                    CheckKeys(cd, *c, {"class", "alive", "refill", "paid", "ammo"});
+                    CheckKeys(cd, *c, {"class", "alive", "refill", "paid", "ammo", "packs", "first", "line", "warn", "finish"});
                     GetString(cd, *c, "class", one.crew_class, true);
                     enemy(cd, "class", one.crew_class);
                     GetIntRange(cd, *c, "alive", one.crew_alive, true, 1, 12);
                     number(cd, *c, "refill", one.crew_refill, 0.0, 120.0);
                     GetIntRange(cd, *c, "paid", one.crew_paid, false, 0, 200);
                     number(cd, *c, "ammo", one.crew_ammo, 0.0, 10.0);
+                    GetBool(cd, *c, "packs", one.crew_packs, false);
+                    number(cd, *c, "first", one.crew_first, 0.0, 300.0);
+                    GetString(cd, *c, "line", one.crew_line, false);
+                    number(cd, *c, "warn", one.crew_warn, 0.0, 30.0);
+                    GetBool(cd, *c, "finish", one.crew_finish, false);
+                    if (!one.crew_packs && (Get(*c, "first") != nullptr || Get(*c, "line") != nullptr || Get(*c, "warn") != nullptr))
+                        cd.Error("first, line and warn are for packs (\"packs\": true)");
+                    if (one.crew_packs && one.crew_warn > 0.0 && one.crew_line.empty()) cd.Error("warn needs a line to say");
                 } else if (c != nullptr) {
                     od.Error("field \"crew\" must be an object");
                 }

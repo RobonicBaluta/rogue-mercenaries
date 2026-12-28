@@ -294,6 +294,11 @@ int TakeRescueRefusals();
 /// whoever asks for it. The refusals since the last call.
 void SetDeathRefused(std::uintptr_t unit);
 int TakeDeathRefusals();
+/// A Nightmare's crew whose grabs never finish a player (EconomyConfig::Nightmare::Own::crew_finish false; Nightmare U-8's
+/// Lickers): while on, a Licker's cEm32ActMountFinish (the kill at the end of its pounce) is started as its flinch cEm32ActDmgS,
+/// which lets the player go. How many were turned so since the last call.
+void SetCrewNoFinish(bool on);
+int TakeCrewFinishesTurned();
 /// Nightmare Jill's clone (jill_pair.h; 0: none). shrug: her reels (cEm83ActDmg...) refused unless AllowCloneHurt allows one
 /// (an explosion, the mod's own flinch); noGrab: a player's grab of her refused; SetCloneArmor: every reel refused (an
 /// armoured attack). The refusals since the last call: each a reel the mod turns into a roll (mod.cpp DriveJillClone).

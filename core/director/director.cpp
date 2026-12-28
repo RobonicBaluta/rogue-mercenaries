@@ -508,6 +508,50 @@ int Director::PickPointFor(const std::vector<PlayerSpot>& players, std::size_t w
     return point;
 }
 
+int Director::PickFarPoint(const std::vector<PlayerSpot>& players, const PointFilter& prefer, bool big, bool ground, int avoid) {
+    if (players.empty() || map_.points.empty()) return -1;
+    // How far a point is from the nearest player (squared).
+    const auto nearest = [&](int i) {
+        double best = 1.0e300;
+        for (const PlayerSpot& s : players) best = std::min(best, DistanceSq(map_.points[static_cast<std::size_t>(i)], s.pos));
+        return best;
+    };
+    const auto level = [&](int i) {
+        return std::any_of(players.begin(), players.end(), [&](const PlayerSpot& s) {
+            return std::fabs(map_.points[static_cast<std::size_t>(i)][1] - s.pos[1]) <= kSameLevel;
+        });
+    };
+    const double maxSq = map_.max_player_distance > 0.0 ? map_.max_player_distance * map_.max_player_distance : 1.0e300;
+    const bool bound = (big || ground) && HasBoundPoints();
+    const bool keepOff = big && !map_.small_only_points.empty();
+    // The farthest point the filter takes: a big one off the small-only points, then not the point this add failed at or
+    // the last point used, then on a player's level and within reach (a boss map: from the players' room).
+    const auto farthest = [&](const PointFilter& accept) {
+        int best = -1, bestTier = -1;
+        double bestSq = -1.0;
+        for (int i = 0; i < static_cast<int>(map_.points.size()); ++i) {
+            if (point_failures_[static_cast<std::size_t>(i)] >= kMaxPointFailures) continue;
+            const std::array<double, 3>& p = map_.points[static_cast<std::size_t>(i)];
+            if (accept && !accept(p)) continue;
+            const double d = nearest(i);
+            const int tier = (!keepOff || !SmallOnly(p) ? 16 : 0) + (i != avoid ? 8 : 0) + (i != last_point_ ? 4 : 0) +
+                             (!map_.boss || level(i) ? 2 : 0) + (d <= maxSq ? 1 : 0);
+            if (tier > bestTier || (tier == bestTier && d > bestSq)) {
+                best = i;
+                bestTier = tier;
+                bestSq = d;
+            }
+        }
+        return best;
+    };
+    int point = -1;
+    if (bound && prefer) point = farthest([&](const std::array<double, 3>& p) { return BoundPoint(p) && prefer(p); });
+    if (point < 0 && bound) point = farthest([&](const std::array<double, 3>& p) { return BoundPoint(p); });
+    if (point < 0 && prefer) point = farthest(prefer);
+    if (point < 0) point = farthest({});
+    return point;
+}
+
 std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpot>& players, const PointFilter& prefer) {
     std::vector<SpawnRequest> out;
     last_now_ = now;
@@ -722,8 +766,12 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
             continue;
         }
         const std::size_t who = PickSeat(players);
-        const int point = PickPointFor(players, who, prefer, it->spec.enemy.special || it->spec.hp > 0, it->spec.enemy.ground);
+        const bool big = it->spec.enemy.special || it->spec.hp > 0;
+        const int farPoint = it->spec.farthest && !(big && GroundOnly() && ground_points_.empty())
+                                 ? PickFarPoint(players, prefer, big, it->spec.enemy.ground, it->point) : -1;
+        const int point = farPoint >= 0 ? farPoint : PickPointFor(players, who, prefer, big, it->spec.enemy.ground);
         if (point < 0) break;
+        if (farPoint >= 0) last_point_ = point;  // a pack's next one from the next farthest
         const MapEnemy& enemy = it->spec.enemy;
         SpawnRequest r;
         r.ticket = next_ticket_++;
@@ -754,6 +802,7 @@ std::vector<SpawnRequest> Director::Tick(double now, const std::vector<PlayerSpo
         r.called = it->spec.called;
         r.second_boss = it->spec.second;
         r.crew = it->spec.crew;
+        it->point = point;
         adds_pending_[r.ticket] = std::move(*it);
         it = adds_queued_.erase(it);
         if (threat_.mod_classes.count(r.unit_class) != 0) r.mod_enemy = threat_.mod_enemy;  // ArenaThreat::mod_enemy
@@ -959,6 +1008,11 @@ void Director::SpawnFailed(std::uint64_t ticket, bool counted) {
         // An add tries again a moment later, three times at most.
         QueuedAdd again = std::move(add->second);
         adds_pending_.erase(add);
+        // A pack's one (AddSpec::farthest) counts against its point as an enemy does: the next farthest takes the retry.
+        if (counted && again.spec.farthest && again.point >= 0 && again.point < static_cast<int>(point_failures_.size())) {
+            ++point_failures_[static_cast<std::size_t>(again.point)];
+        }
+        if (!again.spec.farthest) again.point = -1;
         if (!counted || ++again.tries < 3) {
             again.at = last_now_ + 1.0;
             adds_queued_.push_back(std::move(again));

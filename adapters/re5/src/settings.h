@@ -187,6 +187,9 @@ struct Settings {
     // His Nightmare's test ("test_nightmare_gigante"; the Nightmare El Gigante workshop's quick path): El Gigante is the
     // Nightmare of the first boss arena (arena 4), two of them, whatever was beaten.
     bool testNightmareGigante = false;
+    // Nightmare U-8's test ("test_nightmare_u8"; the Nightmare U-8 rework workshop's quick path, 2026-12-28): U-8 is the
+    // Nightmare of the first boss arena (arena 4), whatever was beaten.
+    bool testNightmareU8 = false;
     // Nemesis' quick test ("test_nemesis"; desk nemesis-as-a-boss): he is arena 4's boss (the first boss arena), whatever was
     // beaten, with his mod in the mods folder.
     bool testNemesis = false;

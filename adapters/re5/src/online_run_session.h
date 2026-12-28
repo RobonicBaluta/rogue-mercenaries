@@ -943,6 +943,8 @@ public:
     void HoldNightmareAdds(bool held) {
         if (run_) run_->HoldNightmareAdds(held);
     }
+    bool NightmareCrewSoon(double now) { return Nightmare() != nullptr && run_->NightmareCrewSoon(now); }
+    double NightmareCrewDueIn(double now) const { return Nightmare() != nullptr ? run_->NightmareCrewDueIn(now) : -1.0; }
     int NightmareHealth(double share, double now) { return Nightmare() != nullptr ? run_->NightmareHealth(share, now) : 0; }
     rm::Director::SecondBoss NightmareSecond() const { return active() ? run_->NightmareSecond() : rm::Director::SecondBoss::None; }
     // His Nightmare's second El Gigante walks in once the first Cut on him is done (Project Bingo online, 2026-12-25).

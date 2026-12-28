@@ -94,6 +94,18 @@ nightmare::Offer RunController::BossOfferAt(int arena) const {
         std::erase(pool, giant);
         std::erase(can_be_hard, giant);
     }
+    // Nightmare U-8's test (SetNightmareU8Test): U-8 is the Nightmare wherever it can be, the simple one another.
+    int u8 = -1;
+    if (nightmare_u8_test_ && !nightmareTest && !every_boss) {
+        for (const int key : pool) {
+            const MapDef* map = content_->FindMapByStage(key);
+            if (map != nullptr && map->boss && map->boss->unit_class == "uEm43") u8 = key;
+        }
+    }
+    if (u8 >= 0) {
+        std::erase(pool, u8);
+        std::erase(can_be_hard, u8);
+    }
     // Nemesis' test (SetNemesisTest): he is the simple one wherever he can be.
     const int nemesis = NemesisArena();
     const bool nemesisTest = nemesis_test_ && !test && !every_boss && nemesis >= 0 && In(pool, nemesis);
@@ -105,6 +117,7 @@ nightmare::Offer RunController::BossOfferAt(int arena) const {
     nightmare::Offer offer = nightmare::DrawOffer(rng, std::move(pool), can_be_hard, true, simple_gone);
     if (test) offer.simple = giant;
     if (nightmareTest) offer.hard = giant;
+    if (u8 >= 0) offer.hard = u8;
     if (nemesisTest) offer.simple = nemesis;
     return offer;
 }
@@ -199,6 +212,7 @@ void RunController::DriveNightmare(double now) {
     nightmare_tick_at_ = now;
     if (held) {
         for (double& at : nightmare_refills_) at += passed;
+        if (nightmare_pack_at_ >= 0.0) nightmare_pack_at_ += passed;
     }
     if (!nightmare_ || !director_ || !run_.active || run_.phase != Phase::ArenaActive) return;
     ArenaMetrics& a = *CurrentArena();
@@ -228,6 +242,12 @@ void RunController::DriveNightmare(double now) {
     if (own == nullptr || own->crew_class.empty() || own->crew_alive <= 0) return;
     if (IsArenaComplete() || director_->IsUnavailable(own->crew_class)) {
         nightmare_refills_.clear();
+        nightmare_pack_at_ = -1.0;
+        nightmare_pack_said_ = false;
+        return;
+    }
+    if (own->crew_packs) {
+        DriveNightmarePacks(*own, now);
         return;
     }
     int come = 0;
@@ -245,6 +265,59 @@ void RunController::DriveNightmare(double now) {
     one.with_boss = true;
     one.crew = true;
     director_->AddWave(std::vector<Director::AddSpec>(static_cast<std::size_t>(come), one), now);
+}
+
+// Its crew in packs (Own::crew_packs; the Nightmare U-8 rework workshop, answered 2026-12-28: "packs on a clock", "two", none at
+// the start): the first crew_first seconds after the boss is out, the next crew_refill seconds after the last of a pack fell.
+// The clock stands still while held (DriveNightmare shifts nightmare_pack_at_), and a pack waits in the director while held.
+void RunController::DriveNightmarePacks(const EconomyConfig::Nightmare::Own& own, double now) {
+    if (director_->alive() + director_->dead() == 0) return;  // the boss is not out yet
+    if (nightmare_pack_out_) {
+        if (director_->CrewOut() > 0) return;
+        nightmare_pack_out_ = false;
+        nightmare_pack_at_ = now + own.crew_refill;
+        Event e = MakeEvent(EventType::BossPhase);
+        e.Add("nightmare", nightmare_->name).Add("crew_pack_down", nightmare_packs_).Add("next_in", own.crew_refill).Add("now", now);
+        Emit(std::move(e));
+        return;
+    }
+    if (nightmare_pack_at_ < 0.0) {
+        nightmare_pack_at_ = now + (nightmare_packs_ == 0 ? own.crew_first : own.crew_refill);
+        return;
+    }
+    if (now < nightmare_pack_at_) return;
+    ++nightmare_packs_;
+    nightmare_pack_out_ = true;
+    nightmare_pack_at_ = -1.0;
+    nightmare_pack_said_ = false;
+    Director::AddSpec one;
+    one.enemy = FindBossAdd(*content_, own.crew_class).enemy;
+    one.with_boss = true;
+    one.crew = true;
+    one.farthest = true;
+    director_->AddWave(std::vector<Director::AddSpec>(static_cast<std::size_t>(own.crew_alive), one), now);
+    Event e = MakeEvent(EventType::BossPhase);
+    e.Add("nightmare", nightmare_->name).Add("crew_pack", nightmare_packs_).Add("count", own.crew_alive).Add("now", now);
+    Emit(std::move(e));
+}
+
+double RunController::NightmareCrewDueIn(double now) const {
+    const NightmareView* view = Nightmare();
+    const EconomyConfig::Nightmare::Own* own = view != nullptr ? view->own : nullptr;
+    if (own == nullptr || !own->crew_packs || nightmare_pack_out_ || nightmare_pack_at_ < 0.0 || IsArenaComplete()) return -1.0;
+    // While held the clock stands still: the time since the last tick counts as DriveNightmare's next tick will count it.
+    double at = nightmare_pack_at_;
+    if (nightmare_held_ && nightmare_tick_at_ >= 0.0) at += std::max(0.0, now - nightmare_tick_at_);
+    return std::max(0.0, at - now);
+}
+
+bool RunController::NightmareCrewSoon(double now) {
+    const NightmareView* view = Nightmare();
+    const EconomyConfig::Nightmare::Own* own = view != nullptr ? view->own : nullptr;
+    const double due = NightmareCrewDueIn(now);
+    if (own == nullptr || !(own->crew_warn > 0.0) || due < 0.0) return false;
+    if (due <= own->crew_warn) nightmare_pack_said_ = true;
+    return nightmare_pack_said_;
 }
 
 bool RunController::CallNightmareSecond(double now, std::string_view why) {

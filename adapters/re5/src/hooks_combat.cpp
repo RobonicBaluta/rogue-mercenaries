@@ -1586,6 +1586,30 @@ std::atomic<int> g_rescueRefusals{0};
 // Aheri's cEm42ActDead, whose end removes her under the results).
 std::atomic<std::uintptr_t> g_deathRefusedUnit{0};
 std::atomic<int> g_deathRefusals{0};
+// A Nightmare's crew whose grabs never finish a player (SetCrewNoFinish; the Nightmare U-8 rework workshop, answered 2026-12-28:
+// "a Licker's pounce can't finish you"). A Licker's pounce is cEm32ActAtkMount, its hold on the player lying under it
+// cEm32ActMountHold and its end cEm32ActMountFinish (ids 0x26, 0x28, 0x29 of its table 0x00F77EC0), a scripted kill: that
+// action's start (0x0089B820) sets the player's second death word (+0x2D98 |= 2) and asks for the death (0x0076D9F0) with no
+// hit, so no damage hook sees it (the user's death of 2026-12-28 00:36:43.9 at 314 health). Asked for, it becomes the Licker's
+// flinch cEm32ActDmgS (0x2C), the action the game frees a tongue's victim with (0x00888C90): its start sets the Licker's hurt
+// flag (+0x1BB4 = 0x10000, 0x0089BDE0), on which the player's cEm32PlEvent_MountHold ends and asks the player's action 0x97
+// (0x00889370): up again. verified-static.
+std::atomic<bool> g_crewNoFinish{false};
+std::atomic<int> g_crewFinishesTurned{0};
+
+// The flinch a Licker's MountFinish at `id` of `self`'s table turns into (FinishTurnedTo), or -1 for any other action.
+int FinishTurnedTo(std::uintptr_t self, int id) {
+    const auto count = ReadOr<std::uint32_t>(self + re5::off::kCharActionCount, 0);
+    const auto data = ReadOr<std::uintptr_t>(self + re5::off::kCharActionData, 0);
+    if (static_cast<std::uint32_t>(id) >= count || count > 512 || !data) return -1;
+    const auto action = ReadOr<std::uintptr_t>(data + static_cast<std::size_t>(id) * 4, 0);
+    if (!action || engine::ClassName(action) != "cEm32ActMountFinish") return -1;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto a = ReadOr<std::uintptr_t>(data + static_cast<std::size_t>(i) * 4, 0);
+        if (a && engine::ClassName(a) == "cEm32ActDmgS") return static_cast<int>(i);
+    }
+    return -1;
+}
 
 // Nightmare Jill's clone (SetCloneRules, jill_pair.h; the Nightmare Jill workshop, 2026-12-18: Jill's flinch rule for her too):
 // her reels (cEm83ActDmg...) refused unless an explosion or the mod's own flinch allows one (AllowCloneHurt, until a tick
@@ -1634,6 +1658,12 @@ std::uint8_t __cdecl CloneGrabPromptDetour(std::uintptr_t enemy, std::uint32_t p
 }
 
 std::uint8_t __fastcall ChangeActionDetour(std::uintptr_t self, void* edx, int id, int net, std::uintptr_t other, int priority, int extra) {
+    if (id >= 0 && self != 0 && g_crewNoFinish.load(std::memory_order_relaxed)) {
+        if (const int flinch = FinishTurnedTo(self, id); flinch >= 0) {
+            g_crewFinishesTurned.fetch_add(1, std::memory_order_relaxed);
+            id = flinch;
+        }
+    }
     const std::uintptr_t armored = g_armoredUnit.load(std::memory_order_relaxed);
     const std::uintptr_t noRescue = g_noRescueUnit.load(std::memory_order_relaxed);
     const std::uintptr_t clone = g_cloneUnit.load(std::memory_order_relaxed);
@@ -2019,6 +2049,8 @@ int TakeArmorRefusals() { return g_armorRefusals.exchange(0, std::memory_order_r
 
 void SetNoRescue(std::uintptr_t unit) { g_noRescueUnit.store(unit, std::memory_order_relaxed); }
 void SetDeathRefused(std::uintptr_t unit) { g_deathRefusedUnit.store(unit, std::memory_order_relaxed); }
+void SetCrewNoFinish(bool on) { g_crewNoFinish.store(on, std::memory_order_relaxed); }
+int TakeCrewFinishesTurned() { return g_crewFinishesTurned.exchange(0, std::memory_order_relaxed); }
 
 void SetCloneRules(std::uintptr_t unit, bool shrug, bool noGrab) {
     g_cloneShrug.store(shrug, std::memory_order_relaxed);
