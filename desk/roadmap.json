@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-28T00:50:08+01:00",
+ "updated": "2026-12-28T02:31:19+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -20948,7 +20948,7 @@
      "note": ""
     },
     {
-     "text": "Nightmare U-8 (Lickers in the dome, 3 at a time) and Nightmare Aheri (armed Majini on the deck, ammo when they die)",
+     "text": "Nightmare U-8 (Lickers in the dome, two at a time on a 40 s clock) and Nightmare Aheri (armed Majini on the deck, ammo when they die)",
      "result": "",
      "note": ""
     },
@@ -25720,7 +25720,7 @@
      "note": ""
     },
     {
-     "text": "Kill a Licker just before or during a ceiling trip: no new one comes while U-8 is away; the next comes up to 8 s after it is back",
+     "text": "Kill the last Licker of a pair just before or during a ceiling trip: no new pair comes while U-8 is away; the 40 s wait for the next pair stands still until it is back",
      "result": "",
      "note": ""
     },
@@ -25735,7 +25735,7 @@
      "note": ""
     },
     {
-     "text": "With U-8 on the platform the Lickers attack as before and come back 3 at a time; one you leave alone for a minute no longer drops dead by itself",
+     "text": "With U-8 on the platform the Lickers attack as before and come back in pairs, 40 s after the last of a pair fell; one you leave alone for a minute no longer drops dead by itself",
      "result": "",
      "note": ""
     }
@@ -27472,9 +27472,10 @@
      "note": ""
     },
     {
-     "text": "Nightmare Popokarimu, U-8 and Aheri online: the second Popokarimu (two bars), U-8's Lickers (3 at a time) and Aheri's armed Majini (4 at a time) on both PCs; each crew death drops ammo for the player nearest it",
+     "text": "Nightmare Popokarimu, U-8 and Aheri online: the second Popokarimu (two bars), U-8's Lickers (two at a time on a 40 s clock) and Aheri's armed Majini (4 at a time) on both PCs; each crew death drops ammo for the player nearest it",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.4.0e"
     },
     {
      "text": "A Nightmare with a mutator online: escort Majini at two thirds and one third of its health, the hunter Executioner breaking in, Swift/Last stand as fast on the guest, Burning sets the guest on fire, Vampiric heals it from hits on the guest",
@@ -32834,9 +32835,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 142,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-28T00:38:05+01:00",
-   "updated": "2026-12-28T00:50:08+01:00",
+   "updated": "2026-12-28T02:31:19+01:00",
    "history": [
     {
      "at": "2026-12-28T00:38:05+01:00",
@@ -32855,14 +32856,112 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Asks how the Lickers come (packs at U-8's health marks, packs on a clock, one at a time, or none), how many in a pack, their health (half or as today), whether U-8 climbs and waits on the ceiling while a pack is out, and what else keeps it a Nightmare; plus 3 quick picks (marks on U-8's bar, Lickers drop ammo, a pounce can't finish you). From the logs: 4 tries, 4 deaths; last night 2:24 with U-8 still at 15,000/15,000 and 8 Lickers killed (16,000 health)."
+    },
+    {
+     "at": "2026-12-28T00:53:57+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Claude to build"
+    },
+    {
+     "at": "2026-12-28T00:54:33+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered on the Nightmare U-8 rework page: packs of 2 Lickers on a 40 s clock at today's health while U-8 fights on, they drop ammo, and their pounce can't finish you; your picks over mine on the clock, their health, U-8 fighting on and the pounce"
+    },
+    {
+     "at": "2026-12-28T00:56:05+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core first: the Lickers in packs of 2 on a 40 s clock (none at the start, the next 40 s after a pack is down), a warning line before each pack; then the adapter: their ammo drops and a pounce that can't finish you"
+    },
+    {
+     "at": "2026-12-28T01:05:52+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Core: Lickers in packs of 2 on the 40 s clock written; now the far spawn points, then the adapter. Found how the pounce kills: the Licker's MountFinish is a scripted kill (no damage hit), so I turn that action into its flinch, which lets you go"
+    },
+    {
+     "at": "2026-12-28T01:25:51+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (all 2,574 test cases pass; the new tests fail when the clock, the hold or the far points are broken). A second read of the change is running; then the gate and the install"
+    },
+    {
+     "at": "2026-12-28T01:53:53+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "The second read's fixes are in (a refused Licker spawn retries from the next farthest point; the vents line once a pair even when U-8 climbs at that moment; Aheri's crew kept its own tests); all 2,577 test cases pass; landing 433a398a through the gate"
+    },
+    {
+     "at": "2026-12-28T02:31:19+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Nightmare U-8's Lickers now come in pairs on a 40 s clock: none at the start, the first pair 40 s in, the next 40 s after the last of a pair fell. 'Something crawls in the vents.' shows 5 s before each pair, and they drop in on the far side of the platform. Each drops half a shop bundle of ammo, a pounce ends in its flinch (never the kill), they freeze while U-8 is away and drop dead when it falls; online the same. adapter.json test_nightmare_u8 makes arena 4 offer it. Landed 433a398a, installed DLL FB485FFD on this PC, rjc1qut and the Deck (the Deck's configs brought up to main too). Four old",
+     "commit": "433a398a"
     }
    ],
-   "progress": "Asks how the Lickers come (packs at U-8's health marks, packs on a clock, one at a time, or none), how many in a pack, their health (half or as today), whether U-8 climbs and waits on the ceiling while a pack is out, and what else keeps it a Nightmare; plus 3 quick picks (marks on U-8's bar, Lickers drop ammo, a pounce can't finish you). From the logs: 4 tries, 4 deaths; last night 2:24 with U-8 still at 15,000/15,000 and 8 Lickers killed (16,000 health).",
+   "progress": "Nightmare U-8's Lickers now come in pairs on a 40 s clock: none at the start, the first pair 40 s in, the next 40 s after the last of a pair fell. 'Something crawls in the vents.' shows 5 s before each pair, and they drop in on the far side of the platform. Each drops half a shop bundle of ammo, a pounce ends in its flinch (never the kill), they freeze while U-8 is away and drop dead when it falls; online the same. adapter.json test_nightmare_u8 makes arena 4 offer it. Landed 433a398a, installed DLL FB485FFD on this PC, rjc1qut and the Deck (the Deck's configs brought up to main too). Four old",
    "workshop": {
     "url": "https://claude.ai/artifact/847jB5e5eTQaNwhNpaaDv8",
     "title": "Nightmare U-8 rework"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "The Lickers come in packs on a clock: none at the start, the first pack 40 s in, the next 40 s after the last Licker of a pack falls, for as long as U-8 stands (your pick over my packs at its health marks)",
+    "2 Lickers in a pack",
+    "Lickers keep today's 2,000 health (your pick over my half)",
+    "U-8 fights on while a pack is out; the Lickers still freeze during its trips and scenes (your pick over my 'it climbs and waits')",
+    "Nothing else on top: the packs are its Nightmare",
+    "Do now: Lickers drop ammo, each death gives the nearest player half a shop bundle, as Aheri's crew does",
+    "Do now: a Licker's pounce can't finish you, it leaves you at 1 health at worst (your pick over my Later)",
+    "Leave it: no marks on U-8's bar (they were for health marks)"
+   ],
+   "checks": [
+    {
+     "text": "Quickest way there: set \"test_nightmare_u8\": true in RogueMercenaries\\adapter.json and start any run. Arena 4's route offers NIGHTMARE U-8, its poster reads 'Lickers come two at a time, 40 s apart, drop ammo and can't finish you.' (set it back to false afterwards)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "U-8 comes alone: no Licker for the first 40 s. About 5 s before they come, 'Something crawls in the vents.' shows, then two Lickers drop in on the far side of the platform from you",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Kill one Licker: nothing takes its place, however long the other lives. Kill both: the line again about 35 s later and the next pair 40 s after the second fell",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "While U-8 is up on the ceiling, down the shaft or in a scene, no pair comes and the 40 s wait stands still; Lickers already out freeze as before",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Each Licker you kill drops half a shop bundle of ammo to the nearest player",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Let a Licker pounce on you and don't mash: at the end of the hold it flinches off and you get up with the health you had, never the death",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Kill U-8 with Lickers still out: they drop dead with it and the win comes as usual",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (both on this build; the host's lobby START AT tile on NIGHTMARE U-8 with TEST BUILD ON is quickest): the partner sees the same line at the same moment and the same pairs, and a pounce on the partner ends in the flinch too",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "433a398a"
+   ]
   }
  ],
  "workshops": [
@@ -32870,7 +32969,7 @@
    "url": "https://claude.ai/artifact/847jB5e5eTQaNwhNpaaDv8",
    "title": "Nightmare U-8 rework",
    "date": "2026-12-28",
-   "state": "open",
+   "state": "answered",
    "about": "Asks how the Lickers come (packs at U-8's health marks, packs on a clock, one at a time, or none), how many in a pack, their health (half or as today), whether U-8 climbs and waits on the ceiling while a pack is out, and what else keeps it a Nightmare; plus 3 quick picks (marks on U-8's bar, Lickers drop ammo, a pounce can't finish you). From the logs: 4 tries, 4 deaths; last night 2:24 with U-8 still at 15,000/15,000 and 8 Lickers killed (16,000 health)."
   },
   {
