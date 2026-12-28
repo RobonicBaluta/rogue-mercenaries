@@ -303,7 +303,8 @@ TEST_CASE("a Nightmare beaten at an online run's last arena grows the run's Cred
     }
 }
 
-TEST_CASE("online chests and shops favour flash grenades where plagas are common, as solo's", "[online][online_chest][new_enemies]") {
+// The shop draws its items with the same offer context (MakeOfferContext): only the chests are played here.
+TEST_CASE("online chests favour flash grenades where plagas are common, as solo's", "[online][online_chest][new_enemies]") {
     // Chests that always hold an item, no keys, no refines: the favoured item drawn 20 times as often as each other.
     const auto chests = [](int fromLevel) {
         std::vector<std::string> errors;
