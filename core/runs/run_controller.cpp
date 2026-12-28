@@ -7909,7 +7909,8 @@ Result<ChestReward> RunController::OpenChest(double now, std::optional<std::stri
 bool RunController::CreditChestOverflow(int chestNumber, std::int64_t amount) {
     if (!run_.active || chestNumber <= 0 || chestNumber > run_.chests_opened || amount <= 0 ||
         amount > INT64_MAX - run_.supplies.balance() || amount > INT64_MAX - run_.supplies_earned) return false;
-    return CreditTeam("chest_overflow:" + std::to_string(chestNumber), amount, "chest", false);
+    // With own wallets the opener's: the item that had no room was theirs (an online gun sold pays its seller alone).
+    return CreditSupplies("chest_overflow:" + std::to_string(chestNumber), amount, "chest", false);
 }
 
 Status RunController::SwapStartingWeapon(std::string_view base_id, bool own_stays) {

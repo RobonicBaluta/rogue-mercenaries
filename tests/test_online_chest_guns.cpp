@@ -17,6 +17,7 @@
 #include "../adapters/re5/src/online_intermission_run.h"
 #include "../adapters/re5/src/online_run_session.h"
 #include "../adapters/re5/src/online_stage_ui.h"
+#include "rm/run_resume.h"
 #include "test_support.h"
 
 #include <nlohmann/json.hpp>
@@ -251,6 +252,32 @@ TEST_CASE("Online chests: a chest's refine goes to the gun in its opener's hands
     CHECK(chest::CardLine(card) == "REFINED PISTOL TO RARE, " + rm::NairaText(10));
 }
 
+// With each player's own Naira a sold chest gun pays its seller alone, as every other online gun sale (second read, 2026-12-28):
+// the chest's own Naira is still the team's, half each.
+TEST_CASE("Online chests: with own wallets a chest gun with no room is sold into its opener's wallet alone",
+          "[online][online_chest][chest_guns][online_storage]") {
+    const auto content = test::Load(Sources(Chests(1.0)));
+    HostSession host(content, {}, Capabilities::All());
+    REQUIRE(host.SetOwnWallets(true).ok());
+    REQUIRE(host.Start({"alpha", ""}, {"beta", ""}, 7, 0, 1.0).ok());
+    const int seat = GENERATE(0, 1);
+    for (unsigned site = 0; site < HostSession::kKeptGuns; ++site) {
+        (void)host.OpenChestSite(seat, site, 40.0 + site);
+        REQUIRE(host.SettleChestItem(seat, site, 0) == 0);  // into the storage
+    }
+    const std::int64_t mine0 = host.SeatSupplies(seat), theirs0 = host.SeatSupplies(1 - seat);
+    const auto loot = host.OpenChestSite(seat, 8, 50);
+    REQUIRE(chest::Gun(loot.item));
+    const std::int64_t mine = host.SeatSupplies(seat), theirs = host.SeatSupplies(1 - seat);
+    CHECK((mine - mine0) + (theirs - theirs0) == loot.supplies);  // the chest's Naira: the team's
+    std::int64_t sale = 0;
+    host.WithSeatRun(seat, [&](RunController& run) { sale = run.SaleValue(loot.item, 1); });
+    REQUIRE(sale > 0);
+    REQUIRE(host.SettleChestItem(seat, 8, 0) == sale);
+    CHECK(host.SeatSupplies(seat) == mine + sale);
+    CHECK(host.SeatSupplies(1 - seat) == theirs);
+}
+
 TEST_CASE("Online chests: the Fidelity Card's every third chest holds a gun, each carrier counting their own chests",
           "[online][online_chest][chest_guns][charms]") {
     const auto content = test::Load(Sources(Chests(0.0)));
@@ -288,6 +315,12 @@ TEST_CASE("Online chests: the Fidelity Card's every third chest holds a gun, eac
     int partner = 0;
     host.WithSeatRun(1, [&](RunController& run) { partner = run.state().charm_chests; });
     CHECK(partner == 2);
+    // Both counts go on with a continued run (CONTINUE ONLINE RUN, a stuck reload, a left fight's redo): each seat's own.
+    RunState back;
+    REQUIRE(ParseRunResume(SerializeRunResume(host.controller()->state()), back).ok());
+    CHECK(back.charm_chests == 3);
+    REQUIRE(back.seats.size() >= 2);
+    CHECK(back.seats[1].charm_chests == 2);
     // The guest's own third: theirs.
     loot = open(1);
     REQUIRE(chest::Gun(loot.item));

@@ -365,27 +365,41 @@ int OnlineRecordAscension(const OnlineExperimentalStartup& startup) {
 // kept in this PC's profile as solo's run keeps its own, so a run left or lost before an arena is cleared gives it again in
 // the next one, solo or online (the lobby's selection carries it: OnlineSeatContext::kept_curse). Only at a new run's first
 // arena, before its record (RecordOnlineEarnings lets it go at a cleared arena); once a run. A START AT run keeps nothing.
-std::uint64_t g_onlineCurseKeptRun = 0;
+std::uint64_t g_onlineCurseKeptRun = 0;    // the run settled: kept, or nothing to keep (asked once, not each frame of arena 1)
+std::uint64_t g_onlineCurseFailedRun = 0;  // a save that failed: tried again every 5 s, said once
+double g_onlineCurseRetryAt = 0;
 
 void KeepOnlineAscensionCurse(const OnlineExperimentalStartup& startup) {
     if (!g || !g->run || !g->content || !startup.firstEpoch || g_onlineCurseKeptRun == startup.firstEpoch || startup.startAt > 1 ||
         startup.continuedArena > 0 || startup.checkpointArena > 0 || startup.settlementQueued || !startup.daily.empty() ||
         g->onlineWave.arenaNumber != 1) return;
     const int level = OnlineRecordAscension(startup);
-    if (level <= 0 || !rm::ResolveAscension(g->content->economy().ascension, level).cursed_start) return;
+    if (level <= 0 || !rm::ResolveAscension(g->content->economy().ascension, level).cursed_start) {
+        g_onlineCurseKeptRun = startup.firstEpoch;  // no Cursed start at this level
+        return;
+    }
     std::array<std::uint32_t, 2> seats{};
     if (!OnlineSeatCurses(seats)) return;
     const cursecard::Wire wire = cursecard::Unpack(seats[startup.host ? 0u : 1u]);
     const auto& curses = g->content->stops().curses;
-    if (!cursecard::Valid(wire) || wire.ascension == 0 || wire.ascension > curses.size()) return;
+    if (!cursecard::Valid(wire)) return;
+    if (wire.ascension == 0 || wire.ascension > curses.size()) {
+        g_onlineCurseKeptRun = startup.firstEpoch;  // the host's run drew this player none (no curse it could give)
+        return;
+    }
+    const double now = Now();
+    if (g_onlineCurseFailedRun == startup.firstEpoch && now < g_onlineCurseRetryAt) return;
     const std::string& curse = curses[wire.ascension - 1u];
-    g_onlineCurseKeptRun = startup.firstEpoch;
     if (const rm::Status kept = g->run->KeepOnlineCurse(curse); kept.ok()) {
+        g_onlineCurseKeptRun = startup.firstEpoch;
         RM_LOGI("online ascension: %s: this player's Cursed start curse %s (A%d) is kept until an arena is cleared: leave or die before "
                 "that and the next run, solo or online, has it again", startup.host ? "host" : "guest", curse.c_str(), level);
     } else {
-        RM_LOGW("online ascension: %s: this player's Cursed start curse %s could not be kept: %s", startup.host ? "host" : "guest",
-                curse.c_str(), kept.message.c_str());
+        if (g_onlineCurseFailedRun != startup.firstEpoch)
+            RM_LOGW("online ascension: %s: this player's Cursed start curse %s could not be kept (trying again every 5 s): %s",
+                    startup.host ? "host" : "guest", curse.c_str(), kept.message.c_str());
+        g_onlineCurseFailedRun = startup.firstEpoch;
+        g_onlineCurseRetryAt = now + 5.0;
     }
 }
 

@@ -887,7 +887,7 @@ public:
         };
         const bool gun = capture.loot.count && IsGunItem(capture.loot.item);
         if (gun) capture.loot.gunTier = std::max<std::uint8_t>(1, tier(result->weapon_rarity));
-        capture.loot.charm = !result->charm.empty();
+        capture.loot.charm = gun && !result->charm.empty();  // a charm's count that found no gun to give says nothing
         if (!result->refined_instance_id.empty()) {
             for (const auto& w : run_->state().weapons) {
                 const auto* base = w.instance_id == result->refined_instance_id ? content_->FindWeapon(w.base_id) : nullptr;

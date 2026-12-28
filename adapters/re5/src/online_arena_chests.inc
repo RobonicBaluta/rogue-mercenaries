@@ -22,6 +22,7 @@ struct OnlineArenaChests {
     int stage = 0;
     std::array<std::uintptr_t, 64> statues{};
     std::array<double, 64> retryAt{};
+    std::array<std::uint16_t, 64> heldAt{};  // the gun in this player's hands when each chest broke: its refine's
     std::deque<unsigned> requests;
     online_inventory::Journal grants;
     double nextSend = 0, grantSince = -1, closingProgress = -1;
@@ -77,7 +78,7 @@ struct OnlineArenaChests {
                 std::abs(pos[2] - expected[2]) > 4) continue;
             *found = 0; // this statue is already running its native break animation
             retryAt[site] = now + 2.5;
-            if (!(state.opened & (UINT64_C(1) << site))) requests.push_back(site);
+            if (!(state.opened & (UINT64_C(1) << site))) { heldAt[site] = HeldGun(); requests.push_back(site); }
         }
     }
 
@@ -164,10 +165,12 @@ struct OnlineArenaChests {
         return {s.outcome, s.item, s.count, s.supplies, s.gunTier, s.refinedItem, s.refinedTier, s.charm};
     }
 
-    void Notice(unsigned site, const Loot& loot, std::uint32_t received, std::int64_t totalSupplies, bool stored = false) const {
+    void Notice(unsigned site, const Loot& loot, std::uint32_t received, std::int64_t chestSupplies, std::int64_t sale = 0,
+                bool stored = false) const {
         const auto outcome = loot.outcome;
-        // With own wallets a chest's Naira is split between the two players: the card says this one's part.
-        if (ownWallets) totalSupplies = (totalSupplies + 1) / 2;
+        // With own wallets a chest's Naira is split between the two players: the card says this one's part. What its item
+        // sold for when it had no room is the opener's alone (RunController::CreditChestOverflow).
+        const std::int64_t totalSupplies = (ownWallets ? (chestSupplies + 1) / 2 : chestSupplies) + std::max<std::int64_t>(0, sale);
         // The chest card (the QoL Ideas workshop, 2026-12-14): this PC's opener's, as offline; the partner's chests later. Its
         // gun, refine and charm as solo's card shows them (online_chest_card.h, 2026-12-28).
         std::string line;
@@ -232,7 +235,7 @@ struct OnlineArenaChests {
         }
         if (!localLoot && !requests.empty()) {
             localSite = requests.front(); requests.pop_front();
-            const std::uint16_t held = HeldGun();
+            const std::uint16_t held = heldAt[localSite % heldAt.size()];
             localLoot = session.OpenChestSite(0, localSite, now, held);
             Opened(0, localSite, held, *localLoot);
             grantSince = -1;
@@ -244,7 +247,7 @@ struct OnlineArenaChests {
                 bool stored = false;
                 const auto sale = localLoot->count ? session.SettleChestItem(0, localSite, *got, &stored) : std::optional<std::int64_t>{0};
                 if (!sale) return false;
-                Notice(localSite, *localLoot, *got, localLoot->supplies + *sale, stored);
+                Notice(localSite, *localLoot, *got, localLoot->supplies, *sale, stored);
                 localLoot.reset();
             }
         }
@@ -277,7 +280,8 @@ struct OnlineArenaChests {
             } else {
                 if (pending->kind == Kind::Receipt) {
                     if (!guestLoot || state.supplies < guestLoot->supplies) return false;
-                    Notice(pending->site, *guestLoot, pending->delivered, state.supplies, state.stored);
+                    Notice(pending->site, *guestLoot, pending->delivered, guestLoot->supplies, state.supplies - guestLoot->supplies,
+                           state.stored);
                     guestLoot.reset();
                 }
                 pending.reset();
@@ -285,7 +289,8 @@ struct OnlineArenaChests {
         }
         if (!pending && !requests.empty()) {
             // The gun in this player's hands rides along: the chest's refine goes to it, as solo's does.
-            pending = Request{state.epoch, state.acknowledged + 1, static_cast<std::uint8_t>(requests.front()), Kind::Open, 0, 0, HeldGun()};
+            pending = Request{state.epoch, state.acknowledged + 1, static_cast<std::uint8_t>(requests.front()), Kind::Open, 0, 0,
+                              heldAt[requests.front() % heldAt.size()]};
             requests.pop_front();
             nextSend = 0; grantSince = -1;
         }
