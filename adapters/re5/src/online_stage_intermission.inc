@@ -14,6 +14,7 @@ OnlineStopCredits g_onlineStopCredits;
 // A fight-less stop's place in this PC's record of the run (2026-12-21; online_stage_engine_runtime.inc): `arena`, the number
 // the core's run gave it, so the arenas after it are recorded in order.
 void RecordOnlineStopArena(std::uint64_t run, int arena);
+void CountOnlineStopTaken(std::uint64_t run);  // Wanderer online (the same file)
 int TakeAmmo(std::uint32_t ammo, int want);
 // The test guide sees each view this machine shows (test_guide.inc: the "?" stops' proofs, the Online: The Next Level
 // workshop, T6 "desk").
@@ -478,6 +479,7 @@ private:
             ++g_onlineStopArenas;
             RecordOnlineStopArena(run_, g->onlineWave.arenaNumber + g_onlineStopArenas);
         }
+        if (choice) CountOnlineStopTaken(run_);  // Wanderer, in this player's own profile (every achievement online, 2026-12-28)
         const auto player = engine::LocalPlayer();
         const auto hp = player ? engine::ReadHp(player) : std::nullopt;
         if (hp && hp->max > 0 && (s.hurt || s.heal)) {

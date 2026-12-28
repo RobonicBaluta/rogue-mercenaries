@@ -293,7 +293,8 @@ struct OnlineArenaBonus {
     // Hourglass Hunter (the achievement): a card done here counts for both players, each in their own profile.
     void Count() {
         if (std::exchange(counted, true)) return;
-        g->run->RecordOnlineBonusMap(stage);
+        // Listed with the run's achievements since 2026-12-28 (its next stage clear's, its run end's).
+        g->run->RecordOnlineBonusMap(stage, g_onlineStageStartup && g_onlineStageStartup->startAt <= 1 ? g_onlineStageStartup->firstEpoch : 0);
     }
 
     // This PC's copies: the mod's own made where the host says, and any that was taken gone here too.

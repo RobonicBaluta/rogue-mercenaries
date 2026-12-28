@@ -84,7 +84,7 @@ bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
 
 Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view character, int arena,
                                           const OnlineArenaEarnings& award, bool replay, int ascension, std::string_view daily,
-                                          bool unranked) {
+                                          bool unranked, const OnlineArenaFeats* feats) {
     if (!epoch || arena < 1 || !content_->FindCharacter(character) || !MatchesEconomy(*content_, award) ||
         award.score < 0 || award.score > 1000000000000LL || (!daily.empty() && !ValidDailyDate(daily)))
         return Status::Error(ErrorCode::InvalidArgument, "online award does not match the run economy");
@@ -147,7 +147,7 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
     if (AchievementsCount() && award.rating && arena > cp->ach_counted) {
         cp->ach_counted = arena;
         ach_online_ = true;
-        AchievementOnlineArena(character, award);
+        AchievementOnlineArena(character, award, feats);
         ach_online_ = false;
         (void)SaveProfile("achievements");
     }
@@ -275,7 +275,12 @@ achievements::RunFacts RunController::OnlineRunFeatFacts(const OnlineRunCheckpoi
     // An arena whose kinds were not said (an older record) leaves the run's own facts unknown: as solo's resumed run.
     if (!kinds) f.hit = true;
     f.handgun_only = kinds && !other && handgun > 0;
-    f.heals = 1;  // not counted online: no Iron Will or Field Medic there
+    // This PC's count of its player's heals (every achievement online, 2026-12-28; a run that went on from a save is at least
+    // one, as solo's resumed run: the adapter's): unknown counts as one.
+    f.heals = facts.heals < 0 ? 1 : facts.heals;
+    f.stats_full = facts.stats_full;
+    f.top_level = facts.top_level;
+    f.random = facts.random;
     f.bought = facts.bought;
     f.curses = facts.curses;
     f.naira_left = facts.naira_left;
@@ -370,6 +375,11 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
     if (feats) {
         if (completed && economy.ladder.enabled && feats->length == "marathon") CountAchievement("marathons_as:" + s.character_id);
         if (!cp->daily_date.empty()) CountAchievement("dailies");
+        // WHEEL OF FORTUNE (every achievement online, 2026-12-28): a won run as RANDOM's draw, each character once, as solo's.
+        if (completed && feats->random && profile_.achievements.counters.count("random_win:" + s.character_id) == 0) {
+            CountAchievement("random_win:" + s.character_id);
+            CountAchievement("random_wins");
+        }
     }
     ++profile_.stats.runs_started;
     if (completed) {

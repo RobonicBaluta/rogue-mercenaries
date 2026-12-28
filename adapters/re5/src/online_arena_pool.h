@@ -66,6 +66,12 @@ inline std::vector<int> HostArenas(const rm::Content& content, bool campaign, bo
     return RoutePool(content, campaign, moreEnemies);
 }
 
+// DAILY FOR TWO's first map (2026-12-28, desk next-things-for-online's p-daily: "from any first arena", as solo's daily; the
+// five Duo stages of the Town Majini before): any map an online run may start on with campaign areas and more enemy types,
+// whatever this host's settings, so a day's pair starts on the same map on every PC with these maps (rm::DailyFirstStage). A
+// host whose settings leave that map out cannot play the day (OnlineDailyBlocked).
+inline std::vector<int> DailyPool(const rm::Content& content) { return HostArenas(content, true, true); }
+
 // Every campaign area's name, so both machines name a key the same way (logs, the route's map, the loading card), and the
 // stage a yard's key loads.
 inline void RegisterCampaignAreas(const rm::Content& content) {

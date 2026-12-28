@@ -24,15 +24,16 @@ namespace rmre5::testbuild {
 /// own config (developer_mode; the user's PC has it).
 inline bool On(bool testBuild, bool developerMode) { return testBuild || developerMode; }
 
-/// The host's online runs' real bosses and champion fights (Settings::onlineBosses, read live): adapter.json's own, or a test
-/// build with its TEST BUILD row ON. adapter.json's value itself is never changed. More enemy types are on for every host
-/// since 2026-12-09 (Settings::onlineMoreEnemies), whatever the row says.
-inline bool Bosses(bool configured, bool testBuild, bool rowOn) { return configured || (testBuild && rowOn); }
+/// The host's online runs' real bosses and champion fights (Settings::onlineBosses, read live): in a test build its TEST BUILD
+/// row (ON by default); else adapter.json's own, on unless it says otherwise since 2026-12-28 (desk next-things-for-online,
+/// b-public "next"). adapter.json's value itself is never changed. More enemy types are on for every host since 2026-12-09
+/// (Settings::onlineMoreEnemies), whatever the row says.
+inline bool Bosses(bool configured, bool testBuild, bool rowOn) { return testBuild ? rowOn : configured; }
 
-/// adapter.json's own bosses: "online_bosses" when it has one; else an explicit "online_more_enemies" true, which brought
-/// bosses and champion fights before more enemy types were on for everyone (2026-12-09); else off.
+/// adapter.json's own bosses: "online_bosses" when it has one; else "online_more_enemies" (false keeps the host's runs to the
+/// basic Majini, bosses too); else on (since 2026-12-28; off before).
 inline bool BossesConfigured(std::optional<bool> onlineBosses, std::optional<bool> onlineMoreEnemies) {
-    return onlineBosses.value_or(onlineMoreEnemies.value_or(false));
+    return onlineBosses.value_or(onlineMoreEnemies.value_or(true));
 }
 
 inline constexpr char kRowLabel[] = "TEST BUILD";

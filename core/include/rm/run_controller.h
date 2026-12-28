@@ -790,6 +790,19 @@ public:
     }
     /// The player's health at the clear (Last Breath): the adapter tells it just before CompleteArena.
     void NoteClearHealth(double hp, double hp_max);
+    /// Blitz (every achievement online, 2026-12-28): an arena of this run cleared in `seconds` took half its par time or less
+    /// (an online host's session run says it for the team; a style run has no par).
+    [[nodiscard]] bool ArenaHalfPar(double seconds) const;
+    /// The run's build feats as its end reads them (solo's run end; online the host's session run in a seat's scope): a
+    /// melee-stat build's every stat at its cap (All of It) and the level of the build's uncapped gun (Old Reliable).
+    struct BuildFeatFacts {
+        bool stats_full = false;
+        int top_level = 0;
+    };
+    [[nodiscard]] BuildFeatFacts BuildFeats() const;
+    /// Online (every achievement online, 2026-12-28): a "?" stop taken in the online run `epoch`, counted in this player's own
+    /// profile (Wanderer; the host session's run has none) and listed with the run's achievements. Saved.
+    void CountOnlineStop(std::uint64_t epoch);
     /// A blast, a barrel or another hit no player's own weapon made landed on the boss (Sharp is the knife's alone).
     void NoteAchievementBossBlast();
     /// The hour on the player's clock (Night Shift); tests set their own.
@@ -900,9 +913,10 @@ public:
     /// whose checkpoint names another day, or none, is another run).
     /// `unranked`: the host picked UNRANKED (its lobby's): the checkpoint is marked, and once marked stays so: the run's record
     /// is never sent (BankOnlineEarnings, QueueOnlineReceipt).
+    /// `feats`: the arena's feats beyond the record (every achievement online, 2026-12-28), awarded with it.
     Status RecordOnlineEarnings(std::uint64_t first_epoch, std::string_view character, int arena,
                                 const OnlineArenaEarnings& earnings, bool replay = false, int ascension = 0,
-                                std::string_view daily = {}, bool unranked = false);
+                                std::string_view daily = {}, bool unranked = false, const OnlineArenaFeats* feats = nullptr);
     /// Bank this owner's durable online checkpoint once. Only a verified final uses the completion rate. `facts`: the run's
     /// end as this PC saw it (its length; at a win the host's run end's shopping, curses and purse), for the run's end's
     /// achievements (none: a run left before its end, none counted). The summary has the run's arenas as the record has them
@@ -1033,7 +1047,9 @@ public:
     void NoteBonusBossHurt(double damage, double hp_max, double now);
     /// Online: a Bonus Time card done on `stage`'s map, counted in this player's own profile (Hourglass Hunter; the host
     /// session's run has none). Saved.
-    void RecordOnlineBonusMap(int stage);
+    /// `epoch`: the online run it was done in (since 2026-12-28: listed with that run's achievements, the next stage clear's
+    /// and the run end's; 0 none).
+    void RecordOnlineBonusMap(int stage, std::uint64_t epoch = 0);
     /// A normal arena's Bonus Time card now (its state; `length` its time); nullopt outside a normal arena, with Bonus Time
     /// off or before the arena's first.
     [[nodiscard]] std::optional<MissionView> BonusMission(double now) const;
@@ -1714,6 +1730,10 @@ private:
     std::vector<achievements::Earned> ach_online_run_;    // OnlineRunAchievements
     std::uint64_t ach_online_epoch_ = 0;                  // the online run they are of
     int ach_online_arena_number_ = 0;                     // the arena ach_online_arena_ is of
+    // Earned in an online arena before it is recorded (a Bonus Time card's Hourglass Hunter, a stop's Wanderer; 2026-12-28):
+    // the next arena recorded lists them (NoteOnlineAchievementsOf).
+    std::vector<achievements::Earned> ach_online_early_;
+    void AwardOnlineEarly(std::uint64_t epoch);  // AwardAchievementsNow({}) into ach_online_early_ and the run's list
     void NoteOnlineAchievementsOf(std::uint64_t epoch, int arena);  // starts the arena's list (and a new run's)
     std::function<int()> clock_hour_;
     std::string AchievementTime() const;
@@ -1724,13 +1744,13 @@ private:
     void NoteAchievementHit(const HitContext& hit);
     /// A Bonus Time card done: the map counts once toward "bonus_maps" (Hourglass Hunter).
     void NoteAchievementBonusMap();
-    void CountBonusMap(const MapDef* map);
+    bool CountBonusMap(const MapDef* map);  // true: a map counted the first time (award then)
     /// Los Iluminados' arena cleared on `map`: it counts once toward "cult_maps" (MISSIONARIES, the "Los Iluminados on every
     /// map" workshop, 2026-12-25).
     void CountCultMap(const MapDef* map);
     void AchievementArenaEnd(const ArenaResult& result, const ArenaMetrics& a, const std::string& boss_key, double par_seconds);
     void AchievementRunEnd(const RunSummary& s);
-    void AchievementOnlineArena(std::string_view character, const OnlineArenaEarnings& award);
+    void AchievementOnlineArena(std::string_view character, const OnlineArenaEarnings& award, const OnlineArenaFeats* feats);
     /// The run's end's feats online (2026-12-21): from this PC's record of the run and what its results screen said.
     [[nodiscard]] achievements::RunFacts OnlineRunFeatFacts(const OnlineRunCheckpoint& cp, std::string_view character, bool completed,
                                                           const OnlineRunFacts& facts) const;

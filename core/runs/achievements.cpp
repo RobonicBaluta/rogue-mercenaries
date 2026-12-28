@@ -752,7 +752,7 @@ StringSet ArenaFeats(const ArenaFacts& f) {
     if (f.kills > 0 && f.melee_kills >= f.kills) s.insert("melee_arena");
     if (f.boss && f.no_damage) s.insert("boss_no_hit");
     if (f.boss && f.knife_only) s.insert("boss_knife");
-    if (f.par_seconds > 0.0 && f.seconds > 0.0 && f.seconds <= f.par_seconds * 0.5) s.insert("half_par");
+    if (HalfPar(f.seconds, f.par_seconds)) s.insert("half_par");
     if (f.health_left > 0.0 && f.health_left < 0.05) s.insert("low_health_clear");
     if (f.online && f.splus && f.no_damage && f.partner_no_damage) s.insert("duo_perfect");
     if (f.online && f.kills == 0 && f.partner_kills > 0) s.insert("partner_all_kills");

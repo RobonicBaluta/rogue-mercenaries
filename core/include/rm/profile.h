@@ -136,6 +136,19 @@ struct OnlineArenaEarnings {
     bool operator==(const OnlineArenaEarnings&) const = default;
 };
 
+/// An online arena's feats on this PC beyond its record (2026-12-28, desk next-things-for-online's A, every achievement online):
+/// what solo's AchievementArenaEnd reads from its own run, as the host's clear says them (the chain and the par time the
+/// team's, the rest this player's) and this PC's own player's health. Given with the record (RecordOnlineEarnings) and
+/// never kept: the arena's feats are awarded as it is recorded, once.
+struct OnlineArenaFeats {
+    int best_chain = 0;        // the team's best chain this arena (Chain Reaction)
+    int best_blast = 0;        // this player's most kills by one grenade or rocket (Five for One)
+    bool boss_knife = false;   // this player hit the boss with the knife ...
+    bool boss_other = false;   // ... and with anything else (Sharp: the knife alone)
+    bool half_par = false;     // the team cleared it in half its par time or less (Blitz)
+    double health_left = 1.0;  // this player's share of health at the clear (Last Breath)
+};
+
 /// What this PC knows of an online run's end beyond its record of the arenas (BankOnlineEarnings; 2026-12-21, the workshop's
 /// L): the run's length (its record's and the feats'), and at a won run's end this player's shopping and curses and the team's
 /// purse, as the host's run end says them (a wipe, the first arena's time: the record's own).
@@ -145,6 +158,14 @@ struct OnlineRunFacts {
     int curses = 0;                   // the curses this player carried at the end
     std::int64_t naira_left = -1;     // the team's purse at the end (-1 unknown)
     int arena_count = 0;              // the run's arenas as the host's run end says them (13 with the finale; 0 unknown)
+    // Every achievement online (2026-12-28, desk next-things-for-online's A): this player's heals in the run (-1 unknown: counted
+    // as one; a run that went on from a save says at least one, as solo's resumed run), and from the host's
+    // last clear their build's stats all at their caps (All of It) and their uncapped gun's level (Old Reliable); RANDOM drew
+    // their character in the lobby (Roll the Dice, Wheel of Fortune).
+    int heals = -1;
+    bool stats_full = false;
+    int top_level = 0;
+    bool random = false;
 };
 
 struct OnlineRunCheckpoint {

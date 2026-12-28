@@ -224,8 +224,8 @@ public:
     // daily (RunController::StartCoopDailyRun: the day's seed and length, seat 0 the day's character, seat 1 the partner's,
     // each with the day's perks), on the day's first map of the pool (rm::DailyFirstStage), when the two players are the
     // day's pair; anything else is refused. Empty: a normal run. Before Start; never with START AT. The first map is drawn from
-    // online_maps::ArenaPool without more enemy types (the five Duo stages of the Town Majini, the same with every build),
-    // whatever the session's route pool and HOST ARENA's list.
+    // online_maps::DailyPool (any map an online run may start on, since 2026-12-28), whatever the session's route pool and HOST
+    // ARENA's list.
     rm::Status SetDaily(std::string_view date) {
         if (run_) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set the daily before starting");
         if (date.empty()) {
@@ -262,6 +262,20 @@ public:
     // The enemies of the host's mods folder (2026-12-23, desk new-enemies-online; solo's RunController::SetInstalledEnemyMods):
     // the run plans them as solo's; each PC wears its look when its own folder has it. Before Start or Resume.
     void SetInstalledEnemyMods(rm::StringSet ids) { installedEnemyMods_ = std::move(ids); }
+    // The host's F8 map edits (map_edits.json; solo's RunController::SetMapEdits, 2026-12-28 desk next-things-for-online
+    // p-edits): its spawn points added, taken out and marked for the big enemies, so the director spawns where the host's
+    // solo runs do. Only the points: online neither moves the players to a start nor sends the hidden objects to the other
+    // PC, so an edit's starts and hidden objects stay the map's own here. Before Start or Resume.
+    void SetMapEdits(rm::MapEdits edits) {
+        for (auto& [stage, edit] : edits) {
+            edit.start.reset();
+            edit.start2.reset();
+            edit.hidden.clear();
+            edit.shown.clear();
+        }
+        std::erase_if(edits, [](const auto& entry) { return entry.second.empty(); });
+        mapEdits_ = std::move(edits);
+    }
     // Nemesis' quick test (adapter.json test_nemesis; solo's RunController::SetNemesisTest): START AT arena 4 can be his. Before
     // Start or Resume.
     void SetNemesisTest(bool on) { nemesisTest_ = on; }
@@ -324,9 +338,9 @@ public:
         std::optional<rm::DailyPlan> day;
         if (!daily_.empty()) {
             day = rm::PlanDaily(*content_, daily_);
-            // The day's first map: one of the five Duo stages of the Town Majini (online_maps::ArenaPool), as the host's ONLINE
-            // CO-OP row draws it; the route pool (campaign areas too) is where later arenas go.
-            const std::vector<int> pool = online_maps::ArenaPool(*content_);
+            // The day's first map: any map an online run may start on (online_maps::DailyPool, since 2026-12-28; the five Duo
+            // stages before), as the host's ONLINE CO-OP row draws it; the route pool is where later arenas go.
+            const std::vector<int> pool = online_maps::DailyPool(*content_);
             if (startAt || !day->has_partner() || host.character != day->character_id || host.skin != day->skin_id ||
                 guest.character != day->partner_character_id || guest.skin != day->partner_skin_id ||
                 rm::DailyFirstStage(*day, pool) != stage)
@@ -361,6 +375,7 @@ public:
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
         candidate->SetStopDropsWork(stopDropsWork_);
         candidate->SetInstalledEnemyMods(installedEnemyMods_);
+        candidate->SetMapEdits(mapEdits_);
         candidate->SetNemesisTest(nemesisTest_);
         candidate->SetProjectBingo(bingoParts_);
         candidate->SetProjectBingoTest(bingoTest_);
@@ -525,6 +540,7 @@ public:
         auto candidate = std::make_unique<rm::RunController>(content_, std::move(profile), options);
         candidate->SetStopDropsWork(stopDropsWork_);
         candidate->SetInstalledEnemyMods(installedEnemyMods_);
+        candidate->SetMapEdits(mapEdits_);
         candidate->SetNemesisTest(nemesisTest_);
         candidate->SetProjectBingo(bingoParts_);
         candidate->SetProjectBingoTest(bingoTest_);
@@ -1506,6 +1522,12 @@ public:
         return seat >= 0 && seat < 2 && (seatBought_[static_cast<std::size_t>(seat)] || (run_ && run_->state().ach.resumed));
     }
     // The perks the seat carries (its record on the boards, L); none without a run.
+    // A seat's build feats (All of It, Old Reliable; every achievement online, 2026-12-28), in any phase (a clear's).
+    rm::RunController::BuildFeatFacts SeatBuildFeats(int seat) {
+        if (!run_ || seat < 0 || seat >= 2) return {};
+        rm::SeatScope scope(*run_, seat);
+        return scope.ok() ? run_->BuildFeats() : rm::RunController::BuildFeatFacts{};
+    }
     rm::StringMap<int> SeatPerks(int seat) {
         if (!run_ || seat < 0 || seat >= 2) return {};
         rm::SeatScope scope(*run_, seat);
@@ -2367,6 +2389,7 @@ private:
     bool elites_ = false;  // SetElites
     bool stopDropsWork_ = true;  // SetStopDropsWork
     rm::StringSet installedEnemyMods_;  // SetInstalledEnemyMods
+    rm::MapEdits mapEdits_;             // SetMapEdits
     bool nemesisTest_ = false;          // SetNemesisTest
     rm::StringSet bingoParts_;  // SetProjectBingo
     bool bingoTest_ = false;    // SetProjectBingoTest

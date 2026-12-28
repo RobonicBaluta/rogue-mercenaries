@@ -180,11 +180,14 @@ TEST_CASE("DAILY FOR TWO: an online run starts as the day's co-op daily with the
     const DailyPlan plan = PlanDaily(*content, date);
     REQUIRE(plan.has_partner());
     const Player host{plan.character_id, plan.skin_id}, guest{plan.partner_character_id, plan.partner_skin_id};
-    // The day's first map is drawn from the maps an online run starts on (HOST ARENA's list), as the host's menu draws it;
-    // the session's own pool is the route pool, campaign areas too (the second read: two pools gave two maps).
-    const std::vector<int> starts = rmre5::online_maps::ArenaPool(*content);
+    // The day's first map is drawn from any map an online run may start on (2026-12-28, desk next-things-for-online's p-daily:
+    // "from any first arena", as solo's daily; the five Duo stages before), whatever the host's settings, as the host's menu
+    // draws it; the session's own pool is the route pool, campaign areas too (the second read: two pools gave two maps).
+    const std::vector<int> starts = rmre5::online_maps::DailyPool(*content);
     const std::vector<int> routes = rmre5::online_maps::RoutePool(*content, true, true);
-    REQUIRE(routes.size() > starts.size());
+    REQUIRE(starts.size() > rmre5::online_maps::ArenaPool(*content).size());
+    CHECK(starts == rmre5::online_maps::HostArenas(*content, true, true));
+    CHECK(std::find(starts.begin(), starts.end(), 113) == starts.end());  // The Port stays offline
     const int stage = DailyFirstStage(plan, starts);
     REQUIRE(stage >= 0);
     Profile mine;
@@ -228,8 +231,9 @@ TEST_CASE("DAILY FOR TWO: an online run starts as the day's co-op daily with the
     CHECK(refused(host, Player{guest.character, "not-its-outfit"}, stage));
     const int other = stage == starts.front() ? starts.back() : starts.front();
     CHECK(refused(host, guest, other));
-    for (const int campaign : routes) {  // the route pool's own draw is not the day's map
-        if (std::find(starts.begin(), starts.end(), campaign) == starts.end()) CHECK(refused(host, guest, campaign));
+    int others = 0;
+    for (const int on : starts) {  // another map of the pool is not the day's
+        if (on != stage && others++ < 6) CHECK(refused(host, guest, on));
     }
     HostSession bad(content, mine, Capabilities::All());
     CHECK_FALSE(bad.SetDaily("2026-02-30").ok());

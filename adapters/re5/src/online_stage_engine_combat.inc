@@ -37,6 +37,10 @@ struct OnlineStageCombat {
     // Each player's kills by kind this arena (2026-12-21, the "Online: the same run as solo" workshop's L), as solo's
     // NoteAchievementKill counts its own: the clear sends them, each PC's CAREER counts its player's.
     std::array<netprobe::ArenaSeatKills, 2> seatKills{};
+    // Five for One online (every achievement online, 2026-12-28): each player's blast kills a second apart at most, as one (the
+    // first's time and how many): their best is seatKills' bestBlast.
+    std::array<double, 2> blastAt{-1.0, -1.0};
+    std::array<int, 2> blastKills{};
     bool waitingForEnemies = false;
     double nextScan = 0.0, nextSpawn = 0.0, nextSnapshot = 0.0, lastActivity = 0.0;
     online_stage_combat::SpawnSetbacks setbacks;  // M11b A1: one failed spawn is skipped, a run of them ends the stage
@@ -460,7 +464,7 @@ struct OnlineStageCombat {
             }
         }
         if (phase == netprobe::ArenaPhase::Cleared && startup.bridge) {
-            const auto* session = startup.bridge->Session();
+            auto* session = startup.bridge->Session();
             // The arena this session finished, not the run's last result: a "?" stop settled in the intermission has one of
             // its own, and the wire refuses a clear whose result changes (2026-12-09, lobby 243750444682252).
             if (const auto* finished = session ? session->FinishedArenaResult() : nullptr) {
@@ -546,6 +550,16 @@ struct OnlineStageCombat {
                     for (const auto& a : run->state().arenas)
                         if (a.arena == r.arena)
                             for (std::size_t i = 0; i < detail.seats.size(); ++i) detail.seats[i].hit = a.seat_damage_taken[i] > 0.0;
+                    // Every achievement online (2026-12-28, desk next-things-for-online's A): Blitz the team's, as solo's par.
+                    detail.halfPar = !r.cut && run->ArenaHalfPar(r.time_seconds);
+                }
+                // ... and each player's build at this clear, for All of It and Old Reliable at their run's end (the guest's run is
+                // the host's seat 1: its shadow has no stats or gun levels).
+                for (int seat = 0; seat < 2; ++seat) {
+                    const auto build = session->SeatBuildFeats(seat);
+                    auto& k = detail.seats[static_cast<std::size_t>(seat)];
+                    k.statsFull = build.stats_full;
+                    k.topLevel = static_cast<std::uint8_t>(std::clamp(build.top_level, 0, 255));
                 }
                 // GIANT SLAYERS (Project Bingo online, 2026-12-25): who climbed El Gigante in this arena, the climb record's RE5
                 // player slot against each seat's (game work; each PC's achievements read their own seat).
@@ -1819,7 +1833,19 @@ struct OnlineStageCombat {
         const bool blast = !melee && (grenade || (gun && gun->category == rm::WeaponCategory::Launcher));
         if (melee) bump(k.melee);
         else if (event.headshot || (card && card->headshot)) bump(k.headshots);
-        if (blast) bump(k.explosive);
+        if (blast) {
+            bump(k.explosive);
+            // One grenade's or rocket's kills come together, a second apart at most (solo's NoteAchievementKill).
+            auto& at = blastAt[static_cast<std::size_t>(seat)];
+            int& n = blastKills[static_cast<std::size_t>(seat)];
+            if (at >= 0.0 && event.now - at <= 1.0) {
+                ++n;
+            } else {
+                n = 1;
+                at = event.now;
+            }
+            k.bestBlast = static_cast<std::uint8_t>(std::max<int>(k.bestBlast, std::min(n, 255)));
+        }
         // As solo's NoteAchievementKill (a kill of no gun, a skill's, a burn's or the backup partner's, counts as neither), but a
         // guest's hit whose gun is not known here is another gun: the guest's handgun feat only for kills known to be a handgun's.
         if (!melee) {

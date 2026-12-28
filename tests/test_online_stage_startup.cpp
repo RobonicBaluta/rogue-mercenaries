@@ -1648,12 +1648,22 @@ DailyStart HostStartsDaily(const std::shared_ptr<const rm::Content>& content, co
     FakeWire wire(true);
     wire.peer = Peer(peer);
     // The adapter's real start: native rematch, the session's pool the route pool (campaign areas too), the stage loaded the
-    // day's first map of the start maps (the host's ONLINE CO-OP row's draw).
+    // day's first map of the daily's start maps (the host's ONLINE CO-OP row's draw; online_maps::DailyPool since 2026-12-28).
     const rm::DailyPlan plan = rm::PlanDaily(*content, date);
-    const int stage = plan.has_partner() ? rm::DailyFirstStage(plan, online_maps::ArenaPool(*content)) : 0;
+    const int stage = plan.has_partner() ? rm::DailyFirstStage(plan, online_maps::DailyPool(*content)) : 0;
     wire.arena.snapshot.stage = stage;
     auto callbacks = TestCallbacks(applies, grantSeen);
     callbacks.arenaPool = online_maps::RoutePool(*content, true, true);
+    // The classes the adapter allows with more enemies on (OnlineEnemyClasses): each route map's own, so the day's first map
+    // (any of online_maps::DailyPool since 2026-12-28, a campaign area too) has its enemies.
+    for (const int key : online_maps::RoutePool(*content, true, true)) {
+        const rm::MapDef* map = content->FindMapByStage(key);
+        if (map == nullptr || map->boss) continue;
+        for (const auto& enemy : map->roster)
+            if (!enemy.offline && enemy.weight > 0 &&
+                std::find(callbacks.enemyClasses.begin(), callbacks.enemyClasses.end(), enemy.unit_class) == callbacks.enemyClasses.end())
+                callbacks.enemyClasses.push_back(enemy.unit_class);
+    }
     callbacks.daily = date;
     callbacks.runLength = date.empty() ? "" : "long";  // a length this profile has not opened: the day's rules in a daily
     Bridge<FakeWire> bridge(wire, std::move(callbacks));

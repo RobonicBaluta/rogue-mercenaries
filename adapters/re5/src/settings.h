@@ -135,16 +135,17 @@ struct Settings {
     // online by default"); adapter.json "online_more_enemies": false keeps the host's online runs to the Town Majini.
     bool onlineMoreEnemies = true;
     // M11b B8: real bosses at the online boss arenas, champion fights where a boss can't fight online yet (Settings::
-    // onlineBosses, read live). Not in public packages until the Bosses online card passes: adapter.json "online_bosses"
-    // (an explicit "online_more_enemies": true, which brought them before 2026-12-09, still does), or a test build's row.
-    bool onlineBosses = false;
+    // onlineBosses, read live). On for every host since 2026-12-28 (desk next-things-for-online, b-public "next": the next
+    // public version has them): adapter.json "online_bosses": false (or "online_more_enemies": false) leaves them out; a test
+    // build's TEST BUILD row decides there.
+    bool onlineBosses = true;
     // Test builds (the user's picks in the Online: What's Next workshop, 2026-12-09, T1 "beta"; test_checks.h): adapter.json
     // "test_build" (the closed-beta packages; developer_mode counts as one too). There ONLINE CO-OP's TEST BUILD row (kept in
     // the menu settings, ON by default) gives the host's online runs bosses and champion fights: onlineBosses above is then
     // adapter.json's own value (onlineBossesConfig, never changed) or that row's ON.
     bool testBuild = false;
     bool testBuildOnline = true;
-    bool onlineBossesConfig = false;
+    bool onlineBossesConfig = true;
     bool TestBuild() const { return testBuild || developerMode; }
     // MOD SETTINGS > SEND LOGS (T3 "auto", test builds): AUTO sends every online session's and every crash's logs by
     // themselves (after the first time's notice); OFF only when SEND LOGS NOW is pressed.

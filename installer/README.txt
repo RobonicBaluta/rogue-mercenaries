@@ -44,11 +44,11 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   0.3.9n also the named Majini (Shield, Bomber, Brute, Runner, Leech), plagas, big ones
   breaking in mid-arena and the host's mods\Enemies enemies.
   "online_more_enemies": false in the host's adapter.json keeps it to the basic Majini.
-  Not there yet in public packages: bosses. A run of 4, 8 or 12 arenas is that many
-  regular arenas; ENDLESS goes on until both of you fall. At the end each player banks
-  the Credits they earned.
-  Test builds (closed betas), or "online_bosses": true in adapter.json on both PCs,
-  bring real bosses: each boss arena offers two, as solo runs do (arena 4 the Uroboros,
+  A run of 4, 8 or 12 arenas ends on a boss; ENDLESS goes on until both of you fall.
+  At the end each player banks the Credits they earned.
+  Real bosses, in every package since this version (test builds had them first; on
+  a host with "online_bosses": false in adapter.json every arena is a regular one):
+  each boss arena offers two, as solo runs do (arena 4 the Uroboros,
   U-8 or Popokarimu, arena 8 Uroboros Mkono, Uroboros Aheri or Jill, arena 12 Uroboros
   Wesker, then Wesker if you beat both alternates), fought on both screens with the boss
   bar; a boss beaten counts for both of you. Once you have won a boss arena, one of its

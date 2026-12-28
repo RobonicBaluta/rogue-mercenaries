@@ -7,8 +7,10 @@
 // lasts; enough of them and the grabber is thrown off with its own reaction, as Iron Grip does it (DriveGrabBreak): the hold's
 // update (0x00875A90) sees the action gone and gives the player the game's own escape (cEm20ActAtkHangingEscape_PL). A
 // partner's rescue still works, and too few presses leave the game to it. What it costs is a hit like any other to the run
-// (Untouched, the style gauge, the charms a hit ends). Solo and split screen; online has no uEm27 (economy champions
-// "online": false, the maps' "offline": true), and a hold there is left to the game.
+// (Untouched, the style gauge, the charms a hit ends). Solo and split screen, and online since 2026-12-28 (desk
+// next-things-for-online's fixes: the Executioner breaks in there since 2026-12-23, and his catch killed with no card): each
+// PC its own player, its grabber the one its hold names (the host's own, the guest's copy, as the guest's Iron Grip frees
+// itself), the hit the session's to count (it sees the health drop).
 // Included by mod.cpp after DriveGrabBreak and DrawPadButton, which it uses; drawn by DrawAnchorGrabs.
 
 constexpr char kAnchorCatch[] = "cEm20ActAtkExecCatch_PL";
@@ -44,9 +46,10 @@ bool MashDown(int seat) {
 // In each player's own turn, after DriveGrabBreak (a build that breaks grabs is out at once and for nothing).
 void DriveAnchorGrab(double now) {
     const auto& cfg = g->content->economy().anchor_grab;
-    const int seat = std::clamp(g->run->ActiveSeat(), 0, 1);
+    const bool online = OnlineArenaOwnsMatch();
+    const int seat = online ? 0 : std::clamp(g->run->ActiveSeat(), 0, 1);
     AnchorGrab& s = g_anchorGrabs[static_cast<std::size_t>(seat)];
-    const auto local = cfg.enabled && g->match.inMatch && g->run->HasActiveRun() && !OnlineArenaOwnsMatch() ? engine::LocalPlayer() : 0;
+    const auto local = cfg.enabled && g->match.inMatch && (online || g->run->HasActiveRun()) ? engine::LocalPlayer() : 0;
     const auto action = local ? ReadOr<std::uintptr_t>(local + re5::off::kPlayerAction, 0) : 0;
     const std::string name = action ? engine::ClassName(action) : std::string();
     if (name != kAnchorCatch) {
@@ -90,16 +93,19 @@ void DriveAnchorGrab(double now) {
         // escape it starts ends in die_common (Discord "Anchor Enemy No Escape": 294 -> 1, dead 0.8 s later, no hit).
         left = rm::GrabMash::HealthAfter(hp->hp, hp->max, cfg.hurt, re5::off::kPlayerDownAtHp);
         SafeStore<std::int16_t>(local + re5::off::kHp, static_cast<std::int16_t>(left));
-        rm::DamageEvent damage;  // as PlayerHit tells the run of the game's own
-        damage.now = now;
-        damage.amount = hp->hp - left;
-        damage.hp_before = hp->hp;
-        damage.hp_after = left;
-        damage.hp_max = hp->max;
-        g->run->OnPlayerDamaged(damage);
+        if (!online) {  // online the host's session sees each player's health drop and counts it as a hit
+            rm::DamageEvent damage;  // as PlayerHit tells the run of the game's own
+            damage.now = now;
+            damage.amount = hp->hp - left;
+            damage.hp_before = hp->hp;
+            damage.hp_after = left;
+            damage.hp_max = hp->max;
+            g->run->OnPlayerDamaged(damage);
+        }
     }
-    RM_LOGI("anchor grab: player %d out after %.1f s (%d presses): %s thrown off (%s), hp %d -> %d of %d", seat + 1, now - s.since, s.mash.Had(),
-            cls.c_str(), reaction.c_str(), hp ? hp->hp : -1, left, hp ? hp->max : -1);
+    RM_LOGI("anchor grab: %s %d out after %.1f s (%d presses): %s thrown off (%s), hp %d -> %d of %d",
+            online ? (g->onlineWave.isHost ? "online, the host's player" : "online, the guest's player") : "player", seat + 1,
+            now - s.since, s.mash.Had(), cls.c_str(), reaction.c_str(), hp ? hp->hp : -1, left, hp ? hp->max : -1);
 }
 
 // "BREAK FREE", the button (the pad's A, the keyboard's F, or both: whatever this player may hold) and how far the presses

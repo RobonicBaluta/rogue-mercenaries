@@ -2108,3 +2108,45 @@ TEST_CASE("the online run opens the host's content: its bosses beaten, not its u
         CHECK((host.controller()->MaxRefineRarity() == Rarity::Exotic) == beaten);
     }
 }
+
+// The host's F8 map edits online (2026-12-28, desk next-things-for-online p-edits: "Your map edits in runs you host"): its spawn
+// points added, taken out and marked go into its session's run, so the director spawns where the host's solo runs do; an edit's
+// starts and hidden objects stay the map's own (online moves nobody to a start and sends no hidden object to the other PC).
+TEST_CASE("Online map edits: the host's spawn points go into its session's run, its starts and hidden objects do not",
+          "[online][map_edits]") {
+    const auto content = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(content.ok());
+    const MapDef* own = content.content->FindMapByStage(0);
+    REQUIRE(own != nullptr);
+    REQUIRE(own->points.size() >= 2);
+    const std::array<double, 3> added{1234.0, 0.0, 5678.0}, removed = own->points.front();
+    MapEdits edits;
+    MapEdit& edit = edits[0];
+    edit.added = {added};
+    edit.removed = {removed};
+    edit.start = std::array<double, 3>{1.0, 2.0, 3.0};
+    edit.start2 = std::array<double, 3>{4.0, 5.0, 6.0};
+    edit.hidden = {"om0955_ido00_u005"};
+    edits[5].start = std::array<double, 3>{7.0, 8.0, 9.0};  // a start alone: nothing of it goes online
+    const bool given = GENERATE(false, true);
+    INFO("edits given " << given);
+    HostSession session(content.content, {}, Capabilities::All());
+    REQUIRE(session.AllowOnlyClasses({"uEm10"}).ok());
+    if (given) session.SetMapEdits(edits);
+    REQUIRE(session.Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, 0, 1).ok());
+    const RunController& run = *session.controller();
+    CHECK(run.map_edits().size() == (given ? 1u : 0u));
+    const auto map = run.ArenaMap(0);
+    REQUIRE(map);
+    const auto has = [](const std::vector<std::array<double, 3>>& points, const std::array<double, 3>& p) {
+        return std::find(points.begin(), points.end(), p) != points.end();
+    };
+    CHECK(has(map->points, added) == given);
+    CHECK(has(map->points, removed) == !given);
+    CHECK(map->start == own->start);
+    CHECK(map->start2 == own->start2);
+    CHECK(map->hide_models == own->hide_models);
+    // The arena being played (Start begins the first on stage 0) takes them at once.
+    REQUIRE(run.director());
+    CHECK(has(run.director()->map().points, added) == given);
+}

@@ -252,6 +252,8 @@ struct ArenaFacts {
     bool both_climbed = false;     // online: both players climbed the El Gigante beaten here (GIANT SLAYERS, 2026-12-25)
 };
 StringSet ArenaFeats(const ArenaFacts& f);
+/// Blitz: an arena cleared in `seconds`, half its par time `par` or less (0: no par).
+inline bool HalfPar(double seconds, double par) { return par > 0.0 && seconds > 0.0 && seconds <= par * 0.5; }
 
 /// The facts of a run's end.
 struct RunFacts {

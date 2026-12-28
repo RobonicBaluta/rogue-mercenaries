@@ -432,6 +432,12 @@ struct ArenaSeatKills {
     bool other = false;  // a kill with another gun or a blast
     bool hit = false;    // this player took damage
     bool climbed = false;  // this player climbed El Gigante in this arena (Project Bingo online, GIANT SLAYERS; 2026-12-25)
+    // Every achievement online (2026-12-28, desk next-things-for-online's A): this player's most kills by one grenade or rocket
+    // (Five for One), their hits on the boss by the knife and by anything else (Sharp), and their build's stats all at their
+    // caps and their uncapped gun's level at this clear (All of It, Old Reliable at the run's end).
+    std::uint8_t bestBlast = 0;
+    bool bossKnife = false, bossOther = false, statsFull = false;
+    std::uint8_t topLevel = 0;
     bool operator==(const ArenaSeatKills&) const = default;
 };
 // The Quartermaster's Bet on the stage's end (2026-12-22, card E) rides in the contract's place, which its arena never has:
@@ -456,6 +462,7 @@ struct ArenaClearDetail {
     std::uint8_t contractReward = 0;  // its pick's rm::Rarity plus one (0: none)
     std::uint32_t contractNaira = 0, contractDeposit = 0;
     std::array<ArenaSeatKills, 2> seats{};  // the host's, the guest's
+    bool halfPar = false;  // cleared in half its par time or less (Blitz, the team's; 2026-12-28)
     bool operator==(const ArenaClearDetail&) const = default;
 };
 
@@ -557,9 +564,10 @@ static_assert(kPacketSize == 652, "the arena packet's size (net_probe.cpp checks
 constexpr std::size_t kLoadsAt = 48;
 constexpr std::size_t kLoadsEnd = kLoadsAt + 4 + online_new_enemies::kBytes;
 // A clear's packet (no HUD) since 2026-12-21: the stage's end's details where the HUD's incoming block goes (ArenaClearDetail):
-// flag 1, deaths, contract kind, flags (1 met, 2 a pick follows); best chain, hits, melee kills, target 2 each; the pick's tier,
-// 0; pay 4, deposit 4; then each seat's kills (10 each): headshots, melee, explosive, handgun 2 each, flags (1 another gun's or
-// a blast's kill, 2 hit), 0.
+// flag 1, deaths, contract kind, flags (1 met, 2 a pick follows, 4 half the par time: 2026-12-28); best chain, hits, melee
+// kills, target 2 each; the pick's tier, each seat's best blast (2026-12-28), 0; pay 4, deposit 4; then each seat's kills (10
+// each): headshots, melee, explosive, handgun 2 each, flags (1 another gun's or a blast's kill, 2 hit, 4 climbed, 8 the knife on
+// the boss, 16 another hit on the boss, 32 the build's stats full), its uncapped gun's level.
 constexpr std::size_t kClearDetailAt = kIncomingAt;
 constexpr std::size_t kClearSeatsAt = 24;
 constexpr std::size_t kClearSeatSize = 10;
@@ -997,6 +1005,9 @@ inline bool Encode(const Message& m, Packet& out) {
             p[12] = d.contractReward;
             Write32(p + 16, d.contractNaira);
             Write32(p + 20, d.contractDeposit);
+            if (d.halfPar) p[3] |= 4;
+            p[13] = d.seats[0].bestBlast;
+            p[14] = d.seats[1].bestBlast;
             for (std::size_t i = 0; i < d.seats.size(); ++i) {
                 const ArenaSeatKills& k = d.seats[i];
                 auto* q = p + kClearSeatsAt + i * kClearSeatSize;
@@ -1004,7 +1015,9 @@ inline bool Encode(const Message& m, Packet& out) {
                 Write16(q + 2, k.melee);
                 Write16(q + 4, k.explosive);
                 Write16(q + 6, k.handgun);
-                q[8] = static_cast<std::uint8_t>((k.other ? 1 : 0) | (k.hit ? 2 : 0) | (k.climbed ? 4 : 0));
+                q[8] = static_cast<std::uint8_t>((k.other ? 1 : 0) | (k.hit ? 2 : 0) | (k.climbed ? 4 : 0) | (k.bossKnife ? 8 : 0) |
+                                                 (k.bossOther ? 16 : 0) | (k.statsFull ? 32 : 0));
+                q[9] = k.topLevel;
             }
         }
         out[92] = 8;
@@ -1261,8 +1274,8 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         }
         if (const auto* p = bytes + kClearDetailAt; p[0] == 1) {
             // Its kind and flags known, the pick's tier one of the content's, no contract's numbers without one.
-            if (p[2] > kFlareDetail || (p[3] & ~3u) || p[12] > rm::kRarityCount || p[13] || p[14] || p[15] ||
-                (!p[2] && (p[3] || Read16(p + 10) || p[12] || Read32(p + 16) || Read32(p + 20)))) return false;
+            if (p[2] > kFlareDetail || (p[3] & ~7u) || p[12] > rm::kRarityCount || p[15] ||
+                (!p[2] && ((p[3] & 3) || Read16(p + 10) || p[12] || Read32(p + 16) || Read32(p + 20)))) return false;
             ArenaClearDetail d;
             d.deaths = p[1];
             d.contract = p[2];
@@ -1275,10 +1288,12 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             d.contractReward = p[12];
             d.contractNaira = Read32(p + 16);
             d.contractDeposit = Read32(p + 20);
+            d.halfPar = (p[3] & 4) != 0;
             for (std::size_t i = 0; i < d.seats.size(); ++i) {
                 const auto* q = p + kClearSeatsAt + i * kClearSeatSize;
-                if ((q[8] & ~7u) || q[9]) return false;
-                d.seats[i] = ArenaSeatKills{Read16(q), Read16(q + 2), Read16(q + 4), Read16(q + 6), (q[8] & 1) != 0, (q[8] & 2) != 0, (q[8] & 4) != 0};
+                if (q[8] & ~63u) return false;
+                d.seats[i] = ArenaSeatKills{Read16(q), Read16(q + 2), Read16(q + 4), Read16(q + 6), (q[8] & 1) != 0, (q[8] & 2) != 0, (q[8] & 4) != 0,
+                                            p[13 + i], (q[8] & 8) != 0, (q[8] & 16) != 0, (q[8] & 32) != 0, q[9]};
             }
             value.snapshot.result->detail = d;
         }

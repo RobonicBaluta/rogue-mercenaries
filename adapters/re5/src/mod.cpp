@@ -6137,9 +6137,16 @@ void DriveGameMusic(double now, bool down) {
 }
 
 // The run's players on this PC, for their character songs (split screen: both; online: this PC's own).
+std::string OnlineLocalCharacter();  // below, with the HUD names
 std::vector<std::string> MusicCharacters() {
     std::vector<std::string> out;
-    if (!g->run || !g->run->HasActiveRun()) return out;
+    if (!g->run) return out;
+    // Online (2026-12-28, desk next-things-for-online's fixes: the solo run is idle there, so none played): this PC's own pick.
+    if (!g->run->HasActiveRun() && (OnlineArenaOwnsMatch() || OnlineMapTravelOn())) {
+        if (std::string id = OnlineLocalCharacter(); !id.empty()) out.push_back(std::move(id));
+        return out;
+    }
+    if (!g->run->HasActiveRun()) return out;
     const rm::RunState& s = g->run->state();
     const auto add = [&out](const std::string& id) {
         if (!id.empty() && std::find(out.begin(), out.end(), id) == out.end()) out.push_back(id);
@@ -21526,6 +21533,8 @@ void OnlineThrownOnBoss(std::uintptr_t enemy, std::uintptr_t attacker) {
     auto* session = g_onlineStageStartup && g_onlineStageStartup->bridge ? g_onlineStageStartup->bridge->Session() : nullptr;
     const int seat = kind && session ? OnlineGrenadeThrower(*session, by) : -1;
     if (seat >= 0) session->WithSeatRun(seat, [&](rm::RunController& run) { run.NoteBonusBossHit(kind, Now()); });
+    // Sharp online (every achievement online, 2026-12-28): the thrower's blast on the boss is no knife's (a barrel's is nobody's).
+    if (seat >= 0 && seat <= 1 && enemy == OnlineBossUnit()) g_onlineStageCombat.seatKills[static_cast<std::size_t>(seat)].bossOther = true;
 }
 
 struct LevelSeatState;
@@ -21568,6 +21577,12 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     ctx.target_class = engine::ClassName(hit.enemy);
     ctx.target_is_boss_for_perks =
         hit.enemy == OnlineBossUnit() || (g_onlineStageCombat.championUnit != 0 && hit.enemy == g_onlineStageCombat.championUnit);
+    // Sharp online (every achievement online, 2026-12-28): each player's hits on the boss (a Nightmare's second too), the knife's
+    // by its action's name as solo's, for their own PC's feat (the clear's seats).
+    if (const std::uintptr_t second = NightmareSecondUnit(); hit.enemy == OnlineBossUnit() || (second != 0 && hit.enemy == second)) {
+        auto& k = g_onlineStageCombat.seatKills[static_cast<std::size_t>(seat)];
+        (engine::CurrentActionName(hit.attacker).find("pl_act_knife_attack") != std::string::npos ? k.bossKnife : k.bossOther) = true;
+    }
     // Bonus Time (2026-12-17): the guest's gun as its own PC says it, for the card's kinds of hits on a boss (Mixed Arsenal) and
     // its leg shots (Knee Breaker; LevelPerksOnHitIn watches those of a gun known here).
     if (const rm::WeaponBaseDef* gun = seat == 1 && !*ctx.is_melee ? OnlineGuestGun() : nullptr) ctx.card_weapon_id = gun->id;
@@ -21686,9 +21701,11 @@ std::optional<int> OnlineHeal(std::uintptr_t player, int amount) {
         const auto healed = session->Healed(0, ctx);
         if (!healed) return std::nullopt;
         out = *healed;
+        if (player == engine::LocalPlayer()) CountOnlineOwnHeal();  // Iron Will, Field Medic (every achievement online, 2026-12-28)
     } else {
         const auto hud = OnlineCombatHud();
         if (!hud || !hud->guestIncoming) return std::nullopt;
+        if (player == engine::LocalPlayer()) CountOnlineOwnHeal();  // Iron Will, Field Medic (every achievement online, 2026-12-28)
         const auto& in = *hud->guestIncoming;
         out.amount = amount * in.healMult;
         if (in.healBuffFraction > 0.0f && ctx.hp_max > 0.0 && amount >= in.healBuffFraction * ctx.hp_max) {
@@ -32400,9 +32417,10 @@ void ResetTraitsFor(int generation) {
     g_traits.clear();
 }
 
-// NEW in ARENA INTEL (pq-new): the first time this profile meets a kind, its name and how it fights.
+// NEW in ARENA INTEL (pq-new): the first time this profile meets a kind, its name and how it fights. Online too (2026-12-28,
+// desk next-things-for-online p-new): each PC marks its own profile (g->run's) from the enemies it sees (NoteOnlineMetEnemies).
 void NoteNewEnemy(const std::string& key) {
-    if (!g->run->HasActiveRun()) return;
+    if (!g->run->HasActiveRun() && !OnlineArenaOwnsMatch()) return;
     const auto note = g->run->EnemyNoteFor(key);
     if (!note || !g->run->MeetEnemy(key)) return;
     g->toasts.Push("NEW: " + note->name + ". " + note->text);
@@ -32479,11 +32497,11 @@ std::string AffixList(const std::set<std::string>& affixes) {
 }
 
 void RegisterTraits(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health, std::uint16_t netId) {
-    const bool online = netId != 0;  // the online host's (2026-12-23): its session's run, no profile's NEW
+    const bool online = netId != 0;  // the online host's (2026-12-23): its session's run (its NEW on this PC's profile since 2026-12-28)
     if (!unit || (online ? !OnlineArenaOwnsMatch() : (OnlineArenaOwnsMatch() || !g->run->HasActiveRun()))) return;
     ResetTraitsFor(g->matchGeneration);
-    if (!online && r.form.empty()) NoteNewEnemy(r.unit_class);  // Project Bingo's have their own (RegisterBingo)
-    if (!online && r.plaga > 0 && PlagaFormLoaded(r.plaga)) NoteNewEnemy("plaga:" + std::to_string(r.plaga));
+    if (r.form.empty()) NoteNewEnemy(r.unit_class);  // Project Bingo's have their own (RegisterBingo, BingoUnitMade)
+    if (r.plaga > 0 && PlagaFormLoaded(r.plaga)) NoteNewEnemy("plaga:" + std::to_string(r.plaga));  // online: what the guest holds too
     const auto& eco = g->content->economy();
     TraitState t;
     t.name = r.unit_class;
@@ -32498,7 +32516,7 @@ void RegisterTraits(std::uintptr_t unit, const rm::SpawnRequest& r, double now, 
         t.vampiric = k->vampiric_heal;
         t.blast = t.lightBlast = k->blast;
         if (k->scale != 1.0) ScaleUnitSize(unit, k->scale);
-        if (!online) NoteNewEnemy("variant:" + k->id);
+        NoteNewEnemy("variant:" + k->id);
     }
     // A mod enemy's numbers on every one of its base class in its arena (its look is all of them there); its health is the
     // break-in's (the run's) or a variant mod's share (VariantHpMult).
@@ -32506,10 +32524,8 @@ void RegisterTraits(std::uintptr_t unit, const rm::SpawnRequest& r, double now, 
         any = true;
         ApplyModNumbers(t, *mod);
         t.affixes.insert(mod->affixes.begin(), mod->affixes.end());
-        if (!online) {
-            NoteNewEnemy("mod:" + mod->id);
-            NoteModEnemyMet(*mod);
-        }
+        NoteNewEnemy("mod:" + mod->id);
+        if (!online) NoteModEnemyMet(*mod);
     }
     // Online the big one breaking in is named to the guest too (its banner there), whatever else it is.
     t.netId = netId;
@@ -32540,7 +32556,7 @@ void RegisterChampionTraits(std::uintptr_t unit, double now, int health, const r
     if (!view) return;
     ResetTraitsFor(g->matchGeneration);
     const auto* champion = run.Champion();
-    if (champion != nullptr) NoteNewEnemy(champion->unit_class);  // this PC's profile, in a solo run (online none is active)
+    if (champion != nullptr) NoteNewEnemy(champion->unit_class);  // this PC's profile (online the host's; the guest's: NoteOnlineMetEnemies)
     TraitState t;
     t.champion = true;
     t.name = view->name;
@@ -32761,6 +32777,7 @@ void TraitBlast(const TraitState& t, std::uintptr_t unit, bool bodyThere, double
 }
 
 void DriveGuestTraits(double now);  // the guest's copies of the host's variants, mod enemies and break-ins (online_new_enemies.inc)
+void NoteOnlineMetEnemies(double now);  // NEW online, each PC's own profile (online_new_enemies.inc)
 
 void DriveTraits(double now) {
     if (g_traitsGeneration != g->matchGeneration) {
@@ -32776,6 +32793,7 @@ void DriveTraits(double now) {
         DriveGuestChampion(now);
         DriveGuestTraits(now);  // 2026-12-23 (desk new-enemies-online)
     }
+    if ((onlineHost || onlineGuest) && g->match.inMatch) NoteOnlineMetEnemies(now);  // 2026-12-28 p-new
     if (g_traits.empty()) return;
     const bool offline = !OnlineArenaOwnsMatch() && g->run->HasActiveRun() && g->run->phase() == rm::Phase::ArenaActive && !GamePaused() &&
                          !ItemScreenOpen();
@@ -38666,14 +38684,19 @@ void LandStrikeTricks(std::uintptr_t local, std::string_view kind, std::size_t i
     const bool guest = g_specialsSide == SpecialsSide::OnlineGuest;
     const int level = g_move.level;
     // BSAA Jill: the enemies her sweep floored (not those it only hit: an elite that shrugs it off stays), for the flip's
-    // finish at Lv 3 (every one of them within 3 m it ends; an online guest's "sent" ones count, the host's reaction unknown).
+    // finish at Lv 3 (every one of them within 3 m it ends). An online guest's are all "sent": since 2026-12-28 (desk
+    // next-things-for-online's fixes) only those the host floored, its copy reeling as the host's unit does.
     if (kind == "sweep_flip" && index == 0) g_move.floored.insert(downed.begin(), downed.end());
     if (kind == "sweep_flip" && index == 1 && level >= 2) {
-        int finished = 0;
+        int finished = 0, stood = 0;
         for (const std::uintptr_t enemy : g_move.floored) {
             if (hit.count(enemy) || IsArenaBoss(enemy)) continue;
             const auto hp = engine::ReadHp(enemy);
             if (!hp || hp->hp <= 0) continue;
+            if (guest && engine::CurrentActionName(enemy).find("ActDmg") == std::string::npos) {
+                ++stood;  // the host's unit took no reaction from the sweep (or is up again)
+                continue;
+            }
             float e[3];
             UnitPosition(enemy, e);
             if (Horizontal(e, at) > kFlipFinishRadius || std::fabs(e[1] - at[1]) > kMaxStep) continue;
@@ -38681,6 +38704,7 @@ void LandStrikeTricks(std::uintptr_t local, std::string_view kind, std::size_t i
             ++finished;
         }
         if (finished) results += " (" + std::to_string(finished) + " finished, Lv 3)";
+        if (stood) results += " (" + std::to_string(stood) + " not floored by the host: left)";
     }
     // Chris's Haymaker at Lv 3: its last blow's shockwave floors all within 4 m of its enemy.
     if (kind == "haymaker" && last && level >= 2) {
@@ -40320,9 +40344,23 @@ void DriveCues(double now) {
     }
     // The very last enemy: the count down to one (a boss arena counts its boss alone from the start: no cue there).
     static int before = 0;
-    const int men = arena ? g->run->ChampionGuardsLeft() : 0;
-    const int remaining = !arena || !g->run->HasActiveRun() ? 0 : men > 0 ? men : g->run->RemainingEnemies();
-    if (remaining == 1 && before > 1 && men == 0 && g->boss.unit == 0) PlayCueOnce(rm::soundmix::Cue::LastEnemy, now);
+    int remaining = 0;
+    bool last = false;
+    if (OnlineArenaOwnsMatch()) {
+        // Online (2026-12-28, desk next-things-for-online's fixes: it never played there, the solo run idle): the host's count
+        // as the HUD shows it on both PCs, its boss arenas (a boss's bar) left out.
+        const auto& wave = g->onlineWave;
+        remaining = g->match.inMatch && !GamePaused() && wave.displayPhase == 1 && !OnlineBossTop() ? std::max(0, wave.displayRemaining) : 0;
+        last = remaining == 1 && before > 1;
+    } else {
+        const int men = arena ? g->run->ChampionGuardsLeft() : 0;
+        remaining = !arena || !g->run->HasActiveRun() ? 0 : men > 0 ? men : g->run->RemainingEnemies();
+        last = remaining == 1 && before > 1 && men == 0 && g->boss.unit == 0;
+    }
+    if (last) {
+        PlayCueOnce(rm::soundmix::Cue::LastEnemy, now);
+        if (OnlineArenaOwnsMatch()) RM_LOGI("cues: online: the last enemy (%d before)", before);
+    }
     before = remaining;
 }
 
@@ -46312,7 +46350,7 @@ private:
             DriveMusicPlayer(now);
             DriveVoices(now);
             DriveSoundMix(now);  // the SOUND tab's levels, the music's dip under the voices, quiet behind other windows
-            DriveCues(now);      // CUES: a skill ready, the arena's last enemy
+            WithSpecialsRun([&] { DriveCues(now); });  // CUES: a skill ready, the arena's last enemy (online: this PC's player's skills)
             DriveMouseToggle();  // the RUN card's key on a mouse button (the KEYS tab)
             // The first native Duo launch begins after the partner is ready. A map
             // replay queues its own track while the previous match is still playing.

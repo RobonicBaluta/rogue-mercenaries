@@ -42,9 +42,9 @@ std::optional<OnlinePick> OnlineSavedDailySeat() {
     return OnlinePick{part->character, part->skin};
 }
 
-// The day's first map among the five Duo stages of the Town Majini (-1 none): the same with every build since card E widened
-// HOST ARENA's list (2026-12-22).
-int OnlineDailyStage(const rm::DailyPlan& plan) { return rm::DailyFirstStage(plan, online_maps::ArenaPool(*g->content)); }
+// The day's first map (-1 none): any map an online run may start on since 2026-12-28 (online_maps::DailyPool; the five Duo
+// stages of the Town Majini before).
+int OnlineDailyStage(const rm::DailyPlan& plan) { return rm::DailyFirstStage(plan, online_maps::DailyPool(*g->content)); }
 
 // The day's run length as the lobby publishes it (its arenas; 0 endless) and as RUN LENGTH writes it ("4 ARENAS").
 int OnlineDailyArenas(const rm::DailyPlan& plan) {
@@ -58,7 +58,10 @@ std::string OnlineDailyLengthLabel(const rm::DailyPlan& plan) { return std::to_s
 std::string OnlineDailyBlocked(const rm::RunController& run, const std::string& today) {
     const rm::DailyPlan plan = run.Daily(today);
     if (!plan.has_partner()) return "NO DAILY FOR TWO";
-    if (OnlineDailyStage(plan) < 0) return "NO DAILY FOR TWO";
+    const int stage = OnlineDailyStage(plan);
+    if (stage < 0) return "NO DAILY FOR TWO";
+    // This host's HOST ARENA list leaves the day's map out (campaign_arenas or online_more_enemies off in adapter.json).
+    if (const auto arenas = OnlineHostArenas(); std::find(arenas.begin(), arenas.end(), stage) == arenas.end()) return "NO DAILY FOR TWO";
     if (!run.CoopDailyOpen(today)) return "PLAYED TODAY";
     return {};
 }

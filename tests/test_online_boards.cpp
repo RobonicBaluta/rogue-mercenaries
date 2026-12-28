@@ -624,11 +624,34 @@ TEST_CASE("Online clear on the wire: each player's kinds of kill and whether the
     const std::size_t flags = aw::kClearDetailAt + aw::kClearSeatsAt + aw::kClearSeatSize + 8;
     CHECK(packet[flags] == 2);  // the guest: hit
     auto odd = packet;
-    odd[flags] |= 8;  // 4 is "climbed El Gigante" since 2026-12-25 (Project Bingo online)
+    odd[flags] |= 64;  // 4 is "climbed El Gigante" since 2026-12-25 (Project Bingo online); 8, 16, 32 since 2026-12-28
     CHECK_FALSE(aw::Decode(odd.data(), odd.size(), back));
     odd = packet;
-    odd[flags + 1] = 1;
+    odd[aw::kClearDetailAt + 15] = 1;  // the header's last pad
     CHECK_FALSE(aw::Decode(odd.data(), odd.size(), back));
+    odd = packet;
+    odd[aw::kClearDetailAt + 3] |= 8;  // a flag past half the par time
+    CHECK_FALSE(aw::Decode(odd.data(), odd.size(), back));
+    // Every achievement online (2026-12-28, desk next-things-for-online's A): each seat's best blast, its boss hits by the knife
+    // and by anything else, its build's stats and uncapped gun level, and the team's half the par time, read back the same.
+    auto feats = m;
+    auto& d = *feats.snapshot.result->detail;
+    d.halfPar = true;
+    d.seats[0].bestBlast = 5;
+    d.seats[0].bossKnife = true;
+    d.seats[0].topLevel = 11;
+    d.seats[1].bestBlast = 2;
+    d.seats[1].bossOther = true;
+    d.seats[1].statsFull = true;
+    REQUIRE(aw::Encode(feats, packet));
+    CHECK(packet[flags] == (2 | 16 | 32));
+    CHECK(packet[flags + 1] == 0);
+    CHECK(packet[flags - aw::kClearSeatSize + 1] == 11);
+    REQUIRE(aw::Decode(packet.data(), packet.size(), back));
+    REQUIRE(back.snapshot.result->detail);
+    CHECK(*back.snapshot.result->detail == d);
+    CHECK(back.snapshot.result->detail->seats[0].bestBlast == 5);
+    CHECK(back.snapshot.result->detail->seats[1].statsFull);
     odd = packet;
     odd[aw::kClearDetailAt + aw::kClearSeatsAt + 2] = 31;  // the host's melee kills above the team's
     CHECK_FALSE(aw::Decode(odd.data(), odd.size(), back));
@@ -963,4 +986,159 @@ TEST_CASE("ONLINE board: a record whose partner's has not come, one player in bo
     CHECK(seated->title == "SENT TO THE ONLINE BOARD");
     CHECK(std::find(seated->chips.begin(), seated->chips.end(), "BOTH SEATS") != seated->chips.end());
     CHECK(seated->line == "First place.");
+}
+
+// Every achievement online (2026-12-28, desk next-things-for-online's A): an arena's feats beyond its record (the host's clear's
+// chain, blast, par and boss hits, this PC's health), Wanderer's stops and Hourglass Hunter's maps listed with the run, and the
+// run's end's heals, build and RANDOM's draw.
+TEST_CASE("Every achievement online: an arena's feats, a stop, a Bonus Time map and the run's end's", "[online][online_boards][achievements]") {
+    const auto content = Shipped();
+    const MapDef* bossMap = content->FindMapByStage(103);
+    REQUIRE(bossMap != nullptr);
+    REQUIRE(bossMap->boss.has_value());
+    const std::string cls = bossMap->boss->Key().substr(5);
+    nlohmann::json j = nlohmann::json::parse(R"({
+      "schema": 1,
+      "points": {"bronze": 10, "silver": 25, "gold": 50, "platinum": 100},
+      "tier_metals": ["bronze", "bronze", "silver", "gold", "platinum"],
+      "tier_credits": [100, 250, 500, 1000, 2500],
+      "tabs": [{"id": "career", "name": "CAREER"}, {"id": "feats", "name": "FEATS"}, {"id": "secrets", "name": "SECRETS"}],
+      "achievements": [
+        {"id": "feat-chain", "tab": "feats", "name": "Chain Reaction", "icon": "skull", "metal": "silver", "feat": "chain_30", "text": "A chain of 30."},
+        {"id": "feat-five", "tab": "feats", "name": "Five for One", "icon": "skull", "metal": "silver", "feat": "grenade_5", "text": "5 with one blast."},
+        {"id": "feat-knuckles", "tab": "feats", "name": "Bare Knuckles", "icon": "fist", "metal": "silver", "feat": "melee_arena", "text": "Melee only."},
+        {"id": "feat-blitz", "tab": "feats", "name": "Blitz", "icon": "clock", "metal": "silver", "feat": "half_par", "text": "Half the par."},
+        {"id": "feat-breath", "tab": "feats", "name": "Last Breath", "icon": "skull", "metal": "silver", "feat": "low_health_clear", "text": "Under 5%."},
+        {"id": "sec-knife", "tab": "secrets", "name": "Sharp", "icon": "fist", "metal": "gold", "feat": "boss_knife", "text": "Knife only.", "hint": "Bring a knife."},
+        {"id": "feat-nm", "tab": "feats", "name": "Nightmare", "icon": "skull", "metal": "gold", "feat": "nightmare_boss:CLS", "text": "Beat it."},
+        {"id": "car-stops", "tab": "career", "name": "Wanderer", "icon": "flag", "count": "stops", "tiers": [1, 2, 3, 4, 5], "text": "{n} stops."},
+        {"id": "feat-hourglass", "tab": "feats", "name": "Hourglass Hunter", "icon": "clock", "metal": "silver", "count": "bonus_maps", "target": 1, "text": "1 map."},
+        {"id": "feat-iron", "tab": "feats", "name": "Iron Will", "icon": "trophy", "metal": "gold", "feat": "no_heal_long", "text": "No heals."},
+        {"id": "sec-reliable", "tab": "secrets", "name": "Old Reliable", "icon": "trophy", "metal": "gold", "feat": "barry_m29_10", "text": "M29.", "hint": "Barry."},
+        {"id": "feat-dice", "tab": "feats", "name": "Roll the Dice", "icon": "trophy", "metal": "silver", "feat": "random_win", "text": "RANDOM."},
+        {"id": "feat-wheel", "tab": "feats", "name": "Wheel of Fortune", "icon": "trophy", "metal": "gold", "count": "random_wins", "target": 1, "text": "1."}
+      ],
+      "mastery": [{"id": "runs", "name": "Regular", "icon": "trophy", "metal": "bronze", "count": "runs_as", "target": 1, "text": "Complete a run as {name}."}],
+      "mastery_title": "{short} Master"
+    })");
+    for (auto& a : j["achievements"])
+        if (a["id"] == "feat-nm") a["feat"] = "nightmare_boss:" + cls;
+    std::vector<achievements::CharacterName> names;
+    for (const CharacterDef& c : content->characters())
+        if (c.enabled && !c.tester_only) names.push_back({c.id, c.name, c.short_name});
+    std::string error;
+    auto loaded = achievements::LoadCatalogue(j.dump(), names, &error);
+    INFO(error);
+    REQUIRE(loaded.has_value());
+    const auto cat = std::make_shared<const achievements::Catalogue>(std::move(*loaded));
+    const auto record = [&](test::Harness& h, std::uint64_t epoch, int arena, const OnlineArenaFeats* feats, int melee = 6, int boss = -1) {
+        OnlineArenaEarnings a = Cleared(*content, boss >= 0 ? boss : arena - 1, Rating::A, 6, 100.0, 0, 5000);
+        a.own_kills = 6;
+        a.kinds = true;
+        a.own_melee = melee;
+        if (boss >= 0) {
+            a.boss = boss;
+            a.nightmare = true;
+        }
+        const Status status = h.rc.RecordOnlineEarnings(epoch, "barry", arena, a, false, 0, {}, false, feats);
+        INFO(status.message);
+        REQUIRE(status.ok());
+        return h.rc.TakeAchievements();
+    };
+
+    SECTION("the arena's feats come with its record: the team's chain and par, this player's blast, melee and health") {
+        test::Harness h(content);
+        h.rc.SetAchievements(cat);
+        h.rc.SetClockHour([] { return 12; });
+        OnlineArenaFeats f;
+        f.best_chain = 30;
+        f.best_blast = 5;
+        f.half_par = true;
+        f.health_left = 0.03;
+        const auto got = record(h, 41, 1, &f);
+        CHECK(Has(got, "feat-chain"));
+        CHECK(Has(got, "feat-five"));
+        CHECK(Has(got, "feat-knuckles"));
+        CHECK(Has(got, "feat-blitz"));
+        CHECK(Has(got, "feat-breath"));
+        REQUIRE(h.rc.OnlineArenaAchievements(41, 1) != nullptr);
+        CHECK(Has(*h.rc.OnlineArenaAchievements(41, 1), "feat-blitz"));
+    }
+    SECTION("short of each: none of them") {
+        test::Harness h(content);
+        h.rc.SetAchievements(cat);
+        h.rc.SetClockHour([] { return 12; });
+        OnlineArenaFeats f;
+        f.best_chain = 29;
+        f.best_blast = 4;
+        f.health_left = 0.5;
+        const auto got = record(h, 42, 1, &f, 5);
+        CHECK_FALSE(Has(got, "feat-chain"));
+        CHECK_FALSE(Has(got, "feat-five"));
+        CHECK_FALSE(Has(got, "feat-knuckles"));
+        CHECK_FALSE(Has(got, "feat-blitz"));
+        CHECK_FALSE(Has(got, "feat-breath"));
+        // No feats told (an older build's write): melee alone still from the record's own kinds.
+        test::Harness none(content);
+        none.rc.SetAchievements(cat);
+        none.rc.SetClockHour([] { return 12; });
+        const auto plain = record(none, 43, 1, nullptr);
+        CHECK(Has(plain, "feat-knuckles"));
+        CHECK_FALSE(Has(plain, "feat-breath"));
+    }
+    SECTION("a Nightmare boss beaten with the knife alone: Sharp and its Nightmare feat; another hit takes Sharp away") {
+        for (const bool other : {false, true}) {
+            test::Harness h(content);
+            h.rc.SetAchievements(cat);
+            h.rc.SetClockHour([] { return 12; });
+            OnlineArenaFeats f;
+            f.boss_knife = true;
+            f.boss_other = other;
+            const auto got = record(h, 44, 1, &f, 6, 103);
+            CHECK(Has(got, "feat-nm"));
+            CHECK(Has(got, "sec-knife") == !other);
+        }
+    }
+    SECTION("a stop and a Bonus Time map: counted in this profile, listed with the run and the next arena") {
+        test::Harness h(content);
+        h.rc.SetAchievements(cat);
+        h.rc.SetClockHour([] { return 12; });
+        (void)record(h, 45, 1, nullptr);
+        h.rc.CountOnlineStop(45);
+        h.rc.RecordOnlineBonusMap(0, 45);
+        const auto got = h.rc.TakeAchievements();
+        CHECK(Has(got, "car-stops"));
+        CHECK(Has(got, "feat-hourglass"));
+        CHECK(h.rc.profile().achievements.counters.at("stops") == 1);
+        REQUIRE(h.rc.OnlineRunAchievements(45) != nullptr);
+        CHECK(Has(*h.rc.OnlineRunAchievements(45), "car-stops"));
+        CHECK(Has(*h.rc.OnlineRunAchievements(45), "feat-hourglass"));
+        (void)record(h, 45, 2, nullptr);
+        REQUIRE(h.rc.OnlineArenaAchievements(45, 2) != nullptr);
+        CHECK(Has(*h.rc.OnlineArenaAchievements(45, 2), "car-stops"));
+        CHECK(Has(*h.rc.OnlineArenaAchievements(45, 2), "feat-hourglass"));
+        (void)record(h, 45, 3, nullptr);
+        REQUIRE(h.rc.OnlineArenaAchievements(45, 3) != nullptr);
+        CHECK(h.rc.OnlineArenaAchievements(45, 3)->empty());  // listed once
+    }
+    SECTION("the run's end: no heals in a long run, Barry's M29 past 10, RANDOM's draw won") {
+        for (const bool known : {true, false}) {
+            test::Harness h(content);
+            h.rc.SetAchievements(cat);
+            h.rc.SetClockHour([] { return 12; });
+            for (int arena = 1; arena <= 4; ++arena) (void)record(h, 46, arena, nullptr);
+            OnlineRunFacts facts;
+            facts.length = "long";
+            facts.heals = known ? 0 : -1;
+            facts.top_level = known ? 11 : 10;
+            facts.random = known;
+            REQUIRE(h.rc.BankOnlineEarnings(46, true, &facts).ok());
+            const auto got = h.rc.TakeAchievements();
+            CHECK(Has(got, "feat-iron") == known);
+            CHECK(Has(got, "sec-reliable") == known);
+            CHECK(Has(got, "feat-dice") == known);
+            CHECK(Has(got, "feat-wheel") == known);
+            CHECK(h.rc.profile().achievements.counters.count("random_win:barry") == (known ? 1u : 0u));
+        }
+    }
 }

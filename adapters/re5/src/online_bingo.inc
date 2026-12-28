@@ -222,9 +222,12 @@ void BingoUnitMade(std::uintptr_t unit, const std::string& form, bool secondBoss
                    const rm::RunController::NightmareView* nightmare, bool copy, std::uint16_t netId) {
     ResetBingo();
     const auto& cfg = g->content->economy().project_bingo;
+    // NEW on this PC's profile (2026-12-28, desk next-things-for-online p-new), as solo's RegisterBingo: the mod's own units.
+    const bool own = bingounits::Profile(unit) != 0;
     if (form == rm::bingo::kZealot || form == rm::bingo::kLeader) {
         g_bingo.zealots[unit] = form == rm::bingo::kLeader;
         NoteBingoMet(cfg.cult.name);
+        if (own) NoteNewEnemy("bingo:" + form);
         // The cult's banner and line once their own arena, on both PCs (solo's is its arena's own: BingoArenaBegan); the
         // Zealots among the Majini come with neither.
         static int bannerGeneration = -1;
@@ -248,6 +251,7 @@ void BingoUnitMade(std::uintptr_t unit, const std::string& form, bool secondBoss
         if (first) {
             g->toasts.Push(cfg.sisters.line);
             NoteBingoMet(cfg.sisters.name);
+            if (own) NoteNewEnemy("bingo:sisters");
         }
     } else if (form == rm::bingo::kElGigante) {
         // The Nightmare's second: the host's request says so; the guest's copy, by a giant already standing here this arena (the
@@ -262,6 +266,7 @@ void BingoUnitMade(std::uintptr_t unit, const std::string& form, bool secondBoss
             g->toasts.Push(cfg.giant.line);
             OnlinePickupNotice(Upper(Plain(nightmare != nullptr ? nightmare->name : cfg.giant.name)) + " - MOD BY " + Upper(Plain(cfg.author)), now);
             NoteBingoMet(cfg.giant.name);
+            if (own) NoteNewEnemy("bingo:el_gigante");
         }
         if (!copy) {
             // His fight's rules as solo's, on the host's unit (the guest's copy follows it; its climbs reach it through the mod's

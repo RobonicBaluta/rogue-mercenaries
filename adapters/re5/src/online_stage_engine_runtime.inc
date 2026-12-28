@@ -198,6 +198,8 @@ struct OnlineProfileWrite {
     rm::StringMap<int> perks;
     bool developer = false;
     std::optional<std::string> partner;  // the partner's leaderboards id, a saved run's own (none: this lobby's partner)
+    // The arena's feats beyond the record (every achievement online, 2026-12-28): awarded as it is recorded, never kept.
+    std::optional<rm::OnlineArenaFeats> feats;
 };
 std::deque<OnlineProfileWrite> g_onlineProfileWrites;
 double g_onlineProfileRetryAt = 0;
@@ -304,7 +306,7 @@ void ServiceOnlineProfileWrites(double now) {
             if (!write.award->stop) g->run->NoteMapFought(write.map, write.arena == 1);
             if (write.award->rating && !write.award->cut) g->run->NoteMapWon(write.map);
             status = g->run->RecordOnlineEarnings(write.firstEpoch, write.character, write.arena, *write.award, write.replay,
-                                                  write.ascension, write.daily, write.unranked);
+                                                  write.ascension, write.daily, write.unranked, write.feats ? &*write.feats : nullptr);
             // Each PC's record of the arena for the boards and the run's end's feats (L): the two PCs' lines should match but
             // for each player's own kinds.
             if (status.ok() && !write.award->stop) {
@@ -370,6 +372,61 @@ void RecordOnlineStopArena(std::uint64_t run, int arena) {
     ServiceOnlineProfileWrites(Now());
 }
 
+// Every achievement online (2026-12-28, desk next-things-for-online's A): this player's part of the run's end's feats, kept for
+// the online run `run` (its first epoch) across its maps: their heals (OnlineHeal) and their build at the host's last clear (All
+// of It, Old Reliable). RANDOM's draw is the startup's (randomPick).
+struct OnlineOwnFeats {
+    std::uint64_t run = 0;
+    int heals = 0;
+    bool statsFull = false;
+    int topLevel = 0;
+};
+OnlineOwnFeats g_onlineOwnFeats;
+
+OnlineOwnFeats& OnlineOwnFeatsOf(std::uint64_t run) {
+    if (g_onlineOwnFeats.run != run) g_onlineOwnFeats = OnlineOwnFeats{run};
+    return g_onlineOwnFeats;
+}
+
+// This PC's player healed in the online run (OnlineHeal; Iron Will, Field Medic).
+void CountOnlineOwnHeal() {
+    if (!g_onlineStageStartup || !g_onlineStageStartup->firstEpoch) return;
+    ++OnlineOwnFeatsOf(g_onlineStageStartup->firstEpoch).heals;
+}
+
+// The arena's feats on this PC (every achievement online): the chain and the par time the team's, the blast, the boss's hits and
+// the build this player's (its seat in the host's clear), and this PC's own player's health now, at the clear.
+rm::OnlineArenaFeats OnlineArenaFeatsOf(OnlineExperimentalStartup& startup, int bestChain, bool halfPar, const netprobe::ArenaSeatKills& own,
+                                        std::string_view side) {
+    rm::OnlineArenaFeats f;
+    f.best_chain = bestChain;
+    f.half_par = halfPar;
+    f.best_blast = own.bestBlast;
+    f.boss_knife = own.bossKnife;
+    f.boss_other = own.bossOther;
+    if (const auto hp = engine::ReadHp(engine::LocalPlayer()); hp && hp->max > 0)
+        f.health_left = std::clamp(static_cast<double>(hp->hp) / hp->max, 0.0, 1.0);
+    auto& run = OnlineOwnFeatsOf(startup.firstEpoch);
+    run.statsFull = own.statsFull;
+    run.topLevel = own.topLevel;
+    RM_LOGI("online feats: %.*s: arena %d: best chain %d, best blast %d, boss hit by %s, %s, health %.0f%% at the clear; build stats %s, "
+            "uncapped gun level %d", static_cast<int>(side.size()), side.data(), g->onlineWave.arenaNumber, f.best_chain, f.best_blast,
+            f.boss_knife && f.boss_other ? "the knife and more" : f.boss_knife ? "the knife alone" : f.boss_other ? "no knife" : "nothing",
+            f.half_par ? "half the par time" : "over half the par time", f.health_left * 100.0, run.statsFull ? "full" : "not full",
+            run.topLevel);
+    return f;
+}
+
+// A "?" stop taken in the online run `run` (every achievement online, 2026-12-28): CAREER's Wanderer in this player's own
+// profile, as solo's choice counts it (a START AT run counts nothing).
+void CountOnlineStopTaken(std::uint64_t run) {
+    if (!g_onlineStageStartup || !g || !g->run || !run || g_onlineStageStartup->firstEpoch != run || g_onlineStageStartup->startAt > 1)
+        return;
+    g->run->CountOnlineStop(run);
+    RM_LOGI("online feats: a stop taken counts for Wanderer (%lld stops in this profile)",
+            static_cast<long long>(g->run->profile().achievements.counters.count("stops") ? g->run->profile().achievements.counters.at("stops") : 0));
+}
+
 // An arena's earnings' kinds of kill for this player (2026-12-21, the workshop's L): CAREER's headshots, melee and blast kills
 // and the run's end's Flawless and handgun feats, none above the arena's kills.
 void OnlineAwardKinds(rm::OnlineArenaEarnings& award, const netprobe::ArenaSeatKills& own, int kills) {
@@ -388,6 +445,7 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
     if (!startup.bridge || !startup.firstEpoch || startup.settlementQueued || arena <= startup.checkpointArena ||
         startup.generation != g->matchGeneration) return;
     std::optional<rm::OnlineArenaEarnings> award;
+    std::optional<rm::OnlineArenaFeats> feats;  // a clear's (every achievement online, 2026-12-28)
     if (startup.host && g_onlineStageCombat.playerDied && g_onlineStageCombat.wipe) {
         // The local core verified this wipe even if the final Steam send failed.
         const auto& wipe = *g_onlineStageCombat.wipe;
@@ -426,6 +484,16 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
                     break;
                 }
             }
+            // Every achievement online (2026-12-28): the clear's feats as the host's clear sends them, its own seat's.
+            if (!result.cut) {
+                auto* hostSession = startup.bridge->Session();
+                netprobe::ArenaSeatKills mine = g_onlineStageCombat.seatKills[0];
+                const auto build = hostSession ? hostSession->SeatBuildFeats(0) : rm::RunController::BuildFeatFacts{};
+                mine.statsFull = build.stats_full;
+                mine.topLevel = static_cast<std::uint8_t>(std::clamp(build.top_level, 0, 255));
+                const auto* run = hostSession ? hostSession->controller() : nullptr;
+                feats = OnlineArenaFeatsOf(startup, result.best_chain, run && run->ArenaHalfPar(result.time_seconds), mine, "host");
+            }
         }
     } else if (!startup.host) {
         award = startup.bridge->GuestEarnings(exchange);
@@ -453,8 +521,11 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
             else if (startup.guestOwnKills >= 0 && startup.guestOwnKillsEpoch == exchange.snapshot.epoch)
                 award->own_kills = startup.guestOwnKills;
             // This player's kills by kind and whether they were hit (the workshop's L): the host's clear's seat 1.
-            if (const auto& detail = exchange.snapshot.result->detail)
+            if (const auto& detail = exchange.snapshot.result->detail) {
                 OnlineAwardKinds(*award, detail->seats[1], static_cast<int>(exchange.snapshot.result->kills));
+                // Every achievement online (2026-12-28): the clear's feats, the team's and this player's seat.
+                if (award->rating && !award->cut) feats = OnlineArenaFeatsOf(startup, detail->bestChain, detail->halfPar, detail->seats[1], "guest");
+            }
         }
     }
     if (!award) return;
@@ -479,6 +550,7 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
         startup.checkpointArena = arena;
     } else {
         OnlineProfileWrite write{startup.firstEpoch, startup.bridge->LocalCharacter(), arena, award, false};
+        write.feats = feats;
         write.replay = arena == startup.continuedArena;
         write.map = host::OnlineStageKey();
         write.daily = startup.daily;
@@ -555,19 +627,29 @@ void SettleOnlineProfile() {
         facts.bought = ((end->bought >> seat) & 1u) != 0;
         facts.curses = end->curses[static_cast<std::size_t>(seat)];
         facts.naira_left = end->PurseOf(seat).left;
+        // Every achievement online (2026-12-28): this player's build at the last clear (the run's end's), as the host's clear said it.
+        const auto& own = OnlineOwnFeatsOf(startup.firstEpoch);
+        facts.stats_full = own.statsFull;
+        facts.top_level = own.topLevel;
     } else if (const auto published = startup.host ? std::optional<int>(online_sessions::HostRunArenas()) : online_sessions::HostLobbyRunArenas()) {
         arenas = *published;
     }
     facts.length = arenas >= 0 ? OnlineLengthIdOf(arenas) : std::string();
+    {  // Every achievement online (2026-12-28): this player's heals in the run and RANDOM's draw.
+        const auto& own = OnlineOwnFeatsOf(startup.firstEpoch);
+        facts.heals = startup.continuedArena > 0 ? std::max(own.heals, 1) : own.heals;  // a saved run's: at least one, as solo's
+        facts.random = startup.randomPick;
+    }
     bank.facts = facts;
     bank.host = startup.host;
     bank.skin = OnlineLocalSkin();  // the bridge's pick, else the menu's (the boards refuse a record with no outfit)
     if (auto* session = startup.host && startup.bridge ? startup.bridge->Session() : nullptr) bank.perks = session->SeatPerks(0);
     bank.developer = g_onlineDeveloperRun == startup.firstEpoch;
-    RM_LOGI("online run end: %s: banking the run (%s, length %s, %s, %d curse(s), %lld Naira left%s)", startup.host ? "host" : "guest",
-            complete ? "complete" : startup.confirmedWipe ? "a team wipe" : "stopped", facts.length.empty() ? "unknown" : facts.length.c_str(),
-            facts.bought ? "bought in a shop" : "bought nothing", facts.curses, static_cast<long long>(facts.naira_left),
-            bank.developer ? ", developer settings on" : "");
+    RM_LOGI("online run end: %s: banking the run (%s, length %s, %s, %d curse(s), %lld Naira left, %d heal(s)%s%s, uncapped gun level %d%s)",
+            startup.host ? "host" : "guest", complete ? "complete" : startup.confirmedWipe ? "a team wipe" : "stopped",
+            facts.length.empty() ? "unknown" : facts.length.c_str(), facts.bought ? "bought in a shop" : "bought nothing", facts.curses,
+            static_cast<long long>(facts.naira_left), facts.heals, facts.random ? ", RANDOM's draw" : "", facts.stats_full ? ", stats full" : "",
+            facts.top_level, bank.developer ? ", developer settings on" : "");
     g_onlineProfileWrites.push_back(std::move(bank));
     startup.settlementQueued = true;
     ServiceOnlineProfileWrites(Now());

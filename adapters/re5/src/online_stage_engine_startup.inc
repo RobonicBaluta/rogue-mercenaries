@@ -33,6 +33,9 @@ struct OnlineExperimentalStartup {
     std::string daily;
     bool dailyToCount = false;
     bool dailyOpen = false;  // counted, its first arena not over yet (EndDailyTry)
+    // RANDOM drew this player's character in the lobby (Roll the Dice, Wheel of Fortune at the run's end; every achievement
+    // online, 2026-12-28). A saved run going on: not known, so not.
+    bool randomPick = false;
     bool refused = false;            // Begin refused this match for good: the stage stops with `message`
     std::uint32_t budget = 0;
     std::uint32_t sequence = 0;
@@ -267,6 +270,8 @@ struct OnlineExperimentalStartup {
         callbacks.stopDropsWork = engine::Caps().itemDrops;  // the Quartermaster's Bet needs the item maker's hook, as solo's
         callbacks.ownWallets = true;  // each player's own Naira (2026-12-21, M1 "give")
         callbacks.installedEnemyMods = g->run->installed_enemy_mods();  // its mods folder's enemies, as solo's (2026-12-23)
+        callbacks.mapEdits = g->run->map_edits();  // the F8 editor's spawn points, as solo's (2026-12-28 p-edits)
+        if (host && !callbacks.mapEdits.empty()) RM_LOGI("online map edits: host: %zu edited map(s) go into the run's points", callbacks.mapEdits.size());
         callbacks.nemesisTest = g->settings.testNemesis;  // START AT arena 4 can be Nemesis (desk nemesis-as-a-boss)
         // Project Bingo's parts both PCs run, by their lobby words (2026-12-25, desk project-bingo-online: "only what both PCs run").
         if (host) callbacks.bingoParts = OnlineBingoParts();
@@ -334,6 +339,7 @@ struct OnlineExperimentalStartup {
         }
         bridge = std::move(candidate);
         firstEpoch = sittingEpoch = epoch;
+        randomPick = !going && g->random;
         daily = dailyHere;
         dailyToCount = !dailyHere.empty();
         if (dailyToCount)

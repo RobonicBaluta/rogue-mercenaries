@@ -270,7 +270,7 @@ TEST_CASE("Project Bingo online: who climbed El Gigante crosses in the clear, an
     CHECK(back.snapshot.result->detail->seats[1].climbed);
     const std::size_t flags = aw::kClearDetailAt + aw::kClearSeatsAt + aw::kClearSeatSize + 8;
     CHECK(packet[flags] == (2 | 4));  // the guest: hit, climbed
-    packet[flags] = 8;
+    packet[flags] = 64;  // 8, 16 and 32 are the boss's knife, its other hits and the build's stats since 2026-12-28
     aw::Message stray;
     CHECK_FALSE(aw::Decode(packet.data(), packet.size(), stray));
 

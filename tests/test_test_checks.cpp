@@ -30,14 +30,15 @@ std::string Fixture() { return Source(std::filesystem::path("tests") / "fixtures
 
 }  // namespace
 
-TEST_CASE("A closed beta's TEST BUILD row turns the host's online bosses on; a public package never", "[test-checks]") {
+TEST_CASE("A closed beta's TEST BUILD row decides the host's online bosses; a public package's adapter.json", "[test-checks]") {
     // Test-build behaviour: adapter.json's test_build, or the developer's own config.
     CHECK(testbuild::On(true, false));
     CHECK(testbuild::On(false, true));
     CHECK_FALSE(testbuild::On(false, false));
-    // adapter.json's own bosses stay on whatever the row says; the row only adds to them in a test build.
+    // In a test build the row decides (2026-12-28: bosses are on for every host, so the row is how a test build's host turns
+    // them off); in a public package adapter.json's own.
     CHECK(testbuild::Bosses(true, false, false));
-    CHECK(testbuild::Bosses(true, true, false));
+    CHECK_FALSE(testbuild::Bosses(true, true, false));   // TEST BUILD OFF
     CHECK(testbuild::Bosses(false, true, true));
     CHECK_FALSE(testbuild::Bosses(false, true, false));  // TEST BUILD OFF
     CHECK_FALSE(testbuild::Bosses(false, false, true));  // a public package: the row's value counts for nothing
@@ -48,15 +49,16 @@ TEST_CASE("A closed beta's TEST BUILD row turns the host's online bosses on; a p
     CHECK(std::string(testbuild::kNotice).find("MOD SETTINGS > SEND LOGS turns it off.") != std::string::npos);
 }
 
-TEST_CASE("More enemy types online are on for every host; bosses wait for a test build or adapter.json", "[test-checks]") {
-    // The user saw executioners, the chainsaw Majini and elites online in the test builds (2026-12-09): a public package's
-    // host, with no adapter.json key at all, has more enemy types and no bosses.
+TEST_CASE("More enemy types and bosses online are on for every host unless adapter.json says otherwise", "[test-checks]") {
+    // The user saw executioners, the chainsaw Majini and elites online in the test builds (2026-12-09), and picked bosses for
+    // the next public version (2026-12-28, desk next-things-for-online's b-public "next"): a public package's host, with no
+    // adapter.json key at all, has both.
     CHECK(Settings{}.onlineMoreEnemies);
-    CHECK_FALSE(Settings{}.onlineBosses);
-    CHECK_FALSE(Settings{}.onlineBossesConfig);
-    // adapter.json's own bosses: online_bosses when present, else an explicit online_more_enemies true (which brought them
-    // before), else off.
-    CHECK_FALSE(testbuild::BossesConfigured(std::nullopt, std::nullopt));
+    CHECK(Settings{}.onlineBosses);
+    CHECK(Settings{}.onlineBossesConfig);
+    // adapter.json's own bosses: online_bosses when present, else online_more_enemies (false keeps the basic Majini alone),
+    // else on.
+    CHECK(testbuild::BossesConfigured(std::nullopt, std::nullopt));
     CHECK(testbuild::BossesConfigured(true, std::nullopt));
     CHECK(testbuild::BossesConfigured(std::nullopt, true));
     CHECK_FALSE(testbuild::BossesConfigured(std::nullopt, false));

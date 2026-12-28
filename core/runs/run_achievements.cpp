@@ -86,6 +86,25 @@ void RunController::NoteClearHealth(double hp, double hp_max) {
     run_.ach.clear_hp = std::clamp(hp / hp_max, 0.0, 1.0);
 }
 
+bool RunController::ArenaHalfPar(double seconds) const {
+    const RouteDef* route = Route();
+    return !run_.style && route != nullptr && achievements::HalfPar(seconds, route->modifiers.par_time_seconds);
+}
+
+RunController::BuildFeatFacts RunController::BuildFeats() const {
+    BuildFeatFacts out;
+    const SkinBuild& build = run_.character.build;
+    if (!build.melee_kill_caps.empty()) {
+        out.stats_full = std::all_of(build.melee_kill_caps.begin(), build.melee_kill_caps.end(),
+                                     [&](const auto& cap) { return run_.stats.Get(cap.first) + 1e-9 >= cap.second; });
+    }
+    for (const WeaponInstance& w : run_.weapons) {
+        const WeaponBaseDef* gun = content_->FindWeapon(w.base_id);
+        if (gun != nullptr && build.Uncapped(w.base_id, WeaponCategoryName(gun->category))) out.top_level = std::max(out.top_level, w.level);
+    }
+    return out;
+}
+
 void RunController::CountAchievement(std::string_view counter, std::int64_t n) {
     if (!AchievementsCount() || n <= 0 || counter.empty()) return;
     profile_.achievements.counters[std::string(counter)] += n;
@@ -113,10 +132,38 @@ void RunController::AwardAchievementsNow(const StringSet& feats) {
 void RunController::NoteOnlineAchievementsOf(std::uint64_t epoch, int arena) {
     if (ach_online_epoch_ != epoch) {
         ach_online_run_.clear();
+        ach_online_early_.clear();
         ach_online_epoch_ = epoch;
     }
     ach_online_arena_.clear();
     ach_online_arena_number_ = arena;
+    // What the arena earned before it was recorded (a Bonus Time card, a stop before it): its stage clear lists it too (the run
+    // end's list has it already).
+    if (arena > 0) ach_online_arena_.insert(ach_online_arena_.end(), ach_online_early_.begin(), ach_online_early_.end());
+    ach_online_early_.clear();
+}
+
+void RunController::AwardOnlineEarly(std::uint64_t epoch) {
+    if (!AchievementsCount()) return;
+    if (epoch != 0 && ach_online_epoch_ != epoch) {  // the run's first this session: its lists start here
+        ach_online_run_.clear();
+        ach_online_early_.clear();
+        ach_online_epoch_ = epoch;
+    }
+    const std::size_t before = ach_queue_.size();
+    AwardAchievementsNow({});
+    if (epoch == 0) return;
+    for (std::size_t i = before; i < ach_queue_.size(); ++i) {
+        ach_online_early_.push_back(ach_queue_[i]);
+        ach_online_run_.push_back(ach_queue_[i]);
+    }
+}
+
+void RunController::CountOnlineStop(std::uint64_t epoch) {
+    if (!AchievementsCount()) return;
+    CountAchievement("stops");  // CAREER's Wanderer, as solo's ChooseStopChoice counts it
+    AwardOnlineEarly(epoch);
+    (void)SaveProfile("achievements");
 }
 
 void RunController::AwardAchievements() {
@@ -222,21 +269,25 @@ void RunController::NoteAchievementHit(const HitContext& hit) {
     (knife ? run_.ach.boss_knife_hit : run_.ach.boss_other_hit) = true;
 }
 
-void RunController::NoteAchievementBonusMap() { CountBonusMap(content_->FindMapByStage(map_stage_)); }
-
-void RunController::RecordOnlineBonusMap(int stage) {
-    CountBonusMap(content_->FindMapByStage(stage));
-    if (AchievementsCount()) (void)SaveProfile("achievements");
+void RunController::NoteAchievementBonusMap() {
+    if (CountBonusMap(content_->FindMapByStage(map_stage_))) AwardAchievementsNow({});
 }
 
-void RunController::CountBonusMap(const MapDef* map) {
-    if (!AchievementsCount() || map == nullptr) return;
+void RunController::RecordOnlineBonusMap(int stage, std::uint64_t epoch) {
+    if (!AchievementsCount()) return;
+    // Hourglass Hunter: listed with the online run's (its next stage clear's, its run end's) since 2026-12-28.
+    if (CountBonusMap(content_->FindMapByStage(stage))) AwardOnlineEarly(epoch);
+    (void)SaveProfile("achievements");
+}
+
+bool RunController::CountBonusMap(const MapDef* map) {
+    if (!AchievementsCount() || map == nullptr) return false;
     const std::string here = "bonus_map:" + map->id;
     const bool first = profile_.achievements.counters.count(here) == 0;
     CountAchievement(here);
-    if (!first) return;
+    if (!first) return false;
     CountAchievement("bonus_maps");
-    AwardAchievementsNow({});
+    return true;
 }
 
 void RunController::CountCultMap(const MapDef* map) {
@@ -338,15 +389,9 @@ void RunController::AchievementRunEnd(const RunSummary& s) {
         const ArenaMetrics& first = run_.arenas.front();
         f.first_arena_seconds = std::max(0.0, first.end_time - first.start_time);
     }
-    const SkinBuild& build = run_.character.build;
-    if (!build.melee_kill_caps.empty()) {
-        f.stats_full = std::all_of(build.melee_kill_caps.begin(), build.melee_kill_caps.end(),
-                                   [&](const auto& cap) { return run_.stats.Get(cap.first) + 1e-9 >= cap.second; });
-    }
-    for (const WeaponInstance& w : run_.weapons) {
-        const WeaponBaseDef* gun = content_->FindWeapon(w.base_id);
-        if (gun != nullptr && build.Uncapped(w.base_id, WeaponCategoryName(gun->category))) f.top_level = std::max(f.top_level, w.level);
-    }
+    const BuildFeatFacts build = BuildFeats();
+    f.stats_full = build.stats_full;
+    f.top_level = build.top_level;
     // RANDOM (rm/random_pick.h): a won run as its hidden pick (ROLL THE DICE), each character won as once drawn counted once
     // (WHEEL OF FORTUNE).
     f.random = run_.random_seats != 0;
@@ -365,7 +410,7 @@ void RunController::AchievementRunEnd(const RunSummary& s) {
     AwardAchievementsNow(achievements::RunFeats(f));
 }
 
-void RunController::AchievementOnlineArena(std::string_view character, const OnlineArenaEarnings& award) {
+void RunController::AchievementOnlineArena(std::string_view character, const OnlineArenaEarnings& award, const OnlineArenaFeats* feats) {
     if (!AchievementsCount() || !award.rating) return;
     const std::string who(character);
     if (award.cut) return;  // END THIS ARENA: no arena cleared, as offline (nothing of it counts)
@@ -399,7 +444,23 @@ void RunController::AchievementOnlineArena(std::string_view character, const Onl
     f.partner_kills = award.own_kills >= 0 ? std::max(0, award.kills - award.own_kills) : 0;
     f.local_hour = clock_hour_ ? clock_hour_() : LocalHourNow();
     f.both_climbed = award.both_climbed;
-    AwardAchievementsNow(achievements::ArenaFeats(f));
+    // Every achievement online (2026-12-28, desk next-things-for-online's A): the feats solo's arena end reads. Melee only from
+    // this player's own kinds (an older record's: unknown); a Nightmare's class as solo's; the rest as the host's clear says
+    // them (the chain and the par time the team's) and this PC's health at the clear.
+    if (award.kinds && award.own_kills >= 0) f.melee_kills = award.own_melee;
+    f.seconds = award.seconds;
+    if (award.nightmare && boss_key.rfind("boss:", 0) == 0) f.nightmare_class = boss_key.substr(5);
+    bool half_par = false;
+    if (feats != nullptr) {
+        f.best_chain = feats->best_chain;
+        f.best_blast = feats->best_blast;
+        f.knife_only = feats->boss_knife && !feats->boss_other;
+        f.health_left = std::clamp(feats->health_left, 0.0, 1.0);
+        half_par = feats->half_par;
+    }
+    StringSet earned = achievements::ArenaFeats(f);
+    if (half_par) earned.insert("half_par");  // the host's run knows the par (ArenaHalfPar)
+    AwardAchievementsNow(earned);
 }
 
 }  // namespace rm

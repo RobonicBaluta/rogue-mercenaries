@@ -158,6 +158,7 @@ struct Callbacks {
     bool stopDropsWork = true;  // the game keeps a stop's drops out (HostSession::SetStopDropsWork)
     bool ownWallets = false;  // each player's own Naira (HostSession::SetOwnWallets)
     rm::StringSet installedEnemyMods;  // the host's mods folder enemies (HostSession::SetInstalledEnemyMods, 2026-12-23)
+    rm::MapEdits mapEdits;             // the host's F8 map edits' points (HostSession::SetMapEdits, 2026-12-28)
     bool nemesisTest = false;          // adapter.json test_nemesis (HostSession::SetNemesisTest)
     rm::StringSet bingoParts;  // Project Bingo's parts both PCs run (HostSession::SetProjectBingo, 2026-12-25)
     bool bingoTest = false;    // the host's "test_project_bingo" (HostSession::SetProjectBingoTest)
@@ -545,6 +546,7 @@ private:
         };
         session_->SetStopDropsWork(callbacks_.stopDropsWork);
         session_->SetInstalledEnemyMods(callbacks_.installedEnemyMods);
+        session_->SetMapEdits(callbacks_.mapEdits);
         session_->SetNemesisTest(callbacks_.nemesisTest);
         session_->SetProjectBingo(callbacks_.bingoParts);
         session_->SetProjectBingoTest(callbacks_.bingoTest);

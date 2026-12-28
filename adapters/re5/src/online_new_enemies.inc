@@ -172,11 +172,13 @@ void DriveGuestTraits(double now) {
             t.vampiric = k.vampiric_heal;
             t.blast = t.lightBlast = k.blast;
             if (k.scale != 1.0) ScaleUnitSize(unit, k.scale);
+            NoteNewEnemy("variant:" + k.id);  // NEW on this PC's profile (2026-12-28 p-new)
         }
         const auto* mod = online_new_enemies::ModOf(*g->content, u.mod);
         if (mod != nullptr) {
             ApplyModNumbers(t, *mod);
             t.affixes.insert(mod->affixes.begin(), mod->affixes.end());
+            NoteNewEnemy("mod:" + mod->id);
         }
         ApplyTraitAffixes(t, unit, 0);
         UnitPosition(unit, t.at);
@@ -195,5 +197,30 @@ void DriveGuestTraits(double now) {
                 t.breakIn ? ", breaking in" : "", t.affixes.empty() ? "" : (", " + AffixList(t.affixes)).c_str(), t.speed,
                 t.blast ? ", blows up" : "", t.vampiric > 0.0 ? ", heals from its hits" : "");
         g_traits[unit] = std::move(t);
+    }
+}
+
+// NEW online (2026-12-28, desk next-things-for-online p-new: "each PC marks its own profile from the enemy lists online already
+// sends"): solo's card the first time this profile meets a kind (NoteNewEnemy). Each PC reads the enemies standing here twice a
+// second: a kind with a note (the Executioner, the Shrieker, the Chainsaw Majini, the big ones) by its class, a plaga form by its
+// own unit once it is out. Variants, mods folder enemies and Project Bingo's are noted where each PC names them (RegisterTraits
+// on the host, DriveGuestTraits on the guest, BingoUnitMade on both). A kind met before marks nothing (MeetEnemy).
+struct OnlineMetScan {
+    int generation = -1;
+    double next = 0.0;
+    std::set<std::uintptr_t> read;  // units whose class was read this match
+};
+OnlineMetScan g_onlineMet;
+void NoteOnlineMetEnemies(double now) {
+    if (g_onlineMet.generation != g->matchGeneration) g_onlineMet = OnlineMetScan{g->matchGeneration};
+    if (now < g_onlineMet.next) return;
+    g_onlineMet.next = now + 0.5;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (e.hp <= 0 || !g_onlineMet.read.insert(e.object).second) continue;
+        std::string key = engine::ClassName(e.object);
+        if (key.empty()) continue;
+        for (const int type : {1, 2, 4, 8})
+            if (const char* plaga = PlagaClass(type); plaga != nullptr && key == plaga) key = "plaga:" + std::to_string(type);
+        NoteNewEnemy(key);
     }
 }

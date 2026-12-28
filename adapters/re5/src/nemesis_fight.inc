@@ -770,6 +770,15 @@ void DriveOnlineNemesis(OnlineExperimentalStartup& startup, bool active, double 
         const bool first = f.act < 0;
         f.act = m->act;
         if (!first || f.act > 0 || !nemfight::ActBanner(f.tuning, f.act).empty()) NemesisActBegins(f, f.act, now);
+        if (nemfight::Enraged(f.tuning, f.act))
+            RM_LOGI("nemesis: online guest: act %d: this PC's copy of him at x%.2f, as the host's", f.act + 1, f.tuning.enrageSpeed);
+    }
+    // His enraged act's speed on this PC's copy too (2026-12-28, desk next-things-for-online's fixes: only the host's unit had
+    // it, so the copy walked and the host's word pulled it along): DriveTraits plays its motions at it, as the host's.
+    if (f.unit) {
+        const rm::MapDef* bossMap = OnlineBossMap();
+        NemesisSetSpeed(f.unit, nemfight::Enraged(f.tuning, f.act) ? f.tuning.enrageSpeed : 1.0,
+                        bossMap && bossMap->boss ? bossMap->boss->name : std::string("Nemesis"), now);
     }
     if (m->down && !f.down) {
         ++f.knees;
