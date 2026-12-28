@@ -23,8 +23,8 @@ gw::Message Full() {
     gw::Message m;
     m.epoch = 12;
     m.sequence = 7;
-    gw::PutGuns(m, 0, {{0x0100, 0, false}, {0x0112, 3, true}});
-    gw::PutGuns(m, 1, {{0x0104, 2, true}});
+    gw::PutGuns(m, 0, {{0x0100, 0, false}, {0x0112, 3, true, 4}});
+    gw::PutGuns(m, 1, {{0x0104, 2, true, gw::kMaxLevel}});
     m.events[0] = {5, gw::EventKind::Cloud, 0x2A1, 4, {1200.5f, 150.0f, -845.25f}};
     m.events[1] = {6, gw::EventKind::Blast, 0, 0, {-400.0f, 10.0f, 77.0f}, 30, gw::BlastFrom::Bomblet};
     m.eventCount = 2;
@@ -70,8 +70,8 @@ TEST_CASE("online gun wire: the host's message goes across as it was sent", "[on
             CHECK_FALSE(gw::Decode(kGuest, bad, got));
         }
     }
-    CHECK(gw::GunsOf(Full(), 0) == std::vector<gw::Gun>{{0x0100, 0, false}, {0x0112, 3, true}});
-    CHECK(gw::GunsOf(Full(), 1) == std::vector<gw::Gun>{{0x0104, 2, true}});
+    CHECK(gw::GunsOf(Full(), 0) == std::vector<gw::Gun>{{0x0100, 0, false}, {0x0112, 3, true, 4}});
+    CHECK(gw::GunsOf(Full(), 1) == std::vector<gw::Gun>{{0x0104, 2, true, gw::kMaxLevel}});
     CHECK(gw::GunsOf(Full(), 2).empty());
 }
 
@@ -94,6 +94,9 @@ TEST_CASE("online gun wire: what the message refuses", "[online_gun_wire]") {
     CHECK_FALSE(Goes(m));
     m = Full();
     m.guns[0][5] = {0x0100, 1, false};  // past the count
+    CHECK_FALSE(Goes(m));
+    m = Full();
+    m.guns[0][1].level = gw::kMaxLevel + 1;  // more than the flags byte carries
     CHECK_FALSE(Goes(m));
     m = Full();
     m.gunCount[0] = gw::kMaxGuns + 1;
@@ -134,9 +137,18 @@ TEST_CASE("online gun wire: what the message refuses", "[online_gun_wire]") {
     gw::Packet p{};
     REQUIRE(gw::Encode(kHost, Full(), p));
     gw::Message got;
+    // A gun's flags: bit 0 evolved, bits 1..7 its level (an element flamethrower's stream is as long as its level's reach on both
+    // PCs, flame_streams.h); every byte is one.
     gw::Packet bad = p;
-    bad[43] = 2;  // the host's first gun's flags
-    CHECK_FALSE(gw::Decode(kGuest, bad, got));
+    CHECK(p[47] == ((4 << 1) | 1));  // the host's second gun: level 4, evolved
+    bad[43] = 2;                     // the host's first gun: level 1, not evolved
+    REQUIRE(gw::Decode(kGuest, bad, got));
+    CHECK(got.guns[0][0].level == 1);
+    CHECK_FALSE(got.guns[0][0].evolved);
+    bad[43] = 0xFF;  // level 127, evolved
+    REQUIRE(gw::Decode(kGuest, bad, got));
+    CHECK(got.guns[0][0].level == gw::kMaxLevel);
+    CHECK(got.guns[0][0].evolved);
     bad = p;
     bad[122] = 3;  // the first event's kind
     CHECK_FALSE(gw::Decode(kGuest, bad, got));
@@ -192,6 +204,7 @@ TEST_CASE("online gun wire: each seat's element guns as the host's run holds the
     std::vector<rm::WeaponInstance> weapons(3);
     weapons[0].base_id = guns[0]->id;
     weapons[0].elements = {rm::Element::Cryo};
+    weapons[0].level = 4;  // its level goes with it (the flamethrower's stream's reach)
     weapons[1].base_id = guns[1]->id;  // no element: the game's look
     weapons[2].base_id = guns[2]->id;
     weapons[2].elements = {rm::Element::Toxic, rm::Element::Shock};  // an older gun's two: the first
@@ -202,8 +215,12 @@ TEST_CASE("online gun wire: each seat's element guns as the host's run holds the
     weapons.push_back(unknown);
     const auto seat = gw::SeatGuns(*content, weapons);
     REQUIRE(seat.size() == 2);
-    CHECK(seat[0] == gw::Gun{static_cast<std::uint16_t>(guns[0]->game_item), static_cast<std::uint8_t>(rm::Element::Cryo), false});
-    CHECK(seat[1] == gw::Gun{static_cast<std::uint16_t>(guns[2]->game_item), static_cast<std::uint8_t>(rm::Element::Toxic), true});
+    CHECK(seat[0] == gw::Gun{static_cast<std::uint16_t>(guns[0]->game_item), static_cast<std::uint8_t>(rm::Element::Cryo), false, 4});
+    CHECK(seat[1] == gw::Gun{static_cast<std::uint16_t>(guns[2]->game_item), static_cast<std::uint8_t>(rm::Element::Toxic), true, 1});
+    // A level past what the flags byte carries goes as the most it does (an uncapped gun's).
+    std::vector<rm::WeaponInstance> high(1, weapons[0]);
+    high[0].level = 200;
+    CHECK(gw::SeatGuns(*content, high).at(0).level == gw::kMaxLevel);
     // More than the message carries: the first ten, the rest counted.
     std::vector<rm::WeaponInstance> many(gw::kMaxGuns + 3, weapons[0]);
     int left = 0;

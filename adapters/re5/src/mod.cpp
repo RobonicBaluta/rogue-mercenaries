@@ -234,6 +234,7 @@
 #include "jill_pair.h"
 #include "build_stacks.h"
 #include "coop_pads.h"
+#include "flame_streams.h"
 
 #include "rm/content.h"
 #include "rm/project_bingo.h"
@@ -28919,12 +28920,13 @@ std::vector<ElementArc> g_arcs;
 constexpr float kArcHeight = 120.0f;  // an arc's ends: chest high
 constexpr std::size_t kMaxArcs = 48;
 
-void AddArc(std::uintptr_t from, std::uintptr_t to, double now, double seconds) {
+// `gunOwner` with from 0: whose gun (0: this PC's player; online the partner's copy for its Shock flame, flame_streams.h).
+void AddArc(std::uintptr_t from, std::uintptr_t to, double now, double seconds, std::uintptr_t gunOwner = 0) {
     if (!g->settings.elementArcs || g_arcs.size() >= kMaxArcs || to == 0) return;
     ElementArc arc;
     arc.from = from;
     arc.to = to;
-    if (!from) arc.gunOwner = engine::LocalPlayer();
+    if (!from) arc.gunOwner = gunOwner ? gunOwner : engine::LocalPlayer();
     if (from) UnitPosition(from, arc.a);
     UnitPosition(to, arc.b);
     arc.born = now;
@@ -29712,11 +29714,66 @@ struct FlameStreamState {
 };
 FlameStreamState g_flameStreamState;
 
+// Online, both players' flamethrower streams in their element's colour (flame_streams.h; desk next-things-for-online, the
+// "Online: the next batch" workshop's G, its last piece, 2026-12-28): slot 0 this PC's player's (its look in g_flameStreamPath
+// too, so DriveFlameStream keeps it going, flies its kills off and draws Shock's lightning as solo's), slot 1 this PC's copy of
+// the partner's (kept going by UpdateOnlineFlameLooks while the copy flames here). Both from the seats' guns as the host's run
+// holds them (the host: its session; the guest: the host's word, RMW1), so both PCs show both streams alike.
+struct OnlineFlameLook {
+    std::optional<flamestream::SeatFlame> flame;  // the seat's flamethrower with an element (none: the game's flame)
+    std::string path, companion;                  // its look here ("": the game's flame)
+    bool loops = false;
+    float scale = 1.0f;
+};
+struct OnlineFlameLooksState {
+    bool active = false;  // the online branch has the slots (once it ends, solo and split screen's player 2 have them again)
+    int generation = -1;
+    double next = 0.0;
+    std::array<OnlineFlameLook, 2> slot;
+    // This PC's copy of the partner: its flamethrower and its flame here.
+    std::uintptr_t partnerUnit = 0;
+    double partnerScan = -10.0;
+    unsigned long seenFire = 0;  // the copy's last fire through the hook this saw (FlameStreamFiredAt)
+    bool firedSeen = false;      // a fire seen since the copy last left its fire action
+    bool firing = false;
+    double firingSince = 0.0, nextArc = 0.0;
+    std::uint32_t lastId = 0;    // its stream id at the last tick (the game's end of its fire writes 0)
+    int lines = 0;               // the partner's flame lines this match
+    bool toldGameStream = false; // a fire not through the hook, said once a match
+    bool toldStray = false;      // a flamethrower among the copy's pointers that is not its own, said once a match
+    bool partnerLookOn = false;  // the copy's flamethrower has its look here (this tick)
+};
+OnlineFlameLooksState g_onlineFlameLooks;
+
+// The guest's flame's look as this host shows it (ApplyGuestFlame): its kills fly off and a Shock one stuns, as solo's look;
+// none while its copy's flamethrower here has no look in place (the game's flame shows: its kills burn).
+std::optional<rm::Element> OnlinePartnerFlameLook() {
+    const OnlineFlameLook& p = g_onlineFlameLooks.slot[flamestream::kPartnerSlot];
+    if (!g_onlineFlameLooks.active || !g_onlineFlameLooks.partnerLookOn || p.path.empty() || !p.flame) return std::nullopt;
+    return p.flame->element;
+}
+
+// A look's parts as solo's: the mod's recoloured stream keeps going as the game's flame does; its recoloured second list (as the
+// game's flame with wp2104) only with settings flame_stream_companion.
+void FlameLookParts(const std::string& path, bool& loops, std::string& companion) {
+    loops = false;
+    companion.clear();
+    for (const rm::fx::FlameLook& look : rm::fx::kFlameLooks) {
+        if (!look.stream || path != rm::fx::FlameEffectPath(look.code, 0)) continue;
+        loops = true;
+        const std::string second = rm::fx::FlameEffectPath(look.code, 4);
+        if (g->settings.flameStreamCompanion && engine::EffectInMemory(second.c_str())) companion = second;
+    }
+}
+
+bool UpdateOnlineFlameLooks(double now);  // below, with the flame: online, both players' (true online)
+
 // The run's flamethrower's own element with a look in settings flame_streams that is in memory
 // (its evolved one's first); looked at once a second, set for the local player's unit.
 float FlameReachFactor();  // its reach over its level 1 reach (below, with the flame)
 
 void UpdateFlameStreamLook(double now) {
+    if (UpdateOnlineFlameLooks(now)) return;
     double& next = g_flameStreamState.nextLook;
     const int seat = g->run->ActiveSeat();
     if (now < next || g_flameUnit == 0 || !g->match.inMatch) {
@@ -29752,12 +29809,7 @@ void UpdateFlameStreamLook(double now) {
     // (as the game's flame with wp2104) only with settings flame_stream_companion.
     std::string companion;
     bool loops = false;
-    for (const rm::fx::FlameLook& look : rm::fx::kFlameLooks) {
-        if (!look.stream || path != rm::fx::FlameEffectPath(look.code, 0)) continue;
-        loops = true;
-        const std::string second = rm::fx::FlameEffectPath(look.code, 4);
-        if (g->settings.flameStreamCompanion && engine::EffectInMemory(second.c_str())) companion = second;
-    }
+    FlameLookParts(path, loops, companion);
     if (path != g_flameStreamPath) {
         if (path.empty()) {
             RM_LOGI("flamethrower: player %d's: its flame again", seat + 1);
@@ -30202,6 +30254,7 @@ void AheriFlameHit(std::uintptr_t boss, int region, double amount, double now) {
 constexpr int kBigBones = 48;           // a big one's bones the flame is tested against
 constexpr int kBigEnemyHp = 6000;       // big: the boss, and one of this much health or more
 constexpr float kFlameReach = 500.0f;             // 5 m at level 1; per_level reach_m more a level
+static_assert(static_cast<double>(kFlameReach) == flamestream::kBaseReachCm);  // online, the partner's stream's reach (flame_streams.h)
 float FlameReach() { return kFlameReach + static_cast<float>(FlamethrowerPerks().reach_m * 100.0 * (FlamethrowerLevel() - 1)); }
 float FlameReachFactor() { return FlameReach() / kFlameReach; }
 constexpr float kFlameCosHalfAngle = 0.866f;      // 30 degrees either side
@@ -30267,8 +30320,10 @@ void TallyFlame(int seat, std::uintptr_t enemy, int removed, bool killed, double
 
 // The flame's damage on each one in it (every kStreamHitEvery, its share of the second; the guest's online as its PC saw
 // it): kStreamDps a second times the shooter's flamethrower multiplier, the arena's boss through his own path. Online the
-// host deals it, its kills and statuses the shooter's seat's (g_procSeat).
-void FlameDamage(const std::vector<FlameTarget>& hits, std::uintptr_t aheri, const std::vector<int>& aheriCores, bool lookInPlace, double now) {
+// host deals it, its kills and statuses the shooter's seat's (g_procSeat). `look`: the element whose look is in place of the
+// shooter's flame (nullopt: the game's flame): its kills fly off, a Shock one stuns (the game's flame no longer sets them alight).
+void FlameDamage(const std::vector<FlameTarget>& hits, std::uintptr_t aheri, const std::vector<int>& aheriCores, std::optional<rm::Element> look,
+                 double now) {
     const FlameShooter& by = g_flameShooter;
     rm::RunController& run = FlameRun();
     const int seat = by.seat >= 0 ? by.seat : run.ActiveSeat();
@@ -30307,7 +30362,7 @@ void FlameDamage(const std::vector<FlameTarget>& hits, std::uintptr_t aheri, con
             }
             OnlineBossFlame(enemy, amount, now);
         } else {
-            ElementDamage(enemy, amount, now, lookInPlace ? Reaction::Flyoff : Reaction::Fire);
+            ElementDamage(enemy, amount, now, look ? Reaction::Flyoff : Reaction::Fire);
         }
         const auto hp = engine::ReadHp(enemy);
         if (by.seat >= 0 && before) {
@@ -30335,7 +30390,7 @@ void FlameDamage(const std::vector<FlameTarget>& hits, std::uintptr_t aheri, con
                 }
             }
         }
-        if (lookInPlace && g_flameStreamElement == rm::Element::Shock && hp && hp->hp > 0) ShockReact(enemy, now);
+        if (look == rm::Element::Shock && hp && hp->hp > 0) ShockReact(enemy, now);
     }
     g_procSeat = procBefore;
     g_procLocalSeat = localBefore;
@@ -30514,6 +30569,7 @@ void DriveFlameStream(double now) {
     // dealt only the game's own flame).
     rm::RunController& run = SpecialsRun();
     const int seat = run.ActiveSeat();
+    const int lookSlot = SpecialsOnline() ? flamestream::kOwnSlot : seat;  // its look's (online: this PC's player's, flame_streams.h)
     const bool guest = g_specialsSide == SpecialsSide::OnlineGuest;
     if (guest) FlushGuestFlame(now);  // the flame's ticks held for the host's answer
     int& lastFuel = st.lastFuel;
@@ -30531,7 +30587,7 @@ void DriveFlameStream(double now) {
     if (!slot || ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) != kItemFlamethrower) {
         lastFuel = -1;
         chill.clear();
-        if (wasFiring) KeepFlameStreamLook(seat, false);
+        if (wasFiring) KeepFlameStreamLook(lookSlot, false);
         wasFiring = false;
         return;
     }
@@ -30539,7 +30595,7 @@ void DriveFlameStream(double now) {
     if (lastFuel >= 0 && fuel < lastFuel) firingUntil = now + 0.35;
     lastFuel = fuel;
     // Its fire with the look in place of the flame (the fuel may not go down without the flame).
-    const unsigned long fired = lookInPlace ? FlameStreamFiredAt(seat) : 0;
+    const unsigned long fired = lookInPlace ? FlameStreamFiredAt(lookSlot) : 0;
     if (fired != 0 && GetTickCount() - fired < 350) firingUntil = std::max(firingUntil, now + 0.05);
     const bool firing = now < firingUntil;
     if (firing != wasFiring) {
@@ -30550,7 +30606,7 @@ void DriveFlameStream(double now) {
         }
         wasFiring = firing;
     }
-    if (lookInPlace) KeepFlameStreamLook(seat, firing);
+    if (lookInPlace) KeepFlameStreamLook(lookSlot, firing);
     if (!firing) return;
     float fx = 0.0f, fz = 0.0f;
     if (!PlayerFacing(player, fx, fz)) return;
@@ -30607,6 +30663,13 @@ void DriveFlameStream(double now) {
         it = now - it->second.second > 1.0 ? chill.erase(it) : std::next(it);
     }
     if (inFlame.empty() && aheriCores.empty()) return;
+    // A Shock flamethrower: lightning from the gun to the nearest one in its flame, again and again (online the guest's PC draws
+    // its own player's too; the partner's copy's, UpdateOnlineFlameLooks).
+    double& nextGunArc = st.nextGunArc;
+    if (lookInPlace && g_flameStreamElement == rm::Element::Shock && !inFlame.empty() && now >= nextGunArc) {
+        nextGunArc = now + 0.12;
+        AddArc(0, inFlame.front().first, now, 0.16);
+    }
     // Online the guest's flame is the host's to deal (the damage authority): what this PC sees in it goes there every tick
     // (QueueGuestFlame); the host scales it by this player's own flamethrower and sets its element's burns, poisons, chill and
     // arcs (ApplyGuestFlame).
@@ -30633,17 +30696,11 @@ void DriveFlameStream(double now) {
         }
         return;
     }
-    // A Shock flamethrower: lightning from the gun to the nearest one in its flame, again and again.
-    double& nextGunArc = st.nextGunArc;
-    if (lookInPlace && g_flameStreamElement == rm::Element::Shock && now >= nextGunArc) {
-        nextGunArc = now + 0.12;
-        AddArc(0, inFlame.front().first, now, 0.16);
-    }
     if (now >= nextStreamHit) {
         nextStreamHit = now + kStreamHitEvery;
         std::vector<FlameTarget> hits;
         for (const auto& [enemy, dist] : inFlame) hits.push_back({enemy, kStreamHitEvery});
-        FlameDamage(hits, aheri, aheriCores, lookInPlace, now);
+        FlameDamage(hits, aheri, aheriCores, lookInPlace ? std::optional<rm::Element>(g_flameStreamElement) : std::nullopt, now);
     }
     // Its elements' statuses every frame (a Cryo chill grows by the frame's seconds).
     std::vector<FlameTarget> seen;
@@ -30654,7 +30711,8 @@ void DriveFlameStream(double now) {
 // The online guest's flame on the host (desk flamethrower): each of the use's hits an arena enemy its PC saw in the flame and
 // the flame's base share of it (online_specials::FlameSeconds: its seconds in it); dealt as the host's own player's flame is
 // (FlameDamage, FlameElements) in seat 1's run (its flamethrower's level, rarity, refine and perks), its kills and statuses seat
-// 1's. One that is dead, gone or no arena enemy here is left out.
+// 1's. One that is dead, gone or no arena enemy here is left out. With its element's look in place of its flame (both PCs show
+// it, UpdateOnlineFlameLooks) its kills fly off and a Shock one stuns, as the host's own look's.
 FlameStreamState g_guestFlame;  // the guest's flame's chill and arcs here
 void ApplyGuestFlame(online_run::HostSession& session, const online_specials::Action& use, double now) {
     auto& combat = g_onlineStageCombat;
@@ -30689,9 +30747,222 @@ void ApplyGuestFlame(online_run::HostSession& session, const online_specials::Ac
     const std::uintptr_t guest = combat.context.actors[1].object;
     session.WithSeatRun(1, [&](rm::RunController& run) {
         const FlameShooterScope by(FlameShooter{&run, guest, 1, true});
-        FlameDamage(hits, 0, {}, false, now);
+        FlameDamage(hits, 0, {}, OnlinePartnerFlameLook(), now);
         FlameElements(g_guestFlame, hits, now);
     });
+}
+
+// The nearest live enemy in `player`'s flame (its facing's cone, `reach` ahead, about its height), by position (Shock's lightning
+// from the partner's copy's gun; the damage's own cone, with bosses' bones, is DriveFlameStream's).
+std::uintptr_t NearestInFlameOf(std::uintptr_t player, float reach) {
+    float fx = 0.0f, fz = 0.0f;
+    if (!player || !PlayerFacing(player, fx, fz)) return 0;
+    float at[3];
+    UnitPosition(player, at);
+    std::uintptr_t best = 0;
+    float bestDist = 0.0f;
+    for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+        if (e.hp <= 0) continue;
+        float p[3];
+        UnitPosition(e.object, p);
+        const float dx = p[0] - at[0], dz = p[2] - at[2];
+        const float d = std::sqrt(dx * dx + dz * dz);
+        if (d < 1.0f || d > reach || std::fabs(p[1] - at[1]) > kFlameHeight || (dx * fx + dz * fz) / d < kFlameCosHalfAngle) continue;
+        if (!best || d < bestDist) {
+            best = e.object;
+            bestDist = d;
+        }
+    }
+    return best;
+}
+
+// This PC's copy of the partner's flamethrower: among the copy's pointers (as this player's own, HideHolsteredFlamethrower), the
+// one it owns (its +0x18, which the flamethrower's update reads as its player), never this PC's player's. `stray`: one among
+// them owned by another (left alone: a wrong unit would take the partner's look to another's flame).
+std::uintptr_t FindCopyFlamethrower(std::uintptr_t copy, std::size_t& at, std::uintptr_t& stray) {
+    stray = 0;
+    for (std::size_t off = 0; copy && off < 0x4000; off += 4) {
+        const auto p = ReadOr<std::uintptr_t>(copy + off, 0);
+        if (p < 0x00400000 || p > 0x7FFF0000 || (p & 3) || p == g_flameUnit) continue;
+        if (ReadOr<std::uintptr_t>(p, 0) != re5::addr::kVtableWp21) continue;
+        if (ReadOr<std::uintptr_t>(p + 0x18, 0) == copy) {
+            at = off;
+            return p;
+        }
+        if (!stray) stray = p;
+    }
+    return 0;
+}
+
+const char* OnlineFlameWho(int slot) { return slot == flamestream::kOwnSlot ? "this PC's player" : "the partner"; }
+
+bool UpdateOnlineFlameLooks(double now) {
+    OnlineFlameLooksState& st = g_onlineFlameLooks;
+    if (g->run->HasActiveRun() || !OnlineLooksRun()) {
+        if (st.active) {
+            // Back to solo or split screen: player 2's look has slot 1 again, and the run's own look is solo's to pick.
+            SetFlameStream(flamestream::kOwnSlot, 0, std::string());
+            SetFlameStream(flamestream::kPartnerSlot, 0, std::string());
+            g_flameStreamPath.clear();
+            g_flameStreamCompanion.clear();
+            g_flameStreamLoops = false;
+            g_flameStreamElement = rm::Element::Incendiary;
+            g_flameStreamState.nextLook = 0.0;
+            RM_LOGI("flamethrower: online over: the streams' looks are solo's again");
+            st = {};
+        }
+        return false;
+    }
+    if (!st.active) {
+        st = {};
+        st.active = true;
+    }
+    if (st.generation != g->matchGeneration) {  // a new match: its units are new
+        st.generation = g->matchGeneration;
+        st.partnerUnit = 0;
+        st.partnerScan = -10.0;
+        st.seenFire = 0;
+        st.firedSeen = false;
+        st.firing = false;
+        st.lastId = 0;
+        st.lines = 0;
+        st.toldGameStream = false;
+        st.toldStray = false;
+        st.partnerLookOn = false;
+        st.next = 0.0;
+    }
+    const bool host = g->onlineWave.isHost;
+    const bool inMatch = g->match.inMatch;
+    // The looks only while an arena is fought (DriveFlameStream's own test: its firing, its damage); outside it (a countdown, a
+    // clear, the lobby) the game's flame, so no look is left going at a holstered gun (the second read, 2026-12-28).
+    bool fighting = false;
+    if (inMatch) WithSpecialsRun([&] { fighting = SpecialsRun().phase() == rm::Phase::ArenaActive; });
+    const std::uintptr_t copy = inMatch ? OnlineOtherPlayer() : 0;
+    // The copy's flamethrower, looked for once a second (it comes with the copy's first flamethrower).
+    if (!copy) {
+        st.partnerUnit = 0;
+    } else if (now - st.partnerScan >= 1.0 || (st.partnerUnit && ReadOr<std::uintptr_t>(st.partnerUnit, 0) != re5::addr::kVtableWp21)) {
+        st.partnerScan = now;
+        std::size_t at = 0;
+        std::uintptr_t stray = 0;
+        const std::uintptr_t found = FindCopyFlamethrower(copy, at, stray);
+        if (found && found != st.partnerUnit && st.lines < 24) {
+            ++st.lines;
+            RM_LOGI("flamethrower: online, the partner's copy's flamethrower %08X (copy %08X +%zX)", static_cast<unsigned>(found),
+                    static_cast<unsigned>(copy), at);
+        } else if (!found && stray && !st.toldStray) {
+            st.toldStray = true;
+            RM_LOGW("flamethrower: online, a flamethrower %08X among the partner's copy's pointers names %08X its player, not the copy "
+                    "%08X: the partner's look is not shown", static_cast<unsigned>(stray), static_cast<unsigned>(ReadOr<std::uintptr_t>(stray + 0x18, 0)),
+                    static_cast<unsigned>(copy));
+        }
+        st.partnerUnit = found;
+    }
+    // Once a second: each slot's look from the seats' guns.
+    if (now >= st.next) {
+        st.next = now + 1.0;
+        const auto* seats = OnlineSeatGunsNow();
+        const auto flames = seats ? flamestream::FlamesFor(host, *seats) : std::array<std::optional<flamestream::SeatFlame>, 2>{};
+        const double reachPerLevel = FlamethrowerPerks().reach_m;
+        for (int slot = flamestream::kOwnSlot; slot <= flamestream::kPartnerSlot; ++slot) {
+            OnlineFlameLook want;
+            want.flame = flames[static_cast<std::size_t>(slot)];
+            if (want.flame && engine::Caps().flameStream) {
+                if (const auto path = flamestream::PickLook(*want.flame, g->settings.flameStreams,
+                                                            [](const std::string& p) { return engine::EffectInMemory(p.c_str()); }))
+                    want.path = *path;
+            }
+            FlameLookParts(want.path, want.loops, want.companion);
+            const int level = want.flame ? want.flame->level : 1;
+            want.scale = want.loops ? static_cast<float>(g->settings.flameStreamScale * flamestream::ReachFactor(level, reachPerLevel)) : 1.0f;
+            OnlineFlameLook& have = st.slot[static_cast<std::size_t>(slot)];
+            const int seat = flamestream::SeatOfSlot(host, slot);
+            if (want.path != have.path || want.scale != have.scale) {
+                if (want.path.empty()) {
+                    if (!have.path.empty())
+                        RM_LOGI("flamethrower: online, %s (seat %d): its flame again", OnlineFlameWho(slot), seat);
+                } else {
+                    RM_LOGI("flamethrower: online, %s (seat %d): %s in place of its flame (%s%s, Lv %d, scale %.2f; %s)", OnlineFlameWho(slot), seat,
+                            want.path.c_str(), rm::ElementName(want.flame->element).data(), want.flame->evolved ? ", evolved" : "", level,
+                            want.scale, host ? "this host's run" : "the host's word");
+                }
+            } else if (want.flame && want.path.empty() && !(have.flame == want.flame)) {
+                RM_LOGI("flamethrower: online, %s (seat %d): %s has no look loaded here: its flame", OnlineFlameWho(slot), seat,
+                        rm::ElementName(want.flame->element).data());
+            }
+            have = want;
+        }
+    }
+    // Every tick, the units as they are now (a new match's flamethrowers are other units).
+    const OnlineFlameLook& own = st.slot[flamestream::kOwnSlot];
+    const std::uintptr_t ownUnit = fighting && !own.path.empty() ? g_flameUnit : 0;
+    SetFlameStream(flamestream::kOwnSlot, ownUnit, own.path, own.companion, own.loops, own.scale);
+    // This PC's player's look for DriveFlameStream (its firing, its kills' reactions, Shock's lightning), as solo's: only with its
+    // flamethrower's look in place (as solo's, picked with g_flameUnit known; else the game's flame shows and its kills burn).
+    if (ownUnit) {
+        if (g_flameStreamPath != own.path) g_flameStreamPath = own.path;
+        if (g_flameStreamCompanion != own.companion) g_flameStreamCompanion = own.companion;
+        g_flameStreamLoops = own.loops;
+        g_flameStreamElement = own.flame ? own.flame->element : rm::Element::Incendiary;
+    } else if (!g_flameStreamPath.empty()) {
+        g_flameStreamPath.clear();
+        g_flameStreamCompanion.clear();
+        g_flameStreamLoops = false;
+        g_flameStreamElement = rm::Element::Incendiary;
+    }
+    const OnlineFlameLook& partner = st.slot[flamestream::kPartnerSlot];
+    const std::uintptr_t unit = fighting && !partner.path.empty() ? st.partnerUnit : 0;
+    SetFlameStream(flamestream::kPartnerSlot, unit, partner.path, partner.companion, partner.loops, partner.scale);
+    st.partnerLookOn = unit != 0;
+    if (!unit) {
+        st.firing = false;
+        st.firedSeen = false;
+        st.lastId = 0;
+        return true;
+    }
+    // The copy's flame here: its look kept going while it flames (flame_streams.h CopyFiring).
+    const std::string action = copy ? engine::CurrentActionName(copy) : std::string();
+    const bool fireAction = action.rfind("cPlAction_pl_act_weapon_fire", 0) == 0;
+    const unsigned long fired = FlameStreamFiredAt(flamestream::kPartnerSlot);
+    const unsigned long since = fired ? GetTickCount() - fired : ~0ul;
+    if (fired && fired != st.seenFire) {
+        st.seenFire = fired;
+        st.firedSeen = true;
+    }
+    if (!fireAction && since >= flamestream::kFireHoldMs) st.firedSeen = false;
+    const std::uint32_t id = FlameStreamIdOf(flamestream::kPartnerSlot);
+    const bool firing = flamestream::CopyFiring(id, st.firedSeen, since, fireAction);
+    if (firing != st.firing) {
+        if (st.lines < 24) {
+            ++st.lines;
+            if (firing) {
+                RM_LOGI("flamethrower: online, the partner's flame shows here in its look (seat %d, %s; %s)", flamestream::SeatOfSlot(host, flamestream::kPartnerSlot),
+                        rm::ElementName(partner.flame->element).data(), flamestream::StillFiring(id) ? "its fire came through the hook" : action.c_str());
+            } else {
+                RM_LOGI("flamethrower: online, the partner's flame stopped here after %.1f s (%s)", now - st.firingSince,
+                        flamestream::StillFiring(st.lastId) && id == 0 ? "the game ended its fire"
+                        : flamestream::StillFiring(id) ? "its fire action ended without the game's end of its fire: its look and sound stopped here"
+                                                       : "its fire action ended");
+            }
+        }
+        st.firing = firing;
+        if (firing) st.firingSince = now;
+    }
+    st.lastId = id;
+    KeepFlameStreamLook(flamestream::kPartnerSlot, firing);
+    // A fire of the copy that did not come through the hook: the game's own flame shows, its look does not (said once a match).
+    if (flamestream::GameStreamUnderLook(id) && !st.toldGameStream) {
+        st.toldGameStream = true;
+        RM_LOGW("flamethrower: online, the partner's copy %08X flames with the game's own stream (id %08X, action %s): its fire did not "
+                "come through the hook, so its look is not shown", static_cast<unsigned>(unit), id, action.c_str());
+    }
+    // A Shock flamethrower's lightning from the copy's gun to the nearest one in its flame, as solo's from the player's.
+    if (firing && partner.flame && partner.flame->element == rm::Element::Shock && now >= st.nextArc) {
+        st.nextArc = now + 0.12;
+        const float reach = static_cast<float>(kFlameReach * flamestream::ReachFactor(partner.flame->level, FlamethrowerPerks().reach_m));
+        if (const std::uintptr_t enemy = NearestInFlameOf(copy, reach)) AddArc(0, enemy, now, 0.16, copy);
+    }
+    return true;
 }
 
 // The effect gallery (settings effect_gallery, or Numpad * in an arena; 2026-11-11, the user: "how to

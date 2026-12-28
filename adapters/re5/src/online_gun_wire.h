@@ -35,11 +35,15 @@ inline constexpr std::size_t kMaxEvents = 6;    // the last blasts and clouds
 inline constexpr std::uint8_t kElementKinds = 5;  // rm::kAllElements
 inline constexpr std::uint8_t kEventFresh = 30;   // tenths of a second: an older event is not played on the guest's PC
 
-/// One element gun of a seat: its base gun's game item (0x01NN), its first element (rm::Element), evolved.
+inline constexpr std::uint8_t kMaxLevel = 127;  // a gun's level as the flags byte carries it (bits 1..7)
+
+/// One element gun of a seat: its base gun's game item (0x01NN), its first element (rm::Element), evolved, and its level in the
+/// host's run (0 not said; an element flamethrower's stream is as long as its level's reach on both PCs, flame_streams.h).
 struct Gun {
     std::uint16_t item = 0;
     std::uint8_t element = 0;
     bool evolved = false;
+    std::uint8_t level = 0;
     bool operator==(const Gun&) const = default;
 };
 
@@ -95,7 +99,7 @@ inline float Float(std::uint32_t b) {
 }
 }  // namespace detail
 
-inline bool Valid(const Gun& g) { return g.item >= 0x0100 && g.item <= 0x01FF && g.element < kElementKinds; }
+inline bool Valid(const Gun& g) { return g.item >= 0x0100 && g.item <= 0x01FF && g.element < kElementKinds && g.level <= kMaxLevel; }
 inline bool Valid(const Event& e) {
     return e.serial != 0 && (e.kind == EventKind::Cloud || e.kind == EventKind::Blast) && detail::Finite(e.at) &&
            (e.kind == EventKind::Cloud || e.enemy == 0) && e.from <= BlastFrom::Bomblet &&
@@ -120,7 +124,7 @@ inline bool Valid(const Message& m) {
 
 /// The wire: 15, the slot, protocol 33, 0, "RMW1", the two challenges, the arena's epoch, the sequence; the direction (1, the
 /// host's: nothing else is sent), the host's gun count, the guest's, the event count; each seat's ten guns (40-79 the host's,
-/// 80-119 the guest's: item 2, element, flags 1 evolved); six events (120-239, 20 each: serial 2, kind, tenths, enemy 2, a
+/// 80-119 the guest's: item 2, element, flags: bit 0 evolved, bits 1..7 its level); six events (120-239, 20 each: serial 2, kind, tenths, enemy 2, a
 /// blast's reach in decimetres, what set it off (0 an Explosive kill, 1 a bomblet),
 /// where 12). Every other byte is 0 (Decode encodes again and compares).
 inline bool Encode(const Binding& b, const Message& m, Packet& p) {
@@ -144,7 +148,7 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
             at[0] = static_cast<std::uint8_t>(g.item & 0xFFu);
             at[1] = static_cast<std::uint8_t>(g.item >> 8);
             at[2] = g.element;
-            at[3] = g.evolved ? 1 : 0;
+            at[3] = static_cast<std::uint8_t>((g.evolved ? 1 : 0) | (g.level << 1));
         }
     }
     for (std::size_t i = 0; i < m.eventCount; ++i) {
@@ -180,8 +184,8 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
             Gun& g = m.guns[seat][i];
             g.item = static_cast<std::uint16_t>(at[0] | (at[1] << 8));
             g.element = at[2];
-            if (at[3] > 1) return false;
-            g.evolved = at[3] != 0;
+            g.evolved = (at[3] & 1) != 0;
+            g.level = static_cast<std::uint8_t>(at[3] >> 1);
         }
     }
     for (std::size_t i = 0; i < m.eventCount; ++i) {
@@ -226,7 +230,7 @@ struct Inbox {
 // ---- the host's side ---------------------------------------------------------------------------------------------------------
 
 /// A seat's element guns as solo's UpdateGunLooks takes them: each gun with an element (its first) whose base has a game item,
-/// in the run's order; more than the wire carries are left out (`left` counts them).
+/// in the run's order, with its level (1..kMaxLevel); more than the wire carries are left out (`left` counts them).
 inline std::vector<Gun> SeatGuns(const rm::Content& content, const std::vector<rm::WeaponInstance>& weapons, int* left = nullptr) {
     std::vector<Gun> out;
     for (const rm::WeaponInstance& w : weapons) {
@@ -239,7 +243,8 @@ inline std::vector<Gun> SeatGuns(const rm::Content& content, const std::vector<r
             if (left) ++*left;
             continue;
         }
-        out.push_back({static_cast<std::uint16_t>(def->game_item), element, w.element_evolved});
+        const int level = std::clamp(w.level, 1, static_cast<int>(kMaxLevel));
+        out.push_back({static_cast<std::uint16_t>(def->game_item), element, w.element_evolved, static_cast<std::uint8_t>(level)});
     }
     return out;
 }

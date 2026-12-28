@@ -463,6 +463,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_supply.cpp
         tests/test_online_nemesis.cpp
         tests/test_online_gun_wire.cpp
+        tests/test_flame_streams.cpp
         tests/test_drone_view.cpp
         tests/test_drone_flight.cpp
         tests/test_online_named.cpp

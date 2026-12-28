@@ -354,6 +354,9 @@ void SetFlameStream(int seat, std::uintptr_t unit, const std::string& path, cons
                     float scale = 1.0f);
 /// GetTickCount of that flamethrower's last fire with the look in place of its flame (0: none).
 unsigned long FlameStreamFiredAt(int seat);
+/// That look's flamethrower's stream id now (its +0x1C8C; 0 with no look set or no flamethrower): the silent id while a fire
+/// with the look goes on, 0 once the game ended it, another the game's own stream (flame_streams.h).
+std::uint32_t FlameStreamIdOf(int seat);
 /// While `firing`, keeps the look going at the nozzle (started again every so often); else stops it.
 void KeepFlameStreamLook(int seat, bool firing);
 /// The flame's sound with an element's look in its place (adapter.json "flame_stream_sound", on by default).

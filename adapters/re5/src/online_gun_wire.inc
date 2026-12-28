@@ -35,9 +35,10 @@ OnlineGunWireState g_onlineGunWire;
 std::string OnlineGunWireText(const std::vector<online_gunwire::Gun>& guns) {
     std::string s;
     for (const auto& g1 : guns) {
-        char one[48];
-        std::snprintf(one, sizeof one, "%s%04X %s%s", s.empty() ? "" : ", ", g1.item,
-                      std::string(rm::ElementName(static_cast<rm::Element>(g1.element))).c_str(), g1.evolved ? " (evolved)" : "");
+        char one[64];
+        std::snprintf(one, sizeof one, "%s%04X %s%s Lv %u", s.empty() ? "" : ", ", g1.item,
+                      std::string(rm::ElementName(static_cast<rm::Element>(g1.element))).c_str(), g1.evolved ? " (evolved)" : "",
+                      static_cast<unsigned>(g1.level));
         s += one;
     }
     return s.empty() ? std::string("none") : s;
@@ -55,6 +56,15 @@ std::vector<online_gunwire::Gun> OnlineGunLooksWanted() {
     // Kept through the travel to the next arena (no startup for a moment); another run's are not this one's.
     if (!s.known || (g_onlineStageStartup && g_onlineStageStartup->firstEpoch && s.run != g_onlineStageStartup->firstEpoch)) return {};
     return online_gunwire::LooksFor(g->onlineWave.isHost ? 0 : 1, s.seats);
+}
+
+// Both seats' element guns as this PC has them now (the host: its session's; the guest: the host's word), for the flamethrower's
+// streams (flame_streams.h); null outside an online run or before the host's word came. No side effects (OnlineGunLooksWanted's).
+const std::array<std::vector<online_gunwire::Gun>, 2>* OnlineSeatGunsNow() {
+    const OnlineGunWireState& s = g_onlineGunWire;
+    if (!OnlineLooksRun() || !s.known) return nullptr;
+    if (g_onlineStageStartup && g_onlineStageStartup->firstEpoch && s.run != g_onlineStageStartup->firstEpoch) return nullptr;
+    return &s.seats;
 }
 
 const char* OnlineBlastName(online_gunwire::BlastFrom from) {

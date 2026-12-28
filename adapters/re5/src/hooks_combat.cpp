@@ -14,6 +14,7 @@
 #include "bingo_units.h"
 #include "dev_audio.h"
 #include "engine.h"
+#include "flame_streams.h"
 #include "hook_create.h"
 #include "hooks.h"
 #include "log.h"
@@ -1373,8 +1374,9 @@ StreamLook* StreamOfUnit(std::uintptr_t unit) {
 // flamethrower's update (0x00BBC8C0) plays the flame's sounds while its stream id (+0x1C8C, mEffIdFire) is set and
 // stops them once it is 0, and makes its flame hits only from the effect that id finds (0x00770510, a walk of the
 // effect manager's list; nothing for an id no effect has). Fire with the look sets this id, which no effect has
-// (the manager counts its ids up from 1): the sound plays, no flame hits come; the look's end puts 0 back.
-constexpr std::uint32_t kSilentStreamId = 0x7FFFFF21u;
+// (the manager counts its ids up from 1): the sound plays, no flame hits come; the look's end puts 0 back. The game's own fire
+// end (the weapon's vtable +0x1D0, 0x00B9B0C0) writes 0 too: flame_streams.h.
+using flamestream::kSilentStreamId;
 std::atomic<bool> g_streamSound{true};
 
 void StopStreamLookLocked(StreamLook& s) {
@@ -1404,19 +1406,22 @@ void RefreshStreamLookLocked(StreamLook& s, bool force) {
 // The game's fire (re5::addr::kFnWp21Fire) without its flame: the firing flag, the old stream
 // stopped, no stream kept (so no flame, no flame hits; its sound by kSilentStreamId), the attack
 // data; the element's look at the nozzle instead.
+// Online the partner's copy's flamethrower fires through here too (the fire action's start calls the gun in hand's fire on
+// either PC), so each PC's look slot 1 swaps the copy's flame as slot 0 its own player's (flame_streams.h).
 void __fastcall Wp21FireDetour(std::uintptr_t self, void*, std::uintptr_t attack) {
     std::unique_lock lock(g_streamMutex);
     StreamLook* s = StreamOfUnit(self);
-    if (s == nullptr || s->path.empty()) {
+    const auto streamId = flamestream::StreamIdAtFire(s != nullptr && !s->path.empty(), g_streamSound.load(std::memory_order_relaxed));
+    if (!streamId) {
         lock.unlock();
         g_origWp21Fire(self, attack);
         return;
     }
     SafeStore<std::uint8_t>(self + re5::off::kWp21Firing, 1);
     std::uint32_t old = 0;
-    if (SafeRead(self + re5::off::kWp21StreamEffect, old) && old != 0 && old != kSilentStreamId) engine::StopEffect(old);
+    if (SafeRead(self + re5::off::kWp21StreamEffect, old) && flamestream::StopsOldStream(old)) engine::StopEffect(old);
     // No stream the game's update could read hits from; the silent id keeps its flame's sound (kSilentStreamId).
-    SafeStore<std::uint32_t>(self + re5::off::kWp21StreamEffect, g_streamSound.load(std::memory_order_relaxed) ? kSilentStreamId : 0u);
+    SafeStore<std::uint32_t>(self + re5::off::kWp21StreamEffect, *streamId);
     SafeStore<std::uintptr_t>(self + re5::off::kWp21AttackData, attack);
     RefreshStreamLookLocked(*s, true);
     const DWORD now = GetTickCount();
@@ -1424,8 +1429,9 @@ void __fastcall Wp21FireDetour(std::uintptr_t self, void*, std::uintptr_t attack
     s->firedAt = now;
     if (s->fireLogs < 4) {
         ++s->fireLogs;
-        RM_LOGI("flamethrower: %08X fired with %s in place of its flame (look %u; %lu ms since its last fire)", static_cast<unsigned>(self),
-                s->path.c_str(), s->effect, before != 0 ? static_cast<unsigned long>(now - before) : 0ul);
+        RM_LOGI("flamethrower: %08X (look slot %d) fired with %s in place of its flame (look %u; %lu ms since its last fire)",
+                static_cast<unsigned>(self), static_cast<int>(s - g_streams), s->path.c_str(), s->effect,
+                before != 0 ? static_cast<unsigned long>(now - before) : 0ul);
     }
 }
 
@@ -1982,6 +1988,13 @@ unsigned long FlameStreamFiredAt(int seat) {
     std::lock_guard lock(g_streamMutex);
     const StreamLook* s = StreamOfSeat(seat);
     return s != nullptr ? s->firedAt : 0;
+}
+
+std::uint32_t FlameStreamIdOf(int seat) {
+    std::lock_guard lock(g_streamMutex);
+    const StreamLook* s = StreamOfSeat(seat);
+    if (s == nullptr || s->unit == 0 || ReadOr<std::uintptr_t>(s->unit, 0) != re5::addr::kVtableWp21) return 0;
+    return ReadOr<std::uint32_t>(s->unit + re5::off::kWp21StreamEffect, 0);
 }
 
 void KeepFlameStreamLook(int seat, bool firing) {
