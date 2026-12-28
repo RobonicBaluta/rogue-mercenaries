@@ -500,6 +500,13 @@ public:
         if (seat < 0 || seat > 1) return false;
         return std::exchange(dropped_[static_cast<std::size_t>(seat)], false);
     }
+    // This PC's bag is in no request or delivery of this shop now (none planned against it, none on its way, the guest's no
+    // request sent yet): a gun can be put in it without changing a bag a request was sent with (RestockAtClear).
+    bool OwnBagIdle() const {
+        if (failed_) return false;
+        if (ctx_.host) return !deliveries_[0] && !(prepared_ && prepared_->seat == 0);
+        return ownRequest_ == 0 && !ownGrid_;
+    }
 private:
     std::array<bool, 2> dropped_{};
     OnlineRewardGridGuardContext ctx_;

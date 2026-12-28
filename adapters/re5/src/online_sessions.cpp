@@ -386,6 +386,9 @@ constexpr std::size_t kRecordLimit = 40;
 constexpr char kLobbyBingoKey[] = "RogueMercenariesBingo";
 constexpr char kLobbyBingoHostKey[] = "RogueMercenariesBingoHost";
 constexpr std::size_t kBingoLimit = 12;
+// The pack guns each PC can show (desk next-things-for-online, G, 2026-12-28; online_gunwire::EncodePacks): "P1:" and the ids.
+constexpr char kLobbyPacksKey[] = "RogueMercenariesPacks";
+constexpr std::size_t kPacksLimit = 600;
 // AGAIN TOGETHER (q-again): the new lobby's id (online_rejoin::AgainId) as one player chose it, the host's in its lobby's data,
 // the guest's in its member data; each PC reads the other's on its way back to ONLINE CO-OP.
 constexpr char kLobbyAgainKey[] = "RogueMercenariesAgain";
@@ -578,6 +581,10 @@ std::string g_partnerBingo;             // the other player's as last read (g_we
 bool g_partnerBingoRead = false;        // ... read at all from this lobby's partner (g_wearMutex)
 std::string g_bingoPublished = "-";
 std::string g_bingoHostPublished = "-";
+std::string g_localPacks;               // this PC's pack guns' word (g_wearMutex; online_gunwire::EncodePacks, "" none yet)
+std::string g_partnerPacks;             // the other player's as last read (g_wearMutex)
+bool g_partnerPacksRead = false;        // ... read at all from this lobby's partner (g_wearMutex)
+std::string g_packsPublished = "-";
 void* g_netUtils = nullptr;
 std::atomic<int> g_netState{0};     // 0 not tried, 1 ready, -1 unavailable
 std::string g_localPing;            // this machine's place on the relay network (g_wearMutex; empty: not measured yet)
@@ -1580,6 +1587,30 @@ void DriveOnlineView(std::uintptr_t matchmaking, std::uint64_t lobby, int role, 
             g_partnerBingoRead = true;
         }
     }
+    // The pack guns each PC can show (desk next-things-for-online, G, 2026-12-28), once each change; the other's as last read.
+    std::string packs;
+    {
+        std::lock_guard lock(g_wearMutex);
+        packs = g_localPacks;
+    }
+    if (!packs.empty() && packs != g_packsPublished) {
+        setMember(matchmaking, lobby, kLobbyPacksKey, packs.c_str());
+        g_packsPublished = packs;
+        RM_LOGI("online packs: this PC's pack guns published (%s)", packs.c_str());
+    }
+    if (!them) {
+        std::lock_guard lock(g_wearMutex);
+        g_partnerPacks.clear();
+        g_partnerPacksRead = false;
+    } else {
+        const std::string theirs = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, them, kLobbyPacksKey)), kPacksLimit);
+        std::lock_guard lock(g_wearMutex);
+        if (theirs != g_partnerPacks || !g_partnerPacksRead) {
+            RM_LOGI("online packs: the partner's pack guns %s", theirs.empty() ? "not published (an older build, or not yet)" : theirs.c_str());
+            g_partnerPacks = theirs;
+            g_partnerPacksRead = true;
+        }
+    }
 }
 
 void DriveWear(const std::string& localWear, const std::string& localPerks, bool active) {
@@ -1629,6 +1660,9 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_partnerBingoRead = false;
         g_bingoPublished = "-";
         g_bingoHostPublished = "-";
+        g_partnerPacks.clear();
+        g_partnerPacksRead = false;
+        g_packsPublished = "-";
         g_removedMe = false;
         g_partnerMember = 0;
         g_partnerPerson = 0;
@@ -1645,6 +1679,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_cratePublished = "-";
         g_recordPublished = "-";
         g_bingoPublished = "-";
+        g_packsPublished = "-";
         g_memberPingPublished = false;
         RM_LOGI("online lobby: this guest's pick, perks, look and place go again (Steam's lobby entry landed)");
     }
@@ -1835,6 +1870,16 @@ void SetLocalBingo(const std::string& value) {
 std::optional<std::string> PartnerBingo() {
     std::lock_guard lock(g_wearMutex);
     return g_partnerBingoRead ? std::optional<std::string>(g_partnerBingo) : std::nullopt;
+}
+
+void SetLocalPacks(const std::string& value) {
+    std::lock_guard lock(g_wearMutex);
+    g_localPacks = value.size() <= kPacksLimit ? value : std::string();
+}
+
+std::optional<std::string> PartnerPacks() {
+    std::lock_guard lock(g_wearMutex);
+    return g_partnerPacksRead ? std::optional<std::string>(g_partnerPacks) : std::nullopt;
 }
 
 bool SetAgainTogether(std::uint64_t id) {

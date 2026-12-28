@@ -162,6 +162,9 @@ struct Callbacks {
     bool nemesisTest = false;          // adapter.json test_nemesis (HostSession::SetNemesisTest)
     rm::StringSet bingoParts;  // Project Bingo's parts both PCs run (HostSession::SetProjectBingo, 2026-12-25)
     bool bingoTest = false;    // the host's "test_project_bingo" (HostSession::SetProjectBingoTest)
+    // Each seat's pack guns (weapons.json "named" with needs_mod) by its own PC's lobby word (desk next-things-for-online, G,
+    // 2026-12-28): rm::OnlineSeatContext::installed_named, the seat's offers. The host's; empty on the guest.
+    std::array<rm::StringSet, 2> seatPacks;
     // The Ascension level a new run's first arena plays at (FirstCoopBudget): the host's pick (its session's profile is the
     // host's, OnlineRunProfile), on the guest the level that makes the host's advertised budget (FirstCoopAscension).
     int ascension = 0;
@@ -550,8 +553,11 @@ private:
         session_->SetNemesisTest(callbacks_.nemesisTest);
         session_->SetProjectBingo(callbacks_.bingoParts);
         session_->SetProjectBingoTest(callbacks_.bingoTest);
-        if (refused("the host's seat", session_->SetSeatContext(0, profile->host)) ||
-            refused("the guest's seat", session_->SetSeatContext(1, profile->guest)) ||
+        rm::OnlineSeatContext hostSeat = profile->host, guestSeat = profile->guest;
+        hostSeat.installed_named = callbacks_.seatPacks[0];
+        guestSeat.installed_named = callbacks_.seatPacks[1];
+        if (refused("the host's seat", session_->SetSeatContext(0, std::move(hostSeat))) ||
+            refused("the guest's seat", session_->SetSeatContext(1, std::move(guestSeat))) ||
             refused("the enemy classes", session_->AllowOnlyClasses(callbacks_.enemyClasses)) ||
             refused("champion fights", session_->SetChampions(callbacks_.champions)) ||
             refused("the boss champion", session_->SetBossChampion(callbacks_.bossChampion)) ||

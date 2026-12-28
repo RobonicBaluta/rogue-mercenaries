@@ -450,6 +450,9 @@ struct OnlineSeatContext {
     StringSet unlocked_weapons;
     StringSet installed_mod_skins;
     StringSet placeable_weapons;
+    // The pack uniques (NamedWeaponDef::needs_mod) whose weapon mod this seat's PC has (desk next-things-for-online, G,
+    // 2026-12-28: "by each player's own packs"): the seat's offers hold only those (OfferContext::installed_named).
+    StringSet installed_named;
     // One optional id in each slot: style, supply, support; empty style uses
     // the character's normal starting trait, as in the menu.
     std::array<std::string, 3> equipped{};

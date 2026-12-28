@@ -11,6 +11,7 @@
 #include "online_inventory_codec.h"
 #include "online_chest_codec.h"
 #include "online_nemesis.h"
+#include "online_gun_wire.h"
 #include "online_bonus.h"
 #include "online_stuck.h"
 #include "online_supply.h"
@@ -184,6 +185,12 @@ std::optional<dronefly::Pose> LatestDronePose(std::uint64_t epoch, double* age =
 // of this arena on the game thread (its counters tell a new rocket or return). The host's PC never reads one.
 bool SendNemesis(const online_nemesis::Message& message);
 std::optional<online_nemesis::Message> LatestNemesis(std::uint64_t epoch);
+
+// Guns as solo shows them, online (desk next-things-for-online, G; online_gun_wire.h, "RMW1"), bound as the supply crates' are:
+// the host sends each seat's element guns and its last blasts and clouds, at once on a change and else once a second, while an
+// arena or its intermission runs; the guest peeks the host's newest of this arena on the game thread. The host's PC never reads one.
+bool SendGunWire(const online_gunwire::Message& message);
+std::optional<online_gunwire::Message> LatestGunWire(std::uint64_t epoch);
 
 // An arena that does not start (desk online-3, 2026-12-20; online_stuck.h, "RMQ1"), bound to the two games' handshake and not
 // to an arena: the host's word for the guest, the guest's answer for the host; the partner's newest of this match.

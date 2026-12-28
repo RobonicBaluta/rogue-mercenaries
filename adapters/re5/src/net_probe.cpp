@@ -62,6 +62,8 @@ constexpr std::uint16_t kDronePoseProtocol = dronefly::kProtocol;  // the downed
 static_assert(dronefly::kProtocol == 27 && dronefly::kPacketSize == 92, "Update the native drone pose check as well");
 constexpr std::uint16_t kNemesisProtocol = online_nemesis::kProtocol;  // Nemesis' fight, the host's (online_nemesis.h, 2026-12-25)
 static_assert(online_nemesis::kProtocol == 28 && online_nemesis::kPacketSize == 80, "Update the native Nemesis packet check as well");
+constexpr std::uint16_t kGunWireProtocol = online_gunwire::kProtocol;  // guns as solo shows them, the host's (online_gun_wire.h, 2026-12-28)
+static_assert(online_gunwire::kProtocol == 33 && online_gunwire::kPacketSize == 240, "Update the native gun wire packet check as well");
 // "Still here", each second while a Rogue pair shares RE5's session (steam_word.cpp, 2026-12-23): between arenas the two games
 // say little else for a while, and Steam's word that the partner is gone is weighed against their silence.
 constexpr std::uint16_t kAliveProtocol = 25;
@@ -201,6 +203,7 @@ droneview::Inbox g_droneIn;           // each machine's: the downed partner's ne
 dronefly::Inbox g_dronePoseIn;        // each machine's: the downed partner's drone, newest (2026-12-25) ...
 DWORD g_dronePoseAt = 0;              // ... and when it came (GetTickCount)
 online_nemesis::Inbox g_nemesisIn;    // the guest's: the host's Nemesis fight, newest (2026-12-25)
+online_gunwire::Inbox g_gunWireIn;    // the guest's: the host's seats' element guns, blasts and clouds, newest (2026-12-28)
 // Each machine's: the partner's word on an arena that does not start (2026-12-20). The handshake's, not an arena's: it goes
 // with the handshake (ResetHandshake, BeginHandshake) and stays through an arena's end.
 online_stuck::Inbox g_stuckIn;
@@ -216,6 +219,7 @@ void ResetArenaStreamsLocked() {
     g_dronePoseIn = {};
     g_dronePoseAt = 0;
     g_nemesisIn = {};
+    g_gunWireIn = {};
 }
 void ResetArenaLocked() { g_arena = {}; ResetArenaStreamsLocked(); }
 
@@ -547,6 +551,20 @@ void ReceiveNemesis(std::uintptr_t manager, const std::uint8_t* bytes, std::uint
     const auto binding = ChestBindingLocked(live, host, GetTickCount());
     online_nemesis::Message message;
     if (binding && online_nemesis::Decode(*binding, packet, message)) (void)g_nemesisIn.Accept(message);
+}
+
+// Guns as solo shows them (2026-12-28, online_gun_wire.h): the host's, on the guest (the chest messages' binding; only the host
+// sends it).
+void ReceiveGunWire(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    online_gunwire::Packet packet{};
+    LiveSession live;
+    bool host = false;
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), size) ||
+        !ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(host) || host) return;
+    std::lock_guard lock(g_statusMutex);
+    const auto binding = ChestBindingLocked(live, host, GetTickCount());
+    online_gunwire::Message message;
+    if (binding && online_gunwire::Decode(*binding, packet, message)) (void)g_gunWireIn.Accept(message);
 }
 
 // The downed partner's ping (2026-12-23, drone_view.h): the chest messages' binding, the direction the partner's.
@@ -991,6 +1009,10 @@ void ReceivePing(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_
         ReceiveNemesis(manager, bytes, size);
         return;
     }
+    if (protocol == kGunWireProtocol) {
+        ReceiveGunWire(manager, bytes, size);
+        return;
+    }
     if (protocol == kAliveProtocol) return;  // its arrival is the whole message (CaptureManagerFromDetour noted it)
     if (size != kPingSize) {
         RM_LOGW("online probe: malformed ping discarded (size=%u)", size);
@@ -1138,6 +1160,8 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         je check_drone_pose_size
         cmp word ptr [edi + 2], 28
         je check_nemesis_size
+        cmp word ptr [edi + 2], 33
+        je check_gun_wire_size
         cmp word ptr [edi + 2], 3
         jne forward_to_game
         cmp dword ptr [esp + 4], 152
@@ -1233,6 +1257,12 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         cmp dword ptr [esp + 4], 80
         jne forward_to_game
         cmp dword ptr [edi + 4], 314E4D52h  // "RMN1": Nemesis' fight, the host's (2026-12-25)
+        jne forward_to_game
+        jmp consume_probe
+    check_gun_wire_size:
+        cmp dword ptr [esp + 4], 240
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 31574D52h  // "RMW1": guns as solo shows them, the host's (2026-12-28)
         jne forward_to_game
         jmp consume_probe
     check_intermission_size:
@@ -1761,6 +1791,28 @@ std::optional<online_nemesis::Message> LatestNemesis(std::uint64_t epoch) {
     std::lock_guard lock(g_statusMutex);
     if (g_nemesisIn.epoch != epoch || !g_nemesisIn.sequence) return std::nullopt;
     return g_nemesisIn.latest;
+}
+
+bool SendGunWire(const online_gunwire::Message& message) {
+    LiveSession live;
+    bool host = false;
+    if (!message.fromHost || !ReadLiveSession(live) || !ReadArenaRole(host) || !host) return false;
+    online_gunwire::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        const auto binding = ChestBindingLocked(live, host, GetTickCount());
+        if (!binding || binding->epoch != message.epoch || !online_gunwire::Encode(*binding, message, packet)) return false;
+    }
+    return SendToPartner(live, packet);
+}
+
+std::optional<online_gunwire::Message> LatestGunWire(std::uint64_t epoch) {
+    LiveSession live;
+    bool host = false;
+    if (!epoch || !ReadLiveSession(live) || !ReadArenaRole(host) || host) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    if (g_gunWireIn.epoch != epoch || !g_gunWireIn.sequence) return std::nullopt;
+    return g_gunWireIn.latest;
 }
 
 bool SendStuck(const online_stuck::Message& message) {

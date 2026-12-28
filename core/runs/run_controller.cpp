@@ -303,6 +303,7 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
     ctx.rewards_ahead = !run_.style && RewardsAfterNextArena();
     ctx.shop_weapons = !run_.style;
     ctx.online = online_run_ || online != nullptr;
+    ctx.online_seat = online != nullptr ? run_.active_seat : -1;
     ctx.beside = GunsBesideBase();
     // Named guns (EconomyConfig::Rewards::named): likelier after a boss and a champion. Online (champions_) the champion
     // fights where a boss would be, and a boss that became its champion fight, are a champion's (2026-12-11, the Online: Next
@@ -329,7 +330,8 @@ OfferContext RunController::MakeOfferContext(double rarity_shift) const {
         if (const std::optional<Rarity> floor = ParseRarity(content_->economy().nightmare.pay.floor); floor && RarityIndex(*floor) > RarityIndex(ctx.floor))
             ctx.floor = *floor;
     }
-    ctx.installed_named = &installed_mod_weapons_;  // a pack unique only with its mod
+    // A pack unique only with its mod: online the seat's own PC's packs (the lobby's word; none known: none), solo this PC's.
+    ctx.installed_named = online != nullptr ? &online->installed_named : online_run_ ? nullptr : &installed_mod_weapons_;
     // More flash grenades where plagas are common (pq-flash): from the config's threat level, offline.
     const EconomyConfig::FlashGrenades& flash = content_->economy().flash_grenades;
     if (!ctx.online && !flash.item.empty() && flash.from_level > 0 && ArenaThreatLevel() >= flash.from_level) {

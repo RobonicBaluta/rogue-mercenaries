@@ -1851,6 +1851,7 @@ void DriveOnlineStage(double now) {
     if (wave.displayPhase == 1 || wave.displayPhase == 2) {
         DriveOnlineSupply(startup, fighting, now);  // the supply crates; the guest hears what its guns cost it
         DriveOnlineNemesis(startup, fighting, now);  // Nemesis' fight: the host's message, the guest's PC playing it
+        DriveOnlineGunWire(startup, now);  // both players' element guns, the host's blasts and clouds on the guest's PC (G)
         ClearOnlineLeftoverDeath(startup, now);  // the arena over too: a kill broken off by the boss's death ends it
         if (wave.displayPhase == 2) HoldOnlineLeftovers(startup.epoch, startup.stage, wave.isHost, now);  // nothing left fights on
         else ReleaseOnlineLeftovers("the next arena started");  // a next arena on this map: the held ones move again
@@ -1981,14 +1982,15 @@ void DriveOnlineStage(double now) {
             static bool toldPool = false;
             if (!toldPool && g->content) {
                 toldPool = true;
-                std::string in, solo;
+                std::string in, hostOnly, solo;
                 for (const rm::NamedWeaponDef& n : g->content->named_weapons()) {
-                    if (n.custom || n.needs_mod) continue;  // a player's own gun, a pack unique: never offered online
-                    std::string& to = rm::NamedWorksOnline(*g->content, n) ? in : solo;
-                    to += (to.empty() ? "" : ", ") + n.id;
+                    if (n.custom) continue;  // a player's own gun: never offered online
+                    std::string& to = rm::NamedWorksOnline(*g->content, n, 1) ? in : rm::NamedWorksOnline(*g->content, n, 0) ? hostOnly : solo;
+                    to += (to.empty() ? "" : ", ") + n.id + (n.needs_mod ? " (pack)" : "");
                 }
-                RM_LOGI("online reward: named guns online: %s; solo only (a trait on its owner's own gun): %s; pack uniques solo only",
-                        in.empty() ? "none" : in.c_str(), solo.empty() ? "none" : solo.c_str());
+                // Since 2026-12-28 (desk next-things-for-online, G): pack guns to a player whose own PC has the pack.
+                RM_LOGI("online reward: named guns online: %s; the host's player only: %s; solo only: %s; a pack's only to a player whose PC has it",
+                        in.empty() ? "none" : in.c_str(), hostOnly.empty() ? "none" : hostOnly.c_str(), solo.empty() ? "none" : solo.c_str());
             }
             static std::uint64_t toldOffer = 0;
             const auto [offer, named] = g_onlineStageUiHost.ViewModel().NamedOffers();
@@ -2021,6 +2023,9 @@ void DriveOnlineStage(double now) {
                     startup.heals, startup.firstEpoch);
                 RM_LOGI("online intermission: first shop owner ready (host=%d guest=%d)", shopReady[0], shopReady[1]);
             }
+            // The rocket launcher back in this PC's bag at the clear, as solo's (desk next-things-for-online, G, 2026-12-28).
+            g_onlineStageIntermission->RestockAtClear(shopReady[wave.isHost ? 0 : 1], g_onlineChests.AwaitingDelivery(),
+                                                      g_onlineStageResults->finished());
             if (!g_onlineStageIntermission->Tick(now, shopReady)) {
                 g_onlineStageResults->Stop("THE ONLINE SHOP OR ROUTE VOTE COULD NOT CONTINUE");
                 netprobe::PublishArenaReadiness(false);

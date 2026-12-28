@@ -174,21 +174,24 @@ bool OfferAvoided(const OfferContext& ctx, std::string_view kind, std::string_vi
     return ctx.avoid->count(key) != 0;
 }
 
-bool NamedWorksOnline(const Content& content, const NamedWeaponDef& named) {
+bool NamedWorksOnline(const Content& content, const NamedWeaponDef& named, int seat) {
     // Its rounds more, its kill's reload and never running out come online since 2026-12-22 (card E, "more named guns"): each
-    // PC keeps its own player's record (the adapter's online_named_ammo.h), the host counts the kill's reload. Bottomless'
-    // refill and Last Word's stay solo (both only on pack uniques, which stay solo anyway: NamedAvailable).
+    // PC keeps its own player's record (the adapter's online_named_ammo.h), the host counts the kill's reload. Since 2026-12-28
+    // (desk next-things-for-online, G): Bottomless' refill too (the host refills its own player's gun, the guest's PC reloads
+    // its player's at the heartbeat's word), and Last Word's for the host's player (its PC reads the magazine of the gun that
+    // fired; the guest's magazine is on the guest's PC only).
     for (const std::string& id : named.uniques) {
         const UniqueAffixDef* u = content.FindUnique(id);
-        if (u == nullptr || u->kind == AffixKind::UniqueBottomless || u->kind == AffixKind::UniqueLastWord) return false;
+        if (u == nullptr || (u->kind == AffixKind::UniqueLastWord && seat != 0)) return false;
     }
     return true;
 }
 
 bool NamedAvailable(const OfferContext& ctx, const NamedWeaponDef& named) {
     if (named.custom) return false;  // a player's own gun: not by chance yet (the tester hands it)
-    if (ctx.online && ctx.content != nullptr && !NamedWorksOnline(*ctx.content, named)) return false;
-    if (ctx.online && named.needs_mod) return false;  // a pack unique: the partner's PC may not have its mod's files
+    if (ctx.online && ctx.content != nullptr && !NamedWorksOnline(*ctx.content, named, ctx.online_seat)) return false;
+    // A pack unique only with its mod: online the seat's own PC's (OnlineSeatContext::installed_named, from the lobby; a partner
+    // without the pack sees its base gun).
     return !named.needs_mod || (ctx.installed_named != nullptr && ctx.installed_named->count(named.id) != 0);
 }
 

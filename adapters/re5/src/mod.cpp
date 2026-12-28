@@ -21439,6 +21439,12 @@ OnlineTraitsState g_onlineTraits;
 void OnlineKillPays(online_run::HostSession& session, std::uint64_t run, int seat, const rm::KillOutcome& result, double now);
 void OnlineGiveArenaGifts(online_run::HostSession& session, std::uint64_t run);  // the soldier's gift (online_traits_drive.inc)
 netprobe::ArenaTraits OnlineTraitsForHeartbeat(online_run::HostSession& session, std::uint64_t run);
+// Guns as solo shows them online (desk next-things-for-online, G, 2026-12-28): a kill's procs for its seat (Bottomless' refill of
+// the guest's gun goes to its PC as the heartbeat's reload; online_traits_drive.inc), each seat's pack guns by its own PC's lobby
+// word (the host's session's offers; online_gun_wire.inc), a one-use gun back in this PC's bag at the clear (the intermission).
+std::vector<rm::WeaponProc> OnlineKillProcs(online_run::HostSession& session, std::uint64_t run, int seat, const std::vector<rm::WeaponProc>& procs);
+std::array<rm::StringSet, 2> OnlineSeatPacks();
+void OnlineRestockOneAtClear(std::uint16_t item, const char* who);
 #include "online_boss_runtime.inc"
 #include "online_arena_runtime.inc"
 #include "online_stage_engine_startup.inc"
@@ -21461,6 +21467,8 @@ void OnlineFlareGuestBroke(std::uint64_t epoch);
 // online arena's tick (the host's message, the guest's PC playing it).
 bool NemesisCaseBroken(std::uintptr_t unit, const float pos[3], double now);
 void DriveOnlineNemesis(OnlineExperimentalStartup& startup, bool active, double now);
+// Guns as solo shows them online (online_gun_wire.inc, below with UpdateGunLooks): the host's guns and events, the guest's PC's.
+void DriveOnlineGunWire(OnlineExperimentalStartup& startup, double now);
 bool OnlineFlareBrokenHere(std::uint64_t epoch);
 std::optional<contract::Card> OnlineFlareCard();
 double OnlineFlareRingIdleSince();                        // the hold's ring: since when nobody stood in it (the host's; -1 none)
@@ -21582,6 +21590,14 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     if (const std::uintptr_t second = NightmareSecondUnit(); hit.enemy == OnlineBossUnit() || (second != 0 && hit.enemy == second)) {
         auto& k = g_onlineStageCombat.seatKills[static_cast<std::size_t>(seat)];
         (engine::CurrentActionName(hit.attacker).find("pl_act_knife_attack") != std::string::npos ? k.bossKnife : k.bossOther) = true;
+    }
+    // Last Word (desk next-things-for-online, G, 2026-12-28): the host's player's magazine as solo reads it, on no boss, champion or
+    // a boss's add (an online hit's run knows no boss: Last Word's kill would take one). The guest's magazine is on its PC only: no
+    // Last Word for seat 1 (rm::NamedWorksOnline keeps it out of the guest's offers).
+    if (seat == 0 && !*ctx.is_melee && !ctx.target_is_boss_for_perks && hit.enemy != NightmareSecondUnit()) {
+        const std::vector<std::uintptr_t> adds = OnlineBossAddUnits();
+        if (const std::uintptr_t slot = EquippedGunSlot(); slot && std::find(adds.begin(), adds.end(), hit.enemy) == adds.end())
+            ctx.magazine_left = ReadOr<std::int32_t>(slot + re5::off::kSlotCount, -1);
     }
     // Bonus Time (2026-12-17): the guest's gun as its own PC says it, for the card's kinds of hits on a boss (Mixed Arsenal) and
     // its leg shots (Knee Breaker; LevelPerksOnHitIn watches those of a gun known here).
@@ -22982,8 +22998,10 @@ std::string OwnMotionListPath(std::uintptr_t unit, const char* path) {
     return path;
 }
 
+#include "online_gun_wire.inc"  // guns as solo shows them, online (desk next-things-for-online, G, 2026-12-28)
+
 // The run's element guns, each player's (gun_looks.h): their pictures and models in the element's
-// colours while the run lasts. Twice a second.
+// colours while the run lasts. Twice a second. Online both players' as the host's run has them (online_gun_wire.inc).
 void UpdateGunLooks(double now) {
     static double next = 0.0;
     if (now < next) return;
@@ -23002,6 +23020,12 @@ void UpdateGunLooks(double now) {
                 for (const std::uint32_t item : launcherpics::PicturesOf(static_cast<std::uint32_t>(def->game_item))) {
                     guns.push_back({item, std::string(rm::ElementName(w.elements.front())), w.element_evolved});
                 }
+            }
+        }
+    } else {
+        for (const online_gunwire::Gun& w : OnlineGunLooksWanted()) {
+            for (const std::uint32_t item : launcherpics::PicturesOf(w.item)) {
+                guns.push_back({item, std::string(rm::ElementName(static_cast<rm::Element>(w.element))), w.evolved});
             }
         }
     }
@@ -23612,6 +23636,9 @@ void DriveOnlineWear(double now) {
     }
     // Project Bingo online (desk project-bingo-online): this PC's version and the parts it may run online, for the lobby's chip.
     if (active) online_sessions::SetLocalBingo(online_bingo::Encode(OnlineBingoHere()));
+    // The pack guns this PC can show (desk next-things-for-online, G, 2026-12-28: "by each player's own packs"): the host offers
+    // a pack gun only to a seat whose own PC has it (OnlineSeatPacks).
+    if (active) online_sessions::SetLocalPacks(online_gunwire::EncodePacks(OnlinePacksHere()));
     online_sessions::DriveWear(wear, perks, active);
     // The players' Steam names, the lobby cards' titles (L1 "the name is the title"; every build, test builds' logs read them too).
     online_sessions::DriveNames(sendlogs::EncodeName(SteamName()), active);
@@ -29383,6 +29410,7 @@ void ApplyProc(const QueuedProc& q, double now) {
             const bool shown = engine::EffectInMemory(miasma.c_str()) && engine::PlayEffect(miasma.c_str(), q.enemy);
             static int miasmaLogs = 0;
             if (miasmaLogs++ < 3) RM_LOGI("elements: Plague's cloud on %08X: %s", static_cast<unsigned>(q.enemy), shown ? miasma.c_str() : "its old look");
+            NoteOnlineGunEvent(online_gunwire::EventKind::Cloud, q.enemy, q.at, now);  // the online host's: on the guest's PC too
             for (const auto& [enemy, d] : EnemiesNear(q.at, static_cast<float>(p.radius), q.enemy)) {
                 (void)d;
                 PoisonEnemy(enemy, p.dps, p.seconds, now);
@@ -29393,7 +29421,8 @@ void ApplyProc(const QueuedProc& q, double now) {
         }
         case rm::ProcKind::Execute: {
             const auto hp = engine::ReadHp(q.enemy);
-            if (!hp || hp->hp <= 0 || q.enemy == g->boss.unit) {
+            // Online the host's boss and Nightmare's second too (an online hit's run knows no boss: 2026-12-28, Last Word online).
+            if (!hp || hp->hp <= 0 || q.enemy == g->boss.unit || (q.enemy != 0 && (q.enemy == OnlineBossUnit() || q.enemy == NightmareSecondUnit()))) {
                 note = ", the target already dead";
                 break;
             }
@@ -29412,6 +29441,7 @@ void ApplyProc(const QueuedProc& q, double now) {
                 if (RealBlast(q.at, q.seat >= 0 ? q.seat : q.localSeat, p.evolved ? "Chain Reaction" : "Explosive", now)) {
                     note = ", a real explosion";
                 }
+                NoteOnlineGunEvent(online_gunwire::EventKind::Blast, 0, q.at, now);  // the online host's: its look on the guest's PC too
             }
             PlayLook(p, q.enemy, now);
             for (const auto& [enemy, d] : EnemiesNear(q.at, static_cast<float>(p.radius), q.enemy)) {
@@ -29470,6 +29500,7 @@ void PlagueOnDeath(std::uintptr_t enemy, int maxHp, double now) {
     QueuedProc q;
     q.enemy = enemy;
     UnitPosition(enemy, q.at);
+    q.seat = st.seat;  // online: the seat whose Plague poisoned it (its cloud's poison and kills are that player's); solo -1
     q.proc.kind = rm::ProcKind::PoisonCloud;
     q.proc.source = "plague";
     q.proc.element = "toxic";
@@ -30655,14 +30686,20 @@ void DriveElements(double now) {
     for (const QueuedProc& q : queued) ApplyProc(q, now);
     if (g_elementStatus.empty()) return;
     std::set<std::uintptr_t> living;
+    std::map<std::uintptr_t, int> fallen;  // listed, dead: its body still there (online: Plague's cloud before its status goes)
     for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
         if (e.hp > 0) living.insert(e.object);
+        else fallen[e.object] = e.max;
     }
+    const bool onlineHost = OnlineHostSpecialsSession() != nullptr;
     for (auto it = g_elementStatus.begin(); it != g_elementStatus.end();) {
         ElementStatus& st = it->second;
         const bool burning = now < st.burnUntil, poisoned = now < st.poisonUntil, frozen = now < st.frozenUntil;
         const bool flame = st.flameBurnLeft > 0.0, stacked = st.stacks > 0;
         if (!living.count(it->first) || (!burning && !poisoned && !frozen && !flame && !stacked && now - st.reactedAt > kReactionCooldown)) {
+            // Online (desk next-things-for-online, G, 2026-12-28) the host's kill count may come after this: a Plague-poisoned one
+            // lets its cloud out here (once: PlagueOnDeath marks it), as solo's kill does.
+            if (const auto f = fallen.find(it->first); onlineHost && f != fallen.end()) PlagueOnDeath(it->first, f->second, now);
             it = g_elementStatus.erase(it);
             continue;
         }

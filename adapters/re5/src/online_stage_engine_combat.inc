@@ -1982,8 +1982,11 @@ struct OnlineStageCombat {
                         boss.name.c_str(), gone ? "removed" : "removal FAILED");
             }
         }
+        // Plague's cloud (desk next-things-for-online, G, 2026-12-28): a Plague-poisoned enemy's death lets it out here as solo's
+        // (its poison the seat's that set it; its look on the guest's PC too, online_gun_wire.inc).
+        if (const auto fell = engine::ReadHp(enemy.object)) PlagueOnDeath(enemy.object, fell->max, event.now);
         // M11b B6: the kill's procs (a Cryo kill's chill around, a shatter, a blast) from where it fell, its killer's.
-        if (decision.seat >= 0 && !result.procs.empty()) QueueProcs(enemy.object, result.procs, decision.seat);
+        if (decision.seat >= 0 && !result.procs.empty()) QueueProcs(enemy.object, OnlineKillProcs(session, startup.sittingEpoch, decision.seat, result.procs), decision.seat);
         if (event.by_player) personal[decision.seat].Kill(event.now);
         TallyKind(event.by_player ? decision.seat : -1, event, meleeKill, hit);
         // What the kill gives back: rounds, a reload, a perk's item, in the bag of the player whose kill it was (2026-12-21).

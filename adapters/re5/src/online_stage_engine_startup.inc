@@ -275,6 +275,8 @@ struct OnlineExperimentalStartup {
         callbacks.nemesisTest = g->settings.testNemesis;  // START AT arena 4 can be Nemesis (desk nemesis-as-a-boss)
         // Project Bingo's parts both PCs run, by their lobby words (2026-12-25, desk project-bingo-online: "only what both PCs run").
         if (host) callbacks.bingoParts = OnlineBingoParts();
+        // Each seat's pack guns by its own PC's lobby word (desk next-things-for-online, G, 2026-12-28): its offers hold only those.
+        if (host) callbacks.seatPacks = OnlineSeatPacks();
         callbacks.bingoTest = host && g->settings.testProjectBingo;  // solo's test switch: the cult at 2, the Sisters at 3
         callbacks.ascension = ascension;  // the first arena's Ascension level (FirstCoopBudget), as reckoned above
         // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): with Settings::onlineBosses

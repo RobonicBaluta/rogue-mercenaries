@@ -85,6 +85,33 @@ public:
         if (session_ && online_intermission::EndsSession(views_[1].phase)) SendView(now);
     }
 
+    // A one-use gun of the run (the rocket launcher, weapons.json "restocks") back in this PC's player's bag as soon as the arena
+    // is cleared, as solo's RestockAtClear (desk next-things-for-online, G, 2026-12-28): SHOP and ORGANIZE show it and can sell
+    // it. Once an intermission: when this player's reward is in (`ownShopReady`), before this PC's first shop, storage or stop
+    // request (a request goes with the bag as it was read then; nothing changes it under one), never with a chest's delivery on
+    // its way (`bagBusy`) nor after the run's last arena. The travel's restock (online_restock.h) stays: it finds the gun in the
+    // bag and leaves it, or puts it in when this could not. The host's guns from its session, the guest's from the view.
+    void RestockAtClear(bool ownShopReady, bool bagBusy, bool runOver) {
+        if (restocked_ || !ownShopReady || bagBusy) return;
+        if (runOver || !inventory_.OwnBagIdle()) {
+            restocked_ = true;
+            RM_LOGI("online restock: %s: not at the clear (%s): the next arena's start puts it back, as before", session_ ? "host" : "guest",
+                    runOver ? "the run is over" : "a shop request came first");
+            return;
+        }
+        std::vector<std::uint16_t> guns;
+        if (session_) {
+            for (const std::int64_t item : session_->RestockWeaponItems(0))
+                if (!session_->KeepsGun(0, item)) guns.push_back(static_cast<std::uint16_t>(RecordItemId(static_cast<std::uint32_t>(item))));
+        } else {
+            const auto view = netprobe::LatestIntermissionView();
+            if (!view || view->epoch != epoch_ || !g->content) return;  // its guns come with the host's first view
+            guns = online_restock::Guns(*g->content, *view);
+        }
+        restocked_ = true;
+        for (const std::uint16_t item : guns) OnlineRestockOneAtClear(item, session_ ? "host" : "guest");
+    }
+
     // The host's own travel is armed (it captured its equipment for the next map): only then is the guest's readiness taken,
     // so a guest never leaves for a map the host cannot follow (2026-11-29: twice the host could not capture, the guest left
     // alone 2 s after its receipt and both runs ended).
@@ -1050,6 +1077,7 @@ private:
     online_wire::Repeat view_;  // the host's view for the guest
     bool armed_ = false;
     bool dirty_ = true;
+    bool restocked_ = false;  // RestockAtClear's one look
     bool guestMapReady_ = false;
     bool hostTravelArmed_ = false;
     bool toldChosen_ = false;

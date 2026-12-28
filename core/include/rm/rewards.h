@@ -76,6 +76,9 @@ struct OfferContext {
     int rank_marks = -1;
     /// An online seat's offer: only its items and Naira reach the player (online_stage_reward_inventory.h).
     bool online = false;
+    /// The online seat the offer is for (0 the host's player, 1 the guest's; -1 not known): a named gun whose trait only the
+    /// host's PC can play for its own player (NamedWorksOnline) comes to seat 0 only.
+    int online_seat = -1;
     /// The run keeps a unique beside its base gun (RunController::GunsBesideBase): a gun's base counts as held only by a
     /// plain gun of it, and a unique is offered while the run holds its base, not while it holds that unique.
     bool beside = false;
@@ -100,8 +103,9 @@ bool OwnsBase(const OfferContext& ctx, std::string_view base_id);
 /// The run holds the unique `named_id`.
 bool OwnsNamed(const OfferContext& ctx, std::string_view named_id);
 
-/// A named gun can be offered here: not a pack unique whose mod was not found, and online (ctx.online) one whose traits
-/// all work there (NamedWorksOnline).
+/// A named gun can be offered here: not a pack unique whose mod was not found (online: the seat's own PC's packs, the desk's
+/// next-things-for-online G, 2026-12-28, "by each player's own packs"), and online (ctx.online) one whose traits all work there
+/// for its seat (NamedWorksOnline).
 bool NamedAvailable(const OfferContext& ctx, const NamedWeaponDef& named);
 
 /// Every trait of `named` works in an online run (2026-12-11, the Online: Next Moves workshop: "Named guns online come as
@@ -110,8 +114,10 @@ bool NamedAvailable(const OfferContext& ctx, const NamedWeaponDef& named);
 /// running out, Bottomless' refill, Last Word's) is its owner's run alone, and online neither machine runs one: those named
 /// guns stayed solo until 2026-12-22 (card E): since then each PC keeps its own player's gun record (rounds more in the
 /// magazine, never running out: the adapter's online_named_ammo.h) and the host counts the kill's reload, so the Striker and
-/// the Chicago Typewriter come online too; Bottomless' refill and Last Word's still stay solo.
-bool NamedWorksOnline(const Content& content, const NamedWeaponDef& named);
+/// the Chicago Typewriter come online too. Since 2026-12-28 (desk next-things-for-online, G) Bottomless' refill comes online for
+/// both seats (the host's own gun on its PC, the guest's by the heartbeat's reload), and Last Word's for the host's player only
+/// (`seat` 0: only the host's PC reads the magazine of the gun that fired); `seat` -1 (not known) as the guest's.
+bool NamedWorksOnline(const Content& content, const NamedWeaponDef& named, int seat = -1);
 
 /// The equipment the build hands out for `e` (its items_as), else `e`.
 const EquipmentDef* ItemAs(const OfferContext& ctx, const EquipmentDef* e);

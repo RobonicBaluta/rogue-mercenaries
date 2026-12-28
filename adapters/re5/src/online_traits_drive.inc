@@ -152,6 +152,27 @@ void OnlineKillPays(online_run::HostSession& session, std::uint64_t run, int sea
     }
 }
 
+// A kill's procs as the host applies them for its seat (OnlineStageCombat::CountDeath): all of them, but the guest's Bottomless
+// refill, which is its own PC's gun: the heartbeat's reload (its PC fills the held gun's magazine, as a melee kill's reload does;
+// desk next-things-for-online, G, 2026-12-28). The host's own refill stays a proc (ApplyProc: this PC's gun).
+std::vector<rm::WeaponProc> OnlineKillProcs(online_run::HostSession& session, std::uint64_t run, int seat, const std::vector<rm::WeaponProc>& procs) {
+    (void)session;
+    if (seat != 1) return procs;
+    std::vector<rm::WeaponProc> out;
+    for (const rm::WeaponProc& p : procs) {
+        if (p.kind != rm::ProcKind::Refill) {
+            out.push_back(p);
+            continue;
+        }
+        auto& t = OnlineTraitsOf(run);
+        t.guest.At(run);
+        t.guest.Reload();
+        static int told = 0;
+        if (told++ < 12) RM_LOGI("online guns: host: the guest's %s kill: its magazine refilled on its PC (the heartbeat's reload)", p.source.c_str());
+    }
+    return out;
+}
+
 netprobe::ArenaTraits OnlineTraitsForHeartbeat(online_run::HostSession& session, std::uint64_t run) {
     auto& t = OnlineTraitsOf(run);
     t.guest.At(run);

@@ -164,6 +164,11 @@ std::string PartnerRecord();
 // partner's as last read (nullopt: not read from this lobby's partner yet; "" it runs none, or an older build).
 void SetLocalBingo(const std::string& value);
 std::optional<std::string> PartnerBingo();
+// The pack guns each PC can show (desk next-things-for-online, G, 2026-12-28; online_gunwire::EncodePacks): this player's word
+// as member data "RogueMercenariesPacks", and the partner's as last read (nullopt: not read from this lobby's partner yet; ""
+// an older build).
+void SetLocalPacks(const std::string& value);
+std::optional<std::string> PartnerPacks();
 bool SetAgainTogether(std::uint64_t id);
 int HostRunAscension();  // the level this host's lobby publishes (SetHostRunAscension)
 std::uint64_t LobbyAgainTogether();

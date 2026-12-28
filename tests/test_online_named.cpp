@@ -57,7 +57,8 @@ TEST_CASE("Online rewards: a named gun and a refine go as both screens show them
 TEST_CASE("Online rewards: only named guns whose traits work between two machines come online", "[online][online_named]") {
     const auto content = LoadContent();
     // Its rounds more, rounds back on a kill and never running out come online since 2026-12-22 (card E: each PC keeps its own
-    // player's record): the Striker, the Chicago Typewriter. Bottomless' refill and Last Word's stay solo.
+    // player's record): the Striker, the Chicago Typewriter. Bottomless' refill since 2026-12-28 (desk next-things-for-online,
+    // G); Last Word's only for the host's player (seat 0), so not for a seat not known.
     REQUIRE(content->FindNamedWeapon("striker"));
     REQUIRE(content->FindNamedWeapon("chicago_typewriter"));
     REQUIRE(content->FindNamedWeapon("blacktail"));
@@ -67,17 +68,19 @@ TEST_CASE("Online rewards: only named guns whose traits work between two machine
     int online = 0;
     bool striker = false, typewriter = false;
     for (const NamedWeaponDef& n : content->named_weapons()) {
-        bool own = false;  // a unique on its owner's own record that stays solo
+        bool own = false;  // Last Word: the magazine of the gun that fired, read on the host's PC only
         for (const std::string& id : n.uniques) {
             const UniqueAffixDef* u = content->FindUnique(id);
-            own = own || u == nullptr || u->kind == AffixKind::UniqueBottomless || u->kind == AffixKind::UniqueLastWord;
+            own = own || u == nullptr || u->kind == AffixKind::UniqueLastWord;
         }
         CHECK(NamedWorksOnline(*content, n) == !own);
+        CHECK(NamedWorksOnline(*content, n, 1) == !own);
+        CHECK(NamedWorksOnline(*content, n, 0));
         OfferContext ctx;
         ctx.content = content.get();
         ctx.online = true;
         const bool offered = NamedAvailable(ctx, n);
-        // Online: never a pack unique (the partner's PC may not have its mod), never a player's own gun.
+        // Online with no packs known: never a pack unique, never a player's own gun.
         if (n.needs_mod || n.custom || own) CHECK_FALSE(offered);
         if (offered) ++online;
         striker = striker || (offered && n.id == "striker");
@@ -89,6 +92,41 @@ TEST_CASE("Online rewards: only named guns whose traits work between two machine
     CHECK(online > 0);
     CHECK(striker);
     CHECK(typewriter);
+}
+
+TEST_CASE("Online named guns: a pack gun comes only to a seat whose own PC has its pack", "[online][online_named]") {
+    // Desk next-things-for-online, G (2026-12-28, "by each player's own packs"): each seat's offers hold the pack uniques its own
+    // PC has (OnlineSeatContext::installed_named, from the lobby); Bottomless online for both seats, Last Word the host's only.
+    const auto content = LoadContent();
+    for (const char* id : {"matilda", "high_roller", "rev_handgun", "m1911_silenced", "laser_colt"}) {
+        REQUIRE(content->FindNamedWeapon(id));
+        REQUIRE(content->FindNamedWeapon(id)->needs_mod);
+    }
+    const auto named = [&](const char* id) { return *content->FindNamedWeapon(id); };
+    const StringSet guestPacks{"matilda", "rev_handgun", "m1911_silenced"};
+    const StringSet hostPacks{"m1911_silenced", "laser_colt"};
+    OfferContext guest;
+    guest.content = content.get();
+    guest.online = true;
+    guest.online_seat = 1;
+    guest.installed_named = &guestPacks;
+    CHECK(NamedAvailable(guest, named("matilda")));
+    CHECK(NamedAvailable(guest, named("rev_handgun")));              // Bottomless: the heartbeat's reload on the guest's PC
+    CHECK_FALSE(NamedAvailable(guest, named("m1911_silenced")));     // Last Word: the guest's magazine is not the host's to read
+    CHECK_FALSE(NamedAvailable(guest, named("laser_colt")));         // the host's pack, not the guest's PC's
+    CHECK_FALSE(NamedAvailable(guest, named("high_roller")));        // neither PC's
+    CHECK(NamedAvailable(guest, named("striker")));                  // no pack needed: as before
+    OfferContext host = guest;
+    host.online_seat = 0;
+    host.installed_named = &hostPacks;
+    CHECK(NamedAvailable(host, named("m1911_silenced")));
+    CHECK(NamedAvailable(host, named("laser_colt")));
+    CHECK_FALSE(NamedAvailable(host, named("matilda")));             // the guest's pack only
+    CHECK_FALSE(NamedAvailable(host, named("rev_handgun")));
+    // No packs known for a seat (an older partner's build said none): no pack gun for it.
+    host.installed_named = nullptr;
+    CHECK_FALSE(NamedAvailable(host, named("laser_colt")));
+    CHECK(NamedAvailable(host, named("striker")));
 }
 
 TEST_CASE("Online named guns: each PC's player's Striker and Chicago Typewriter on their own records", "[online][online_named]") {

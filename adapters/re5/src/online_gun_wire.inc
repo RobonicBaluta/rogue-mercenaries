@@ -1,0 +1,216 @@
+// Guns as solo shows them, online (desk next-things-for-online, the "Online: the next batch" workshop's G, 2026-12-28;
+// online_gun_wire.h, "RMW1"). Included inside rmre5 in mod.cpp before UpdateGunLooks. Every line begins "online guns:".
+//  - Element colours: the host's run holds both seats' guns; its PC paints both from its session, and sends them; the guest's PC
+//    paints both from the host's word (its own player's first). UpdateGunLooks hands them to gunlooks as solo's run does.
+//  - Plague's death cloud and an Explosive kill's blast: the host's run sets them off on its enemies (ApplyProc, PlagueOnDeath in
+//    the online kill), notes each here, and the guest's PC plays its look where it happened, once.
+
+bool RealBlast(const float at[3], int seat, const char* what, double now);  // below, with the explosions
+
+struct OnlineGunWireState {
+    std::uint64_t run = 0;  // the online run's first epoch these are of
+    std::array<std::vector<online_gunwire::Gun>, 2> seats;  // each seat's element guns (the host: its session's; the guest: the host's word)
+    bool known = false;
+    // The host's.
+    online_gunwire::Events events;
+    std::uint64_t sentEpoch = 0;
+    std::uint32_t sequence = 0;
+    double sentAt = -1.0;
+    online_gunwire::Message sent;
+    bool eventsDue = false;
+    int sendFails = 0;
+    // The guest's.
+    online_gunwire::Played played;
+    std::uint64_t heardEpoch = 0;
+    int eventLines = 0;
+};
+OnlineGunWireState g_onlineGunWire;
+
+std::string OnlineGunWireText(const std::vector<online_gunwire::Gun>& guns) {
+    std::string s;
+    for (const auto& g1 : guns) {
+        char one[48];
+        std::snprintf(one, sizeof one, "%s%04X %s%s", s.empty() ? "" : ", ", g1.item,
+                      std::string(rm::ElementName(static_cast<rm::Element>(g1.element))).c_str(), g1.evolved ? " (evolved)" : "");
+        s += one;
+    }
+    return s.empty() ? std::string("none") : s;
+}
+
+// The element guns this PC paints now (UpdateGunLooks): online, both players' as the host's run has them, this PC's player's
+// first. Empty outside an online run, or before the host's word came.
+std::vector<online_gunwire::Gun> OnlineGunLooksWanted() {
+    OnlineGunWireState& s = g_onlineGunWire;
+    if (!OnlineLooksRun()) {
+        if (s.known) RM_LOGI("online guns: the online run is over: the guns' looks are the game's again");
+        if (s.run || s.known) s = {};
+        return {};
+    }
+    // Kept through the travel to the next arena (no startup for a moment); another run's are not this one's.
+    if (!s.known || (g_onlineStageStartup && g_onlineStageStartup->firstEpoch && s.run != g_onlineStageStartup->firstEpoch)) return {};
+    return online_gunwire::LooksFor(g->onlineWave.isHost ? 0 : 1, s.seats);
+}
+
+// The host's run set off a blast or a cloud on its enemies (ApplyProc): its look for the guest's PC too, with the next message.
+void NoteOnlineGunEvent(online_gunwire::EventKind kind, std::uintptr_t enemy, const float at[3], double now) {
+    if (!OnlineHostSpecialsSession()) return;
+    const auto id = enemy ? static_cast<std::uint16_t>(ReadOr<std::uint32_t>(enemy + 0xD80, 0) & 0xFFFFu) : std::uint16_t{0};
+    const std::uint16_t serial = g_onlineGunWire.events.Add(kind, id, {at[0], at[1], at[2]}, now);
+    g_onlineGunWire.eventsDue = true;
+    static int told = 0;
+    if (told++ < 20)
+        RM_LOGI("online guns: host: %s %u at %.0f %.0f %.0f (enemy %u) goes to the guest's PC", kind == online_gunwire::EventKind::Cloud ? "Plague's cloud" : "a blast",
+                serial, at[0], at[1], at[2], id);
+}
+
+// The guest's PC: one of the host's events, its look here.
+void PlayOnlineGunEvent(const online_gunwire::Event& e, double now) {
+    OnlineGunWireState& s = g_onlineGunWire;
+    bool shown = false;
+    const char* what = e.kind == online_gunwire::EventKind::Cloud ? "Plague's cloud" : "a blast";
+    if (e.kind == online_gunwire::EventKind::Cloud) {
+        const std::string miasma = rm::fx::FlameEffectPath(rm::fx::kMiasmaCode, 0);
+        std::uintptr_t unit = 0;
+        if (e.enemy) {
+            for (const engine::EnemyState& en : engine::ReadEnemyStates()) {
+                if (static_cast<std::uint16_t>(ReadOr<std::uint32_t>(en.object + 0xD80, 0) & 0xFFFFu) == e.enemy) {
+                    unit = en.object;
+                    break;
+                }
+            }
+        }
+        if (engine::EffectInMemory(miasma.c_str())) {
+            shown = unit ? engine::PlayEffect(miasma.c_str(), unit) : engine::Caps().effectsAt && engine::StartEffectAt(miasma.c_str(), e.at.data(), 1.0f) != 0;
+        }
+        if (s.eventLines++ < 20)
+            RM_LOGI("online guns: guest: received Plague's cloud %u (enemy %u %s) at %.0f %.0f %.0f, %.1f s old: %s", e.serial, e.enemy,
+                    unit ? "here" : "not here", e.at[0], e.at[1], e.at[2], e.tenths / 10.0, shown ? "its look played" : "its look NOT in memory");
+        return;
+    }
+    shown = RealBlast(e.at.data(), 0, "the host's Explosive kill", now);
+    if (s.eventLines++ < 20)
+        RM_LOGI("online guns: guest: received %s %u at %.0f %.0f %.0f, %.1f s old: %s", what, e.serial, e.at[0], e.at[1], e.at[2], e.tenths / 10.0,
+                shown ? "its look played" : "its look NOT shown");
+}
+
+// Each tick of an online arena and its intermission (online_stage_engine_runtime.inc, with Nemesis'): the host's guns and events
+// to the guest; the guest's PC takes the host's word.
+void DriveOnlineGunWire(OnlineExperimentalStartup& startup, double now) {
+    OnlineGunWireState& s = g_onlineGunWire;
+    if (!startup.epoch || !startup.firstEpoch || !g->content) return;
+    if (s.run != startup.firstEpoch) {
+        const bool host = g->onlineWave.isHost;
+        s = {};
+        s.run = startup.firstEpoch;
+        RM_LOGI("online guns: %s: a new online run: both players' element guns %s", host ? "host" : "guest",
+                host ? "from this PC's run, sent to the guest's PC" : "from the host's word");
+    }
+    if (g->onlineWave.isHost) {
+        auto* session = startup.bridge ? startup.bridge->Session() : nullptr;
+        if (!session || !session->active()) return;
+        std::array<std::vector<online_gunwire::Gun>, 2> seats;
+        int left = 0;
+        for (int seat = 0; seat < 2; ++seat) {
+            session->WithSeatRun(seat, [&](rm::RunController& r) {
+                seats[static_cast<std::size_t>(seat)] = online_gunwire::SeatGuns(*g->content, r.state().weapons, &left);
+            });
+        }
+        if (!s.known || seats != s.seats) {
+            RM_LOGI("online guns: host: element guns now: host %s; guest %s%s", OnlineGunWireText(seats[0]).c_str(), OnlineGunWireText(seats[1]).c_str(),
+                    left ? Fmt(" (%d more than the message carries left out)", left).c_str() : "");
+            s.seats = seats;
+            s.known = true;
+        }
+        online_gunwire::Message m;
+        m.epoch = startup.epoch;
+        online_gunwire::PutGuns(m, 0, seats[0]);
+        online_gunwire::PutGuns(m, 1, seats[1]);
+        s.events.Put(m, now);
+        const bool changed = s.sentEpoch != startup.epoch || m.guns != s.sent.guns || m.gunCount != s.sent.gunCount || s.eventsDue;
+        if (!changed && now - s.sentAt < 1.0) return;
+        if (now - s.sentAt < 0.25 && s.sentEpoch == startup.epoch) return;  // at most four a second (RE5's 8 KB queue a partner)
+        m.sequence = s.sentEpoch == startup.epoch ? s.sequence + 1 : 1;
+        if (netprobe::SendGunWire(m)) {
+            s.sequence = m.sequence;
+            s.sentEpoch = startup.epoch;
+            s.sent = m;
+            s.sentAt = now;
+            s.eventsDue = false;
+        } else if (s.sendFails++ < 6) {
+            RM_LOGW("online guns: host: message %u not sent (no arena binding yet, or RE5's queue full); again next tick", m.sequence);
+        }
+        return;
+    }
+    const auto m = netprobe::LatestGunWire(startup.epoch);
+    if (!m) return;
+    const std::array<std::vector<online_gunwire::Gun>, 2> seats{online_gunwire::GunsOf(*m, 0), online_gunwire::GunsOf(*m, 1)};
+    if (!s.known || seats != s.seats) {
+        RM_LOGI("online guns: guest: received the host's element guns: host %s; guest (this PC's player) %s", OnlineGunWireText(seats[0]).c_str(),
+                OnlineGunWireText(seats[1]).c_str());
+        s.seats = seats;
+        s.known = true;
+    }
+    if (s.heardEpoch != startup.epoch) s.heardEpoch = startup.epoch;
+    for (const online_gunwire::Event& e : s.played.Fresh(*m)) PlayOnlineGunEvent(e, now);
+}
+
+// ---- pack guns by each player's own packs (item 4) ------------------------------------------------------------------------------
+
+// The pack uniques (weapons.json "named" with needs_mod) whose weapon mod this PC's mods folder has: what the lobby is told
+// (online_gunwire::EncodePacks), what the host's seat 0 is offered.
+rm::StringSet OnlinePacksHere() {
+    return g->content ? online_gunwire::KnownPacks(*g->content, g->run->installed_mod_weapons()) : rm::StringSet{};
+}
+
+std::string OnlinePacksText(const rm::StringSet& ids) {
+    std::string s;
+    for (const std::string& id : ids) s += (s.empty() ? "" : ", ") + id;
+    return s.empty() ? std::string("none") : s;
+}
+
+// The host's: each seat's pack guns for its session's offers (online_stage_startup.h seatPacks): this PC's own for its player,
+// the partner's lobby word for the guest's (none when not read, or an older build's: no pack gun for the guest).
+std::array<rm::StringSet, 2> OnlineSeatPacks() {
+    std::array<rm::StringSet, 2> seats;
+    if (!g->content) return seats;
+    seats[0] = OnlinePacksHere();
+    const auto text = online_sessions::PartnerPacks();
+    const auto theirs = text ? online_gunwire::DecodePacks(*text) : std::nullopt;
+    if (theirs) seats[1] = online_gunwire::KnownPacks(*g->content, *theirs);
+    static std::string told = "-";
+    const std::string line = OnlinePacksText(seats[0]) + "|" + OnlinePacksText(seats[1]) + "|" + (text ? *text : "?");
+    if (line != told) {
+        told = line;
+        RM_LOGI("online packs: host: pack guns offered to the host's player: %s; to the guest: %s%s", OnlinePacksText(seats[0]).c_str(),
+                OnlinePacksText(seats[1]).c_str(),
+                !text ? " (the partner's word not read)" : !theirs ? " (the partner's word is not one this build reads: an older build)" : "");
+    }
+    return seats;
+}
+
+// ---- the rocket launcher back at the clear (item 5) ----------------------------------------------------------------------------
+
+// One one-use gun back in this PC's player's bag at the online clear (OnlineStageIntermission::RestockAtClear): loaded where it is
+// when the bag kept it empty, left alone when it is there loaded, else made in a free cell (GiveItem: never without its model in
+// memory or a free cell; then the next arena's start puts it back, as before).
+void OnlineRestockOneAtClear(std::uint16_t item, const char* who) {
+    const auto player = engine::LocalPlayer();
+    if (!player || !engine::Caps().inventory || ItemScreenOpen()) {
+        RM_LOGI("online restock: %s: %04X not at the clear (no player or inventory now): the next arena's start puts it back", who, item);
+        return;
+    }
+    if (ReloadEmptyRestock(item, "the next arena")) {
+        RM_LOGI("online restock: %s: at the clear: %04X loaded where it is in the bag", who, item);
+        return;
+    }
+    for (const auto& [id, count] : ReadInventoryOf(player)) {
+        if (id != item) continue;
+        RM_LOGI("online restock: %s: at the clear: %04X is in the bag already (%d)", who, item, count);
+        return;
+    }
+    const int placed = GiveItem("online restock", item, 1);
+    RM_LOGI("online restock: %s: at the clear: %04X %s", who, item,
+            placed > 0 ? "back in the bag for the next arena (SHOP and ORGANIZE show it)"
+                       : "not made now (no free cell, or its model is not in memory): the next arena's start puts it back");
+    if (placed > 0) g->toasts.Push(GridItemName(item) + " is back for the next arena");
+}
