@@ -142,8 +142,8 @@
          "online": {"label": "Josh and his team clear the way - an easier next arena",
                     "win": {"next": {"easier": true}, "text": "Josh and his team go in ahead of you. The next arena is one tier easier."}}},
         {"label": "A supply drop at the next arena", "win": {"next": {"supply_drop": [[772, 1], [262, 2]]}, "text": "A spray and two grenades will be waiting."},
-         "online": {"label": "A supply drop now - a spray and two grenades each",
-                    "win": {"items": [[772, 1], [262, 2]], "text": "The drop is here. A spray and two grenades for each of you."}}},
+         "online": {"label": "A supply drop at the next arena - a spray and two grenades each",
+                    "win": {"next": {"supply_drop": [[772, 1], [262, 2]]}, "text": "A spray and two grenades will be waiting for each of you."}}},
         {"label": "No thanks", "win": {"text": "Stay safe, Josh says."}}
       ]
     },
@@ -206,14 +206,28 @@
                           "paid": "Irving's man takes the 15,000 Naira you owe before you shop. You are square.",
                           "unpaid": "You cannot pay the 15,000. Irving's men take every Naira you have, and they will come for you in the next two arenas.",
                           "coming": "Irving's men have come to collect."},
-                 "text": "10,000 Naira. The shop after your third arena pays him back 15,000."}},
+                 "text": "10,000 Naira. The shop after your third arena pays him back 15,000."},
+         "online": {"label": "Take it all - 10,000 each now, 15,000 each due in three arenas",
+                    "win": {"naira": 10000,
+                            "loan": {"due": 15000, "arenas": 3, "break_ins": 2, "lender": "Irving",
+                                     "paid": "Irving's man takes the 15,000 Naira you owe before you shop. You are square.",
+                                     "unpaid": "Not all of the 15,000 each is there. Irving's men take every Naira from whoever is short, and they will come for you both in the next two arenas.",
+                                     "coming": "Irving's men have come to collect."},
+                            "text": "10,000 Naira for each of you. Each of your shops after the third arena pays him back 15,000."}}},
         {"label": "Take half - 5,000 now, 7,500 due in three arenas",
          "win": {"naira": 5000,
                  "loan": {"due": 7500, "arenas": 3, "break_ins": 2, "lender": "Irving",
                           "paid": "Irving's man takes the 7,500 Naira you owe before you shop. You are square.",
                           "unpaid": "You cannot pay the 7,500. Irving's men take every Naira you have, and they will come for you in the next two arenas.",
                           "coming": "Irving's men have come to collect."},
-                 "text": "5,000 Naira. The shop after your third arena pays him back 7,500."}},
+                 "text": "5,000 Naira. The shop after your third arena pays him back 7,500."},
+         "online": {"label": "Take half - 5,000 each now, 7,500 each due in three arenas",
+                    "win": {"naira": 5000,
+                            "loan": {"due": 7500, "arenas": 3, "break_ins": 2, "lender": "Irving",
+                                     "paid": "Irving's man takes the 7,500 Naira you owe before you shop. You are square.",
+                                     "unpaid": "Not all of the 7,500 each is there. Irving's men take every Naira from whoever is short, and they will come for you both in the next two arenas.",
+                                     "coming": "Irving's men have come to collect."},
+                            "text": "5,000 Naira for each of you. Each of your shops after the third arena pays him back 7,500."}}},
         {"label": "Refuse", "win": {"text": "He shrugs and pockets the envelope."}}
       ]
     },
@@ -280,10 +294,7 @@
          "fight_win": {"reward": "legendary", "credits": 45, "text": "The Executioner falls alone. 45 Credits and a Legendary pick."}},
         {"label": "Slip away - he breaks into your next arena",
          "win": {"next": {"break_in_class": "uEm20"},
-                 "text": "You slip out of the square, but he follows. The Executioner will break into your next arena."},
-         "online": {"label": "Slip away - one of his kind breaks into your next arena",
-                    "win": {"next": {"break_in_start": true},
-                            "text": "You slip out of the square, but he sends one after you. A big one breaks into your next arena as it starts."}}}
+                 "text": "You slip out of the square, but he follows. The Executioner will break into your next arena."}}
       ]
     }
   ]

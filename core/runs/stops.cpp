@@ -76,10 +76,10 @@ const StopDef* DrawStop(const StopsConfig& config, std::uint64_t seed, int layer
     return pool[rng.WeightedIndex(weights)];
 }
 
-std::string LoanLine(const StopLoan& loan, int collectors) {
+std::string LoanLine(const StopLoan& loan, int collectors, bool each) {
     const std::string who = loan.lender.empty() ? std::string("The lender") : loan.lender;
     if (loan.due > 0) {
-        const std::string owed = who + " wants " + NairaText(loan.due);
+        const std::string owed = who + " wants " + NairaText(loan.due) + (each ? " each" : "");
         if (loan.arenas <= 0) return owed + " at the next shop";
         if (loan.arenas == 1) return owed + " after the next arena";
         return owed + " in " + std::to_string(loan.arenas) + " arenas";
@@ -126,15 +126,16 @@ bool PerkWorksOnline(const PerkDef& perk) {
             // Wesker's Approval (ReloadOnMeleeKill) since 2026-12-22 (card E, "Online: the rest of the run"): the host tells a
             // melee kill of either player apart (the adapter's NativeKillEvent: the killer in a melee move; held in a player's
             // move, 2026-12-21) and each seat's reload reaches its own PC (OnlineKillPays, the heartbeat's traits for the guest).
-            case EffectKind::BreakInEachArena:   // online runs have no planned break-ins (RunControllerOptions::break_ins)
+            // Marked (BreakInEachArena) works online since 2026-12-28 (Online: the next batch, R): big ones break in there since
+            // 2026-12-23 (desk new-enemies-online), and the host's ChooseRoute plans one into every arena when either player
+            // holds it.
+            // MrPatriot's Lazy Killer and The Merchant (2026-12-14) work online since 2026-12-28 (Online: the next batch, R), each
+            // for the player who took it: the host counts each player's chain on their own window (online_combat_stats.h,
+            // HostSession::SeatChainSeconds; the heartbeat's chainLeftMs up to it) and prices each player's sales at their own
+            // share (HostSession::SeatSaleShare, the intermission view's salePercent for their ORGANIZE).
             case EffectKind::ItemOnKill:         // items mid-arena reach no player online
             case EffectKind::ItemOnArenaClear:
             case EffectKind::ItemOnRunStart:
-            // MrPatriot's Lazy Killer and The Merchant (2026-12-14): solo and split screen for now. Online each PC draws its
-            // own chain bar at 3.5 s (online_combat_stats.h, the heartbeat's chainLeftMs) and a guest's ORGANIZE prices its
-            // items on its own PC at the half (online_intermission_inventory.inc).
-            case EffectKind::ChainSeconds:
-            case EffectKind::SaleFraction:
                 return false;
             default:
                 break;
@@ -170,10 +171,16 @@ std::string OutcomeOnlineGap(const Content& content, const StopsConfig& config, 
         if (limits != nullptr && o.next.fight == "swarm" && !Holds(limits->classes, o.next.swarm_class))
             return "its swarm's " + o.next.swarm_class + " is not among the enemies an online arena makes";
     }
-    if (!o.next.supply_drop.empty()) return "the next arena's supply drop is not delivered online";
-    // Big ones break in online since 2026-12-23 (desk new-enemies-online), but these two stops' are not wired there yet.
-    if (!o.next.break_in_class.empty()) return "a named hunter's stop is not wired online yet";
-    if (o.loan.Any()) return "a loan's collectors are not wired online yet";
+    // Since 2026-12-28 (Online: the next batch, R): the next arena's supply drop reaches each player at its start through the
+    // host (Josh on the Radio: HostSession::TakeGifts, as the soldier's gift); the big one a stop names breaks in as Hunted's
+    // does (The Executioner's Promise's "Slip away": both PCs load its class with the next arena's extras,
+    // online_new_enemies::Planned); a loan is each player's own (Irving's Loan: RunController::LoanEach), his men breaking into
+    // both players' arenas.
+    if (!o.next.break_in_class.empty()) {
+        const auto& big = content.economy().break_ins.classes;
+        if (std::find(big.begin(), big.end(), o.next.break_in_class) == big.end())
+            return "its hunter " + o.next.break_in_class + " is not one of the big ones an online arena loads";
+    }
     // The Quartermaster's Bet comes online since 2026-12-22 (card E): each PC keeps its own drops out and counts its own
     // player's rounds, the guest's reach the host with its crate, the host's run pays both (adapters/re5 online_round_bet.h).
     // Wesker's Test comes online since 2026-12-22 (card E): the guns stay in each player's bag and that PC's hands keep off what

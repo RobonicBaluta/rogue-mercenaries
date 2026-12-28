@@ -18,12 +18,14 @@
 #include "../adapters/re5/src/online_arena_codec.h"
 #include "../adapters/re5/src/online_flare.h"
 #include "../adapters/re5/src/online_intermission_run.h"
+#include "../adapters/re5/src/online_loan.h"
 #include "../adapters/re5/src/online_round_bet.h"
 #include "../adapters/re5/src/online_supply.h"
 #include "../adapters/re5/src/online_weapons_rule.h"
 #include "../adapters/re5/src/online_run_session.h"
 #include "../adapters/re5/src/online_stage_results_bridge.h"
 #include "rm/content.h"
+#include "rm/run_resume.h"
 #include "rm/stops.h"
 #include "test_support.h"
 
@@ -34,8 +36,9 @@ using rmre5::netprobe::ArenaStop;
 
 namespace {
 
-// The shipped content with the stop `id` alone, on every layer that may have one, at any point of the run.
-std::shared_ptr<const Content> OnlyStop(const std::string& id) {
+// The shipped content with the stop `id` alone, on every layer that may have one (`chance`: on that share of them), at any point
+// of the run.
+std::shared_ptr<const Content> OnlyStop(const std::string& id, double chance = 1.0) {
     std::vector<std::string> errors;
     ContentSources src = ReadContentSources(test::ConfigDir(), &errors);
     REQUIRE(errors.empty());
@@ -48,7 +51,7 @@ std::shared_ptr<const Content> OnlyStop(const std::string& id) {
     }
     REQUIRE(kept.size() == 1);
     stops["stops"] = std::move(kept);
-    stops["layer_chance"] = 1.0;
+    stops["layer_chance"] = chance;
     src.stops = stops.dump();
     const ContentLoadResult loaded = Content::LoadFromStrings(src);
     for (const std::string& e : loaded.errors) UNSCOPED_INFO(e);
@@ -83,26 +86,41 @@ struct OnlineStopRun {
     std::size_t stopRoute = 0;
     double now = 2.0;
 
+    // `ownWallets`: each player's own Naira (HostSession::SetOwnWallets, as every online run since 2026-12-21). `length`: the
+    // run's (economy.json's ladder; the host's profile has the lengths before it beaten). A stop's arenas_after (Irving's Loan):
+    // a run with that many sure arena layers after its stop's.
     explicit OnlineStopRun(std::shared_ptr<const Content> c, std::vector<int> pool = {},
-                           std::pair<std::string, std::string> guest = {"sheva", "sheva_bsaa"})
+                           std::pair<std::string, std::string> guest = {"sheva", "sheva_bsaa"}, bool ownWallets = false,
+                           std::string length = {})
         : content(std::move(c)) {
         bool found = false;
         std::string refused;  // the last start refused, for a failure's message
+        Profile profile;
+        if (!length.empty())
+            for (const auto& l : content->economy().ladder.lengths) profile.stats.bosses_beaten.insert(l.id + ":hard");
+        int after = 0;
+        for (const auto& s : content->stops().stops) after = std::max(after, s.arenas_after);
         for (std::uint64_t seed = 1; seed < 400 && !found; ++seed) {
-            host = std::make_unique<HostSession>(content, Profile{}, Capabilities::All());
+            host = std::make_unique<HostSession>(content, profile, Capabilities::All());
             if (!pool.empty()) REQUIRE(host->SetArenaPool(pool).ok());
+            if (ownWallets) REQUIRE(host->SetOwnWallets(true).ok());
             if (guest.first != "sheva") {  // a skin opened by a challenge (Midnight Wesker): the guest has it
                 rm::OnlineSeatContext seat;
                 seat.unlocked_characters.insert(guest.first);
                 seat.unlocked_characters.insert(guest.second);
                 REQUIRE(host->SetSeatContext(1, std::move(seat)).ok());
             }
-            if (const auto started = host->Start({"chris", "chris_bsaa"}, {guest.first, guest.second}, seed, 0, 1); !started.ok()) {
+            if (const auto started = host->Start({"chris", "chris_bsaa"}, {guest.first, guest.second}, seed, 0, 1, length); !started.ok()) {
                 refused = started.message;
                 continue;
             }
             const auto& layers = host->controller()->state().run_map.layers;
             found = layers.size() > 2 && HasStop(layers[1]);
+            // The sure arena layers between it and the run's last (RunController::ChooseRoute's arenasAfter).
+            const int last = std::min(host->controller()->state().arena_count, static_cast<int>(layers.size())) - 1;
+            int free = 0;
+            for (int l = 2; l < last; ++l) free += HasStop(layers[static_cast<std::size_t>(l)]) ? 0 : 1;
+            found = found && free >= after;
         }
         INFO(refused);
         REQUIRE(found);
@@ -215,14 +233,15 @@ TEST_CASE("Online stop fights: a choice's online version, and the loader's check
     CHECK(online.choices[1].win.next.contract == "no_hit");
     CHECK(online.choices[2].label == bounty->choices[2].label);  // no "online": as solo
     CHECK(std::none_of(online.choices.begin(), online.choices.end(), [](const StopChoice& c) { return c.online.has_value(); }));
-    // Josh on the Radio: his team clears the way, the drop now for each.
+    // Josh on the Radio: his team clears the way; the drop at the next arena's start for each (as solo's, since 2026-12-28).
     const auto shipped = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(shipped.ok());
     const StopDef radio = OnlineVersion(*shipped.content->stops().Find("radio"));
     CHECK(radio.choices[0].win.next.easier);
     CHECK_FALSE(radio.choices[0].win.next.partner);
-    CHECK(radio.choices[1].win.next.supply_drop.empty());
-    CHECK(radio.choices[1].win.items == std::vector<std::pair<std::int64_t, int>>{{772, 1}, {262, 2}});
+    CHECK(radio.choices[1].win.next.supply_drop == std::vector<std::pair<std::int64_t, int>>{{772, 1}, {262, 2}});
+    CHECK(radio.choices[1].win.items.empty());
+    CHECK(radio.choices[1].label.find("next arena") != std::string::npos);
     CHECK(StopOnlineGap(*shipped.content, *shipped.content->stops().Find("radio")).empty());
     StopDef soloRadio = *shipped.content->stops().Find("radio");
     for (auto& c : soloRadio.choices) c.online.reset();
@@ -257,22 +276,20 @@ TEST_CASE("Online stop fights: a fight's swarm and map keep to what the online r
     CHECK(StopOnlineGap(*shipped.content, *chela, &assembly).find("stage 1") != std::string::npos);
     const OnlineLimits both{{"uEm10", "uEm34"}, {0, 1}};
     CHECK(StopOnlineGap(*shipped.content, *chela, &both).empty());
-    // Not wired online: Irving's men. Wesker's Test and the Signal Flare since 2026-12-22 (card E).
+    // Wesker's Test and the Signal Flare since 2026-12-22 (card E), Irving's men since 2026-12-28 (Online: the next batch, R).
     CHECK(StopOnlineGap(*shipped.content, *shipped.content->stops().Find("flare")).empty());
-    for (const char* id : {"irving"}) {
-        INFO(id);
-        CHECK_FALSE(StopOnlineGap(*shipped.content, *shipped.content->stops().Find(id)).empty());
-    }
-    // The Executioner's Promise (2026-12-22, card E): online, as its online versions say; solo's "he follows you" would not go
-    // (a named hunter from another stage), nor would it before his men, him alone and his health were wired.
+    CHECK(StopOnlineGap(*shipped.content, *shipped.content->stops().Find("irving")).empty());
+    // The Executioner's Promise (2026-12-22, card E): online, as its online versions say; "he follows you" as solo's since
+    // 2026-12-28 (a named hunter, one of the big ones every PC loads with the stage: economy.json's break_ins.classes).
     const StopDef* promise = shipped.content->stops().Find("executioner");
     REQUIRE(promise);
     CHECK(StopOnlineGap(*shipped.content, *promise).empty());
     StopDef soloPromise = *promise;
     for (auto& c : soloPromise.choices) c.online.reset();
-    CHECK(StopOnlineGap(*shipped.content, soloPromise).find("named hunter") != std::string::npos);
-    soloPromise.choices.pop_back();
-    CHECK(StopOnlineGap(*shipped.content, soloPromise).empty());
+    CHECK(StopOnlineGap(*shipped.content, soloPromise).empty());  // solo's own would go too
+    // A named hunter no online arena loads (not one of break_ins.classes): refused.
+    soloPromise.choices.back().win.next.break_in_class = "uEm34";
+    CHECK(StopOnlineGap(*shipped.content, soloPromise).find("uEm34") != std::string::npos);
 }
 
 TEST_CASE("Online stop fights: the stop block crosses in the heartbeat", "[online][online-stop-fights]") {
@@ -418,10 +435,23 @@ TEST_CASE("Online stop fights: the stop block crosses in the heartbeat", "[onlin
         rule.rule = 3;
         CHECK_FALSE(rmre5::netprobe::ValidStop(rule));
     }
+    // 128: a stop's supply drop came with the arena (Josh on the Radio online, 2026-12-28; 4 the gift, 8 and 16 the
+    // Quartermaster's Bet, 32 and 64 Wesker's Test): every bit of the flags byte is one now.
+    {
+        ArenaStop drop;
+        drop.drop = true;
+        CHECK(rmre5::netprobe::ValidStop(drop));
+        auto sent = m;
+        sent.snapshot.hud->stop = drop;
+        aw::Packet out{};
+        REQUIRE(aw::Encode(sent, out));
+        CHECK(out[aw::kStopAt + 3] == 128);
+        aw::Message back;
+        REQUIRE(aw::Decode(out.data(), out.size(), back));
+        REQUIRE(back.snapshot.hud->stop);
+        CHECK(*back.snapshot.hud->stop == drop);
+    }
     auto stray = packet;
-    stray[aw::kStopAt + 3] = 128;  // an unknown flag (4 the gift, 8 and 16 the Quartermaster's Bet, 32 and 64 Wesker's Test)
-    CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
-    stray = packet;
     stray[aw::kStopAt + 1] = 9;  // an unknown fight
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
     // None sent: the block empty, and a stray byte in an empty block refused.
@@ -699,20 +729,250 @@ TEST_CASE("Online stop fights: Hunted's big one breaks in at the start, one of t
     CHECK(hud->stop->hunterIn);
 }
 
-TEST_CASE("Online stop fights: Josh's drop is each player's, now", "[online-stops][online-stop-fights]") {
-    OnlineStopRun run(OnlyStop("radio"));
+// Josh on the Radio's drop online (2026-12-28, Online: the next batch, R): solo's, at the next arena's start (it was handed out at
+// the stop until then): each player's spray and two grenades in their own bag (the host's TakeArenaGifts, the guest's in the
+// heartbeat's items), the heartbeat's stop block saying it came (each PC's notice).
+TEST_CASE("Online stop fights: Josh's drop is each player's, at the next arena's start", "[online-stops][online-stop-fights]") {
+    OnlineStopRun run(OnlyStop("radio"), {}, {"sheva", "sheva_bsaa"}, true);
     auto& host = *run.host;
+    run.Choose(1);
+    CHECK(host.LastStop()->items == std::array<std::size_t, 2>{0, 0});  // nothing at the stop
+    const std::vector<std::pair<std::int64_t, int>> drop{{772, 1}, {262, 2}};
+    CHECK(host.controller()->state().stop_next.supply_drop == drop);
+    for (int seat = 0; seat < 2; ++seat) CHECK(host.TakeArenaGifts(seat).empty());
+    CHECK_FALSE(host.DropArena());
+    run.NextArena();
+    CHECK(host.DropArena());
+    CHECK_FALSE(host.GiftArena());
+    for (int seat = 0; seat < 2; ++seat) {
+        INFO("seat " << seat);
+        const auto given = host.TakeArenaGifts(seat);
+        REQUIRE(given.size() == 2);
+        CHECK(given[0].game_item == 772);
+        CHECK(given[0].count == 1);
+        CHECK(given[1].game_item == 262);
+        CHECK(given[1].count == 2);
+        for (const auto& g : given) CHECK(g.source == "stop_drop");
+        CHECK(host.TakeArenaGifts(seat).empty());  // once
+    }
+    const auto hud = host.CombatHud(run.now);
+    REQUIRE(hud);
+    REQUIRE(hud->stop);
+    CHECK(hud->stop->drop);
+    CHECK_FALSE(hud->stop->gift);
+    // The arena after it brings none.
+    run.ClearAll();
+    REQUIRE(host.FinishArena(run.now).ok());
+    run.ToRoute();
+    run.NextArena();
+    CHECK_FALSE(host.DropArena());
+    for (int seat = 0; seat < 2; ++seat) CHECK(host.TakeArenaGifts(seat).empty());
+}
+
+// Irving's Loan online (2026-12-28, Online: the next batch, R; the user: "Each player gets 10,000 and a 15,000 debt in their own
+// Naira; if either leaves theirs unpaid, Irving's men break into the next two arenas for both."): each wallet gets the whole Naira
+// and owes it whole (RunController::LoanEach), each player's own shop after the third arena takes theirs, the one short gives
+// every Naira they have, and his men come for both, once. Both PCs see what is owed on the map and in the shop (the view's
+// LoanBlock, format 20), named from their own stops.json.
+TEST_CASE("Online stop fights: Irving's Loan, each player's own Naira lent and owed, one short brings his men for both",
+          "[online-stops][online-stop-fights][loan]") {
+    namespace im = rmre5::online_intermission;
+    // A long run (8 arenas): a short one has no three arenas after its stops for the loan to fall due in.
+    OnlineStopRun run(OnlyStop("irving", 0.3), {}, {"sheva", "sheva_bsaa"}, true, "long");
+    auto& host = *run.host;
+    const auto& st = host.controller()->state();
+    const auto view = [&](int seat) {
+        auto v = im::RunView(host, seat, run.now);
+        REQUIRE(v);
+        v->epoch = 10;
+        v->revision = 1;
+        // ... as the other PC reads it.
+        im::wire::Body body{};
+        REQUIRE(im::wire::EncodeBody(*v, body));
+        im::View back;
+        REQUIRE(im::wire::DecodeBody(body, 10, 1, back));
+        CHECK(back.loan == v->loan);
+        return back;
+    };
+    const auto withRun = [&](int seat, auto&& f) {
+        auto& rc = const_cast<RunController&>(*host.controller());
+        SeatScope scope(rc, seat);
+        REQUIRE(scope.ok());
+        f(rc);
+    };
+    const std::array<std::int64_t, 2> before{host.SeatSupplies(0), host.SeatSupplies(1)};
     REQUIRE(run.Do(0, CommandKind::VoteRoute, run.stopRoute).status.ok());
     REQUIRE(run.Do(1, CommandKind::VoteRoute, run.stopRoute).status.ok());
-    REQUIRE(run.Do(0, CommandKind::VoteStop, 1).status.ok());
-    REQUIRE(run.Do(1, CommandKind::VoteStop, 1).status.ok());
-    REQUIRE(host.LastStop());
-    CHECK(host.LastStop()->items[0] > 0);
-    CHECK(host.LastStop()->items[1] > 0);
-    CHECK(host.controller()->state().stop_next.supply_drop.empty());
+    REQUIRE(host.phase() == Phase::Stop);
+    {
+        const im::View v = view(1);
+        REQUIRE(v.count == 3);
+        CHECK(v.rows[0].enabled);
+        CHECK(v.rows[0].detail == "each of you gets it and pays it back");
+        CHECK(v.rows[1].detail == "each of you gets it and pays it back");
+        CHECK_FALSE(v.loan.Any());
+    }
+    REQUIRE(run.Do(0, CommandKind::VoteStop, 0).status.ok());
+    REQUIRE(run.Do(1, CommandKind::VoteStop, 0).status.ok());
     run.Deliver();
-    CHECK_FALSE(host.StopGrantsPending(0));
-    CHECK_FALSE(host.StopGrantsPending(1));
+    REQUIRE(host.LastStop());
+    CHECK(host.LastStop()->split.find("10000 Naira lent") != std::string::npos);
+    // The whole 10,000 in each wallet, the whole 15,000 owed by each.
+    CHECK(host.SeatSupplies(0) == before[0] + 10000);
+    CHECK(host.SeatSupplies(1) == before[1] + 10000);
+    CHECK(st.loan.due == 15000);
+    CHECK(st.loan.arenas == 3);
+    CHECK(st.loan.stop == "irving");
+    CHECK(st.loan.choice == 0);
+    CHECK(st.loan.unpaid.find("both") != std::string::npos);  // the online version's lines
+    const std::string owed = "Irving wants " + NairaText(15000) + " each";
+    for (int seat = 0; seat < 2; ++seat) {
+        const im::View v = view(seat);
+        CHECK(v.loan.stop == 1);
+        CHECK(v.loan.choice == 1);
+        CHECK(v.loan.due == 15000);
+        CHECK(v.loan.arenas == 3);
+        CHECK(v.loan.collectors == 0);
+        CHECK(v.loan.flags == im::kLoanEach);
+        CHECK(rmre5::online_loan::Line(*run.content, v.loan) == owed + " in 3 arenas");
+    }
+    // A save in between keeps it.
+    {
+        RunState back;
+        REQUIRE(ParseRunResume(SerializeRunResume(st), back).ok());
+        CHECK(back.loan.stop == "irving");
+        CHECK(back.loan.choice == 0);
+        CHECK(back.loan.due == 15000);
+    }
+    // Three arenas; the shops between them take nothing.
+    for (int arena = 1; arena <= 3; ++arena) {
+        INFO("arena " << arena);
+        run.NextArena();
+        // A second loan waits until this one is done (none here: one stop, never again on the next layer).
+        run.ClearAll();
+        REQUIRE(host.FinishArena(run.now).ok());
+        CHECK(st.loan.arenas == 3 - arena);
+        CHECK(st.loan.due == 15000);
+        if (arena < 3) {
+            run.ToRoute();
+            CHECK(st.loan.due == 15000);
+            CHECK(st.loan_settled == 0);
+            if (arena == 2) CHECK(rmre5::online_loan::Line(*run.content, view(0).loan) == owed + " after the next arena");
+        }
+    }
+    // The host's player has it; the guest has 300 Naira, short.
+    withRun(0, [](RunController& rc) { REQUIRE(rc.DevGrantSupplies(20000).ok()); });
+    withRun(1, [](RunController& rc) {
+        REQUIRE(rc.AdjustSupplies(300 - rc.state().supplies.balance(), "test").ok());
+    });
+    REQUIRE(host.SeatSupplies(1) == 300);
+    run.now += 1.0;
+    REQUIRE(run.Do(0, CommandKind::ResultsReady).status.ok());
+    REQUIRE(run.Do(1, CommandKind::ResultsReady).status.ok());
+    // The host's player's shop: theirs taken whole, before they buy anything; the guest's still owed.
+    std::int64_t hostHad = 0;
+    REQUIRE(run.Do(0, CommandKind::ChooseReward).status.ok());
+    if (const auto rewards = host.PendingGrantsForSeat(0)) REQUIRE(host.AcknowledgeGrants(0, rewards->revision));
+    CHECK(st.loan_settled == 1);
+    CHECK(st.loan_short == 0);
+    CHECK(st.loan.due == 15000);  // the guest's, still
+    CHECK(st.loan_collectors == 0);
+    hostHad = host.SeatSupplies(0);
+    CHECK(hostHad >= 20000 - 15000);
+    {
+        // (The guest's PC is on its reward screen, no view of the intermission's: theirs is still owed, at their shop.)
+        const im::View mine = view(0);
+        CHECK(mine.loan.due == 0);
+        CHECK(mine.loan.flags == (im::kLoanEach | im::kLoanPaid));
+        CHECK(rmre5::online_loan::Line(*run.content, mine.loan).empty());
+        im::View theirs = mine;
+        theirs.loan.due = 15000;
+        theirs.loan.flags = im::kLoanEach;
+        CHECK(rmre5::online_loan::Line(*run.content, theirs.loan) == owed + " at the next shop");
+        const auto lines = rmre5::online_loan::LoanOf(*run.content, mine.loan);
+        REQUIRE(lines);
+        CHECK(lines->paid == "Irving's man takes the 15,000 Naira you owe before you shop. You are square.");
+    }
+    // The guest's shop: short, every Naira they have goes (a Naira reward's too), and his men come for both, once.
+    REQUIRE(run.Do(1, CommandKind::ChooseReward).status.ok());
+    if (const auto rewards = host.PendingGrantsForSeat(1)) REQUIRE(host.AcknowledgeGrants(1, rewards->revision));
+    CHECK(host.SeatSupplies(1) == 0);
+    CHECK(host.SeatSupplies(0) == hostHad);  // the partner's wallet untouched
+    CHECK(st.loan_settled == 3);
+    CHECK(st.loan_short == 2);
+    CHECK_FALSE(st.loan.Any());
+    CHECK(st.loan_collectors == 2);
+    for (int seat = 0; seat < 2; ++seat) {
+        const im::View v = view(seat);
+        CHECK(v.loan.due == 0);
+        CHECK(v.loan.collectors == 2);
+        CHECK(v.loan.flags == (im::kLoanEach | im::kLoanShort | (seat == 0 ? im::kLoanPaid : 0)));
+        CHECK(rmre5::online_loan::Line(*run.content, v.loan) == "Irving's men break into the next 2 arenas");
+    }
+    for (int s = 0; s < 2; ++s) REQUIRE(run.Do(s, CommandKind::LeaveShop).status.ok());
+    // His men break into the next arena (a big one planned on its node, which both PCs load), for both: the route to an arena
+    // with no big one of its own (one with its own makes them wait for the next).
+    {
+        const auto& next = st.run_map.layers.at(static_cast<std::size_t>(st.map_layer + 1));
+        const auto& choices = host.controller()->RouteChoices();
+        std::size_t route = choices.size();
+        for (std::size_t i = 0; i < choices.size() && route == choices.size(); ++i) {
+            if (choices[i].node < 0) continue;
+            const RunMapNode& n = next[static_cast<std::size_t>(choices[i].node)];
+            const MapDef* map = run.content->FindMapByStage(n.map_key);
+            if (!n.stop && !n.champion && n.break_in.empty() && map != nullptr && !map->boss) route = i;
+        }
+        REQUIRE(route < choices.size());
+        REQUIRE(run.Do(0, CommandKind::VoteRoute, route).status.ok());
+        REQUIRE(run.Do(1, CommandKind::VoteRoute, route).status.ok());
+    }
+    run.NextArena();
+    CHECK(st.loan_settled == 0);  // said in its intermission alone
+    CHECK(st.loan_short == 0);
+    REQUIRE(host.ArenaStop());
+    CHECK(st.loan_collectors == 1);
+    CHECK(host.ArenaStop()->collectors == "Irving");
+    const auto& taken = st.run_map.layers.at(static_cast<std::size_t>(st.map_layer));
+    CHECK_FALSE(taken.at(static_cast<std::size_t>(st.map_node)).break_in.empty());
+}
+
+// The loan's block in the intermission's view (format 20): none at all or a whole one; refused past a run's arenas, with an
+// unknown flag, each player's share without own wallets, paid with something still owed.
+TEST_CASE("Online stop fights: the view's loan block crosses whole and only as it can be", "[online][online-stop-fights][loan]") {
+    namespace im = rmre5::online_intermission;
+    im::View v;
+    v.epoch = 10;
+    v.revision = 1;
+    v.phase = im::Phase::Waiting;
+    v.status = "Your partner is shopping.";
+    v.ownWallets = true;
+    v.loan = {3, 1, 2, 0, im::kLoanEach, 15000};
+    REQUIRE(im::wire::ValidView(v));
+    im::wire::Body body{};
+    REQUIRE(im::wire::EncodeBody(v, body));
+    CHECK(body[im::wire::kLoanOffset] == 3);
+    CHECK(body[im::wire::kLoanOffset + 4] == im::kLoanEach);
+    im::View back;
+    REQUIRE(im::wire::DecodeBody(body, 10, 1, back));
+    CHECK(back == v);
+    const auto refused = [&](auto&& change) {
+        im::View bad = v;
+        change(bad);
+        return !im::wire::ValidView(bad);
+    };
+    CHECK_FALSE(refused([](im::View&) {}));
+    CHECK(refused([](im::View& b) { b.loan.choice = 0; }));
+    CHECK(refused([](im::View& b) { b.loan.arenas = 25; }));
+    CHECK(refused([](im::View& b) { b.loan.collectors = 25; }));
+    CHECK(refused([](im::View& b) { b.loan.flags = 8; }));
+    CHECK(refused([](im::View& b) { b.ownWallets = false; }));
+    CHECK(refused([](im::View& b) { b.loan.flags |= im::kLoanPaid; }));  // paid, and 15,000 still owed
+    CHECK(refused([](im::View& b) { b.loan = {}; b.loan.due = 5; }));  // no stop, something owed
+    CHECK_FALSE(refused([](im::View& b) { b.loan.due = 0; b.loan.flags |= im::kLoanPaid | im::kLoanShort; }));
+    // A forged reserved byte.
+    im::wire::Body forged = body;
+    forged[im::wire::kLoanOffset + 9] = 1;
+    CHECK_FALSE(im::wire::DecodeBody(forged, 10, 1, back));
 }
 
 // The Champion's Credits online (2026-12-20): each PC banks a stop's Credits with the arena after it (its fight's prize when
@@ -921,18 +1181,40 @@ TEST_CASE("Online stop fights: The Executioner alone at double health, and one o
         CHECK(host.ObserveChampion(100, 1000, now) == 0);
         CHECK(host.ObserveChampion(10, 1000, now + 1.0) == 0);
     }
+    // Slip away as solo's (2026-12-28, Online: the next batch, R; one of his kind breaking in at the start until then): the
+    // Executioner himself breaks into the next arena, planned on its node so both PCs load him with the stage (the view's extras).
     OnlineStopRun run(OnlyStop("executioner"));
     auto& host = *run.host;
     run.Choose(2);
     REQUIRE(host.LastStop());
     CHECK(host.LastStop()->fight.empty());
+    CHECK(host.controller()->state().stop_next.break_in_class == "uEm20");
+    CHECK_FALSE(host.controller()->state().stop_next.break_in_start);
     run.NextArena();
     REQUIRE(host.ArenaStop());
-    CHECK(host.ArenaStop()->break_in_start);
-    // One of the run's big ones, as Hunted's (2026-12-23; until then the arena map's own heavyweight).
-    const auto& classes = host.controller()->content().economy().break_ins.classes;
-    CHECK(std::find(classes.begin(), classes.end(), host.ArenaStop()->break_in_class) != classes.end());
+    CHECK_FALSE(host.ArenaStop()->break_in_start);
     CHECK(host.Champion() == nullptr);
+    const auto& taken = host.controller()->state().run_map.layers.at(static_cast<std::size_t>(host.controller()->state().map_layer));
+    CHECK(std::any_of(taken.begin(), taken.end(), [](const RunMapNode& n) { return n.break_in == "uEm20"; }));
+    // He comes as solo's break-in does, once his share of the arena is dead.
+    std::string brokeIn;
+    for (int n = 0; n < 600 && host.remaining() && brokeIn.empty(); ++n, run.now += 1.0) {
+        for (const auto& request : host.Tick(run.now, kPlayers)) {
+            REQUIRE(host.Spawned(request.ticket));
+            if (request.break_in) {
+                brokeIn = request.unit_class;
+                CHECK(request.hp > 0);
+                CHECK_FALSE(request.break_in_name.empty());
+                continue;
+            }
+            KillEvent kill;
+            kill.now = run.now + 0.1;
+            kill.by_player = true;
+            kill.enemy_class = request.unit_class;
+            (void)host.Killed(request.ticket, 0, kill);
+        }
+    }
+    CHECK(brokeIn == "uEm20");
 }
 
 // The Quartermaster's Bet online (2026-12-22, card E): the stop's choice puts the next arena's drops off and its pay on, the

@@ -632,6 +632,11 @@ struct RunState {
     // `loan_collectors` the arenas the lender's men still break into (`loan.lender`'s).
     StopLoan loan;
     int loan_collectors = 0;
+    // A loan taken back (RunController::CollectLoan), by seat (bit 1 << seat) until the next arena begins: the seats whose
+    // share the shop took, and those short of it (every Naira gone). With own wallets each player pays their own at their own
+    // shop (RunController::LoanEach); else the one purse pays for all at once. Each PC's notice online (the intermission view).
+    int loan_settled = 0;
+    int loan_short = 0;
 
     std::vector<KillRecord> kill_records;
     StringMap<int> weapon_hits;  // hits per weapon instance this run (Chain Lightning's every N-th)

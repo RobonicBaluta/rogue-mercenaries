@@ -455,9 +455,10 @@ public:
 
 private:
     // Each seat's items queued before an arena begins (GrantsQueued), then those its start queued taken (TakeGifts): the soldier's
-    // gift (card E, 2026-12-22), a boss arena's items from a choice remembered, queued by the core's BeginArena for each seat (the
-    // only items it queues online: a stop's supply drop never comes online), handed out by the adapter (TakeArenaGifts); the
-    // heartbeat's stop block says it came, and each PC shows its text, which is its notice.
+    // gift (card E, 2026-12-22), a boss arena's items from a choice remembered, and a stop's supply drop (Josh on the Radio's spray
+    // and two grenades, online since 2026-12-28: each player's, as solo's at the next arena's start), queued by the core's
+    // BeginArena for each seat (the only items it queues online), handed out by the adapter (TakeArenaGifts); the heartbeat's stop
+    // block says which came, and each PC shows its own text.
     static std::array<std::size_t, 2> GrantsQueued(rm::RunController& run) {
         std::array<std::size_t, 2> queued{};
         for (int seat = 0; seat < 2; ++seat) {
@@ -467,15 +468,17 @@ private:
         return queued;
     }
     void TakeGifts(rm::RunController& run, const std::array<std::size_t, 2>& before) {
-        giftArena_ = false;
+        giftArena_ = dropArena_ = false;
         for (int seat = 0; seat < 2; ++seat) {
             auto& gifts = arenaGifts_[static_cast<std::size_t>(seat)];
             gifts.clear();
             rm::SeatScope scope(run, seat);
             if (!scope.ok()) continue;
-            for (auto& grant : run.TakeItemGrantsFrom(before[static_cast<std::size_t>(seat)]))
-                if (grant.source == "stop_gift") gifts.push_back(std::move(grant));
-            giftArena_ = giftArena_ || !gifts.empty();
+            for (auto& grant : run.TakeItemGrantsFrom(before[static_cast<std::size_t>(seat)])) {
+                if (grant.source != "stop_gift" && grant.source != "stop_drop") continue;
+                (grant.source == "stop_gift" ? giftArena_ : dropArena_) = true;
+                gifts.push_back(std::move(grant));
+            }
         }
         (void)run.ConsumeStopRequests();
     }
@@ -795,6 +798,13 @@ public:
         if (!run_ || seat < 0 || seat >= 2) return 0.5;
         rm::SeatScope scope(*run_, seat);
         return scope.ok() ? run_->SaleShare() : 0.5;
+    }
+
+    // The seat's chain window in seconds: solo's 3.5, or Lazy Killer's 6 (online since 2026-12-28), for its kills' chain on the
+    // host (OnlineStageCombat's PersonalCombatStats) and so the heartbeat's chainLeftMs both PCs' HUD reads.
+    double SeatChainSeconds(int seat) const {
+        if (!run_ || seat < 0 || seat >= std::min(2, run_->SeatCount())) return 0.0;
+        return run_->ChainSeconds(seat);
     }
 
     // The seat's gun of that instance, as the run holds it (its element after a choice).
@@ -1178,6 +1188,7 @@ public:
         st.rule = stop.weapons == "knife" ? 1 : stop.weapons == "handguns" ? 2 : 0;
         st.hunterIn = hunterIn_;
         st.gift = giftArena_;
+        st.drop = dropArena_;
         for (int seat = 0; seat < 2; ++seat)
             st.maxHealth[static_cast<std::size_t>(seat)] =
                 static_cast<std::uint16_t>(std::clamp<long>(std::lround(MaxHealthShare(seat) * 1000.0), 100L, 4000L));
@@ -1376,12 +1387,14 @@ public:
         if (outcome.counted) live_.erase(it);
         return outcome;
     }
-    // The soldier's gift for `seat` at this arena's start (BeginNextArena, Resume), once: into its player's bag as a kill's go.
+    // The soldier's gift and a stop's supply drop for `seat` at this arena's start (BeginNextArena, Resume), once: into its
+    // player's bag as a kill's go (each grant's source says which: "stop_gift", "stop_drop").
     std::vector<rm::ItemGrant> TakeArenaGifts(int seat) {
         if (seat < 0 || seat >= 2) return {};
         return std::exchange(arenaGifts_[static_cast<std::size_t>(seat)], {});
     }
     bool GiftArena() const { return giftArena_; }
+    bool DropArena() const { return dropArena_; }
 
     // The items `seat`'s kills gave since it was last asked (a perk's grenade, a chain's, the Reloading Tool's rounds): solo has
     // them in the bag at once, and an online player got them with the arena's reward until 2026-12-21.
@@ -2362,6 +2375,7 @@ private:
     std::array<std::vector<rm::ItemGrant>, 2> killGrants_;  // each seat's kills' items not taken yet (TakeKillGrants)
     std::array<std::vector<rm::ItemGrant>, 2> arenaGifts_;  // each seat's gift at this arena's start (TakeArenaGifts)
     bool giftArena_ = false;  // this arena brought the gift (the heartbeat's stop block)
+    bool dropArena_ = false;  // ... a stop's supply drop
     // The Signal Flare (online_flare.h): someone in the hold's ring (NoteRing), the crate's statue on the host's PC, the Majini
     // blinded at the start; each player's heal on taking a perk, for their next arena (KeepTakeHeals).
     bool ringIn_ = false;

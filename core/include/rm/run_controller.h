@@ -1520,6 +1520,11 @@ public:
     /// The Merchant (EffectKind::SaleFraction): the share of an item's price selling pays the active seat, the most of its
     /// sale_fraction perks, else 0.5 (half, every sale's).
     [[nodiscard]] double SaleShare() const;
+    /// Irving's Loan for two (2026-12-28, Online: the next batch, R: "Each player gets 10,000 and a 15,000 debt in their own
+    /// Naira; if either leaves theirs unpaid, Irving's men break into the next two arenas for both"): with own wallets and two
+    /// players or more, a loan's Naira goes whole into each wallet, `loan.due` is each player's and each pays it from their own
+    /// at their own shop (CollectLoan). False: the players' one purse takes the loan and pays it once (solo, split screen).
+    [[nodiscard]] bool LoanEach() const;
     /// The player's thrown grenades (they never come through ComputeOutgoingMultiplier): the damage multiplier of the
     /// active seat's perks whose condition names the target (Dog Whisperer's classes, Unionized's bosses; each x(1 + value),
     /// as OutgoingBreakdown::target_mult).
@@ -1974,7 +1979,8 @@ private:
     void OfferElementSwap();
     void ForceBreakIn(RunMapNode& node, int arena);
     /// A stop's loan (StopLoan) once due: the shop takes it before anything is bought, or every Naira and the lender's
-    /// men break into the next arenas (RunState::loan_collectors). Once, whichever seat's shop opens first.
+    /// men break into the next arenas (RunState::loan_collectors). One purse: once, when every seat has its reward. Each
+    /// player's own (LoanEach): the active seat's share at its own shop, his men once for both if either is short.
     void CollectLoan();
     void DiscountShop();
     void CompleteRun();

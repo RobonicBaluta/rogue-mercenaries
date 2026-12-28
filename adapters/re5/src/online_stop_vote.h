@@ -112,15 +112,19 @@ struct OutcomeSplit {
     // to choose again.
     bool perk = false, curse = false, items = false, ammo = false, heal = false, hurt = false, rerollTokens = false,
          pick = false, element = false;
+    // A loan (Irving's Loan online, 2026-12-28): its Naira whole to each player now and owed whole by each (own wallets:
+    // RunController::LoanEach), so `naira` is each player's then, not the team's.
+    std::int64_t loan = 0;
 
     [[nodiscard]] bool AnyShared() const { return cost || naira || credits || nextArena || remember || handOver; }
-    [[nodiscard]] bool AnyPersonal() const { return perk || curse || items || ammo || heal || hurt || rerollTokens || pick || element; }
+    [[nodiscard]] bool AnyPersonal() const { return perk || curse || items || ammo || heal || hurt || rerollTokens || pick || element || loan; }
 };
 
 inline OutcomeSplit Split(const rm::StopChoice& choice, const rm::StopOutcome& o) {
     OutcomeSplit s;
     s.cost = choice.cost_naira;
-    s.naira = o.naira;
+    if (o.loan.Any()) s.loan = o.naira;
+    else s.naira = o.naira;
     s.credits = o.credits;
     s.nextArena = o.next.Any();
     s.remember = !o.remember.empty();
@@ -156,6 +160,7 @@ inline std::string Describe(const OutcomeSplit& s) {
     if (s.rerollTokens) add(each, "reroll tokens");
     if (s.pick) add(each, "a pick of their own");
     if (s.element) add(each, "an element to choose again");
+    if (s.loan) add(each, std::to_string(s.loan) + " Naira lent (their own loan, theirs to pay back)");
     return "team: " + (team.empty() ? std::string("nothing") : team) + "; each player: " + (each.empty() ? std::string("nothing") : each);
 }
 

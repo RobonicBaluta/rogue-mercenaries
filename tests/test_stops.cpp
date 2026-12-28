@@ -1010,8 +1010,20 @@ TEST_CASE("the shipped Irving's Loan: 10,000 for 15,000 or 5,000 for 7,500 in th
         CHECK(c.chance == 1.0);
         CHECK(c.win.next.fight.empty());
     }
-    // Solo only: its collectors are break-ins, which online runs have none of.
-    CHECK_FALSE(StopOnlineGap(*shipped.content, *irving).empty());
+    // Online since 2026-12-28 (Online: the next batch, R): each player's own, its lines for two in the choices' online versions.
+    CHECK(StopOnlineGap(*shipped.content, *irving).empty());
+    const StopDef online = OnlineVersion(*irving);
+    CHECK(online.choices[0].win.naira == 10000);
+    CHECK(online.choices[0].win.loan.due == 15000);
+    CHECK(online.choices[1].win.naira == 5000);
+    CHECK(online.choices[1].win.loan.due == 7500);
+    for (std::size_t i = 0; i < 2; ++i) {
+        CHECK(online.choices[i].label.find("each") != std::string::npos);
+        CHECK(online.choices[i].win.loan.unpaid.find("both") != std::string::npos);  // one short or both: his men come for both
+        CHECK(online.choices[i].win.loan.arenas == 3);
+        CHECK(online.choices[i].win.loan.break_ins == 2);
+    }
+    CHECK(online.choices[2].label == "Refuse");
 }
 
 TEST_CASE("a loan's rules are checked when stops.json loads", "[stops][loan]") {
@@ -1040,4 +1052,34 @@ TEST_CASE("a loan's rules are checked when stops.json loads", "[stops][loan]") {
     };
     CHECK(withFight(""));
     CHECK_FALSE(withFight((std::string(", \"loan\": ") + good).c_str()));
+}
+
+// Irving's Loan online (2026-12-28, Online: the next batch, R): the run keeps the stop and the choice a loan was taken at (each PC
+// of an online run says its lines from its own stops.json) and who has paid it back at this intermission's shop; the resume
+// point keeps them. One player's run has one purse: no loan for each (RunController::LoanEach).
+TEST_CASE("a loan's stop and choice, and who paid it, in the run and its resume point", "[stops][loan]") {
+    const auto content = test::Load(LoanSources());
+    test::Harness h(content);
+    double t = 0.0;
+    TakeLoan(h, t, 0);
+    CHECK_FALSE(h.rc.LoanEach());
+    CHECK(h.rc.state().loan.stop == "loan");
+    CHECK(h.rc.state().loan.choice == 0);
+    CHECK(h.rc.state().loan_settled == 0);
+    RunState copy = h.rc.state();
+    copy.loan_settled = 1;
+    copy.loan_short = 1;
+    RunState back;
+    REQUIRE(ParseRunResume(SerializeRunResume(copy), back).ok());
+    CHECK(back.loan.stop == "loan");
+    CHECK(back.loan.choice == 0);
+    CHECK(back.loan_settled == 1);
+    CHECK(back.loan_short == 1);
+    // A save from before them: not known.
+    copy.loan.stop.clear();
+    copy.loan.choice = 3;
+    REQUIRE(ParseRunResume(SerializeRunResume(copy), back).ok());
+    CHECK(back.loan.stop.empty());
+    CHECK(back.loan.choice == -1);
+    CHECK(back.loan.due == 150);
 }

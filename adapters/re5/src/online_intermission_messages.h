@@ -149,6 +149,26 @@ struct StopBlock {
     bool operator==(const StopBlock&) const = default;
 };
 
+// A stop's loan (Irving's Loan online, 2026-12-28, Online: the next batch, R; format 20): the stop and the choice it was taken at,
+// so each PC names the lender and says its lines from its own content (rm::OnlineVersion's choice: the same stops.json on both),
+// what this player still owes (each player's whole share with kLoanEach: Irving wants 15,000 from each), the arenas left before
+// the shop takes it, and the arenas the lender's men still break into. All zero: none.
+constexpr std::uint8_t kLoanEach = 1;   // each player owes it whole (own wallets: RunController::LoanEach)
+constexpr std::uint8_t kLoanPaid = 2;   // this player paid theirs at this intermission's shop
+constexpr std::uint8_t kLoanShort = 4;  // a player came up short at this intermission's shop (this one or the partner): the men come
+constexpr std::uint8_t kLoanFlags = kLoanEach | kLoanPaid | kLoanShort;
+constexpr int kMostLoanArenas = 24;     // stops.json's loan.arenas and break_ins (rm::content's check) and a run's arenas at most
+struct LoanBlock {
+    std::uint8_t stop = 0;        // the stop's place in stops.json plus one (0: none)
+    std::uint8_t choice = 0;      // its choice plus one
+    std::uint8_t arenas = 0;      // arenas left before the shop takes it
+    std::uint8_t collectors = 0;  // arenas the lender's men still break into
+    std::uint8_t flags = 0;       // kLoanEach, kLoanPaid, kLoanShort
+    std::uint32_t due = 0;        // what this player still owes (0: paid, or none)
+    bool operator==(const LoanBlock&) const = default;
+    [[nodiscard]] bool Any() const { return stop != 0; }
+};
+
 // One of the seat's guns and its SHOP upgrade steps (its run level less one): the owner raises that gun's record by the
 // steps it has not applied yet. `gun` is the low byte of its item (0x01xx).
 constexpr std::size_t kMaxGunSteps = 16;  // 7 until the storage kept guns beside the bag's (format 16)
@@ -213,6 +233,7 @@ struct View {
     // With the destination (2026-12-23, format 18, desk new-enemies-online): what the host's next arena brings beside the
     // map's own enemies (its plaga forms, variants, guests, big one breaking in, mods folder enemy), which both PCs load with it.
     std::optional<online_new_enemies::Extras> extras;
+    LoanBlock loan;  // a stop's loan (Irving's Loan online, format 20): on every phase's view while it is owed or its men come
     bool operator==(const View&) const = default;
 };
 

@@ -18111,7 +18111,8 @@ void ApplyItemGrants() {
             told.push_back(grant.source);
             SupplyStartToast(grant.source);
         }
-        const std::string label = (fromPerk ? "perk " : "") + grant.source;
+        // A stop's supply drop says "stop" as before (its source stop_drop since 2026-12-28: online's arena gifts take it).
+        const std::string label = (fromPerk ? "perk " : "") + (grant.source == "stop_drop" ? std::string("stop") : grant.source);
         // One of the run's guns: its own record (a unique beside its base gun).
         const rm::WeaponInstance* gun = grant.weapon_instance.empty() ? nullptr : RunGunById(g->run->state(), grant.weapon_instance);
         if (gun != nullptr ? GiveRunGun(*gun, grant.game_item, label.c_str()) == 0 : GiveOrStash(label.c_str(), grant.game_item, grant.count) == 0) {
@@ -25671,7 +25672,8 @@ double TeamChainSeconds(const rm::RunController& run) {
 }
 
 // How long a kill keeps `seat`'s chain on the panel and the HUD: its Lazy Killer's 6 s (rm::RunController::ChainSeconds);
-// online each PC's own 3.5 s (online_combat_stats.h; the run's Lazy Killer stays out of online pools).
+// online the host's heartbeat has each player's chain and what is left of it (their own window since 2026-12-28:
+// online_combat_stats.h's PersonalCombatStats and ChainBar), and this is only the fallback's.
 double PanelChainSeconds(int seat) {
     if (!g || !g->run || OnlineArenaOwnsMatch() || !g->run->HasActiveRun()) return kChainSeconds;
     return g->run->ChainSeconds(seat);
@@ -25789,6 +25791,7 @@ struct PanelSeatReading {
     StackCounter charm;
     bool down = false;
     std::optional<netprobe::ArenaOffense> offense;
+    float chainShare = 0.f;  // with `offense`: its chain bar's share left (online_combat::ChainBar: the player's own window)
 };
 
 struct PanelReading {
@@ -26013,6 +26016,8 @@ std::optional<PanelReading> ReadPanel(double now) {
             const double ageMs = std::max(0., now - g->onlineWave.hudReceivedAt) * 1000.;
             offense.chainLeftMs = static_cast<std::uint16_t>(std::max(0., offense.chainLeftMs - ageMs));
             if (!offense.chainLeftMs) offense.chain = 0;
+            static std::array<online_combat::ChainBar, 2> chainBars;  // each player's window (Lazy Killer's 6 s)
+            data.seats[i].chainShare = chainBars[static_cast<std::size_t>(i)].Share(offense);
         }
         // Score climb online: the host session's numbers for both players (the heartbeat's score block).
         if (state->score) {
@@ -26348,7 +26353,7 @@ void DrawInfoPanel(double now) {
         if (s.scoreOn && !s.split) {
             // The score block above the cells has the chain and the clean streak.
         } else if (chain >= 2) {
-            const auto left = own.offense ? static_cast<float>(own.offense->chainLeftMs / (1000. * kChainSeconds)) :
+            const auto left = own.offense ? own.chainShare :
                 static_cast<float>(std::clamp(1. - (now - stats.lastKillAt)/chainSeconds, 0., 1.));
             char mult[16];
             std::snprintf(mult, sizeof(mult), "score x%.2f", s.chainMult);

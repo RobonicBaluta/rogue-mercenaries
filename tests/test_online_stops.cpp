@@ -149,11 +149,11 @@ TEST_CASE("Online stops: the pool is the stops whose every choice works between 
     // Wesker's Test (2026-12-22, card E): the guns stay in the bags, each PC's hands keep off what the rule does not allow.
     // The Signal Flare (2026-12-22, card E): the ring's clock on the host's run, the crate's statue on each PC, the host's
     // blinding.
+    // Irving's Loan (2026-12-28, Online: the next batch, R): each player's own, his men breaking in for both.
     CHECK(in == std::set<std::string>{"cache", "merchant", "stranger", "soldier", "dice", "bench", "case", "nest", "sample",
                                       "ambush", "champion", "ruins", "bounty", "radio", "hunted", "chela", "executioner",
-                                      "quartermaster", "wesker", "flare"});
-    // Irving's Loan (2026-12-13): unpaid, his men break in: solo only.
-    CHECK(left == std::set<std::string>{"irving"});
+                                      "quartermaster", "wesker", "flare", "irving"});
+    CHECK(left.empty());
     CHECK(in.size() + left.size() == content->stops().stops.size());
     // Perks the solo adapter's run alone applies are left out online (a hit's own Naira, break-ins, a melee kill online); a max
     // health change works since the o-stops (each PC sets its own player's from the heartbeat), and Frailty since its rework
@@ -162,10 +162,11 @@ TEST_CASE("Online stops: the pool is the stops whose every choice works between 
     CHECK_FALSE(PerkWorksOnline(*content->FindPerk("stop_brawler")));
     CHECK(PerkWorksOnline(*content->FindPerk("curse_frailty")));
     CHECK(PerkWorksOnline(*content->FindPerk("curse_empty_pockets")));  // card E, 2026-12-22: each player's own Naira
-    CHECK_FALSE(PerkWorksOnline(*content->FindPerk("curse_marked")));
+    CHECK(PerkWorksOnline(*content->FindPerk("curse_marked")));  // 2026-12-28: either player's brings a big one in
     CHECK(PerkWorksOnline(*content->FindPerk("stop_last_breath")));
     CHECK(PerkWorksOnline(*content->FindPerk("curse_dull_rifle")));
-    CHECK(std::none_of(online.curses.begin(), online.curses.end(), [](const std::string& c) { return c == "curse_marked"; }));
+    CHECK(std::count(online.curses.begin(), online.curses.end(), "curse_marked") == 1);
+    CHECK(online.curses.size() == content->stops().curses.size());  // every curse online
     CHECK(std::find(online.curses.begin(), online.curses.end(), "curse_frailty") != online.curses.end());
     CHECK(std::find(online.curses.begin(), online.curses.end(), "curse_empty_pockets") != online.curses.end());
     CHECK_FALSE(online.curses.empty());
@@ -591,7 +592,7 @@ TEST_CASE("Online stops: the stop on the intermission's wire", "[online-stops]")
 
 TEST_CASE("Empty Pockets online: each player's guns cost their own Naira, the partner's untouched", "[online][online-stops][curse_toll]") {
     // Card E (2026-12-22, "Online: the rest of the run": "the Empty Pockets and Marked curses" left out online): the host's run
-    // of the seat takes its own Naira for each hit (each player's own wallet); Marked waits for break-ins online.
+    // of the seat takes its own Naira for each hit (each player's own wallet); Marked online since 2026-12-28 (below).
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
     const auto& content = *loaded.content;
@@ -600,10 +601,10 @@ TEST_CASE("Empty Pockets online: each player's guns cost their own Naira, the pa
     REQUIRE(pockets);
     REQUIRE(marked);
     CHECK(PerkWorksOnline(*pockets));
-    CHECK_FALSE(PerkWorksOnline(*marked));
+    CHECK(PerkWorksOnline(*marked));
     const auto online = OnlineStops(content, content.stops());
     CHECK(std::count(online.curses.begin(), online.curses.end(), "curse_empty_pockets") == 1);
-    CHECK(std::count(online.curses.begin(), online.curses.end(), "curse_marked") == 0);
+    CHECK(std::count(online.curses.begin(), online.curses.end(), "curse_marked") == 1);
     HostSession host(loaded.content, Profile{}, Capabilities::All());
     REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
     REQUIRE(host.SetOwnWallets(true).ok());
@@ -710,4 +711,78 @@ TEST_CASE("Online stops: the Tricell Lab Bench offers each player three elements
     CHECK(hostGun->elements.size() == 1);
     CHECK_FALSE(host.PendingElementChoice(0));
     CHECK_FALSE(host.PendingElementChoice(1));
+}
+
+// Marked online (2026-12-28, Online: the next batch, R): either player's curse brings a big one into the next arena, the one both
+// fight in, as solo's does its own player's (RunController::ChooseRoute); without it the second arena has none (break_ins'
+// from_arena is past it). The guest's PC loads it with the stage as any break-in (the view's extras: online_new_enemies::Planned).
+TEST_CASE("Marked online: the guest's curse brings a big one into the next arena, for both", "[online][online-stops][marked]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    REQUIRE(loaded.content->economy().break_ins.from_arena > 2);
+    const std::vector<PlayerSpot> players{{0, {0, 0, 0}}, {1, {100, 0, 0}}};
+    // The second arena's big one breaking in, the guest Marked or not; none when the seed's map has no plain arena next. The route
+    // is settled by the last vote, in that player's turn on the host: the host's last makes it the partner's curse that counts.
+    const auto second = [&](bool marked, std::uint64_t seed, bool hostLast = true) -> std::optional<std::string> {
+        HostSession host(loaded.content, Profile{}, Capabilities::All());
+        REQUIRE(host.SetOwnWallets(true).ok());
+        REQUIRE(host.Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, seed, 0, 1.0).ok());
+        if (marked) REQUIRE(host.WithSeatRun(1, [](RunController& r) { REQUIRE(r.DevGrantPerk("curse_marked", true).ok()); }));
+        double now = 2.0;
+        for (int n = 0; n < 600 && host.remaining(); ++n, now += 1.0) {
+            for (const auto& request : host.Tick(now, players)) {
+                REQUIRE(host.Spawned(request.ticket));
+                KillEvent kill;
+                kill.now = now + 0.1;
+                kill.by_player = true;
+                kill.enemy_class = request.unit_class;
+                REQUIRE(host.Killed(request.ticket, 0, kill).counted);
+            }
+        }
+        REQUIRE(host.remaining() == 0);
+        REQUIRE(host.FinishArena(now).ok());
+        std::array<std::uint32_t, 2> rev{};
+        const auto Do = [&](int seat, CommandKind kind, std::size_t choice = 0) {
+            return host.ApplyCommand({seat, ++rev[static_cast<std::size_t>(seat)], kind, choice});
+        };
+        for (int s = 0; s < 2; ++s) REQUIRE(Do(s, CommandKind::ResultsReady).status.ok());
+        for (int s = 0; s < 2; ++s) {
+            REQUIRE(Do(s, CommandKind::ChooseReward).status.ok());
+            if (const auto rewards = host.PendingGrantsForSeat(s)) REQUIRE(host.AcknowledgeGrants(s, rewards->revision));
+        }
+        for (int s = 0; s < 2; ++s) REQUIRE(Do(s, CommandKind::LeaveShop).status.ok());
+        REQUIRE(host.phase() == Phase::RouteSelection);
+        const auto& st = host.controller()->state();
+        const auto& next = st.run_map.layers.at(static_cast<std::size_t>(st.map_layer + 1));
+        const auto& choices = host.controller()->RouteChoices();
+        for (std::size_t i = 0; i < choices.size(); ++i) {
+            if (choices[i].node < 0) continue;
+            const RunMapNode& node = next[static_cast<std::size_t>(choices[i].node)];
+            const MapDef* map = loaded.content->FindMapByStage(node.map_key);
+            if (node.stop || node.champion || !map || map->boss) continue;
+            REQUIRE(Do(hostLast ? 1 : 0, CommandKind::VoteRoute, i).status.ok());
+            REQUIRE(Do(hostLast ? 0 : 1, CommandKind::VoteRoute, i).status.ok());
+            REQUIRE(host.ResolvedRouteVote());
+            const auto planned = host.controller()->PlannedBreakIn();
+            return planned ? planned->unit_class : std::string();
+        }
+        return std::nullopt;
+    };
+    int checked = 0;
+    for (std::uint64_t seed = 1; seed < 40 && checked < 3; ++seed) {
+        INFO("seed " << seed);
+        const auto plain = second(false, seed);
+        if (!plain) continue;
+        CHECK(plain->empty());  // the second arena: no big one of its own
+        const auto withMarked = second(true, seed);
+        REQUIRE(withMarked);
+        REQUIRE_FALSE(withMarked->empty());
+        const auto& classes = loaded.content->economy().break_ins.classes;
+        CHECK(std::find(classes.begin(), classes.end(), *withMarked) != classes.end());
+        const auto guestLast = second(true, seed, false);  // the guest's own vote last: the same
+        REQUIRE(guestLast);
+        CHECK_FALSE(guestLast->empty());
+        ++checked;
+    }
+    CHECK(checked == 3);
 }

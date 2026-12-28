@@ -96,7 +96,8 @@ int StopChoiceIndex(const RunController& rc) {
 
 // A run whose second layer has the stop: its first arena cleared (no map stage: plain kills), its reward and shop, then the
 // stop's scene. The seed it took.
-std::uint64_t ToTheStop(test::Harness& h, double& t, std::uint64_t from = 1) {
+template <class H>  // test::Harness, or one of other options (NoElites)
+std::uint64_t ToTheStop(H& h, double& t, std::uint64_t from = 1) {
     std::vector<int> pool;
     for (const MapDef& m : h.rc.content().maps()) {
         if (m.rotation) pool.push_back(m.stage);
@@ -241,14 +242,15 @@ TEST_CASE("the shipped Executioner's Promise: appended, on Public Assembly, 12 m
     CHECK(heavy->unit_class == "uEm20");
     const auto& big = c.economy().break_ins.classes;
     CHECK(std::find(big.begin(), big.end(), "uEm20") != big.end());
-    // Online since 2026-12-22 (card E): his 18 men between you, him alone, or one of his kind breaking in (an online run loads no
-    // hunter from another stage).
+    // Online since 2026-12-22 (card E): his 18 men between you, him alone; slipping away as solo's since 2026-12-28 (Online: the
+    // next batch, R: the Executioner himself breaks in, a big one both PCs load with the stage as any break-in's).
     CHECK(StopOnlineGap(c, *stop).empty());
     const StopDef online = OnlineVersion(*stop);
     CHECK(online.choices[0].win.next.guards == 18);
     CHECK(online.choices[1].win.next.no_adds);
-    CHECK(online.choices[2].win.next.break_in_class.empty());
-    CHECK(online.choices[2].win.next.break_in_start);
+    CHECK(online.choices[2].win.next.break_in_class == "uEm20");
+    CHECK_FALSE(online.choices[2].win.next.break_in_start);
+    CHECK_FALSE(stop->choices[2].online.has_value());  // solo's own
 }
 
 TEST_CASE("Take the bet: his 12 men from the map's regulars, refilled to the alive cap; he takes nothing until the last falls",
@@ -570,6 +572,62 @@ TEST_CASE("Slip away into a champion's arena: he comes with the champion, an eli
         for (const SpawnRequest& r : h.rc.DirectorTick(now, std::nullopt)) {
             // One of the champion's adds from the start (not the arena's midway break-in), an elite, with his banner.
             if (r.add && r.unit_class == "uEm20" && !r.elite.empty() && r.break_in && !r.break_in_name.empty()) came = true;
+            h.rc.DirectorSpawned(r.ticket, "u" + std::to_string(++serial));
+        }
+    }
+    CHECK(came);
+}
+
+// Where no elites are played (RunControllerOptions::elites: an online run's, whose arena stops on an elite add) he comes with the
+// champion at his own health without an affix (2026-12-28, Online: the next batch, R: Slip away online; the online arena makes
+// him a big add as Nightmare's hunter).
+TEST_CASE("Slip away into a champion's arena where no elites are played (online): his own health, no affix", "[stops][promise]") {
+    struct NoElites {
+        MemorySink sink;
+        RunController rc;
+        NoElites() : rc(PromiseContent(), Profile{}, Options(sink)) {}
+        static RunControllerOptions Options(MemorySink& s) {
+            RunControllerOptions o{Capabilities::All(), &s, nullptr, 50};
+            o.elites = false;
+            return o;
+        }
+    } h;
+    double t = 0.0;
+    std::size_t pick = 0;
+    bool found = false;
+    for (std::uint64_t from = 1; from < 2000 && !found;) {
+        const std::uint64_t seed = ToTheStop(h, t, from);
+        from = seed + 1;
+        REQUIRE(h.rc.ChooseStop(2, false, t).ok());
+        const auto& next = h.rc.state().run_map.layers[static_cast<std::size_t>(h.rc.state().map_layer + 1)];
+        const auto& choices = h.rc.RouteChoices();
+        for (std::size_t i = 0; i < choices.size() && !found; ++i) {
+            if (choices[i].node >= 0 && next[static_cast<std::size_t>(choices[i].node)].champion) {
+                pick = i;
+                found = true;
+            }
+        }
+        if (!found) {
+            REQUIRE(h.rc.AbandonRun(t).ok());
+            REQUIRE(h.rc.EndRun().ok());
+        }
+    }
+    REQUIRE(found);
+    REQUIRE(h.rc.ChooseRoute(pick, t).ok());
+    const RunMapNode& node = h.rc.state().run_map.layers[static_cast<std::size_t>(h.rc.state().map_layer)]
+                                                        [static_cast<std::size_t>(h.rc.state().map_node)];
+    REQUIRE(node.champion);
+    CHECK(node.break_in == "uEm20");
+    h.rc.SetMapStage(node.map_key);
+    REQUIRE(h.rc.BeginArena(t).ok());
+    REQUIRE(h.rc.Champion() != nullptr);
+    bool came = false;
+    double now = t + 1.0;
+    int serial = 0;
+    for (int i = 0; i < 10; ++i, now += 0.5) {
+        for (const SpawnRequest& r : h.rc.DirectorTick(now, std::nullopt)) {
+            CHECK(r.elite.empty());  // none at all
+            if (r.add && r.unit_class == "uEm20" && r.break_in && !r.break_in_name.empty() && r.hp > 0) came = true;
             h.rc.DirectorSpawned(r.ticket, "u" + std::to_string(++serial));
         }
     }

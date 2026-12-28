@@ -502,7 +502,7 @@ TEST_CASE("Curse toll online: the host counts each player's shots, each PC takes
     CHECK(PerkWorksOnline(*content->FindPerk("curse_frailty")));
     CHECK(PerkWorksOnline(*content->FindPerk("curse_empty_pockets")));  // since 2026-12-22 (card E): test_online_stops
     Profile p = Open(*content, 11);
-    p.ascension.kept_curse = {"curse_marked"};  // the host's own, from a solo run: not an online run's
+    p.ascension.kept_curse = {"curse_marked"};  // the host's own, from a solo run: an online run draws its own
     int seen = 0;
     for (std::uint64_t seed = 1; seed <= 40 && seen < 4; ++seed) {
         rmre5::online_run::HostSession host(content, p, Capabilities::All());
@@ -511,7 +511,7 @@ TEST_CASE("Curse toll online: the host counts each player's shots, each PC takes
         std::array<bool, 2> frail{};
         for (int seat = 0; seat < 2; ++seat) {
             REQUIRE(host.WithSeatRun(seat, [&](RunController& run) {
-                CHECK(AscensionCurse(run) != "curse_marked");
+                CHECK_FALSE(AscensionCurse(run).empty());  // Marked among them since 2026-12-28 (test_online_stops)
                 frail[static_cast<std::size_t>(seat)] = AscensionCurse(run) == "curse_frailty";
             }));
         }

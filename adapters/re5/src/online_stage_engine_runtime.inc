@@ -1062,7 +1062,7 @@ void KeepOnlineFight(OnlineExperimentalStartup& startup, double now) {
     // The arena's gift seen once is its gift (a tick without the HUD never shortens the wait); no look without the HUD.
     const auto hud = OnlineCombatHud();
     static std::uint64_t giftArena = 0;
-    if (hud && hud->stop && hud->stop->gift) giftArena = startup.epoch;
+    if (hud && hud->stop && (hud->stop->gift || hud->stop->drop)) giftArena = startup.epoch;  // ... or the supply drop
     if (!hud || !k.Due(startup.epoch, now, fightkeep::FirstLook(startup.host, giftArena == startup.epoch)) || !g_onlineProfileWrites.empty() ||
         engine::LocalPlayer() != startup.owner) return;
     const auto& cp = g->run->profile().online_run;

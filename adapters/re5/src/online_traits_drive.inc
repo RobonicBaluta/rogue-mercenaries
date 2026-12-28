@@ -89,34 +89,41 @@ void DeliverOwedItems(double now) {
     t.nextGive = now + (busy ? 0.25 : 2.0);
 }
 
-// The soldier's gift online (card E, 2026-12-22), the host, once its arena has begun (HostSession::BeginNextArena, or Resume for
-// a saved run going on at it; DriveOnlineTraits asks each tick, TakeArenaGifts hands each out once): a boss arena's items from a
-// choice remembered, each player's own as solo's at its start: the host's player's through its own grant, the
-// guest's in the heartbeat's items (its PC gives them as a kill's). The text is each PC's own (SayOnlineGift).
+// The soldier's gift online (card E, 2026-12-22) and a stop's supply drop (Josh on the Radio, 2026-12-28), the host, once its arena
+// has begun (HostSession::BeginNextArena, or Resume for a saved run going on at it; DriveOnlineTraits asks each tick,
+// TakeArenaGifts hands each out once): a boss arena's items from a choice remembered, and the drop's spray and grenades, each
+// player's own as solo's at its start: the host's player's through its own grant, the guest's in the heartbeat's items (its PC
+// gives them as a kill's). The text is each PC's own (SayOnlineGift).
 void OnlineGiveArenaGifts(online_run::HostSession& session, std::uint64_t run) {
     auto& t = OnlineTraitsOf(run);
     t.guest.At(run);
     for (int seat = 0; seat < 2; ++seat) {
         for (const rm::ItemGrant& grant : session.TakeArenaGifts(seat)) {
-            if (seat == 0) OweOnlineItem(grant.game_item, grant.count, "the soldier's gift");
+            const char* what = grant.source == "stop_drop" ? "the supply drop" : "the soldier's gift";
+            if (seat == 0) OweOnlineItem(grant.game_item, grant.count, what);
             else t.guest.Item(start_items::DeliveredRecord(grant.game_item), grant.count);
-            RM_LOGI("stop: online: host: the soldier's gift: %d of %04X for the %s", grant.count, static_cast<unsigned>(grant.game_item & 0xFFFF),
+            RM_LOGI("stop: online: host: %s: %d of %04X for the %s", what, grant.count, static_cast<unsigned>(grant.game_item & 0xFFFF),
                     seat == 0 ? "host's player" : "guest (in the heartbeat's items)");
         }
     }
 }
 
-// ... and its text on each PC, once an arena, when the heartbeat's stop block says the gift came (stops.json's, the same file on
-// both PCs; there is one gift).
+// ... and its text on each PC, once an arena, when the heartbeat's stop block says the gift or the drop came (the gift's is
+// stops.json's, the same file on both PCs; there is one gift).
 void SayOnlineGift() {
     static std::uint64_t said = 0;
     const auto hud = OnlineCombatHud();
-    if (!hud || !hud->stop || !hud->stop->gift || !g_onlineStageStartup || g_onlineStageStartup->epoch == said) return;
+    if (!hud || !hud->stop || !(hud->stop->gift || hud->stop->drop) || !g_onlineStageStartup || g_onlineStageStartup->epoch == said) return;
     said = g_onlineStageStartup->epoch;
+    const char* side = g->onlineWave.isHost ? "host" : "guest";
+    if (hud->stop->drop) {
+        g->toasts.Push("THE SUPPLY DROP IS HERE: IN EACH OF YOUR BAGS");
+        RM_LOGI("stop: online: %s: the supply drop came with this arena", side);
+    }
     const auto& gifts = g->content->stops().gifts;
-    if (gifts.empty()) return;
+    if (!hud->stop->gift || gifts.empty()) return;
     g->toasts.Push(Plain(gifts.front().text));
-    RM_LOGI("stop: online: %s: %s", g->onlineWave.isHost ? "host" : "guest", gifts.front().text.c_str());
+    RM_LOGI("stop: online: %s: %s", side, gifts.front().text.c_str());
 }
 
 // What a kill gives its player, as the host counts it (OnlineStageCombat::CountDeath): solo's refills, reload and items.

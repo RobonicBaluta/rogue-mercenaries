@@ -242,7 +242,7 @@ TEST_CASE("The loader checks the new perks' kinds and conditions", "[perks][perk
     CHECK(LoadErrors(Perk("x", {{"kind", "outgoing_damage_mult"}, {"value", 0.5}, {"condition", "target_boss"}})).empty());
 }
 
-TEST_CASE("MrPatriot's four perks ship as run-only finds; Lazy Killer and The Merchant stay out of online pools", "[perks][perk_ideas]") {
+TEST_CASE("MrPatriot's four perks ship as run-only finds, all four in online pools", "[perks][perk_ideas]") {
     const auto content = Shipped();
     const PerkDef* lazy = content->FindPerk("stop_lazy_killer");
     const PerkDef* merchant = content->FindPerk("stop_merchant");
@@ -272,8 +272,10 @@ TEST_CASE("MrPatriot's four perks ship as run-only finds; Lazy Killer and The Me
     CHECK(dogs->effects[0].params.value == Catch::Approx(0.5));
     CHECK(unionized->effects[0].condition == ConditionKind::TargetBoss);
     CHECK(unionized->effects[0].params.value == Catch::Approx(0.5));
-    CHECK_FALSE(PerkWorksOnline(*lazy));
-    CHECK_FALSE(PerkWorksOnline(*merchant));
+    // Lazy Killer and The Merchant online since 2026-12-28 (Online: the next batch, R): each player's own chain window and sale
+    // price on the host's run (test_online_perk_ideas.cpp).
+    CHECK(PerkWorksOnline(*lazy));
+    CHECK(PerkWorksOnline(*merchant));
     CHECK(PerkWorksOnline(*dogs));
     CHECK(PerkWorksOnline(*unionized));
 }

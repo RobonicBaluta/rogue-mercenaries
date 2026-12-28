@@ -305,8 +305,13 @@ json StopModsToJson(const StopArenaMods& m) {
 
 // A stop's loan (rm/stops.h StopLoan): owed, or its collectors still to come.
 json LoanToJson(const StopLoan& l) {
-    return {{"due", l.due}, {"arenas", l.arenas}, {"break_ins", l.break_ins}, {"lender", l.lender}, {"paid", l.paid},
-            {"unpaid", l.unpaid}, {"coming", l.coming}};
+    json j = {{"due", l.due}, {"arenas", l.arenas}, {"break_ins", l.break_ins}, {"lender", l.lender}, {"paid", l.paid},
+              {"unpaid", l.unpaid}, {"coming", l.coming}};
+    if (!l.stop.empty()) {  // whose it is (2026-12-28: each PC's lines online)
+        j["stop"] = l.stop;
+        j["choice"] = l.choice;
+    }
+    return j;
 }
 
 StopLoan LoanFromJson(const json& j) {
@@ -318,6 +323,8 @@ StopLoan LoanFromJson(const json& j) {
     l.paid = Get(j, "paid", std::string());
     l.unpaid = Get(j, "unpaid", std::string());
     l.coming = Get(j, "coming", std::string());
+    l.stop = Get(j, "stop", std::string());
+    l.choice = l.stop.empty() ? -1 : std::max(-1, Get(j, "choice", -1));
     return l;
 }
 
@@ -736,6 +743,9 @@ std::string SerializeRunResume(const RunState& run) {
     if (!run.loan.lender.empty() || run.loan.Any() || run.loan_collectors > 0) {  // its lines after it too (the collectors' arena)
         j["loan"] = LoanToJson(run.loan);
         j["loan_collectors"] = run.loan_collectors;
+        // Each player's share already taken back (own wallets): nobody pays twice after a resume.
+        if (run.loan_settled != 0) j["loan_settled"] = run.loan_settled;
+        if (run.loan_short != 0) j["loan_short"] = run.loan_short;
     }
     return j.dump();
 }
@@ -891,6 +901,8 @@ Status ParseRunResume(std::string_view text, RunState& out) {
         r.nightmare_owed = std::clamp(Get(j, "nightmare_owed", 0), 0, 15);
         r.loan = LoanFromJson(Get(j, "loan", json::object()));
         r.loan_collectors = std::max(0, Get(j, "loan_collectors", 0));
+        r.loan_settled = std::clamp(Get(j, "loan_settled", 0), 0, 15);
+        r.loan_short = std::clamp(Get(j, "loan_short", 0), 0, 15);
         out = std::move(r);
     } catch (const json::exception& e) {
         return Status::Error(ErrorCode::ParseError, std::string("resume point: ") + e.what());

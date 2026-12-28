@@ -315,7 +315,10 @@ TEST_CASE("own wallets: every stop says what is split, on one line", "[online][o
             const bool pays = paysIt(c.win) || paysIt(c.lose) || paysIt(c.fight_win);
             fights += c.fight_win.naira > 0;
             if (c.cost_naira > 0) CHECK(own.find("costs " + std::to_string(c.cost_naira) + " Naira") != std::string::npos);
-            CHECK((own.find("between you") != std::string::npos) == (pays != (c.cost_naira > 0)));
+            // A loan is each player's whole (Irving's Loan online, 2026-12-28): never split.
+            const bool loan = c.win.loan.Any() || c.lose.loan.Any();
+            CHECK((own.find("each of you gets it and pays it back") != std::string::npos) == loan);
+            CHECK((own.find("between you") != std::string::npos) == (pays != (c.cost_naira > 0) && !loan));
             CHECK((own.find("paid and won in halves") != std::string::npos) == (pays && c.cost_naira > 0));
             costs += c.cost_naira > 0 && !pays;
             wins += pays && c.cost_naira <= 0;
@@ -603,7 +606,8 @@ TEST_CASE("own wallets: the shop's screen says whose Naira it is and what the pa
                 const auto reveal = ui.Build(nativemenu::ScreenId::MatchResults).stopReveal;
                 REQUIRE(reveal.id != 0);
                 const auto& outcome = won ? stop.choices[c].win : stop.choices[c].lose;
-                CHECK((reveal.text.find("Split between you.") != std::string::npos) == (outcome.naira > 0));
+                // A loan's is each player's whole (Irving's Loan online, 2026-12-28).
+                CHECK((reveal.text.find("Split between you.") != std::string::npos) == (outcome.naira > 0 && !outcome.loan.Any()));
             }
         }
     }

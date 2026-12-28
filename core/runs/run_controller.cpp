@@ -2767,12 +2767,15 @@ Status RunController::BeginArena(double now) {
     // A redone arena from the fight's own state has its start's things in it already (its grid as it was left).
     const bool carried = m.redone && run_.redo_carried;
     run_.arenas.push_back(std::move(m));
-    // Its supply drop, and a boss's gift from a choice remembered (the soldier you helped).
+    // A loan taken back in the last intermission is said there alone (an online run's notices).
+    if (!run_.loan.Any()) run_.loan_settled = run_.loan_short = 0;
+    // Its supply drop, and a boss's gift from a choice remembered (the soldier you helped). The drop's own source (Josh on the
+    // Radio, 2026-12-28): an online run's host hands each player theirs at the arena's start (HostSession::TakeGifts).
     const MapDef* arenaMap = content_->FindMapByStage(map_stage_);
     const bool bossArena = arenaMap != nullptr && arenaMap->boss.has_value();
     ForEachSeat([&](int) {
         if (!caps_.Has(cap::kInventory) || carried) return;
-        for (const auto& [item, count] : stopMods.supply_drop) run_.item_grants.push_back(ItemGrant{item, count, "stop"});
+        for (const auto& [item, count] : stopMods.supply_drop) run_.item_grants.push_back(ItemGrant{item, count, "stop_drop"});
         if (!bossArena) return;
         for (const StopGift& gift : Stops().gifts) {
             if (run_.stop_flags.count(gift.flag) == 0) continue;
@@ -3045,10 +3048,12 @@ Status RunController::BeginArena(double now) {
                     add.hp = std::clamp(static_cast<int>(std::lround(named->hp * content_->economy().break_ins.hp_mult)), 1, 32000);
                     add.banner = named->name;
                     add.with_boss = true;
-                    // An elite whatever the elites' unlock: an affix (a mini-boss) when there are any, else an element.
+                    // An elite whatever the elites' unlock: an affix (a mini-boss) when there are any, else an element. Not where
+                    // no elites are played (RunControllerOptions::elites: online, whose arena stops on an elite add): there he comes
+                    // at his own health, as Nightmare's hunter (2026-12-28, Online: the next batch, R: Slip away online).
                     const EconomyConfig::Elites& elites = content_->economy().elites;
                     const std::vector<std::string>& kinds = elites.affixes.empty() ? elites.elements : elites.affixes;
-                    if (content_->economy().break_ins.boss_elite && !kinds.empty()) {
+                    if (elites_ && content_->economy().break_ins.boss_elite && !kinds.empty()) {
                         Rng rng = Rng::Derive(run_.seed, "stop_hunter_elite_" + std::to_string(run_.arena_index));
                         add.elite = kinds[rng.Index(kinds.size())];
                     }
@@ -5565,8 +5570,9 @@ Status RunController::ChooseReward(std::size_t index) {
 
 void RunController::EnterShop() {
     // A loan due: the shop takes it first (Irving's Loan), once every player has their reward (split screen: the second
-    // player's Naira reward counts too), before anyone buys.
-    if (EverySeatChoseReward()) CollectLoan();
+    // player's Naira reward counts too), before anyone buys. Each player's own (LoanEach, online): theirs at their own shop,
+    // before they buy (online a player shops while the partner still picks).
+    if (LoanEach() || EverySeatChoseReward()) CollectLoan();
     const RouteDef* route = Route();
     PruneLostWeapons();
     run_.shop_offers = GenerateShopOffers(streams_->shop, MakeOfferContext(route != nullptr ? route->rarity_bonus : 0.0),
@@ -6931,7 +6937,11 @@ Status RunController::ChooseRoute(std::size_t index, double now) {
     // the curse's is theirs.
     const bool collectors = run_.loan_collectors > 0 && node != nullptr && !node->stop && node->break_in.empty() &&
                             run_.stop_next.break_in_class.empty();
-    if (node != nullptr && ((node->break_in.empty() && (run_.stop_next.break_in_start || HasPerkEffect(EffectKind::BreakInEachArena) || collectors)) ||
+    // Marked online (2026-12-28, Online: the next batch, R): either player's curse, as the two fight in one arena. Solo and split
+    // screen as before (the active seat's).
+    bool marked = HasPerkEffect(EffectKind::BreakInEachArena);
+    if (online_run_ && !marked) ForEachSeat([&](int) { marked = marked || HasPerkEffect(EffectKind::BreakInEachArena); });
+    if (node != nullptr && ((node->break_in.empty() && (run_.stop_next.break_in_start || marked || collectors)) ||
                             !run_.stop_next.break_in_class.empty())) {
         ForceBreakIn(*node, run_.map_layer + 1);
     }
@@ -7038,6 +7048,10 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
 
     // The stop is that layer's: its result (no fight, no score) in the arena's place.
     ApplyStopOutcome(outcome, "stop");
+    if (outcome.loan.Any() && run_.loan.stop.empty()) {  // whose loan it is (each PC's lines online)
+        run_.loan.stop = stop->id;
+        run_.loan.choice = static_cast<int>(index);
+    }
     if (!outcome.next.contract.empty()) run_.stop_next.contract_deposit = choice.cost_naira;  // a contract: its deposit
     if (!outcome.next.weapons.empty()) run_.stop_next.rule_stop = stop->id;  // a weapons rule: whose (its card and its line)
     ++run_.arena_index;
@@ -7085,7 +7099,13 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
 
 void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view source) {
     const std::string tx = ArenaTx(run_.map_layer + 1, std::string(source) + ":" + std::to_string(run_.results.size()));
-    if (o.naira > 0) CreditTeam(tx + ":naira", o.naira, source, false);
+    // A loan for two (LoanEach): its Naira whole into each player's wallet, as each owes it whole. Anything else the team's.
+    if (o.naira > 0 && o.loan.Any() && LoanEach()) {
+        const std::string each = SeatTx(run_, tx + ":naira");  // each wallet logs it as its own
+        for (int seat = 0; seat < SeatCount(); ++seat) (void)CreditWallet(seat, each, o.naira, source);
+    } else if (o.naira > 0) {
+        CreditTeam(tx + ":naira", o.naira, source, false);
+    }
     if (o.credits > 0) run_.credits_pending += o.credits;
     if (o.reroll_tokens > 0) ForEachSeat([&](int) { run_.reroll_tokens += o.reroll_tokens; });
     if (o.next_reward_choices > 0) run_.next_reward_choices = std::max(run_.next_reward_choices, o.next_reward_choices);
@@ -7099,11 +7119,18 @@ void RunController::ApplyStopOutcome(const StopOutcome& o, std::string_view sour
             run_.loan.arenas = std::min(run_.loan.arenas, o.loan.arenas);
         } else {
             run_.loan = o.loan;
+            run_.loan_settled = run_.loan_short = 0;
         }
         Event le = MakeEvent(EventType::PerkTriggered);
         le.Add("source", std::string(source)).Add("trigger", "loan_taken").Add("lender", run_.loan.lender).Add("lent", o.naira)
             .Add("due", run_.loan.due).Add("arenas", run_.loan.arenas).Add("break_ins", run_.loan.break_ins)
             .Add("balance", run_.supplies.balance());
+        if (LoanEach()) {  // each player's: the due is each one's, and every wallet's balance after its Naira
+            std::string balances;
+            for (int seat = 0; seat < SeatCount(); ++seat)
+                balances += (seat ? "," : "") + std::to_string(PurseOf(run_, seat).balance);
+            le.Add("each", true).Add("balances", balances);
+        }
         Emit(std::move(le));
     }
     if (o.hurt > 0.0) {
@@ -7381,9 +7408,46 @@ std::string RunController::HunterLine(const std::string& unit_class) const {
     return cfg.warning;
 }
 
+bool RunController::LoanEach() const { return run_.own_wallets && SeatCount() > 1; }
+
 void RunController::CollectLoan() {
     if (!run_.loan.Any() || run_.loan.arenas > 0) return;
     const StopLoan loan = run_.loan;
+    const EconomyConfig::BreakIns& cfg = content_->economy().break_ins;
+    if (LoanEach()) {
+        // Each player's own (2026-12-28): the active seat pays its own share at its own shop, before it buys anything; short of
+        // it, every Naira of its own goes. Either short, his men break into the next arenas once, for both; once every seat has
+        // paid what it could, the loan is done.
+        const int bit = 1 << std::clamp(run_.active_seat, 0, 3);
+        if ((run_.loan_settled & bit) != 0) return;
+        const std::int64_t have = run_.supplies.balance();  // the active seat's own wallet
+        const bool paid = have >= loan.due;
+        const std::int64_t take = paid ? loan.due : have;
+        if (take > 0 && DebitWallet(run_.active_seat, SeatTx(run_, ArenaTx(run_.arena_index, "loan")), take, "loan") != TxResult::Applied) {
+            EmitError("collect_loan", Status::Error(ErrorCode::InsufficientFunds, "the loan's " + std::to_string(take) + " Naira could not be taken"));
+            return;
+        }
+        const bool firstShort = !paid && run_.loan_short == 0;
+        run_.loan_settled |= bit;
+        if (!paid) run_.loan_short |= bit;
+        if (firstShort && break_ins_ && cfg.enabled) run_.loan_collectors += loan.break_ins;
+        const int all = (1 << std::clamp(SeatCount(), 1, 4)) - 1;
+        if ((run_.loan_settled & all) == all) {
+            run_.loan.due = 0;
+            run_.loan.arenas = 0;
+        }
+        StopRequest r;
+        r.kind = "notice";
+        r.text = paid ? loan.paid : loan.unpaid;
+        if (!r.text.empty()) run_.stop_requests.push_back(std::move(r));
+        Event e = MakeEvent(EventType::PerkTriggered);
+        e.Add("source", "stop").Add("trigger", paid ? "loan_paid" : "loan_unpaid").Add("lender", loan.lender).Add("due", loan.due)
+            .Add("taken", take).Add("balance", run_.supplies.balance()).Add("collectors", run_.loan_collectors).Add("arena", run_.arena_index)
+            .Add("each", true).Add("seat", run_.active_seat).Add("settled", run_.loan_settled).Add("short", run_.loan_short)
+            .Add("done", !run_.loan.Any());
+        Emit(std::move(e));
+        return;
+    }
     const std::int64_t have = TeamSupplies();  // lent to the team, owed by the team
     const bool paid = have >= loan.due;
     const std::int64_t take = paid ? loan.due : have;
@@ -7393,8 +7457,10 @@ void RunController::CollectLoan() {
     }
     run_.loan.due = 0;
     run_.loan.arenas = 0;
+    // Every seat's (the one purse's), for an online run's screens.
+    run_.loan_settled = (1 << std::clamp(SeatCount(), 1, 4)) - 1;
+    run_.loan_short = paid ? 0 : run_.loan_settled;
     // Unpaid: the lender's men break into the next arenas that can have a big one (none when this run has no break-ins).
-    const EconomyConfig::BreakIns& cfg = content_->economy().break_ins;
     if (!paid && break_ins_ && cfg.enabled) run_.loan_collectors += loan.break_ins;
     StopRequest r;
     r.kind = "notice";

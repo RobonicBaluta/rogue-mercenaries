@@ -334,6 +334,7 @@ if(RM_BUILD_TESTS)
         tests/test_online_chest_guns.cpp
         tests/test_online_stops.cpp
         tests/test_online_stop_fights.cpp
+        tests/test_online_perk_ideas.cpp
         tests/test_online_new_enemies.cpp
         tests/test_online_bingo.cpp
         tests/test_online_fan_maps.cpp

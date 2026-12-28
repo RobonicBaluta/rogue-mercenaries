@@ -1332,9 +1332,15 @@ TEST_CASE("The soldier's gift online: each player's spray and grenades at the bo
     CHECK_FALSE(copy.snapshot.hud->stop->contractLost);
     CHECK(packet[aw::kStopAt + 3] == 4);  // the flags byte: 1 a lost contract, 2 the hunter in, 4 the gift (8, 16 the bet's)
     aw::Packet past = packet;
-    past[aw::kStopAt + 3] |= 128;  // past Wesker's Test's 32 and 64 (2026-12-22)
+    past[aw::kStopAt + 3] |= 96;  // both of Wesker's Test's rules at once (32 and 64, 2026-12-22)
     aw::Message refused;
     CHECK_FALSE(aw::Decode(past.data(), past.size(), refused));
+    // 128: a stop's supply drop came with the arena (Josh on the Radio online, 2026-12-28), beside the gift.
+    aw::Packet dropped = packet;
+    dropped[aw::kStopAt + 3] |= 128;
+    REQUIRE(aw::Decode(dropped.data(), dropped.size(), copy));
+    CHECK(copy.snapshot.hud->stop->drop);
+    CHECK(copy.snapshot.hud->stop->gift);
 }
 
 TEST_CASE("CONTINUE after a drop mid-fight online: the host's session plays the arena again as one redone, its start's items "

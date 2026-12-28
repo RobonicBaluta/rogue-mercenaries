@@ -61,6 +61,30 @@ inline void FillStop(View& view, online_run::HostSession& session, int seat) {
     view.stop = s;
 }
 
+// The view's loan (Irving's Loan online, 2026-12-28, Online: the next batch, R): owed, or taken back at this intermission's shop,
+// or its men still to come. Each player's own share with own wallets (RunController::LoanEach): what this seat still owes, 0 once
+// its shop took it; kLoanPaid when it paid it whole there, kLoanShort when either player came up short there.
+inline void FillLoan(View& view, online_run::HostSession& session, int seat) {
+    const rm::RunController& run = *session.controller();
+    const rm::RunState& st = run.state();
+    if (st.loan.stop.empty() || st.loan.choice < 0 || (!st.loan.Any() && st.loan_collectors <= 0 && st.loan_settled == 0)) return;
+    const auto& stops = run.content().stops().stops;
+    LoanBlock l;
+    for (std::size_t i = 0; i < stops.size() && i < 255; ++i)
+        if (stops[i].id == st.loan.stop) l.stop = static_cast<std::uint8_t>(i + 1);
+    if (!l.stop || st.loan.choice >= static_cast<int>(kMaxRows)) return;
+    l.choice = static_cast<std::uint8_t>(st.loan.choice + 1);
+    const int bit = 1 << std::clamp(seat, 0, 3);
+    const bool each = run.LoanEach() && view.ownWallets;
+    const bool settled = (st.loan_settled & bit) != 0;
+    l.arenas = static_cast<std::uint8_t>(std::clamp(st.loan.arenas, 0, kMostLoanArenas));
+    l.collectors = static_cast<std::uint8_t>(std::clamp(st.loan_collectors, 0, kMostLoanArenas));
+    l.due = settled || !st.loan.Any() ? 0u : static_cast<std::uint32_t>(std::clamp<std::int64_t>(st.loan.due, 0, UINT32_MAX));
+    l.flags = static_cast<std::uint8_t>((each ? kLoanEach : 0) | (settled && (st.loan_short & bit) == 0 ? kLoanPaid : 0) |
+                                        (st.loan_short != 0 ? kLoanShort : 0));
+    view.loan = l;
+}
+
 // An offer's tier on the wire (Row::rarity): rm::RarityIndex plus one, 0 for none.
 inline std::uint8_t RarityCode(std::string_view rarity) {
     const auto r = rm::ParseRarity(rarity);
@@ -84,8 +108,11 @@ inline std::string StopChoiceDetail(const rm::StopChoice& c, bool ownWallets) {
     const auto add = [&](const std::string& what) { detail += (detail.empty() ? "" : ", ") + what; };
     const auto pays = [](const rm::StopOutcome& o) { return o.naira > 0 || o.next.contract_naira > 0; };
     const bool wins = pays(c.win) || pays(c.lose) || pays(c.fight_win);
+    // A loan (Irving's Loan online, 2026-12-28): each player's whole, lent and owed (RunController::LoanEach).
+    const bool loan = c.win.loan.Any() || c.lose.loan.Any();
     if (c.cost_naira > 0)
         add("costs " + std::to_string(c.cost_naira) + " Naira" + (!ownWallets ? "" : wins ? ", paid and won in halves" : " between you"));
+    else if (loan && ownWallets) add("each of you gets it and pays it back");
     else if (wins && ownWallets) add("the Naira is split between you");
     if (c.needs_item >= 0) add("needs " + c.needs_item_name);
     return detail;
@@ -158,17 +185,22 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
     const bool afterStop = session.LastStop().has_value() && run->phase == rm::Phase::RouteSelection && !session.RouteVoteForSeat(seat);
     const auto element = (hasShop && !run->shop_done) || afterStop ? session.PendingElementChoice(seat) : std::nullopt;
     FillStop(view, session, seat);
+    FillLoan(view, session, seat);
     if (run->phase == rm::Phase::Stop) {
         // "?" stops online (2026-12-09, N3 "vote"): each choice one vote for both; the partner's vote shows in the block.
         const auto* stop = session.controller()->CurrentStop();
         if (!stop || !view.stop.index) return std::nullopt;
         view.phase = Phase::Stop;
         const auto mine = session.StopVoteState().Vote(seat), theirs = session.StopVoteState().Vote(1 - seat);
+        const rm::RunState& st = session.controller()->state();
         for (std::size_t i = 0; i < stop->choices.size(); ++i) {
             const auto& c = stop->choices[i];
-            const std::string detail = StopChoiceDetail(c, run->own_wallets);
+            std::string detail = StopChoiceDetail(c, run->own_wallets);
             const bool affordable = c.cost_naira <= 0 || run->team_supplies >= c.cost_naira;
-            if (!add(Kind::VoteStop, i, !mine && affordable, c.label, detail)) return std::nullopt;
+            // One loan at a time (RunController::StopChoiceOpen): not while one is owed or its men are still to come, as solo's.
+            const bool loanOpen = (c.win.loan.Any() || c.lose.loan.Any()) && (st.loan.Any() || st.loan_collectors > 0);
+            if (loanOpen) detail = "Not while " + (st.loan.lender.empty() ? std::string("the last") : st.loan.lender + "'s") + " loan is still open";
+            if (!add(Kind::VoteStop, i, !mine && affordable && !loanOpen, c.label, detail)) return std::nullopt;
             auto& row = view.rows[view.count - 1];
             row.price = static_cast<std::uint64_t>(std::max<std::int64_t>(0, c.cost_naira));
             if (c.needs_item > 0 && c.needs_item <= UINT16_MAX) row.gameItem = static_cast<std::uint16_t>(c.needs_item);

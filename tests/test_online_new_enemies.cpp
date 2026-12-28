@@ -302,7 +302,7 @@ TEST_CASE("Online new enemies: the next arena's extras cross with the destinatio
     im::wire::Body body{};
     REQUIRE(im::wire::EncodeBody(view, body));
     CHECK(body[3] == im::wire::kViewFormat);
-    CHECK(im::wire::kViewFormat == 19);  // 18 with the extras alone; 19 since the Nightmare's traits byte before them (2026-12-23)
+    CHECK(im::wire::kViewFormat == 20);  // 18 with the extras alone; 19 since the Nightmare's traits byte before them (2026-12-23); 20 a stop's loan before that (2026-12-28)
     CHECK(body[im::wire::kExtrasOffset] == 1);
     im::View got;
     REQUIRE(im::wire::DecodeBody(body, 10, 1, got));

@@ -1019,12 +1019,16 @@ struct OnlineStageCombat {
                 // health, as solo's break-in; its crew and escort plain adds.
                 const bool nightmare = ownBoss != nullptr && session->Nightmare() != nullptr;
                 const bool nightmareSecond = nightmare && request.add && !request.boss && request.hp > 0 && request.second_boss;
-                const bool nightmareHunter = nightmare && request.add && !request.boss && request.hp > 0 && request.break_in && !request.second_boss;
+                // A hunter with the boss or the champion, a big add at its own health: Nightmare's, and since 2026-12-28 a stop's (the
+                // Executioner's Promise's Slip away into a boss's or a champion's arena; solo's elite, without its affix online:
+                // RunController::BeginArena).
+                const bool hunterAdd = request.add && !request.boss && request.hp > 0 && request.break_in && !request.second_boss &&
+                                       (ownBoss != nullptr || champion != nullptr);
                 // A champion's adds, and a real boss's phase adds (2026-12-20, Wesker's: the director's AddWave as solo's); a phase's
                 // add that is a boss itself at its own health (2026-12-22, Uroboros Mkono: online_bosses::BossAdd).
                 const bool bossAdd = request.add && !request.boss && request.hp > 0 && ownBoss != nullptr &&
                                      (online_bosses::BossAdd(request.unit_class) || nightmareSecond);
-                const bool bigAdd = bossAdd || nightmareHunter;  // an add at a health of its own
+                const bool bigAdd = bossAdd || hunterAdd;  // an add at a health of its own
                 const bool isAdd = request.add && !request.boss && (request.hp <= 0 || bigAdd) && (champion != nullptr || ownBoss != nullptr);
                 const bool isBoss = request.boss && ownBoss != nullptr && request.unit_class == ownBoss->unit_class && request.hp > 0;
                 // A big one breaking in, its health its own (ObserveHunter): Hunted's online since 2026-12-20 (then the map's own
@@ -1133,13 +1137,14 @@ struct OnlineStageCombat {
                     BossFallBack(startup, *session, now, "its archive is not in memory on the host");
                     break;
                 }
-                if (request.add && !request.boss && (request.hp <= 0 || bigAdd) && ownBoss != nullptr && !OnlineSpawnableClass(request.unit_class)) {
-                    // A boss phase's add this stage cannot make here (not in memory, or no class of this online run): left out
-                    // for this arena, as solo's director drops a class whose archive is not loaded.
+                if (request.add && !request.boss && (request.hp <= 0 || bigAdd) && (ownBoss != nullptr || hunterAdd) &&
+                    !OnlineSpawnableClass(request.unit_class)) {
+                    // A boss phase's add (or a champion's hunter) this stage cannot make here (not in memory, or no class of this
+                    // online run): left out for this arena, as solo's director drops a class whose archive is not loaded.
                     session->SpawnFailed(request.ticket);
                     session->ClassUnavailable(request.unit_class);
-                    RM_LOGW("online boss: host: the %s's add %s cannot be made on this stage; left out for this arena", ownBoss->name.c_str(),
-                            request.unit_class.c_str());
+                    RM_LOGW("online boss: host: the %s's add %s cannot be made on this stage; left out for this arena",
+                            ownBoss != nullptr ? ownBoss->name.c_str() : "champion", request.unit_class.c_str());
                     continue;
                 }
                 if (g->settings.onlineMoreEnemies && request.unit_class != "uEm10" && !request.boss && !request.add && request.hp <= 0 &&
@@ -1253,12 +1258,13 @@ struct OnlineStageCombat {
                     RM_LOGI("online boss: host: the %s's %s %s is a boss itself: health %d, its last point kept on both PCs, counted dead "
                             "there", ownBoss->name.c_str(), nightmareSecond ? "second boss" : "add", request.unit_class.c_str(), want);
                 }
-                if (nightmareHunter) {
+                if (hunterAdd) {
                     // Its own health as it settles, and its banner (solo's break-in); the guest's PC names it from the traits.
                     const int want = std::clamp(request.hp, 1, 32000);
                     eliteHealth.push_back({unit, request.ticket, want, now, false, request.unit_class});
                     OnlinePickupNotice(Upper(request.break_in_name) + " BREAKS IN", now);
-                    RM_LOGI("nightmare: host: its hunter %s (%s) breaks in, health %d", request.break_in_name.c_str(), request.unit_class.c_str(), want);
+                    RM_LOGI("%s: host: its hunter %s (%s) breaks in with the %s, health %d", nightmare ? "nightmare" : "online stop",
+                            request.break_in_name.c_str(), request.unit_class.c_str(), ownBoss != nullptr ? "boss" : "champion", want);
                 }
                 // Its traits, its name, the second's banner, its crew (nightmare_drive.inc drives the fight on this arena).
                 if (nightmare && (isBoss || nightmareSecond || request.crew)) RegisterNightmareUnit(unit, request, now, std::clamp(request.hp, 0, 32767));
@@ -2014,7 +2020,7 @@ struct OnlineStageCombat {
         if (const auto fell = engine::ReadHp(enemy.object)) PlagueOnDeath(enemy.object, fell->max, event.now);
         // M11b B6: the kill's procs (a Cryo kill's chill around, a shatter, a blast) from where it fell, its killer's.
         if (decision.seat >= 0 && !result.procs.empty()) QueueProcs(enemy.object, OnlineKillProcs(session, startup.sittingEpoch, decision.seat, result.procs), decision.seat);
-        if (event.by_player) personal[decision.seat].Kill(event.now);
+        if (event.by_player) personal[decision.seat].Kill(event.now, session.SeatChainSeconds(decision.seat));  // Lazy Killer's 6 s
         TallyKind(event.by_player ? decision.seat : -1, event, meleeKill, hit);
         // What the kill gives back: rounds, a reload, a perk's item, in the bag of the player whose kill it was (2026-12-21).
         if (decision.seat >= 0) OnlineKillPays(session, startup.sittingEpoch, decision.seat, result, event.now);

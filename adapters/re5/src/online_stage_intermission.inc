@@ -570,9 +570,49 @@ private:
                 RM_LOGI("online stop: %s: the next arena's contract: no hit on either player (the host watches both)", who);
             if (next.easier) RM_LOGI("online stop: %s: the next arena is one tier easier", who);
             if (next.break_in_start) RM_LOGI("online stop: %s: a big one breaks in at the next arena's start (its map's own heavyweight)", who);
+            // Online: the next batch (2026-12-28): the Executioner slipping away after you, Josh's drop at the next arena's start,
+            // Irving's Loan for each player.
+            if (!next.break_in_class.empty())
+                RM_LOGI("online stop: %s: the %s breaks into the next arena (named, loaded with its stage on both PCs)", who, next.break_in_class.c_str());
+            if (!next.supply_drop.empty())
+                RM_LOGI("online stop: %s: a supply drop of %zu kind(s) for each player at the next arena's start", who, next.supply_drop.size());
+            if (outcome->loan.Any())
+                RM_LOGI("online stop: %s: %s lends each player %lld Naira now; each owes %lld in %d arena(s), any short and his men break "
+                        "into %d arena(s) for both", who, outcome->loan.lender.c_str(), static_cast<long long>(outcome->naira),
+                        static_cast<long long>(outcome->loan.due), outcome->loan.arenas, outcome->loan.break_ins);
             if (!outcome->items.empty()) RM_LOGI("online stop: %s: %zu kind(s) of item for each player", who, outcome->items.size());
         }
         if (choice) g->toasts.Push((s.flags & online_intermission::kStopDrawn) ? "Drawn at random: " + choice->label : "Both players chose: " + choice->label);
+    }
+
+    // Irving's Loan online (2026-12-28, Online: the next batch, R): each player's own shop takes their share of it; once an
+    // intermission on each PC, in the lines of its own stops.json (the choice's online version), the paid line when this player
+    // paid theirs, the unpaid line when either player came up short (his men come for both). The loan logged as it changes.
+    void SayOnlineLoan(const online_intermission::View& view) {
+        const char* side = session_ ? "host" : "guest";
+        if (view.loan != loanSeen_) {
+            loanSeen_ = view.loan;
+            if (view.loan.Any()) {
+                const std::string line = g->content ? online_loan::Line(*g->content, view.loan) : std::string();
+                RM_LOGI("online loan: %s: stop %u choice %u, this player owes %u Naira, %u arena(s) to go, %u arena(s) of collectors to come, "
+                        "flags %u (1 each, 2 paid, 4 short): \"%s\"", side, static_cast<unsigned>(view.loan.stop), static_cast<unsigned>(view.loan.choice),
+                        static_cast<unsigned>(view.loan.due), static_cast<unsigned>(view.loan.arenas), static_cast<unsigned>(view.loan.collectors),
+                        static_cast<unsigned>(view.loan.flags), line.c_str());
+            }
+        }
+        const auto loan = g->content ? online_loan::LoanOf(*g->content, view.loan) : std::nullopt;
+        if (!loan) return;
+        if ((view.loan.flags & online_intermission::kLoanPaid) && !(loanTold_ & 1)) {
+            loanTold_ |= 1;
+            if (!loan->paid.empty()) g->toasts.Push(Plain(loan->paid));
+            RM_LOGI("online loan: %s: this player paid %s back at their shop: \"%s\"", side, loan->lender.c_str(), loan->paid.c_str());
+        }
+        if ((view.loan.flags & online_intermission::kLoanShort) && !(loanTold_ & 2)) {
+            loanTold_ |= 2;
+            if (!loan->unpaid.empty()) g->toasts.Push(Plain(loan->unpaid));
+            RM_LOGI("online loan: %s: a player came up short: %s's men break into the next %u arena(s): \"%s\"", side, loan->lender.c_str(),
+                    static_cast<unsigned>(view.loan.collectors), loan->unpaid.c_str());
+        }
     }
 
     bool ShowOwnerView(const online_intermission::View& view) {
@@ -587,6 +627,7 @@ private:
             g->toasts.Push("Your partner gave you " + rm::NairaText(given));
             RM_LOGI("online shop: %s: the partner gave %lld Naira here", session_ ? "host" : "guest", static_cast<long long>(given));
         }
+        SayOnlineLoan(view);
         if (view.phase == online_intermission::Phase::Shop && !shopTraitsTold_) {  // the shop's look, said once an intermission
             shopTraitsTold_ = true;
             int guns = 0, refines = 0, tinted = 0;
@@ -1115,6 +1156,8 @@ private:
     std::uint16_t stopApplied_ = 0;
     bool shopTraitsTold_ = false;
     bool elementTold_ = false;  // the element screen said (online element: ...)
+    std::uint8_t loanTold_ = 0;                  // SayOnlineLoan's lines said in this intermission: 1 paid, 2 unpaid
+    online_intermission::LoanBlock loanSeen_{};  // ... and the loan as last logged
     std::optional<online_intermission::OwnEntry> taking_;  // this PC's player's entry on its way out of its own storage
     std::uint32_t keptPurchase_ = 0;                       // the guest's last purchase sent for its storage
     std::uint32_t sentCell_ = 0;                           // the guest's last sale, Store or Keep sent

@@ -62,17 +62,20 @@ constexpr std::size_t kTraitsOffset = kWalletsOffset + 10;
 // the run map (online_screens::PutMap: one zero byte without one), the run's end (PutEnd: one zero byte without one) and the own
 // storage (its count, then its entries: kOwnItemSize a consumable, kOwnGunSize a gun); zero after them up to the destination byte.
 // The next arena's extras (format 18): a flag, then online_new_enemies::Extras, just before the destination byte; before them
-// the destination's Nightmare traits (format 19, View::destinationTraits).
+// the destination's Nightmare traits (format 19, View::destinationTraits); before that a stop's loan (format 20, LoanBlock: the
+// stop, the choice, the arenas, the collectors, the flags, what is owed in 4 bytes, a zero byte).
 constexpr std::size_t kExtrasSize = 1 + online_new_enemies::kBytes;
 constexpr std::size_t kExtrasOffset = kBodySize - 1 - kExtrasSize;
 constexpr std::size_t kNightmareOffset = kExtrasOffset - 1;
-constexpr std::size_t kTraitsRoom = kNightmareOffset - kTraitsOffset;
+constexpr std::size_t kLoanSize = 10;
+constexpr std::size_t kLoanOffset = kNightmareOffset - kLoanSize;
+constexpr std::size_t kTraitsRoom = kLoanOffset - kTraitsOffset;
 constexpr std::uint8_t kTraitGun = 1, kTraitRefined = 2;
 constexpr std::size_t kOwnItemSize = 5, kOwnGunSize = 14;
 constexpr std::uint8_t kKeptGun = 0x80;  // GunTier::kept, in its rarity's byte
-constexpr std::uint8_t kViewFormat = 19;  // 18 until the destination's Nightmare traits (2026-12-23), 17 until the next arena's extras (2026-12-23), 16 until the run map's way back to the shop (Kind::ReturnToShop, 2026-12-22)
-static_assert(kTraitsOffset + 512 + 1 + kOwnGuns * kOwnGunSize + (kOwnSlots - kOwnGuns) * kOwnItemSize <= kNightmareOffset,
-              "room for the rows' traits and a full storage before the destination's Nightmare byte, the extras and the destination byte");
+constexpr std::uint8_t kViewFormat = 20;  // 19 until a stop's loan (LoanBlock, 2026-12-28), 18 until the destination's Nightmare traits (2026-12-23), 17 until the next arena's extras (2026-12-23), 16 until the run map's way back to the shop (Kind::ReturnToShop, 2026-12-22)
+static_assert(kTraitsOffset + 512 + 1 + kOwnGuns * kOwnGunSize + (kOwnSlots - kOwnGuns) * kOwnItemSize <= kLoanOffset,
+              "room for the rows' traits and a full storage before the loan, the destination's Nightmare byte, the extras and the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
 using Packet = std::array<std::uint8_t, kPacketSize>;
 using Body = std::array<std::uint8_t, kBodySize>;
@@ -196,8 +199,16 @@ inline bool ValidGunTiers(const View& v) {
     }
     return true;
 }
+// A stop's loan: none at all, or a stop and its choice, arenas and collectors a run can have, only the flags there are, each
+// player's share only with own wallets.
+inline bool ValidLoan(const View& v) {
+    const LoanBlock& l = v.loan;
+    if (!l.Any()) return l == LoanBlock{};
+    return l.choice != 0 && l.choice <= kMaxRows && l.arenas <= kMostLoanArenas && l.collectors <= kMostLoanArenas &&
+           (l.flags & ~kLoanFlags) == 0 && (!(l.flags & kLoanEach) || v.ownWallets) && (!(l.flags & kLoanPaid) || l.due == 0);
+}
 inline bool ValidView(const View& v) {
-    if (v.gunStepCount > kMaxGunSteps || !ValidBox(v) || !ValidOwn(v) || !ValidStop(v) || !ValidGunTiers(v)) return false;
+    if (v.gunStepCount > kMaxGunSteps || !ValidBox(v) || !ValidOwn(v) || !ValidStop(v) || !ValidGunTiers(v) || !ValidLoan(v)) return false;
     // The run map on the vote alone, its choices among the rows; the run's summary at the run's end alone.
     if (!online_screens::ValidMap(v.map, v.count) || (!v.map.layers.empty() && v.phase != Phase::Route)) return false;
     if (!online_screens::ValidEnd(v.runEnd) || (v.runEnd.known && v.phase != Phase::Finished)) return false;
@@ -346,7 +357,7 @@ inline bool EncodeBody(const View& v, Body& body) {
     Write64(body.data() + kWalletsOffset + 2, v.partnerSupplies);
     {
         std::uint8_t* t = body.data() + kTraitsOffset;
-        const std::uint8_t* end = body.data() + kNightmareOffset;
+        const std::uint8_t* end = body.data() + kLoanOffset;
         for (std::size_t i = 0; i < v.count; ++i) {
             const auto& row = v.rows[i];
             if (t >= end) return false;
@@ -376,6 +387,11 @@ inline bool EncodeBody(const View& v, Body& body) {
     }
     body.back() = code(v.destination);
     body[kNightmareOffset] = v.destinationTraits;
+    {
+        auto* l = body.data() + kLoanOffset;
+        l[0] = v.loan.stop; l[1] = v.loan.choice; l[2] = v.loan.arenas; l[3] = v.loan.collectors; l[4] = v.loan.flags;
+        Write32(l + 5, v.loan.due);
+    }
     Write64(body.data() + 4, v.supplies); Write32(body.data() + 12, v.acknowledged);
     PutText(body.data() + 16, v.status, kStatusLimit);
     PutText(body.data() + 17 + kStatusLimit, v.owner, kOwnerLimit);
@@ -399,6 +415,11 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
     const auto stageOf = [](std::uint8_t b) { return b == 0 ? -1 : online_maps::FromWire(b - 1) >= 0 ? online_maps::FromWire(b - 1) : -2; };
     v.destination = stageOf(body.back());
     v.destinationTraits = body[kNightmareOffset];
+    {
+        const auto* l = body.data() + kLoanOffset;
+        v.loan = {l[0], l[1], l[2], l[3], l[4], Read32(l + 5)};
+        if (l[9] != 0) return false;
+    }
     v.partnerVote = static_cast<int>(body[kPartnerVoteOffset]) - 1;
     for (std::size_t i = 0; i < 2; ++i) v.voteStages[i] = stageOf(body[kVoteStagesOffset + i]);
     {
@@ -443,7 +464,7 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
     v.partnerSupplies = Read64(body.data() + kWalletsOffset + 2);
     {
         const std::uint8_t* t = body.data() + kTraitsOffset;
-        const std::uint8_t* end = body.data() + kNightmareOffset;
+        const std::uint8_t* end = body.data() + kLoanOffset;
         for (std::size_t i = 0; i < v.count; ++i) {
             if (t >= end) return false;
             const std::uint8_t mask = *t++;

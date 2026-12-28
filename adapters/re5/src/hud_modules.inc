@@ -904,7 +904,7 @@ void DrawHudModules(const PanelReading& s, double now) {
     const double chainSeconds = PanelChainSeconds(s.owner);  // Lazy Killer's 6 s
     if (now - stats.lastKillAt > chainSeconds) stats.chain = 0;
     const int chain = own.offense ? own.offense->chain : s.scoreChain;
-    const float chainLeft = own.offense ? static_cast<float>(own.offense->chainLeftMs / (1000.0 * kChainSeconds))
+    const float chainLeft = own.offense ? own.chainShare
                                         : static_cast<float>(std::clamp(1.0 - (now - stats.lastKillAt) / chainSeconds, 0.0, 1.0));
     static std::array<ownhud::Roller, 2> scoreRolls;  // the score rolls as the Naira does
     ownhud::Roller& scoreRoll = scoreRolls[static_cast<std::size_t>(std::clamp(s.owner, 0, 1))];

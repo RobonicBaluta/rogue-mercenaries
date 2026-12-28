@@ -125,13 +125,19 @@ struct StopLoan {
     std::string paid;    // the shop's line when it takes the loan
     std::string unpaid;  // ... when it cannot
     std::string coming;  // at the start of an arena his men break into
+    // The run's own (never stops.json's): the stop and the choice it was taken at (RunController::ChooseStop), so each PC of an
+    // online run says its lines from its own stops.json (the choice's online version). Empty and -1: not known (a save from
+    // before them).
+    std::string stop;
+    int choice = -1;
     [[nodiscard]] bool Any() const { return due > 0; }
 };
 
 /// The run map's line for a loan owed (`loan.due` > 0, `loan.arenas` left) or, unpaid, for its collectors still to come
 /// (`collectors` arenas): "Irving wants ₦15K in 3 arenas", "Irving's men break into the next 2 arenas". Empty when
-/// neither.
-std::string LoanLine(const StopLoan& loan, int collectors);
+/// neither. `each`: every player owes `due` from their own Naira (an online run's own wallets, 2026-12-28): "Irving wants
+/// ₦15K each in 3 arenas".
+std::string LoanLine(const StopLoan& loan, int collectors, bool each = false);
 
 /// What a choice gives (each field optional).
 struct StopOutcome {
@@ -249,7 +255,8 @@ void MarkStops(const Content& content, const StopsConfig& config, std::uint64_t 
 // pool (and said so in the log), never half-working.
 
 /// Whether a perk works in an online run: none of its effects is one the solo adapter applies to its own run only (guns
-/// that never run out, a hit's own health or Naira, a big one breaking in every arena, items mid-arena). A max health change
+/// that never run out, a melee kill's own, items mid-arena). A big one breaking in every arena (Marked), a kill's chain window
+/// (Lazy Killer) and a sale's share (The Merchant) work since 2026-12-28 (Online: the next batch). A max health change
 /// works since 2026-12-20 (the Online: Next Moves workshop's "Uroboros Sample's strain: the host applies it as solo does.
 /// Your max health changes on your own PC"): the host's heartbeat names each seat's share, each PC sets its own player's.
 bool PerkWorksOnline(const PerkDef& perk);
@@ -277,9 +284,9 @@ struct OnlineLimits {
 StopDef OnlineVersion(const StopDef& stop);
 
 /// Why `stop` cannot go in an online run's pool: empty when every choice of its online version (OnlineVersion) works
-/// online, else the first thing that does not (the computer partner, a supply drop at the next arena, a named hunter or a
-/// loan's collectors, a fight kind not wired online, a fifth reward choice, a perk or curse that only works solo, a fight on
-/// a map or of a class `limits` leave out).
+/// online, else the first thing that does not (the computer partner, a named hunter no online arena loads, a fight kind not
+/// wired online, a fifth reward choice, a perk or curse that only works solo, a fight on a map or of a class `limits` leave
+/// out). A supply drop at the next arena, a named hunter and a loan come online since 2026-12-28 (Online: the next batch).
 std::string StopOnlineGap(const Content& content, const StopDef& stop, const OnlineLimits* limits = nullptr);
 
 /// An online run's stops, each its online version: `config` without the stops StopOnlineGap refuses and without the curses

@@ -26,6 +26,9 @@ namespace rmre5::netprobe {
 // epoch for selection and inventory synchronization.
 enum class ArenaPhase : std::uint8_t { Ready = 0, Active = 1, Cleared = 2, Aborted = 3, Preparing = 4 };
 
+// `chainLeftMs`: what is left of the player's chain window since their last kill, in ms: solo's 3.5 s, or the player's own
+// longer one (Lazy Killer's 6 s online since 2026-12-28; perks.json's chain_seconds go up to 30 s: kMostChainMs).
+inline constexpr std::uint16_t kMostChainMs = 30000;
 struct ArenaOffense {
     std::uint32_t damageDealt = 0, recentDamage = 0;
     std::uint16_t chain = 0, bestChain = 0, chainLeftMs = 0;
@@ -274,6 +277,9 @@ struct ArenaStop {
     bool noAmmo = false;                 // the Quartermaster's Bet: no ammo drops in this arena
     bool noHerbs = false;                // ... no herb drops (Double or nothing)
     std::uint8_t rule = 0;               // Wesker's Test: what the hands may hold (online_rule::Wire: 1 the knife, 2 handguns)
+    // A stop's supply drop came with this arena (Josh on the Radio, 2026-12-28, Online: the next batch: each player's in their
+    // bag at its start, the host's HostSession::TakeGifts): each PC says so. The flag byte's 128.
+    bool drop = false;
     bool operator==(const ArenaStop&) const = default;
 };
 inline bool ValidStop(const ArenaStop& s) {
@@ -698,7 +704,7 @@ inline bool Valid(const Message& m) {
         for (const auto& seat : h.seats) {
             const auto& stats = seat.offense;
             if (stats.recentDamage > stats.damageDealt || stats.chain > stats.bestChain ||
-                stats.bestChain > seat.creditedKills || stats.chainLeftMs > 3500 ||
+                stats.bestChain > seat.creditedKills || stats.chainLeftMs > kMostChainMs ||
                 (stats.chain == 0) != (stats.chainLeftMs == 0)) return false;
         }
         if (h.score && (h.score->marks > 5 || (h.score->marks == 5) != (h.score->next == 0 && h.score->par > 0))) return false;
@@ -882,7 +888,8 @@ inline bool Encode(const Message& m, Packet& out) {
             p[1] = st.fight;
             p[2] = st.contract;
             p[3] = static_cast<std::uint8_t>((st.contractLost ? 1 : 0) | (st.hunterIn ? 2 : 0) | (st.gift ? 4 : 0) | (st.noAmmo ? 8 : 0) |
-                                             (st.noHerbs ? 16 : 0) | (st.rule == 1 ? 32 : 0) | (st.rule == 2 ? 64 : 0));
+                                             (st.noHerbs ? 16 : 0) | (st.rule == 1 ? 32 : 0) | (st.rule == 2 ? 64 : 0) |
+                                             (st.drop ? 128 : 0));
             Write16(p + 4, st.timeLimit);
             Write16(p + 6, st.timeLeftTenths);
             Write16(p + 8, st.contractCount);
@@ -1168,10 +1175,10 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         } else if (std::any_of(kp, kp + kSkillsSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
-        if (const auto* tp = bytes + kStopAt; tp[0] == 1 && tp[3] <= 127 && (tp[3] & 96) != 96) {
+        if (const auto* tp = bytes + kStopAt; tp[0] == 1 && (tp[3] & 96) != 96) {
             h.stop = ArenaStop{tp[1], tp[2], (tp[3] & 1) != 0, (tp[3] & 2) != 0, (tp[3] & 4) != 0, Read16(tp + 4), Read16(tp + 6),
                                Read16(tp + 8), Read16(tp + 10), {Read16(tp + 12), Read16(tp + 14)}, (tp[3] & 8) != 0, (tp[3] & 16) != 0,
-                               static_cast<std::uint8_t>((tp[3] & 32) ? 1 : (tp[3] & 64) ? 2 : 0)};
+                               static_cast<std::uint8_t>((tp[3] & 32) ? 1 : (tp[3] & 64) ? 2 : 0), (tp[3] & 128) != 0};
             if (!ValidStop(*h.stop)) return false;
         } else if (std::any_of(tp, tp + kStopSize, [](std::uint8_t b) { return b != 0; })) {
             return false;

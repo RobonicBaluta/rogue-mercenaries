@@ -177,8 +177,10 @@ TEST_CASE("Curse card: an online run's Cursed start gives each player a curse th
             CHECK(held[0].source == "ascension");
             CHECK(cc::From(held[0], 11) == "ASCENSION 11");
             seen.insert(held[0].id);
-            // Marked does nothing online (no break-ins there: PerkWorksOnline): never drawn. Empty Pockets is since 2026-12-22.
-            CHECK(held[0].id != "curse_marked");
+            // Every curse can be drawn online: Empty Pockets since 2026-12-22, Marked since 2026-12-28 (either player's brings a big
+            // one into the arena both fight in: test_online_stops).
+            CHECK(std::find(shipped.content->stops().curses.begin(), shipped.content->stops().curses.end(), held[0].id) !=
+                  shipped.content->stops().curses.end());
             REQUIRE(host.controller()->phase() == Phase::ArenaActive);
             CHECK(held[0].fresh);  // arena 1 is its first fight: the card
             // Each seat's on the wire and back as the guest's PC reads it.
@@ -196,6 +198,7 @@ TEST_CASE("Curse card: an online run's Cursed start gives each player a curse th
     }
     CHECK(seen.size() >= 4);  // Frailty, Empty Pockets, Dull Blades' and Shaky Hands all come
     CHECK(seen.count("curse_frailty") == 1);
+    CHECK(seen.count("curse_marked") == 1);  // online since 2026-12-28
     CHECK(seen.count("curse_empty_pockets") == 1);  // card E: each player's own Naira for their guns
 }
 

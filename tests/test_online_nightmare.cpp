@@ -275,7 +275,7 @@ TEST_CASE("The run map's Nightmare traits and the travel's byte cross the interm
     v.destinationTraits = on::TraitMask({"own", "vampiric"});
     im::wire::Body body{};
     REQUIRE(im::wire::EncodeBody(v, body));
-    CHECK(body[3] == 19);
+    CHECK(body[3] == 20);  // 20: a stop's loan (2026-12-28); 19: the Nightmare traits
     CHECK(body[im::wire::kNightmareOffset] == v.destinationTraits);
     im::View copy;
     REQUIRE(im::wire::DecodeBody(body, v.epoch, v.revision, copy));

@@ -36,6 +36,7 @@
 #include "rm/economy.h"
 #include "intermission_screens.h"
 #include "online_intermission_codec.h"
+#include "online_loan.h"
 #include "online_maps.h"
 #include "online_shop_organizer.h"
 #include "run_map_view.h"
@@ -1081,6 +1082,10 @@ private:
 
     void BuildShop(nativemenu::Screen& screen, const online_intermission::View& view) const {
         using online_intermission::Kind;
+        // A stop's loan still owed (Irving's Loan online, 2026-12-28), under each offer as solo's: the shop it is due at takes it
+        // first, so what is spent now is not his.
+        const std::string loanHelp = content_ ? online_loan::Line(*content_, view.loan) : std::string();
+        const std::string loanLine = loanHelp.empty() ? std::string() : "\n" + intermission::PlainText(loanHelp) + ".";
         screen.panel = nativemenu::Panel::Shop;
         screen.owner = view.owner;
         screen.header = view.ownWallets ? "SHOP" : "SHOP   SHARED";
@@ -1215,6 +1220,7 @@ private:
                 item.category = runshop::ShelfNames()[static_cast<std::size_t>(runshop::ShelfOf(OfferKind(row)))];
                 if (!row.purchased && row.price > view.supplies)
                     item.help += "\nShort by " + rm::NairaText(row.price - view.supplies) + ".";
+                item.help += loanLine;
                 if (row.kind == Kind::BuyHeal && !row.purchased && screen.health >= 0.0f)
                     healthbar::OnHealSquare(item, screen.health, healthbar::HealShare(row.title), screen.healthMax);
             } else if (row.kind == Kind::Upgrade) {
@@ -1254,6 +1260,7 @@ private:
                 item.price = row.purchased ? -1 : row.price;
                 if (!row.purchased && row.price > view.supplies)
                     item.help += "\nShort by " + rm::NairaText(row.price - view.supplies) + ".";
+                item.help += loanLine;
             } else if (row.kind == Kind::Reroll) {
                 item.key = "shop:restock";
                 item.label = "RESTOCK";  // the host's NEW STOCK, kept apart from the reroll token (the Refine shop answers)
@@ -1356,6 +1363,9 @@ private:
             if (view.phase == online_intermission::Phase::Route) {
                 if (content_ && !view.map.layers.empty()) AddRunMap(screen, view, *content_, newMaps_);
                 else AddRoadMap(screen, view, road_, newMaps_);
+                // A stop's loan on the map's top line (Irving's Loan online, 2026-12-28), as solo's: what each of you owes and when,
+                // or his men still to come.
+                if (content_) screen.map.debt = intermission::UpperText(intermission::PlainText(online_loan::Line(*content_, view.loan)));
             }
             if ((view.phase == online_intermission::Phase::Route || view.phase == online_intermission::Phase::Waiting) &&
                 ReturnToShopRow(view) >= 0 && !intermissionPending_)
@@ -1482,7 +1492,8 @@ private:
         r.id = static_cast<std::uint32_t>((epoch_ * 2246822519u) ^ (view.stop.serial * 3266489917u)) | 1u;
         r.label = Upper(c.label);
         r.text = (won ? c.win.text : c.lose.text);
-        if (view.ownWallets && (won ? c.win : c.lose).naira > 0) r.text += " Split between you.";
+        // A loan's Naira is each player's whole (Irving's Loan online, 2026-12-28: its online text says so); any other's is split.
+        if (const rm::StopOutcome& o = won ? c.win : c.lose; view.ownWallets && o.naira > 0 && !o.loan.Any()) r.text += " Split between you.";
         if (view.stop.flags & online_intermission::kStopDrawn) r.text = "Split vote, drawn at random. " + r.text;
         r.chance = static_cast<float>(c.chance);
         r.won = won;
