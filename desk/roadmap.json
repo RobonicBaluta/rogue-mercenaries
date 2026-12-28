@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-28T21:29:42+01:00",
+ "updated": "2026-12-28T22:35:27+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -33324,9 +33324,54 @@
     "df360ce5"
    ],
    "version": "0.4.0e"
+  },
+  {
+   "id": "wesker-and-uroboros-wesker",
+   "title": "wesker and uroboros wesker",
+   "ask": "I just got you on E:Descargas 2 mods and a compilation or something? check all of them what they do and try to learn from them, I don't want to use their files directly I want you to learn from what they have done and work for our purposes and make the best version of wesker, for example when it upgrades and \"evades\" an attack I want the actual evasion that the boss uses and stuff, also I can't taunt with him, using R3 L3 I get his running that consumes health....",
+   "source": "You, 2026-12-28",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 145,
+   "stage": "workshop",
+   "created": "2026-12-28T22:19:42+01:00",
+   "updated": "2026-12-28T22:35:27+01:00",
+   "history": [
+    {
+     "at": "2026-12-28T22:19:42+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-28T22:19:42+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-28T22:35:27+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Six questions after reading the three Wesker mods (Nexus 1357 LIN, 1361 Uroboros, 86 pack): L3+R3 as a real taunt (tap taunts, hold = the speed dash without its health cost), the boss's own sidestep dodge (only at the burst's Lv 3, a dodge every 6 s, or every hit), LB+RB as the boss's whole shift or the mod's Tele-Dash, where the boss's kicks go, what the taunt does as Uroboros (the second arm), and whether Uroboros becomes a skin. Ten quick picks (dust taunt, boss sounds, core glow, CREDITS line, shield, tentacle storm, boss walk, coat skin, ladder leap, dodge for all Weskers). Clips of every"
+    }
+   ],
+   "progress": "Six questions after reading the three Wesker mods (Nexus 1357 LIN, 1361 Uroboros, 86 pack): L3+R3 as a real taunt (tap taunts, hold = the speed dash without its health cost), the boss's own sidestep dodge (only at the burst's Lv 3, a dodge every 6 s, or every hit), LB+RB as the boss's whole shift or the mod's Tele-Dash, where the boss's kicks go, what the taunt does as Uroboros (the second arm), and whether Uroboros becomes a skin. Ten quick picks (dust taunt, boss sounds, core glow, CREDITS line, shield, tentacle storm, boss walk, coat skin, ladder leap, dodge for all Weskers). Clips of every",
+   "workshop": {
+    "url": "https://claude.ai/artifact/Cmu3oLq2cx1k5wZwELVkzG",
+    "title": "Wesker and Uroboros Wesker"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/Cmu3oLq2cx1k5wZwELVkzG",
+   "title": "Wesker and Uroboros Wesker",
+   "date": "2026-12-28",
+   "state": "open",
+   "about": "Six questions after reading the three Wesker mods (Nexus 1357 LIN, 1361 Uroboros, 86 pack): L3+R3 as a real taunt (tap taunts, hold = the speed dash without its health cost), the boss's own sidestep dodge (only at the burst's Lv 3, a dodge every 6 s, or every hit), LB+RB as the boss's whole shift or the mod's Tele-Dash, where the boss's kicks go, what the taunt does as Uroboros (the second arm), and whether Uroboros becomes a skin. Ten quick picks (dust taunt, boss sounds, core glow, CREDITS line, shield, tentacle storm, boss walk, coat skin, ladder leap, dodge for all Weskers). Clips of every move on his model; Midnight dies in 57 of 76 solo runs."
+  },
   {
    "url": "https://claude.ai/artifact/QNiwo2m3dsPkAcsmrSNzdY",
    "title": "Online: the next batch",
