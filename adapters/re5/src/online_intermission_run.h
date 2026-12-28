@@ -207,7 +207,8 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         view.status = "Your partner is making their pick.";
     } else if (element) {
         // M11b B5: a gun refined to Epic takes its element before anything else, as offline (MatchElement): the two
-        // offered and a random one. The owner's screen names them from its own content. After a stop: its own pick screen.
+        // offered and a random one (the Tricell Lab Bench's three, as solo's, since 2026-12-28). The owner's screen names them
+        // from its own content. After a stop: its own pick screen.
         view.phase = hasShop ? Phase::Shop : Phase::Pick;
         std::uint16_t gun = 0;
         std::string name = "your gun";
@@ -489,6 +490,9 @@ inline bool AllowsSellKept(const View& view, const Action& action) {
     return action.kind == Kind::SellKept && view.epoch == action.epoch && action.request > view.acknowledged &&
            view.phase == Phase::Shop && action.choice != 0;
 }
+
+// An element row's choice is the host's command's (the random one the same on both).
+static_assert(std::size_t{kRandomElement} == online_run::kRandomElementChoice, "ChooseElement's random choice is one number on the wire and in the run");
 
 inline online_run::CommandKind CommandFor(Kind kind) {
     switch (kind) {

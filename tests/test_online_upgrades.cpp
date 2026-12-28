@@ -229,7 +229,7 @@ TEST_CASE("online upgrades and refines are bought in the host's run and reach th
     element->revision = 1;
     CHECK(wire::ValidView(*element));
     // A choice out of range is refused before it takes a revision.
-    CHECK_FALSE(host.ApplyCommand({seat, revision, CommandKind::ChooseElement, 3}).status.ok());
+    CHECK_FALSE(host.ApplyCommand({seat, revision, CommandKind::ChooseElement, kRandomElementChoice + 1}).status.ok());
     const auto waiting = host.PendingElementChoice(seat);
     REQUIRE(waiting);
     CHECK_FALSE(host.PendingElementChoice(1 - seat));

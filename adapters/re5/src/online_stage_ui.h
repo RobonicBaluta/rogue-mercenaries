@@ -1091,7 +1091,8 @@ private:
             screen.healthMax = own.max;
         }
         if (view.count && view.rows[0].kind == Kind::ChooseElement) {
-            // M11b B5: a gun refined to Epic takes its element first, as solo (MatchElement): two offered and a random one.
+            // M11b B5: a gun refined to Epic takes its element first, as solo (MatchElement): two offered and a random one (the
+            // Tricell Lab Bench's three and a random one since 2026-12-28, as solo's).
             screen.panel = nativemenu::Panel::Reward;
             screen.header = "CHOOSE AN ELEMENT";
             // Its gun named, as solo's (2026-12-20): the rows carry its weapons.json id.

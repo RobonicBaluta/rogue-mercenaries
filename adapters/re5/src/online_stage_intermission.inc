@@ -633,6 +633,21 @@ private:
                                 online.choices[i].label.c_str(), stop->choices[i].label.c_str());
             }
         }
+        // A gun's element to choose (an Epic refine's two, the Tricell Lab Bench's three, and a random one): said once a screen.
+        const bool element = view.count && view.rows[0].kind == online_intermission::Kind::ChooseElement;
+        if (element && !elementTold_) {
+            std::string offered;
+            for (std::size_t i = 0; i < view.count; ++i) {
+                const int e = online_intermission::ElementOf(view.rows[i].quantity);
+                if (view.rows[i].choice == online_intermission::kRandomElement || e < 0 || e >= static_cast<int>(rm::kAllElements.size()))
+                    continue;
+                offered += (offered.empty() ? "" : ", ") + std::string(rm::ElementName(static_cast<rm::Element>(e)));
+            }
+            RM_LOGI("online element: %s: choose %s's element: %u row(s), offered %s and a random one", session_ ? "host" : "guest",
+                    view.rows[0].catalogId.empty() ? "a gun" : view.rows[0].catalogId.c_str(), static_cast<unsigned>(view.count),
+                    offered.empty() ? "none" : offered.c_str());
+        }
+        elementTold_ = element;
         lastPhase_ = view.phase;
         TestGuideSawView(view, session_ != nullptr);
         if (view.stop.chosen && view.stop.serial != stopApplied_) {
@@ -1007,9 +1022,10 @@ private:
                 const auto gun = session_->SeatWeapon(seat, waiting->instance_id);
                 const auto element = gun && !gun->elements.empty() ? std::optional{gun->elements.front()} : std::nullopt;
                 const auto* def = element ? g->content->FindElement(*element, waiting->evolved) : nullptr;
-                RM_LOGI("online element: seat=%d's %s gets %s (%s%s)", seat, waiting->base_id.c_str(),
+                RM_LOGI("online element: seat=%d's %s gets %s (%s of %zu offered%s)", seat, waiting->base_id.c_str(),
                         element ? std::string(rm::ElementName(*element)).c_str() : "none",
-                        action.choice == kRandomElement ? "random" : "chosen", waiting->evolved ? ", evolved" : "");
+                        action.choice == kRandomElement ? "random" : ("choice " + std::to_string(action.choice + 1)).c_str(),
+                        waiting->offer.size(), waiting->evolved ? ", evolved" : "");
                 if (seat == 0 && def) g->toasts.Push(def->name + (action.choice == kRandomElement ? " (random)" : ""));
             }
             if (action.kind == Kind::VoteRoute && session_->phase() == rm::Phase::Stop) {
@@ -1098,6 +1114,7 @@ private:
     std::uint32_t stopGridRevision_ = 0;
     std::uint16_t stopApplied_ = 0;
     bool shopTraitsTold_ = false;
+    bool elementTold_ = false;  // the element screen said (online element: ...)
     std::optional<online_intermission::OwnEntry> taking_;  // this PC's player's entry on its way out of its own storage
     std::uint32_t keptPurchase_ = 0;                       // the guest's last purchase sent for its storage
     std::uint32_t sentCell_ = 0;                           // the guest's last sale, Store or Keep sent

@@ -104,6 +104,7 @@
 #include "daily_menu.h"  // DAILY RUN's rows and cards (the Daily Run Menu workshop)
 #include "health_bar.h"
 #include "loot_cards.h"
+#include "online_chest_card.h"  // the chest card online, as solo's (online_arena_chests.inc)
 #include "stage_clear.h"
 #include "contract_card.h"
 #include "curse_card.h"
@@ -21804,8 +21805,9 @@ std::optional<int> OnlineHeal(std::uintptr_t player, int amount) {
 // her, the heartbeat names her slot and the guest's adds its copy there). Refused online for now: the tester's element pick.
 
 // A charm whose rules the online run plays: kill stacks, a special, a transformation, items made by kills (the Reloading Tool,
-// 2026-12-21: OnlineKillPays delivers them); not one that puts guns in chests (an online chest holds none).
-bool OnlineCharmPlays(const rm::CharmDef& c) { return c.game_item >= 0 && c.chest_weapon_every == 0; }
+// 2026-12-21: OnlineKillPays delivers them), and since 2026-12-28 one that puts guns in chests (the Fidelity Card: each carrier's
+// own chests count, as solo's; online_run::CharmPlaysOnline).
+bool OnlineCharmPlays(const rm::CharmDef& c) { return online_run::CharmPlaysOnline(c); }
 
 // The host session while its online arena runs and this machine is the host, else null.
 online_run::HostSession* OnlineHostSpecialsSession() {

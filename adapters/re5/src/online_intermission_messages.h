@@ -32,8 +32,9 @@ inline bool EndsSession(Phase phase) {
 }
 // Upgrade (2026-11-29, M11b B5): a weapon upgrade or refine bought in the shop; the host's session changes the gun, nothing
 // is delivered (an upgrade's levels reach the owner's gun through View::gunSteps).
-// ChooseElement: a gun refined to Epic takes its element first, as offline (MatchElement): choice 0 and 1 the two offered,
-// kRandomElement a random one. Its row's quantity names the element (ElementCode), zero for the random one.
+// ChooseElement: a gun refined to Epic takes its element first, as offline (MatchElement): choice 0 and 1 the two offered (the
+// Tricell Lab Bench's 0 to 2, its three, since 2026-12-28), kRandomElement a random one. Its row's quantity names the element
+// (ElementCode), zero for the random one.
 // Sell (2026-11-29, M11b B5): the item of the seller's grid cell `choice`, as its own grid had it (the action carries it, as a
 // purchase does): the host pays its run value (half the shop's price) to the seller's Naira and a sold gun leaves the seat's
 // run; the seller takes it out of its grid once the host accepts. No view row offers it (ORGANIZE does).
@@ -79,7 +80,8 @@ struct OwnEntry {
     std::uint8_t steps = 0;  // the SHOP steps already in them (GunStep)
     bool operator==(const OwnEntry&) const = default;
 };
-constexpr std::uint8_t kRandomElement = 2;
+constexpr std::uint8_t kRandomElement = 3;  // after the three an element pick may offer; 2 until 2026-12-28, when it offered two
+static_assert(std::size_t{kRandomElement} == online_traits::kMaxOffer, "the random element comes after every element a gun may be offered");
 constexpr std::uint16_t kEvolvedElement = 0x100;
 // An offered element on the wire: its rm::Element index plus one, kEvolvedElement when it comes evolved.
 constexpr std::uint16_t ElementCode(int element, bool evolved) {

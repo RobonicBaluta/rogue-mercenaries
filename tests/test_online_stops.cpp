@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <vector>
 
 #include "../adapters/re5/src/online_intermission_codec.h"
 #include "../adapters/re5/src/online_intermission_run.h"
@@ -350,7 +351,7 @@ TEST_CASE("Online stops: the host's session at a stop: both screens, one vote ea
     // Then the route ahead, voted again, and the next arena (the stop counts as its layer's).
     REQUIRE(host.phase() == Phase::RouteSelection);
     for (int seat = 0; seat < 2; ++seat) {
-        if (const auto element = host.PendingElementChoice(seat)) REQUIRE(run.Do(seat, CommandKind::ChooseElement, 2).status.ok());
+        if (const auto element = host.PendingElementChoice(seat)) REQUIRE(run.Do(seat, CommandKind::ChooseElement, rmre5::online_run::kRandomElementChoice).status.ok());
     }
     *view = im::RunView(host, 0, 400.0);
     const auto& route = *view;
@@ -451,7 +452,7 @@ TEST_CASE("Online stops: a settled stop leaves the clear's heartbeat the cleared
     run.Deliver();
     REQUIRE(host.phase() == Phase::RouteSelection);
     for (int seat = 0; seat < 2; ++seat) {
-        if (host.PendingElementChoice(seat)) REQUIRE(run.Do(seat, CommandKind::ChooseElement, 2).status.ok());
+        if (host.PendingElementChoice(seat)) REQUIRE(run.Do(seat, CommandKind::ChooseElement, rmre5::online_run::kRandomElementChoice).status.ok());
     }
     REQUIRE(host.FinishedArenaResult());
     CHECK(clearOf(*host.FinishedArenaResult()) == clearOf(arena));
@@ -629,4 +630,84 @@ TEST_CASE("Empty Pockets online: each player's guns cost their own Naira, the pa
     REQUIRE(hud->guestSupplies);
     CHECK(*hud->guestSupplies == guest0 - 10);
     CHECK(hud->supplies == host0);
+}
+
+// The Tricell Lab Bench online (2026-12-28, the "Online: the next batch" workshop, desk next-things-for-online): its element pick
+// offers three elements and a random one for each player's own gun, as solo's (online offered two until then), on the host's
+// view and through the wire to the guest; the third element and the random one are each a choice of its own.
+TEST_CASE("Online stops: the Tricell Lab Bench offers each player three elements and a random one, as solo", "[online-stops][chest_guns]") {
+    std::unique_ptr<StopRun> run;
+    for (std::uint64_t first = 1; first < 400; first = run->seed + 1) {
+        run = std::make_unique<StopRun>(first);
+        run->ToStop();
+        if (run->host->controller()->CurrentStop()->id == "bench") break;
+    }
+    auto& host = *run->host;
+    REQUIRE(host.controller()->CurrentStop()->id == "bench");
+    // Both take "Change the element of a gun, your pick".
+    REQUIRE(host.controller()->StopChoiceOpen(1, false));
+    REQUIRE(run->Do(0, CommandKind::VoteStop, 1).status.ok());
+    REQUIRE(run->Do(1, CommandKind::VoteStop, 1).status.ok());
+    run->Deliver();
+    std::array<std::optional<ElementChoice>, 2> waiting;
+    for (int seat = 0; seat < 2; ++seat) {
+        waiting[static_cast<std::size_t>(seat)] = host.PendingElementChoice(seat);
+        const auto& w = waiting[static_cast<std::size_t>(seat)];
+        REQUIRE(w);
+        REQUIRE(w->offer.size() == 3);
+        // The gun's traits as the online messages carry them (its offer of three): heard the same.
+        const auto gun = host.SeatWeapon(seat, w->instance_id);
+        REQUIRE(gun);
+        const auto traits = rmre5::online_traits::FromWeapon(*gun);
+        REQUIRE(traits.offer.size() == 3);
+        std::vector<std::uint8_t> bytes(rmre5::online_traits::Size(traits));
+        std::uint8_t* put = bytes.data();
+        REQUIRE(rmre5::online_traits::Put(put, bytes.data() + bytes.size(), traits));
+        const std::uint8_t* got = bytes.data();
+        rmre5::online_traits::Gun heardGun;
+        REQUIRE(rmre5::online_traits::Get(got, bytes.data() + bytes.size(), heardGun));
+        CHECK(heardGun == traits);
+        const auto view = im::RunView(host, seat, 400.0);
+        REQUIRE(view);
+        REQUIRE(view->count == 4);
+        for (std::size_t i = 0; i < 3; ++i) {
+            CHECK(view->rows[i].kind == im::Kind::ChooseElement);
+            CHECK(view->rows[i].choice == i);
+            CHECK(im::ElementOf(view->rows[i].quantity) == static_cast<int>(w->offer[i]));
+        }
+        CHECK(view->rows[3].kind == im::Kind::ChooseElement);
+        CHECK(view->rows[3].choice == im::kRandomElement);
+        CHECK(view->rows[3].quantity == 0);
+        // Through the wire to its owner's PC: the same four rows.
+        auto sent = *view;
+        sent.epoch = 10;
+        sent.revision = 1;
+        REQUIRE(im::wire::ValidView(sent));
+        const rmre5::online_inventory::Binding h{0, 1, 0x1111, 0x2222, 10}, g{1, 0, 0x2222, 0x1111, 10};
+        auto packets = std::make_unique<im::wire::ViewPackets>();
+        REQUIRE(im::wire::EncodeView(h, sent, *packets));
+        auto inbox = std::make_unique<im::wire::ViewInbox>();
+        for (const auto& packet : *packets) REQUIRE(inbox->Accept(g, packet));
+        REQUIRE(inbox->Latest());
+        const auto& heard = *inbox->Latest();
+        REQUIRE(heard.count == 4);
+        for (std::size_t i = 0; i < 4; ++i) {
+            CHECK(heard.rows[i].choice == sent.rows[i].choice);
+            CHECK(heard.rows[i].quantity == sent.rows[i].quantity);
+        }
+    }
+    // The guest takes the third element offered, the host a random one.
+    REQUIRE(run->Do(1, CommandKind::ChooseElement, 2).status.ok());
+    const auto guestGun = host.SeatWeapon(1, waiting[1]->instance_id);
+    REQUIRE(guestGun);
+    REQUIRE(guestGun->elements.size() == 1);
+    CHECK(guestGun->elements[0] == waiting[1]->offer[2]);
+    // Past the random one: refused (its revision not taken).
+    CHECK_FALSE(host.ApplyCommand({0, run->revision[0] + 1, CommandKind::ChooseElement, kRandomElementChoice + 1, false}).status.ok());
+    REQUIRE(run->Do(0, CommandKind::ChooseElement, kRandomElementChoice).status.ok());
+    const auto hostGun = host.SeatWeapon(0, waiting[0]->instance_id);
+    REQUIRE(hostGun);
+    CHECK(hostGun->elements.size() == 1);
+    CHECK_FALSE(host.PendingElementChoice(0));
+    CHECK_FALSE(host.PendingElementChoice(1));
 }

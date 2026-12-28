@@ -7,12 +7,16 @@ namespace rmre5::online_chest {
 
 enum class Outcome : std::uint8_t { None, Opened, Locked, AlreadyOpened, Refused, Finished };
 enum class Kind : std::uint8_t { Open, Receipt, Finished };
+// Solo's chests online (2026-12-28, the "Online: the next batch" workshop, desk next-things-for-online): a chest's gun goes to its
+// opener as its own (item: the gun, count one, gunTier its rarity), a chest's refine goes to the gun in the opener's hands (the
+// guest's Open says which: held), and the Fidelity Card's every third chest of its carrier holds a gun (charm), as solo's do.
 struct Request {
     std::uint64_t epoch = 0;
     std::uint32_t revision = 0;
     std::uint8_t site = 0;
     Kind kind = Kind::Open;
     std::uint32_t receipt = 0, delivered = 0;
+    std::uint16_t held = 0;  // an Open's: the gun in the opener's hands (0: none), the one its refine goes to
     bool operator==(const Request&) const = default;
 };
 struct State {
@@ -26,20 +30,35 @@ struct State {
     std::int64_t supplies = 0;
     std::uint32_t receipt = 0;
     bool stored = false;  // what the opener had no room for is in its own storage, not sold (2026-12-21, K1 "own")
+    std::uint8_t gunTier = 0;       // `item` is a gun: its rarity (rm::RarityIndex) plus one
+    std::uint16_t refinedItem = 0;  // the gun the chest refined a tier (its game item), 0 none
+    std::uint8_t refinedTier = 0;   // ... the tier it reached plus one
+    bool charm = false;             // a charm made it hold a gun (the Fidelity Card)
     bool operator==(const State&) const = default;
 };
 
 constexpr auto kMaxSites = 64u;
+constexpr std::uint8_t kTiers = 6;  // rm::kRarityCount
 using Packet = std::array<std::uint8_t, 88>;
 using online_inventory::Binding;
+
+// A firearm of RE5's weapon group (its grenades and the proximity bomb are consumables).
+constexpr bool Gun(std::uint16_t item) { return (item >> 8) == 1 && !online_inventory::ShopConsumable(item); }
 
 inline bool Valid(const State& s) {
     return s.epoch && s.revision && !(s.opened & ~s.sites) &&
            s.outcome <= Outcome::Finished && (s.acknowledged == 0) == (s.outcome == Outcome::None) &&
-           (s.outcome == Outcome::Opened || (!s.item && !s.receipt && !s.supplies && !s.stored)) && !(s.stored && s.receipt) &&
+           (s.outcome == Outcome::Opened || (!s.item && !s.receipt && !s.supplies && !s.stored && !s.refinedItem && !s.charm)) &&
+           !(s.stored && s.receipt) &&
            s.supplies >= 0 && (s.item == 0) == (s.count == 0) && s.count <= online_inventory::kMaxCount &&
            (s.receipt != 0) == (s.count != 0) &&
-           (!s.count || (s.receipt == s.acknowledged && online_inventory::ShopConsumable(s.item)));
+           // An item is a consumable's bundle, or one gun with its tier.
+           (s.gunTier != 0) == (s.count != 0 && Gun(s.item)) && s.gunTier <= kTiers && (!s.gunTier || s.count == 1) &&
+           (!s.count || (s.receipt == s.acknowledged && (online_inventory::ShopConsumable(s.item) || s.gunTier))) &&
+           (s.refinedItem != 0) == (s.refinedTier != 0) && s.refinedTier <= kTiers && (!s.refinedItem || Gun(s.refinedItem));
+}
+inline bool Valid(const Request& r) {
+    return r.kind <= Kind::Finished && (!r.held || (r.kind == Kind::Open && Gun(r.held)));
 }
 
 inline bool Header(const Binding& b, std::uint64_t epoch, std::uint32_t revision, bool state, Packet& p) {
@@ -54,7 +73,7 @@ inline bool Header(const Binding& b, std::uint64_t epoch, std::uint32_t revision
 }
 
 inline bool Encode(const Binding& b, const Request& r, Packet& p) {
-    if (r.site >= kMaxSites || !Header(b, r.epoch, r.revision, false, p)) return false;
+    if (r.site >= kMaxSites || !Valid(r) || !Header(b, r.epoch, r.revision, false, p)) return false;
     if (r.kind != Kind::Receipt && (r.receipt || r.delivered)) return false;
     if (r.kind == Kind::Receipt && (!r.receipt || r.receipt >= r.revision || r.delivered > online_inventory::kMaxCount)) return false;
     if (r.kind > Kind::Finished || (r.kind == Kind::Finished && r.site)) return false;
@@ -62,6 +81,7 @@ inline bool Encode(const Binding& b, const Request& r, Packet& p) {
     p[38] = static_cast<std::uint8_t>(r.kind);
     online_inventory::Write32(p.data() + 40, r.receipt);
     online_inventory::Write32(p.data() + 44, r.delivered);
+    online_inventory::Write16(p.data() + 48, r.held);
     return true;
 }
 inline bool Encode(const Binding& b, const State& s, Packet& p) {
@@ -71,10 +91,14 @@ inline bool Encode(const Binding& b, const State& s, Packet& p) {
     online_inventory::Write64(p.data() + 48, s.sites);
     online_inventory::Write64(p.data() + 56, s.opened);
     online_inventory::Write16(p.data() + 64, s.item);
+    online_inventory::Write16(p.data() + 66, s.refinedItem);
     online_inventory::Write32(p.data() + 68, s.count);
     online_inventory::Write64(p.data() + 72, s.supplies);
     online_inventory::Write32(p.data() + 80, s.receipt);
     p[84] = s.stored ? 1 : 0;
+    p[85] = s.gunTier;
+    p[86] = s.refinedTier;
+    p[87] = s.charm ? 1 : 0;
     return true;
 }
 
@@ -86,7 +110,7 @@ template<class T> bool FromPeer(const Binding& b, const Packet& p, const T& mess
 }
 inline bool Decode(const Binding& b, const Packet& p, Request& out) {
     Request candidate{b.epoch, online_inventory::Read32(p.data() + 32), p[37], static_cast<Kind>(p[38]),
-                      online_inventory::Read32(p.data() + 40), online_inventory::Read32(p.data() + 44)};
+                      online_inventory::Read32(p.data() + 40), online_inventory::Read32(p.data() + 44), online_inventory::Read16(p.data() + 48)};
     if (!FromPeer(b, p, candidate)) return false;
     out = candidate;
     return true;
@@ -97,7 +121,8 @@ inline bool Decode(const Binding& b, const Packet& p, State& out) {
     State candidate{b.epoch, online_inventory::Read32(p.data() + 32),
                     online_inventory::Read64(p.data() + 48), online_inventory::Read64(p.data() + 56),
                     online_inventory::Read32(p.data() + 40), static_cast<Outcome>(p[37]), online_inventory::Read16(p.data() + 64),
-                    online_inventory::Read32(p.data() + 68), static_cast<std::int64_t>(supplies), online_inventory::Read32(p.data() + 80), p[84] != 0};
+                    online_inventory::Read32(p.data() + 68), static_cast<std::int64_t>(supplies), online_inventory::Read32(p.data() + 80), p[84] != 0,
+                    p[85], online_inventory::Read16(p.data() + 66), p[86], p[87] != 0};
     if (!FromPeer(b, p, candidate)) return false;
     out = candidate;
     return true;
@@ -115,7 +140,9 @@ struct Exchange {
             if (s.revision == state->revision) return s == *state;
             if (s.acknowledged == state->acknowledged &&
                 (s.outcome != state->outcome || s.item != state->item || s.count != state->count ||
-                 s.supplies != state->supplies || s.receipt != state->receipt || s.stored != state->stored)) return false;
+                 s.supplies != state->supplies || s.receipt != state->receipt || s.stored != state->stored ||
+                 s.gunTier != state->gunTier || s.refinedItem != state->refinedItem || s.refinedTier != state->refinedTier ||
+                 s.charm != state->charm)) return false;
         }
         if (s.acknowledged && (!request || s.acknowledged > request->revision)) return false;
         if (s.acknowledged && s.acknowledged == request->revision &&
@@ -129,7 +156,7 @@ struct Exchange {
         return true;
     }
     bool Accept(const Request& r) {
-        if (!state || r.epoch != state->epoch || !r.revision || r.site >= kMaxSites ||
+        if (!state || r.epoch != state->epoch || !r.revision || r.site >= kMaxSites || !Valid(r) ||
             (r.kind == Kind::Finished ? (r.site || r.receipt || r.delivered) : !(state->sites & (std::uint64_t{1} << r.site)))) return false;
         if (request && r.revision == request->revision) return r == *request;
         if (state->outcome == Outcome::Finished) return false;

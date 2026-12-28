@@ -178,7 +178,7 @@ struct OnlineStopRun {
         REQUIRE(host->phase() == Phase::RouteSelection);
         if (!host->controller()->state().route_chosen) {
             for (int seat = 0; seat < 2; ++seat) {
-                if (host->PendingElementChoice(seat)) REQUIRE(Do(seat, CommandKind::ChooseElement, 2).status.ok());
+                if (host->PendingElementChoice(seat)) REQUIRE(Do(seat, CommandKind::ChooseElement, rmre5::online_run::kRandomElementChoice).status.ok());
             }
             // A route to an arena (the layer after may have stops of its own).
             const auto& state = host->controller()->state();

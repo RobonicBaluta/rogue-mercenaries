@@ -24,6 +24,7 @@ namespace rmre5::online_traits {
 
 constexpr std::size_t kMaxAffixes = 8;   // Exotic's four, a named gun's own and its legendary effects
 constexpr std::size_t kMaxElements = 2;  // one since 2026-11-11 (older guns two); an Epic refine offers two
+constexpr std::size_t kMaxOffer = 3;     // the elements a gun waits to choose from: the Tricell Lab Bench's three (2026-12-28)
 constexpr std::size_t kUniqueLimit = 32;
 constexpr std::uint8_t kLastAffixKind = static_cast<std::uint8_t>(rm::AffixKind::UniqueBloodthirst);
 constexpr std::uint8_t kElementKinds = 5;  // rm::kAllElements
@@ -49,7 +50,7 @@ inline bool Finite(double v) { return std::isfinite(v); }
 
 inline bool Valid(const Gun& g) {
     if (!g.known) return g == Gun{};
-    if (g.rarity >= rm::kRarityCount || g.elements.size() > kMaxElements || g.offer.size() > kMaxElements ||
+    if (g.rarity >= rm::kRarityCount || g.elements.size() > kMaxElements || g.offer.size() > kMaxOffer ||
         g.affixes.size() > kMaxAffixes) return false;
     for (const auto e : g.elements) if (e >= kElementKinds) return false;
     for (const auto e : g.offer) if (e >= kElementKinds) return false;
@@ -159,7 +160,7 @@ inline bool Get(const std::uint8_t*& p, const std::uint8_t* end, Gun& out) {
     for (auto* list : {&g.elements, &g.offer}) {
         if (left() < 1) return false;
         const std::size_t count = *p++;
-        if (count > kMaxElements || left() < count) return false;
+        if (count > (list == &g.offer ? kMaxOffer : kMaxElements) || left() < count) return false;
         list->assign(p, p + count);
         p += count;
     }

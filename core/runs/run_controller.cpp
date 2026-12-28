@@ -7343,8 +7343,9 @@ void RunController::OfferElementSwap() {
     }
     Rng rng = Rng::Derive(run_.seed, "stop_element_" + std::to_string(run_.map_layer));
     std::vector<Element> offer;
-    // Online two (and a random one), as the online element screen shows them (online_intermission::kRandomElement).
-    const std::size_t want = online_run_ ? 2 : 3;
+    // Three, online too (and a random one; the online element screen's online_intermission::kRandomElement comes after them).
+    // Online offered two until 2026-12-28 (the "Online: the next batch" workshop: three on both PCs, as solo).
+    const std::size_t want = 3;
     while (offer.size() < want && !pool.empty()) {
         const std::size_t k = rng.Index(pool.size());
         offer.push_back(pool[k]);

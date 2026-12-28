@@ -116,7 +116,7 @@ struct OnlineRun {
         REQUIRE(Do(1, CommandKind::LeaveShop).status.ok());
         REQUIRE(host->phase() == Phase::RouteSelection);
         for (int seat = 0; seat < 2; ++seat) {
-            if (host->PendingElementChoice(seat)) REQUIRE(Do(seat, CommandKind::ChooseElement, 2).status.ok());
+            if (host->PendingElementChoice(seat)) REQUIRE(Do(seat, CommandKind::ChooseElement, rmre5::online_run::kRandomElementChoice).status.ok());
         }
     }
     // The next layer's route to an arena (no stop, no boss) that `pick` likes, or none.

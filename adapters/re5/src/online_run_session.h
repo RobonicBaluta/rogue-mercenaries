@@ -45,12 +45,19 @@ struct Player {
     std::string skin;
 };
 
-// ChooseElement (2026-11-29, M11b B5): the seat's first gun waiting for its element takes choice 0 or 1 (the two offered)
-// or 2 (a random one), as offline's MatchElement.
+// ChooseElement (2026-11-29, M11b B5): the seat's first gun waiting for its element takes choice 0 to 2 (those offered: an Epic
+// refine's two, the Tricell Lab Bench's three) or kRandomElementChoice (a random one), as offline's MatchElement. The Lab Bench
+// offered two online until 2026-12-28 (the "Online: the next batch" workshop: three, as solo).
 // VoteStop and PickStop ("?" stops online, 2026-12-09, the Online: What's Next workshop, q-stops "next", N3 "vote"): a seat's
 // vote for one of the stop's choices (`holds`: that player holds the item the choice hands over), and its own pick after it.
 enum class CommandKind { ResultsReady, ChooseReward, Purchase, RerollShop, LeaveShop, VoteRoute, RerollReward, ChooseElement, VoteStop,
                          PickStop, GiveNaira, ReturnToShop };
+// ChooseElement's random one (online_intermission::kRandomElement on the wire), after the three an element pick may offer.
+constexpr std::size_t kRandomElementChoice = 3;
+// A charm the online run plays for the player carrying it: every charm of a build's (its treasure in their own grid). The
+// Fidelity Card's chests (chest_weapon_every) count each carrier's own since 2026-12-28 (the "Online: the next batch" workshop),
+// left out before.
+inline bool CharmPlaysOnline(const rm::CharmDef& c) { return c.game_item >= 0; }
 // What one press of the shop's GIVE hands the partner (the workshop's M1: "1,000 at a time").
 constexpr std::int64_t kGiveNaira = 1000;
 struct Command {
@@ -821,11 +828,20 @@ public:
         std::uint16_t item = 0;
         std::uint32_t count = 0;
         std::int64_t supplies = 0;
+        // Solo's chests online (2026-12-28, the "Online: the next batch" workshop): a gun as solo rolls it (item, count one and
+        // its tier plus one), the refine of the gun in the opener's hands (its item and the tier it reached plus one), and
+        // whether a charm made it hold a gun (the Fidelity Card's every third chest of its carrier's own).
+        std::uint8_t gunTier = 0;
+        std::uint16_t refinedItem = 0;
+        std::uint8_t refinedTier = 0;
+        bool charm = false;
     };
     std::uint64_t OpenedChests() const { return openedChests_; }
     bool ChestDeliveryPending(int seat) const { return pendingChests_.at(seat).count != 0; }
 
-    ChestLoot OpenChestSite(int seat, unsigned site, double now) {
+    // `held`: the gun in the opener's hands (its game item, as that player's own PC says; 0: none): a chest's refine goes to it,
+    // as solo's goes to the gun in hand, else to the best gun that can go up (rm::RunController::RefineTarget).
+    ChestLoot OpenChestSite(int seat, unsigned site, double now, std::uint16_t held = 0) {
         using online_chest::Outcome;
         if (!active() || (seat != 0 && seat != 1) || site >= online_chest::kMaxSites || !std::isfinite(now)) return {};
         const auto bit = UINT64_C(1) << site;
@@ -834,7 +850,8 @@ public:
         if (run_->SeatDown(seat) || ChestDeliveryPending(seat)) return {};
         rm::SeatScope owner(*run_, seat);
         // Capture only this OpenChest call. Startup, combat perk and intermission grants
-        // remain in their own queues. Unsupported guns use OpenChest's normal fallback.
+        // remain in their own queues. A gun of the run's (OpenChest's own roll, the Fidelity Card's) is the opener's: its
+        // record goes to their grid as the chest's item does (one gun, its magazine full).
         struct Capture final : rm::InventoryPort {
             ChestLoot loot;
             int Give(std::int64_t item, int count, std::string_view source) override {
@@ -844,27 +861,52 @@ public:
                 loot.count = static_cast<std::uint32_t>(count);
                 return count;
             }
+            int GiveWeapon(const rm::WeaponInstance&, std::int64_t item, std::string_view source) override {
+                if (source != "chest" || loot.count || !IsGunItem(item) || item > UINT16_MAX) return 0;
+                loot.item = static_cast<std::uint16_t>(item);
+                loot.count = 1;
+                return 1;
+            }
         } capture;
         struct ResetPort {
             rm::RunController& run;
             ~ResetPort() { run.SetInventory(nullptr); }
         } reset{*run_};
+        std::optional<std::string> inHand;
+        if (const auto gun = held && IsGunItem(held) ? RunGun(held) : std::nullopt) inHand = gun->base_id;
         run_->SetInventory(&capture);
-        const auto result = run_->OpenChest(now);
+        const auto result = run_->OpenChest(now, inHand);
         if (!result.ok()) return {};
         if (result->locked) return {Outcome::Locked};
         openedChests_ |= bit;
         capture.loot.outcome = Outcome::Opened;
         capture.loot.supplies = result->supplies;
+        const auto tier = [](const std::string& rarity) {
+            const auto r = rm::ParseRarity(rarity);
+            return static_cast<std::uint8_t>(r ? rm::RarityIndex(*r) + 1 : 0);
+        };
+        const bool gun = capture.loot.count && IsGunItem(capture.loot.item);
+        if (gun) capture.loot.gunTier = std::max<std::uint8_t>(1, tier(result->weapon_rarity));
+        capture.loot.charm = !result->charm.empty();
+        if (!result->refined_instance_id.empty()) {
+            for (const auto& w : run_->state().weapons) {
+                const auto* base = w.instance_id == result->refined_instance_id ? content_->FindWeapon(w.base_id) : nullptr;
+                if (!base || !IsGunItem(base->game_item) || base->game_item > UINT16_MAX) continue;
+                capture.loot.refinedItem = static_cast<std::uint16_t>(base->game_item);
+                capture.loot.refinedTier = std::max<std::uint8_t>(1, tier(result->refined_rarity));
+            }
+        }
         if (capture.loot.count) {
-            const auto* item = content_->loadouts().FindEquipment(result->item_id);
-            pendingChests_[seat] = {site, capture.loot.count, item ? item->price / 2 : 0, result->number, capture.loot.item};
+            // What it pays when it cannot be placed: a bundle's half catalog price; a gun what selling it pays.
+            const auto* item = gun ? nullptr : content_->loadouts().FindEquipment(result->item_id);
+            const std::int64_t sale = gun ? run_->SaleValue(capture.loot.item, 1) : item ? item->price / 2 : 0;
+            pendingChests_[seat] = {site, capture.loot.count, sale, result->number, capture.loot.item};
         }
         return capture.loot;
     }
 
     // What a chest's item had no room for goes to its opener's own storage (`stored`), or is sold when that is full: the actual
-    // sale proceeds, so both owners see the amount credited.
+    // sale proceeds, so both owners see the amount credited. A gun so sold leaves the opener's run.
     std::optional<std::int64_t> SettleChestItem(int seat, unsigned site, std::uint32_t delivered, bool* stored = nullptr) {
         if (stored) *stored = false;
         if (!run_ || (seat != 0 && seat != 1)) return std::nullopt;
@@ -872,7 +914,9 @@ public:
         if (!pending.count || pending.site != site || delivered > pending.count) return std::nullopt;
         rm::SeatScope owner(*run_, seat);
         const auto remaining = pending.count - delivered;
-        if (remaining && KeepIn(kept_[static_cast<std::size_t>(seat)], {0, pending.item, static_cast<int>(remaining)})) {
+        const bool gun = IsGunItem(pending.item);
+        // A gun into the storage as solo's stash takes one that did not fit: never made yet, its magazine full.
+        if (remaining && KeepIn(kept_[static_cast<std::size_t>(seat)], {0, pending.item, gun ? kFullGun : static_cast<int>(remaining)})) {
             if (stored) *stored = true;
             pending = {};
             return 0;
@@ -882,6 +926,7 @@ public:
         const auto credit = (pending.sale / pending.count) * remaining +
                             (pending.sale % pending.count) * remaining / pending.count;
         if (credit && !run_->CreditChestOverflow(pending.number, credit)) return std::nullopt;
+        if (gun && remaining) (void)run_->DropWeapon(pending.item, "online_chest_overflow");
         pending = {};
         return credit;
     }
@@ -1442,7 +1487,7 @@ public:
             ((command.kind == CommandKind::ResultsReady || command.kind == CommandKind::RerollShop || command.kind == CommandKind::RerollReward ||
               command.kind == CommandKind::LeaveShop || command.kind == CommandKind::GiveNaira || command.kind == CommandKind::ReturnToShop) &&
              command.choice != 0) ||
-            (command.kind == CommandKind::ChooseElement && command.choice > 2))
+            (command.kind == CommandKind::ChooseElement && command.choice > kRandomElementChoice))
             return {rm::Status::Error(rm::ErrorCode::InvalidArgument, "invalid online command"), false};
         auto& receipt = receipts_[static_cast<std::size_t>(command.seat)];
         if (receipt.revision == command.revision) {
@@ -1501,7 +1546,8 @@ public:
                 case CommandKind::ChooseElement: {
                     const auto pending = run_->PendingElementChoices();
                     result = pending.empty() ? rm::Status::Error(rm::ErrorCode::NotEligible, "no gun is waiting for its element")
-                        : run_->ChooseElement(pending.front().instance_id, command.choice == 2 ? -1 : static_cast<int>(command.choice));
+                        : run_->ChooseElement(pending.front().instance_id,
+                                              command.choice == kRandomElementChoice ? -1 : static_cast<int>(command.choice));
                     break;
                 }
                 default: result = rm::Status::Error(rm::ErrorCode::InvalidArgument, "invalid online command"); break;

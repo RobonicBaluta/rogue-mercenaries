@@ -1,5 +1,9 @@
 // Called on the game thread with the run mutex. Only the host rolls the run's real chest.
 // The network identifies a surveyed map site. Each machine owns its statue and local inventory.
+// Solo's chests online (2026-12-28, the "Online: the next batch" workshop, desk next-things-for-online): a chest's gun (solo's 12%,
+// the Fidelity Card's every third chest of its carrier) goes to its opener's grid as the chest's item does, into their own storage
+// when it has no room (sold when that is full); a chest's refine goes to the gun in the opener's hands (the guest's Open says which).
+// Every chest logs "online chest: host: player N opened site S holding XXXX: ..." on the host and its card on the opener's PC.
 struct OnlineArenaChests {
     using State = online_chest::State;
     using Request = online_chest::Request;
@@ -89,6 +93,13 @@ struct OnlineArenaChests {
                (ex.snapshot.phase == netprobe::ArenaPhase::Active || ex.snapshot.phase == netprobe::ArenaPhase::Cleared);
     }
 
+    // The gun in this PC's player's hands (its game item; 0: none, or a grenade): a chest's refine goes to it.
+    static std::uint16_t HeldGun() {
+        const std::uintptr_t slot = EquippedGunSlot();
+        const auto item = slot ? ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0) : 0u;
+        return item <= 0xFFFF && online_chest::Gun(static_cast<std::uint16_t>(item)) ? static_cast<std::uint16_t>(item) : std::uint16_t{0};
+    }
+
     // A positive return is verified in the owner's native grid. A busy action or an
     // unreadable inventory changes nothing. After five seconds it goes to the player's own storage (sold when that is full).
     std::optional<int> Deliver(unsigned site, std::uint16_t item, std::uint32_t count, double now) {
@@ -115,6 +126,8 @@ struct OnlineArenaChests {
         const auto plan = online_stage::PlanRewardGrid(before.cells, {{item, static_cast<int>(count), why}},
             OnlineStartingItemCapacity, &rules, CanCreateOnlineRewardItem, OnlineNewRecordCapacity);
         if (!plan || plan->target == before.cells) return 0;
+        // A gun is one record whatever its magazine holds: counted by its records.
+        const bool gun = online_chest::Gun(item);
         auto total = [&](const OnlineInventoryLocalView& view) -> std::optional<int> {
             int units = 0;
             for (std::size_t i = 0; i < view.allRecords.size(); ++i) {
@@ -122,7 +135,7 @@ struct OnlineArenaChests {
                 int n = 0;
                 if (!SafeRead(view.allRecords[i] + re5::off::kSlotCount, n) || n < 0 ||
                     n > online_inventory::kMaxCount) return std::nullopt;
-                units += n;
+                units += gun ? 1 : n;
             }
             return units;
         };
@@ -144,32 +157,49 @@ struct OnlineArenaChests {
         return 0; // native preflight refused before any change
     }
 
+    static online_chest::Contents ContentsOf(const Loot& loot) {
+        return {loot.item, loot.count, loot.gunTier, loot.refinedItem, loot.refinedTier, loot.charm};
+    }
+    static Loot LootOf(const State& s) {
+        return {s.outcome, s.item, s.count, s.supplies, s.gunTier, s.refinedItem, s.refinedTier, s.charm};
+    }
+
     void Notice(unsigned site, const Loot& loot, std::uint32_t received, std::int64_t totalSupplies, bool stored = false) const {
         const auto outcome = loot.outcome;
         // With own wallets a chest's Naira is split between the two players: the card says this one's part.
         if (ownWallets) totalSupplies = (totalSupplies + 1) / 2;
-        // The chest card (the QoL Ideas workshop, 2026-12-14): this PC's opener's, as offline; the partner's chests later.
+        // The chest card (the QoL Ideas workshop, 2026-12-14): this PC's opener's, as offline; the partner's chests later. Its
+        // gun, refine and charm as solo's card shows them (online_chest_card.h, 2026-12-28).
+        std::string line;
         if (outcome == Outcome::Locked) PushLoot(0, LockedCard(), Now());
         else if (outcome == Outcome::AlreadyOpened) OnlinePickupNotice("Your partner opened that chest.", Now());
         else if (outcome == Outcome::Refused) OnlinePickupNotice("This chest is unavailable.", Now());
         else if (outcome == Outcome::Opened) {
-            lootcard::Card card;
-            card.title = "CHEST";
-            if (received) {
-                for (const auto& e : g->content->loadouts().equipment) {
-                    if (e.game_item != loot.item) continue;
-                    card.parts.push_back(EquipmentPart(e.id, e.name, static_cast<int>(received)));
-                    break;
-                }
-            }
-            if (totalSupplies > 0) card.parts.push_back(NairaPart(totalSupplies));
-            if (received < loot.count) card.note = std::to_string(loot.count - received) + (stored ? " IN YOUR STORAGE" : " SOLD");
+            lootcard::Card card = online_chest::Card(*g->content, ContentsOf(loot), received, totalSupplies, stored);
+            line = online_chest::CardLine(card);
             PushLoot(0, std::move(card), Now());
         }
-        RM_LOGI("online chest: %s epoch=%llu site=%u outcome=%u supplies=%lld item=%04X delivered=%u/%u%s",
+        RM_LOGI("online chest: %s epoch=%llu site=%u outcome=%u supplies=%lld item=%04X delivered=%u/%u%s%s%s",
                 host ? "host" : "guest", static_cast<unsigned long long>(state.epoch), site,
                 static_cast<unsigned>(outcome), static_cast<long long>(totalSupplies),
-                static_cast<unsigned>(loot.item), received, loot.count, stored ? ", the rest in the storage" : "");
+                static_cast<unsigned>(loot.item), received, loot.count, stored ? ", the rest in the storage" : "",
+                line.empty() ? "" : "; its card: ", line.c_str());
+    }
+
+    // The host's line for a chest opened, either player's: what the run gave and why.
+    static void Opened(int seat, unsigned site, std::uint16_t held, const Loot& loot) {
+        if (loot.outcome != Outcome::Opened) return;
+        const rm::WeaponBaseDef* gun = loot.gunTier ? online_chest::GunOf(*g->content, loot.item) : nullptr;
+        const rm::WeaponBaseDef* refined = loot.refinedItem ? online_chest::GunOf(*g->content, loot.refinedItem) : nullptr;
+        const rm::WeaponBaseDef* inHand = held ? online_chest::GunOf(*g->content, held) : nullptr;
+        RM_LOGI("online chest: host: player %d opened site %u holding %04X (%s): gun %s%s%s, refined %s%s%s%s", seat + 1, site,
+                static_cast<unsigned>(held), inHand ? inHand->id.c_str() : "none",
+                gun ? online_chest::TierName(loot.gunTier).c_str() : "none", gun ? " " : "", gun ? gun->id.c_str() : "",
+                refined ? refined->id.c_str() : "none", refined ? " to " : "", refined ? online_chest::TierName(loot.refinedTier).c_str() : "",
+                refined && inHand && refined != inHand ? " (not the gun in hand: maxed, or not the run's)" : "");
+        if (loot.charm)
+            RM_LOGI("online chest: host: player %d's %s made it hold a gun (their own chests count)", seat + 1,
+                    online_chest::ChestCharmName(*g->content).c_str());
     }
 
     bool Host(online_run::HostSession& session, bool active, double now) {
@@ -181,23 +211,30 @@ struct OnlineArenaChests {
                 state.outcome = Outcome::Finished;
                 state.supplies = 0;
                 state.stored = false;
+                state.refinedItem = 0; state.refinedTier = 0; state.charm = false;
             } else if (peer->kind == Kind::Receipt) {
                 const auto sale = session.SettleChestItem(1, peer->site, peer->delivered, &state.stored);
                 if (!sale) return false;
                 state.supplies += *sale;
                 state.item = 0; state.count = state.receipt = 0;
+                state.gunTier = 0; state.refinedItem = 0; state.refinedTier = 0; state.charm = false;  // the guest keeps its card's
             } else {
-                const auto loot = session.OpenChestSite(1, peer->site, now);
+                const auto loot = session.OpenChestSite(1, peer->site, now, peer->held);
+                Opened(1, peer->site, peer->held, loot);
                 state.outcome = loot.outcome; state.item = loot.item; state.count = loot.count;
                 state.supplies = loot.supplies; state.receipt = loot.count ? peer->revision : 0;
                 state.stored = false;
+                state.gunTier = loot.gunTier; state.refinedItem = loot.refinedItem; state.refinedTier = loot.refinedTier;
+                state.charm = loot.charm;
             }
             state.acknowledged = peer->revision;
             changed = true;
         }
         if (!localLoot && !requests.empty()) {
             localSite = requests.front(); requests.pop_front();
-            localLoot = session.OpenChestSite(0, localSite, now);
+            const std::uint16_t held = HeldGun();
+            localLoot = session.OpenChestSite(0, localSite, now, held);
+            Opened(0, localSite, held, *localLoot);
             grantSince = -1;
         }
         if (localLoot) {
@@ -227,7 +264,7 @@ struct OnlineArenaChests {
                 const auto got = Deliver(pending->site, state.item, state.count, now);
                 if (!got) return true;
                 if (*got < 0) return false;
-                Loot loot{state.outcome, state.item, state.count, state.supplies};
+                const Loot loot = LootOf(state);
                 if (state.receipt) {
                     guestLoot = loot;
                     pending = Request{state.epoch, state.acknowledged + 1, pending->site, Kind::Receipt,
@@ -247,7 +284,8 @@ struct OnlineArenaChests {
             }
         }
         if (!pending && !requests.empty()) {
-            pending = Request{state.epoch, state.acknowledged + 1, static_cast<std::uint8_t>(requests.front())};
+            // The gun in this player's hands rides along: the chest's refine goes to it, as solo's does.
+            pending = Request{state.epoch, state.acknowledged + 1, static_cast<std::uint8_t>(requests.front()), Kind::Open, 0, 0, HeldGun()};
             requests.pop_front();
             nextSend = 0; grantSince = -1;
         }

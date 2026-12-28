@@ -330,6 +330,7 @@ if(RM_BUILD_TESTS)
         tests/test_intermission_navigation.cpp
         tests/test_screen_coordinates.cpp
         tests/test_online_run_session.cpp
+        tests/test_online_chest_guns.cpp
         tests/test_online_stops.cpp
         tests/test_online_stop_fights.cpp
         tests/test_online_new_enemies.cpp
