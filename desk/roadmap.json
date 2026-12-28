@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-28T02:31:19+01:00",
+ "updated": "2026-12-28T12:00:30+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -32962,9 +32962,54 @@
    "commits": [
     "433a398a"
    ]
+  },
+  {
+   "id": "next-things-for-online",
+   "title": "next things for online",
+   "ask": "next batch of things for online that SP has",
+   "source": "You, 2026-12-28",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 143,
+   "stage": "workshop",
+   "created": "2026-12-28T11:40:07+01:00",
+   "updated": "2026-12-28T12:00:30+01:00",
+   "history": [
+    {
+     "at": "2026-12-28T11:40:07+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-28T11:40:07+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-28T12:00:30+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "What solo still has that online leaves out (main 433a398a, three code reads): 27 differences in five builds to order (A every achievement online, G guns as solo shows them, R the run's last pieces, M fan maps online, Y STYLE RUN for two), four questions (bosses in public online runs, which pack guns online, whose money Irving's Loan is, which fan maps online), eight quick picks, six bugs fixed first (the Executioner's grab online, the last-enemy cue, character songs, Nemesis' third act on the partner's PC, BSAA Jill's Lv 3 flip from the guest, old texts)"
+    }
+   ],
+   "progress": "What solo still has that online leaves out (main 433a398a, three code reads): 27 differences in five builds to order (A every achievement online, G guns as solo shows them, R the run's last pieces, M fan maps online, Y STYLE RUN for two), four questions (bosses in public online runs, which pack guns online, whose money Irving's Loan is, which fan maps online), eight quick picks, six bugs fixed first (the Executioner's grab online, the last-enemy cue, character songs, Nemesis' third act on the partner's PC, BSAA Jill's Lv 3 flip from the guest, old texts)",
+   "workshop": {
+    "url": "https://claude.ai/artifact/QNiwo2m3dsPkAcsmrSNzdY",
+    "title": "Online: the next batch"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/QNiwo2m3dsPkAcsmrSNzdY",
+   "title": "Online: the next batch",
+   "date": "2026-12-28",
+   "state": "open",
+   "about": "What solo still has that online leaves out (main 433a398a, three code reads): 27 differences in five builds to order (A every achievement online, G guns as solo shows them, R the run's last pieces, M fan maps online, Y STYLE RUN for two), four questions (bosses in public online runs, which pack guns online, whose money Irving's Loan is, which fan maps online), eight quick picks, six bugs fixed first (the Executioner's grab online, the last-enemy cue, character songs, Nemesis' third act on the partner's PC, BSAA Jill's Lv 3 flip from the guest, old texts)"
+  },
   {
    "url": "https://claude.ai/artifact/847jB5e5eTQaNwhNpaaDv8",
    "title": "Nightmare U-8 rework",
