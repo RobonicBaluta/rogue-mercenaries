@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-29T13:05:09+01:00",
+ "updated": "2026-12-29T14:31:56+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -33476,9 +33476,54 @@
     "972388a2",
     "f68bdc31"
    ]
+  },
+  {
+   "id": "taunts",
+   "title": "taunts",
+   "ask": "you should be able to wear and use multiple taunts, including the base one from the character. and check more taunts that are unused that we can add to the shop, for example the \"no finger\" wesker or something",
+   "source": "You, 2026-12-29",
+   "area": "online",
+   "priority": "next",
+   "rank": 146,
+   "stage": "workshop",
+   "created": "2026-12-29T14:11:25+01:00",
+   "updated": "2026-12-29T14:31:56+01:00",
+   "history": [
+    {
+     "at": "2026-12-29T14:11:25+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-29T14:11:25+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-29T14:31:56+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Seven questions on wearing a set of taunts (how you pick one in a fight: a D-pad wheel, tap+hold, next in line or shuffle; how many; the own taunt; one set or per character; the stage clear; the WARDROBE screen; sold or from the crate) and 22 new taunts for the shop with clips, the boss Wesker's finger wag (em80_pr 0x01) first; quick picks, ideas"
+    }
+   ],
+   "progress": "Seven questions on wearing a set of taunts (how you pick one in a fight: a D-pad wheel, tap+hold, next in line or shuffle; how many; the own taunt; one set or per character; the stage clear; the WARDROBE screen; sold or from the crate) and 22 new taunts for the shop with clips, the boss Wesker's finger wag (em80_pr 0x01) first; quick picks, ideas",
+   "workshop": {
+    "url": "https://claude.ai/artifact/UBjBoKwmkJww11SqCJwSLK",
+    "title": "Taunts"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/UBjBoKwmkJww11SqCJwSLK",
+   "title": "Taunts",
+   "date": "2026-12-29",
+   "state": "open",
+   "about": "Seven questions on wearing a set of taunts (how you pick one in a fight: a D-pad wheel, tap+hold, next in line or shuffle; how many; the own taunt; one set or per character; the stage clear; the WARDROBE screen; sold or from the crate) and 22 new taunts for the shop with clips, the boss Wesker's finger wag (em80_pr 0x01) first; quick picks, ideas"
+  },
   {
    "url": "https://claude.ai/artifact/Cmu3oLq2cx1k5wZwELVkzG",
    "title": "Wesker and Uroboros Wesker",
