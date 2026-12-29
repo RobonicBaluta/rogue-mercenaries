@@ -135,6 +135,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.characterSubHp = SignatureOk("character_sub_hp") && SignatureOk("ucharacter_get_dti");
     g_caps.playerSubHp = SignatureOk("player_sub_hp");
     g_caps.playerAddHp = SignatureOk("player_add_hp");
+    g_caps.playerHitReaction = SignatureOk("player_hit_reaction");
     g_caps.pickupItem = SignatureOk("pickup_item") && SignatureOk("item_from_handle");
     g_caps.itemDrops = SignatureOk("item_from_desc") && SignatureOk("item_discard_call");
     g_caps.itemSets = g_caps.itemDrops && SignatureOk("item_set_spawn_call") && SignatureOk("item_of_unit_call");

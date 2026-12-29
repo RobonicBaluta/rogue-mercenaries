@@ -501,6 +501,7 @@ TEST_CASE("the shipped skills.json gives every character theirs, on the skins th
     CHECK(build("jill", "jill_classic").special.kind == "perfect_dodge");
     CHECK(build("wesker", "wesker_re4").special.kind == "cobra_chain");  // "only for RE4 variant"
     CHECK(build("wesker", "wesker_midnight").special.kind == "dash");
+    CHECK(build("wesker", "wesker_midnight").special.power == Catch::Approx(7.0));  // "a bit longer" (2026-12-29): 5 m before
     CHECK(build("wesker", "wesker_midnight").special_2.kind == "burst");
     CHECK(build("wesker", "wesker_stars").skill_slot == -1);
     CHECK(build("josh", "josh_bsaa").special.kind == "max_straight");

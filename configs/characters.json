@@ -958,7 +958,7 @@
               "name": "Dash",
               "icon": "dash",
               "cooldown_seconds": 2,
-              "power": 5,
+              "power": 7,
               "duration_seconds": 0.5,
               "text": "Dashes through enemies, or lunges at the one ahead."
             },

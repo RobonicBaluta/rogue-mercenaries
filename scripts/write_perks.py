@@ -469,7 +469,9 @@ BUILDS = {
         # The boss Wesker's own dodge (the Wesker and Uroboros Wesker workshop, 2026-12-28, "a dodge of his own": "the next
         # blow, shot or grab is dodged, and 6 s later he can dodge again"; every third answered with his Successive Kick).
         'dodge_seconds': 6,
-        'special': {'kind': 'dash', 'name': 'Dash', 'icon': 'dash', 'cooldown_seconds': 2, 'power': 5,
+        # 7 m (2026-12-29, the user's test of the boss's whole shift: "Dash works fine, although it should be a bit longer"; 5 m
+        # before).
+        'special': {'kind': 'dash', 'name': 'Dash', 'icon': 'dash', 'cooldown_seconds': 2, 'power': 7,
                     'duration_seconds': 0.5, 'text': 'Dashes through enemies, or lunges at the one ahead.'},
         'special_2': {'kind': 'burst', 'name': 'Burst', 'icon': 'shockwave', 'cooldown_seconds': 5, 'power': 350,
                       'duration_seconds': 0.4, 'text': 'Knocks down everyone close by.'},

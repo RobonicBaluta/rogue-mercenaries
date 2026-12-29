@@ -77,6 +77,10 @@ TEST_CASE("his moves' lengths come from their motions' frames and rates", "[wesk
     CHECK(wk::MotionSeconds(194, 2.4, 0.85) + wk::MotionSeconds(92, 2.0) + wk::MotionSeconds(57, 1.4) ==
           Catch::Approx(2.59).margin(0.02));
     CHECK(wk::MotionSeconds(76, 1.3, 0.58) + wk::MotionSeconds(68, 1.5, 0.80) == Catch::Approx(1.17).margin(0.02));
+    // Midnight's lunge (the shift's blur across, then the knee) and his burst (the boss's Hurricane Kick): mod.cpp's kLungeBusy
+    // 1.75 and kBurstBusy 1.1 wait for them.
+    CHECK(wk::MotionSeconds(18, 2.0) + wk::MotionSeconds(153, 1.6) == Catch::Approx(1.74).margin(0.01));
+    CHECK(wk::MotionSeconds(97, 1.5) == Catch::Approx(1.08).margin(0.01));
     CHECK(wk::MotionSeconds(100, 0.0) == 0.0);
     CHECK(wk::ShownButton("LS") == "L3");
     CHECK(wk::ShownButton("RS") == "R3");

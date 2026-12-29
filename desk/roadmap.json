@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-29T11:17:45+01:00",
+ "updated": "2026-12-29T12:46:48+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -33339,9 +33339,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 145,
-   "stage": "testing",
+   "stage": "building",
    "created": "2026-12-28T22:19:42+01:00",
-   "updated": "2026-12-29T11:17:41+01:00",
+   "updated": "2026-12-29T12:46:48+01:00",
    "history": [
     {
      "at": "2026-12-28T22:19:42+01:00",
@@ -33379,9 +33379,39 @@
      "stage": "testing",
      "text": "Landed 972388a2, installed on this PC and desktop-rjc1qut (DLL 98976F320E1A0BC9 + characters.json, skills.json, crates.json, the three boss sounds in sounds\\cues); the Deck waits for Tailscale's sign-in. All nine picks built; the left-arm mass is the shield show (no left arm model exists)",
      "commit": "972388a2"
+    },
+    {
+     "at": "2026-12-29T12:23:04+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Did not pass the test: sent back to Claude: Dash works fine, although it should be a bit longer, but lunge is the same as before, doesn't have any effects, burst should be his boss rounhouse kick that make him look more like the effect that burst actually has."
+    },
+    {
+     "at": "2026-12-29T12:23:12+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Reading your test's logs: the lunge (no effects, same as before), the dash's length, and the burst as the boss's roundhouse kick"
+    },
+    {
+     "at": "2026-12-29T12:28:11+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found why the dodge never sidestepped: every dodged hit still started the game's hit reaction (cPlAction_pl_act_damage_common in the log), so no kick ever came; the same flinch cut the Uroboros moves. Tracing the game's reaction path; then the lunge's effects, the longer dash and the Hurricane Kick burst"
+    },
+    {
+     "at": "2026-12-29T12:32:08+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Found it: the game applies a hit's damage before it picks the reaction (0x00B7B730), so clearing the hit in the damage hook came too late. New hook refuses the reaction's action change for a hit taken without one (the dodge, the Uroboros form, unstoppable skills); a broken grab now waits out its release (about 0.85 s) for the sidestep. Now: the lunge's look, the longer dash, the burst as the boss's Hurricane Kick"
+    },
+    {
+     "at": "2026-12-29T12:46:48+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built and tested (both trees): the hit reaction hook, the dash 7 m, the lunge with the shift's blur and stop, the burst as the boss's Hurricane Kick with his kick voice. The second read caught three things, now fixed: an instant kill's death would have been refused, a broken grab's longer wait was unguarded, the lunge's blow came before the knee. Rebuilding"
     }
    ],
-   "progress": "Landed 972388a2, installed on this PC and desktop-rjc1qut (DLL 98976F320E1A0BC9 + characters.json, skills.json, crates.json, the three boss sounds in sounds\\cues); the Deck waits for Tailscale's sign-in. All nine picks built; the left-arm mass is the shield show (no left arm model exists)",
+   "progress": "Built and tested (both trees): the hit reaction hook, the dash 7 m, the lunge with the shift's blur and stop, the burst as the boss's Hurricane Kick with his kick voice. The second read caught three things, now fixed: an instant kill's death would have been refused, a broken grab's longer wait was unguarded, the lunge's blow came before the knee. Rebuilding",
    "workshop": {
     "url": "https://claude.ai/artifact/Cmu3oLq2cx1k5wZwELVkzG",
     "title": "Wesker and Uroboros Wesker"

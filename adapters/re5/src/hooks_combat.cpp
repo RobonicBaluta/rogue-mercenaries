@@ -1088,6 +1088,25 @@ SubHpFn g_origCharacterSubHp = nullptr;
 SubHpFn g_origPlayerSubHp = nullptr;
 SubHpFn g_origPlayerAddHp = nullptr;  // the game's own AddHp (MinHook's trampoline: not the build's heal scaling below)
 
+// The player's hit reaction (re5::addr::kFnPlayerHitReaction) applies a hit's damage (the SubHp hook below) before it picks
+// the reaction, so a hit the sink takes without one (noReaction: Wesker's dodge, his transformation, an unstoppable skill)
+// refuses every ChangeAction for the rest of that call (ChangeActionDetour): the player goes on with what he was doing.
+using PlayerHitReactionFn = void(__fastcall*)(std::uintptr_t);
+PlayerHitReactionFn g_origPlayerHitReaction = nullptr;
+thread_local std::uintptr_t t_reactingPlayer = 0;  // the player whose hit reaction runs on this thread (0 none)
+thread_local bool t_reactionRefused = false;       // its hit was taken without a reaction: its ChangeActions refused
+std::atomic<int> g_reactionRefusals{0};
+
+void __fastcall PlayerHitReactionDetour(std::uintptr_t self) {
+    const std::uintptr_t outerPlayer = t_reactingPlayer;
+    const bool outerRefused = t_reactionRefused;
+    t_reactingPlayer = self;
+    t_reactionRefused = false;
+    g_origPlayerHitReaction(self);
+    t_reactingPlayer = outerPlayer;
+    t_reactionRefused = outerRefused;
+}
+
 int ClampDamage(double value) {
     if (value < 1.0) {
         return 1;
@@ -1315,10 +1334,15 @@ void __fastcall PlayerSubHpDetour(std::uintptr_t self, void*, std::int16_t amoun
                 now ? now->hp : -1);
     }
     if (decision.noReaction) {
-        // Not even a flinch: the hit record's pending byte cleared, so the player's hit check (0x00B7CDD0, before the
-        // reactions' 0x00B7B730 in the same update) finds nothing to react to.
+        // Not even a flinch: the hit record's pending byte cleared (a later frame finds nothing to react to), and the reaction
+        // this hit is part of (PlayerHitReactionDetour: its damage comes first) refused, unless the hit leaves him at the
+        // game's dying line (its fall is the game's).
         if (const auto record = ReadOr<std::uintptr_t>(self + re5::off::kEnemyHitRecord, 0); record != 0) {
             SafeStore<std::uint8_t>(record + re5::off::kHitRecordPending, 0);
+        }
+        if (self == t_reactingPlayer) {
+            const auto now = engine::ReadHp(self);
+            t_reactionRefused = now && now->hp > re5::off::kPlayerDownAtHp;
         }
     }
     const auto after = engine::ReadHp(self);
@@ -1664,6 +1688,22 @@ std::uint8_t __cdecl CloneGrabPromptDetour(std::uintptr_t enemy, std::uint32_t p
 }
 
 std::uint8_t __fastcall ChangeActionDetour(std::uintptr_t self, void* edx, int id, int net, std::uintptr_t other, int priority, int extra) {
+    if (t_reactionRefused && self != 0) {
+        // A hit taken without a reaction: its reaction (0x84-0x9C, 0xAE; on the reacting player or the player of its index) left
+        // out, the player's own action going on. Unless the call put him at the dying line after the damage (an instant kill's
+        // SetHp(0), hit record +0x3C bits 0x4000000/0x10000000): his fall or death is the game's (the second read, 2026-12-29).
+        if (const auto hp = engine::ReadHp(t_reactingPlayer); hp && hp->hp <= re5::off::kPlayerDownAtHp) {
+            t_reactionRefused = false;
+            RM_LOGI("hit reaction: a hit taken without a reaction left him at %d health: action %02X goes through", hp->hp, id);
+            return g_origChangeAction(self, edx, id, net, other, priority, extra);
+        }
+        const int n = g_reactionRefusals.fetch_add(1, std::memory_order_relaxed);
+        if (n < 40) {
+            RM_LOGI("hit reaction: action %02X refused on %s (a hit taken without a reaction; its own action %s goes on)", id,
+                    self == t_reactingPlayer ? "the hit player" : engine::ClassName(self).c_str(), engine::CurrentActionName(self).c_str());
+        }
+        return 0;
+    }
     if (id >= 0 && self != 0 && g_crewNoFinish.load(std::memory_order_relaxed)) {
         if (const int flinch = FinishTurnedTo(self, id); flinch >= 0) {
             g_crewFinishesTurned.fetch_add(1, std::memory_order_relaxed);
@@ -1766,6 +1806,10 @@ bool InstallCombatHooks() {
     if (ok && caps.actions) {
         Hook(re5::addr::kFnChangeAction, reinterpret_cast<void*>(&ChangeActionDetour), reinterpret_cast<void**>(&g_origChangeAction),
              "ChangeAction (the boss Jill's armoured attacks refuse her hurt reactions)");
+        if (caps.playerHitReaction) {
+            Hook(re5::addr::kFnPlayerHitReaction, reinterpret_cast<void*>(&PlayerHitReactionDetour),
+                 reinterpret_cast<void**>(&g_origPlayerHitReaction), "the player's hit reaction (a hit taken without one: none)");
+        }
     }
     if (ok && caps.jillPrompts) {
         Hook(re5::addr::kFnJillGrabPrompt, reinterpret_cast<void*>(&JillGrabPromptDetour), reinterpret_cast<void**>(&g_origJillGrabPrompt),

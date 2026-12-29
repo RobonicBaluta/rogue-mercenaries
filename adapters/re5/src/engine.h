@@ -22,6 +22,7 @@ struct Verified {
     bool characterSubHp = false;
     bool playerSubHp = false;
     bool playerAddHp = false;   // healing items (M8: a build's heals)
+    bool playerHitReaction = false;  // a hit taken without a reaction refuses the reaction's ChangeAction (hooks_combat.cpp)
     bool pickupItem = false;    // ground item pickups (M8: a build's drops)
     bool itemDrops = false;     // the ground items the game makes (the Quartermaster's Bet leaves some out)
     bool itemSets = false;      // ... told apart: those the stage's maker set (floor_pickups.h)

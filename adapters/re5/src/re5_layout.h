@@ -51,6 +51,14 @@ constexpr std::uintptr_t kFnPlayerSubHp = 0x00B7C950;     // void uPlayer::SubHp
 // void uPlayer::AddHp(short): adds, clamps to the maximum, flags +0x2D8C |= 2 (the vtable slot
 // before SubHp; uCharacter's own SetHp/AddHp/SubHp are 0x0084F740/F780/F7C0). Healing items.
 constexpr std::uintptr_t kFnPlayerAddHp = 0x00B7C8D0;
+// void __fastcall (uPlayer*): the player's hit reaction, its one caller the player's update (0x00B7ED8C, after the check
+// 0x00B7CDD0, which wants the hit record +0x129C pending, +0x48, at 0x00B7D1D6). It checks the record again, applies the damage
+// first (0x00B65030 -> the virtual +0x108, 0x00B64EB0, on to uPlayer::SubHp kFnPlayerSubHp) and only then picks the reaction by
+// the record's flags: ChangeAction (vtable +0xDC) 0x84-0x9C/0xAE, itself or through 0x00B6DA70/0x00B6DC20/0x00B6DD40 (the same
+// ChangeAction on the player of its index); an instant kill's SetHp(0) (+0x10C) and the death (0x00B79A90) after it. Clearing
+// +0x48 from SubHp is too late for that call (2026-12-29: every hit Wesker's dodge took still played
+// cPlAction_pl_act_damage_common).
+constexpr std::uintptr_t kFnPlayerHitReaction = 0x00B7B730;
 // int X::PickUpItem(uPlayer* player, int itemHandle), thiscall, ret 8: looks the ground item up
 // with kFnItemFromHandle (this = [kItemManager]) and gives its id (word +0x76) and count
 // (dword +0x78) to the player (category 1 Create, 2 AddAmmo, others AddToStacks).
@@ -1838,6 +1846,7 @@ inline constexpr Signature kSignatures[] = {
     {"enemy_no_appearance_init", addr::kFnEnemyNoAppearanceInit, "C3 CC CC CC CC CC CC CC CC CC CC CC CC CC CC CC 56 8B F1"},
     {"player_sub_hp", addr::kFnPlayerSubHp, "56 8B F1 66 8B 4C 24 08 57 0F BF BE 64 13 00 00"},
     {"player_add_hp", addr::kFnPlayerAddHp, "66 8B 44 24 04 56 8B F1 57 0F BF BE 64 13 00 00 66 01 86 64 13 00 00"},
+    {"player_hit_reaction", addr::kFnPlayerHitReaction, "55 8B EC 83 E4 F0 81 EC 94 00 00 00 B8 28 00 00 00 89 44 24 3C"},
     {"pickup_item", addr::kFnPickUpItem, "83 EC 38 56 8B 74 24 40 57 6A 01 8B CE E8 CE 20 37 00"},
     {"item_from_handle", addr::kFnItemFromHandle, "53 55 56 8B D9 8B 43 24 57 33 FF 85 C0 76 55 8B 6C 24 14 85"},
     {"player_dodge_prep", addr::kFnPlayerDodgePrep, "8B 44 24 04 8B 80 8C 2D 00 00 8B D0 C1 EA 08 F6"},

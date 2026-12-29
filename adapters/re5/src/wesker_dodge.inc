@@ -15,6 +15,7 @@
 constexpr float kDodgeRide = 250.0f;        // 2.5 m aside
 constexpr float kDodgeLeast = 100.0f;       // less room than this on its side: the other side
 constexpr double kDodgeAskWindow = 0.6;     // a dodge asked for plays within this (the hits meanwhile do nothing either)
+constexpr double kDodgeGrabWindow = 1.5;    // a grab's: its release (plaga_stick_out, about 0.85 s in 0.4.0e's test) first
 constexpr double kDodgeGuard = 0.9;         // untouchable while it plays
 constexpr double kDodgeLongest = 1.4;       // its motion's end waited for this long at most
 constexpr int kDodgeKickEvery = 3;
@@ -113,8 +114,8 @@ bool WeskerDodges(std::uintptr_t player, std::uintptr_t attacker, bool blast, do
         if (seconds <= 0.0) return;
         seat = run.ActiveSeat();
         WeskerDodge& d = DodgeOfSeat(seat);
-        if (d.askedAt >= 0.0 && now - d.askedAt < kDodgeAskWindow) {
-            dodges = true;  // the dodge coming: the hits till it plays do nothing either
+        if (d.askedAt >= 0.0 && now - d.askedAt < (d.grab ? kDodgeGrabWindow : kDodgeAskWindow)) {
+            dodges = true;  // the dodge coming: the hits till it plays do nothing either (a broken grab's: through its release)
             return;
         }
         // Already untouchable (a heal's seconds, his dodge or kick playing, a dash): the run takes nothing; the dodge stays ready.
@@ -393,8 +394,8 @@ void DriveWeskerDodge(double now, rm::RunController& run, std::uintptr_t local) 
         }
     }
     if (d.askedAt < 0.0) return;
-    if (now - d.askedAt > kDodgeAskWindow) {
-        RM_LOGI("wesker dodge: player %d's sidestep did not play within %.1f s (%s)%s", run.ActiveSeat() + 1, kDodgeAskWindow,
+    if (const double window = d.grab ? kDodgeGrabWindow : kDodgeAskWindow; now - d.askedAt > window) {
+        RM_LOGI("wesker dodge: player %d's sidestep did not play within %.1f s (%s)%s", run.ActiveSeat() + 1, window,
                 engine::CurrentActionName(local).c_str(), d.grab ? "; the grab was dodged" : "; the blow was dodged");
         d.askedAt = -1.0;
         return;
@@ -403,7 +404,10 @@ void DriveWeskerDodge(double now, rm::RunController& run, std::uintptr_t local) 
     // dodge's own hold would lose to it: a creature's 0x83 must follow its grabber's reaction).
     std::uintptr_t hold = 0;
     if (const std::string name = PlayerHold(local, hold); !name.empty()) {
-        if (!d.grab) RM_LOGI("wesker dodge: held in %s: the dodge breaks it", name.c_str());
+        if (!d.grab) {
+            RM_LOGI("wesker dodge: held in %s: the dodge breaks it", name.c_str());
+            run.GuardUntil(d.askedAt + kDodgeGrabWindow);  // untouchable through its release too (the second read, 2026-12-29)
+        }
         d.grab = true;
         if (!d.attacker) d.attacker = HoldGrabber(hold, local);
         DodgeBreaksGrab(local, d);

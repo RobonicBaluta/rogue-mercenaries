@@ -26456,6 +26456,7 @@ struct SpecialMove {
     float end[3] = {};           // dash and lunge: where he stops, on the floor
     std::uintptr_t victim = 0;   // lunge: the enemy struck on arrival
     bool victimStaggered = false;
+    bool arrived = false;        // lunge: the ride is over, its blow waits for the knee (StepSpecial)
     float dirX = 0.0f, dirZ = 1.0f;
     int damage = 0;
     int hits = 0;
@@ -26853,13 +26854,15 @@ constexpr double kDashSeconds = 0.15;
 constexpr double kShiftStartLongest = 0.6;  // the shift's ride waits for its start's crouch this long at most (StepSpecial)
 constexpr double kDodgeRideSeconds = 0.22;  // Midnight's dodge: his ride aside (DriveWeskerDodge)
 constexpr double kLungeSeconds = 0.2;
+constexpr double kLungeKneeLongest = 0.8;  // the lunge's blow waits for its knee this long at most (StepSpecial)
 constexpr double kChargeSeconds = 0.35;  // Claire's ride (StartCharge)
 constexpr double kBurstSeconds = 0.3;
 // How long his moves play (measured in the mod's runs: the boss's dash-strike stop 1.5 s, the knee up to 1.6 s, the kick
 // 1.1 s): each recharge waits for its end (2026-11-30, the user: "weird cooldowns for skills taking into account the
 // animations"). Wesker's whole shift (2026-12-28): its start 0.25 s and across 0.15 s before the stop's 1.45 (a dash without the
-// boss's motions, Piers's, as before).
-constexpr double kDashBusy = 1.5, kShiftBusy = 1.85, kLungeBusy = 1.6, kBurstBusy = 1.1;
+// boss's motions, Piers's, as before). The lunge (2026-12-29): across 0.15 s before the knee's 1.6; the burst's Hurricane Kick
+// 1.08 s.
+constexpr double kDashBusy = 1.5, kShiftBusy = 1.85, kLungeBusy = 1.75, kBurstBusy = 1.1;
 constexpr float kChestHeight = 110.0f;    // the wall check's height above his feet
 constexpr float kWallMargin = 60.0f;      // he stops this far before a wall
 constexpr float kMaxStep = 150.0f;        // a floor further above or below is not taken
@@ -35934,8 +35937,13 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     // ... and every third dodge his answer: the boss's Successive Kick (0x2C, 142 frames; its root carries him 4.2 m on, held
     // short of the one he answers and of walls: StepKickLine), its blows landing 55 percent in (SuccessiveKickLands).
     static const std::vector<BossStep> successiveKick = {{0x2C, 1.5f, nullptr, -1, 0, 0.55f, -1, -1, 1.0f, false, nullptr, kWeskerKickSound}};
-    static const std::vector<BossStep> knee = {{0x24, 1.6f}};
-    static const std::vector<BossStep> kick = {{0xC9, 1.6f}};
+    // The lunge (2026-12-29, the user's test: "lunge is the same as before, doesn't have any effects"): the shift's blur across
+    // (0x1C, its effect and whoosh) while the ride carries him to it, then the knee (0x24, 153 frames) with the shift's stop.
+    static const std::vector<BossStep> knee = {{0x1C, 2.0f, nullptr, -1, 0, 0.0f, -1, -1, 1.0f, false, kShiftAcrossFx, kWeskerShiftSound},
+                                               {0x24, 1.6f, nullptr, -1, 0, 0.0f, -1, -1, 1.0f, false, kShiftStopFx}};
+    // The burst: the boss's Hurricane Kick (0xDE, 97 frames, the stage clear's kick pose), a spin for the ring it knocks down
+    // (the same test: "burst should be his boss roundhouse kick"), with his kick's voice. The Mustang Kick (0xC9) before.
+    static const std::vector<BossStep> kick = {{0xDE, 1.5f, nullptr, -1, 0, 0.0f, -1, -1, 1.0f, false, nullptr, kWeskerKickSound}};
     // The transformation (the Uroboros Virus). Its second version (2026-11-24, the user: "I want him to transform into
     // uroboros wesker, have animations, actually work instead we have a crust"): the boss Wesker's kneel as himself
     // (cEm80ActHiza's 0x72), then his Uroboros body on (form 1) as the mass wraps him (Shield), the mass raised (ArmLoop)
@@ -40313,12 +40321,21 @@ void StepSpecial(double now) {
                                : g_move.move == "dodge"  ? kDodgeRideSeconds
                                                          : kDashSeconds;
         const float t = static_cast<float>(std::min(1.0, (now - g_move.start) / seconds));
+        // The lunge's blow (2026-12-29: the shift's blur across before the knee): it waits till the knee has played what the ride
+        // lasts, as when the knee began with the ride (kLungeKneeLongest at most); he is left where the ride brought him.
+        const bool kneeComing = t >= 1.0f && g_move.move == "lunge" && g_move.borrowed && g_boss.move == "lunge" &&
+                                now - g_move.start < kLungeKneeLongest && (g_boss.step == 0 || now - g_boss.stepAt < kLungeSeconds);
+        if (kneeComing && g_move.arrived) return;
         if (Horizontal(g_move.origin, g_move.end) > 1.0f) {
             float to[3];
             for (int k = 0; k < 3; ++k) to[k] = g_move.origin[k] + (g_move.end[k] - g_move.origin[k]) * t;
             engine::WarpUnit(local, to);
         }
         if (t < 1.0f) return;
+        if (kneeComing) {
+            g_move.arrived = true;
+            return;
+        }
         // Claire's charge at Lv 3 (the Skills Upgrade workshop, 2026-12-27) ends in a shotgun blast: all within 4 m floored.
         if (g_move.move == "charge" && g_move.level >= 2) {
             float at[3], fx = g_move.dirX, fz = g_move.dirZ;
@@ -40353,7 +40370,7 @@ void StepSpecial(double now) {
                                                        heavy ? re5::off::kEm10DmgFlyoff : re5::off::kEm10DmgHead, now);
                 RM_LOGI("special: lunge strikes %s%s (%s): %s", engine::ClassName(g_move.victim).c_str(),
                         g_move.victimStaggered ? " (was staggered)" : "", facing ? "facing it" : "not facing it", result.c_str());
-                // The blow is the boss Wesker's knee, playing since the lunge began.
+                // The blow is the boss Wesker's knee, playing for as long as the ride lasted (the blur across before it).
                 if (!heavy && result != "killed" && result != "missed") {
                     g->notice = "MELEE";
                     g->noticeUntil = now + 1.5;
