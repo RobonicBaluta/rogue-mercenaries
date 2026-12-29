@@ -404,6 +404,7 @@ if(RM_BUILD_TESTS)
         tests/test_achievement_looks.cpp
         tests/test_crates.cpp
         tests/test_crate_menus.cpp
+        tests/test_wardrobe.cpp
         tests/test_board_menus.cpp
         tests/test_kill_credit.cpp
         tests/test_style_call.cpp

@@ -396,6 +396,7 @@ TEST_CASE("taunts: one for sale bought once into the set's first empty slot; the
     REQUIRE(bought.ok());
     CHECK(*bought == 7500);
     CHECK(p.credits.balance() == 500);
+    CHECK(p.crates.unseen.count("pose-test") == 1);  // NEW in the WARDROBE's TAUNTS until the cursor rests on it
     CHECK(WornTaunts(cat, p, false) == TauntSet{kOwnTaunt, "pose-test", "", ""});  // RIGHT: the first empty one
     CHECK(TauntsIn(WornTaunts(cat, p, false)) == 2);
     CHECK(BuyPose(cat, p, "pose-test").code() == ErrorCode::AlreadyUnlocked);

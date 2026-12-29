@@ -1135,6 +1135,60 @@ void SeasonLooks(const Canvas& c, Rect& box, const View& v, const ViewRow& item,
     }
 }
 
+// The WARDROBE's try-on (w-preview "three": "your card where others see it"): the name the cursor's look makes, on the lobby
+// card (the portrait and its name strip), the partner's HUD (over a health bar) and a leaderboard row; TRYING ON over them
+// while it is not worn. `box`'s top moves under them. `i`: the item's index (SeasonShop's arrays).
+bool Bust(const Canvas& c, int portrait, Rect box);  // a character's face (below)
+void WardrobeTryOn(const Canvas& c, Rect& box, const View& v, std::size_t i, bool trying, int portrait, float pad) {
+    const nativemenu::SeasonShop& s = *v.season;
+    if (i >= s.looks.size() || !s.looks[i]) return;
+    const namelook::Look& look = *s.looks[i];
+    const std::string name = s.name.empty() ? std::string("YOUR NAME") : s.name;
+    const float label = v.compact ? 10.0f : 12.0f, labelH = label + 5.0f;
+    if (trying) {
+        Tag(c, "TRYING ON", box.left, box.top, label * 1.5f, kGold, kInk);
+        box.top += label * 1.5f + 6.0f;
+    }
+    // Your lobby card: the face and the name strip under it, as the lobby draws them.
+    c.Line("YOUR LOBBY CARD", {box.left, box.top, box.right, box.top + labelH}, label, kDust);
+    box.top += labelH;
+    const float cardH = v.compact ? 40.0f : 56.0f;
+    const Rect card{box.left, box.top, box.right, box.top + cardH};
+    c.Fill(card, IM_COL32(20, 13, 8, 230));
+    const Rect face{card.left + 3.0f, card.top + 3.0f, card.left + cardH - 3.0f, card.bottom - 3.0f};
+    c.Fill(face, kCell);
+    if (!Bust(c, portrait, face)) c.Centred("?", face, face.Height() * 0.5f, kMuted);
+    c.Frame(face, kRule);
+    c.Named(name, &look, {face.right + 8.0f, card.top + 3.0f, card.right - 6.0f, card.bottom - 3.0f}, (v.compact ? 14.0f : 18.0f), kGold, true, true);
+    box.top = card.bottom + pad * 0.6f;
+    // Your partner's HUD.
+    if (box.Height() > labelH + 44.0f) {
+        c.Line("YOUR PARTNER'S HUD", {box.left, box.top, box.right, box.top + labelH}, label, kDust);
+        box.top += labelH;
+        const Rect hud{box.left, box.top, std::min(box.right, box.left + 300.0f), box.top + (v.compact ? 34.0f : 42.0f)};
+        c.Fill(hud, IM_COL32(0, 0, 0, 120));
+        c.Named(name, &look, {hud.left + 8.0f, hud.top + 2.0f, hud.right - 8.0f, hud.top + hud.Height() * 0.6f}, v.compact ? 13.0f : 16.0f, kPaper, false);
+        const float barTop = hud.top + hud.Height() * 0.68f;
+        c.Fill({hud.left + 8.0f, barTop, hud.right - 8.0f, barTop + 7.0f}, kCell);
+        c.Fill({hud.left + 8.0f, barTop, hud.left + 8.0f + (hud.Width() - 16.0f) * 0.72f, barTop + 7.0f}, kGreen);
+        box.top = hud.bottom + pad * 0.6f;
+    }
+    // A leaderboard row (the boards show the season's and the achievements' looks: a crate's shows on this PC alone).
+    const float rowH = v.compact ? 26.0f : 32.0f;
+    if (box.Height() > labelH + rowH) {
+        c.Line("THE LEADERBOARDS", {box.left, box.top, box.right, box.top + labelH}, label, kDust);
+        box.top += labelH;
+        const Rect r{box.left, box.top, box.right, box.top + rowH};
+        c.Slab(r, kRow, kChipSlant);
+        c.SlabFrame(r, kRowLine, kChipSlant);
+        c.Line("1", {r.left + 12.0f, r.top, r.left + 34.0f, r.bottom}, v.compact ? 13.0f : 15.0f, kDust);
+        const float nameRight = r.right - 82.0f;
+        c.Named(name, &look, {r.left + 38.0f, r.top + 3.0f, nameRight - 6.0f, r.bottom - 3.0f}, v.compact ? 13.0f : 15.0f, kPaper, true, false, nameRight + 4.0f);
+        c.Line("98,225", {r.right - 76.0f, r.top, r.right - 10.0f, r.bottom}, v.compact ? 13.0f : 15.0f, kDust, true);
+        box.top = r.bottom + pad;
+    }
+}
+
 void DrawDescription(const Canvas& c, const Layout& layout, const View& v, const ViewRow* selected, int listed, int seat) {
     Rect box = layout.help;
     if (v.totalItems == 0) {
@@ -4857,9 +4911,68 @@ void DrawShopSquare(const Canvas& c, const shoplayout::Shelf& s, const ViewRow& 
 }
 
 // The strip: who the player plays, then their slots (a slot's kind over what is in it).
+// The WARDROBE's locker: its slots down the left, each its kind and count over what is in it, the open one lit with a mark at
+// its right edge, its NEW looks counted in a chip.
+void DrawLockerSlots(const Canvas& c, const shoplayout::Shelf& s, const View& v) {
+    const nativemenu::ShopShelf& shelf = *v.shop;
+    const float kindSize = std::max(9.0f, s.nameSize * 0.72f), nameSize = s.nameSize * 1.05f;
+    for (std::size_t i = 0; i < s.slots.size() && i < shelf.strip.size(); ++i) {
+        const nativemenu::ShopShelf::Slot& slot = shelf.strip[i];
+        const Rect r = s.slots[i];
+        bool cursor = false;
+        for (const ViewRow& row : v.rows) {
+            if (row.index == static_cast<int>(i) && row.selected) cursor = true;
+        }
+        const bool open = static_cast<int>(i) == shelf.open;
+        c.Slab(r, cursor ? kGold : open ? Mix2(kRow, kGold, 0.16f) : kRow, kChipSlant);
+        bool onPicture = false;
+        if (!slot.banner.empty()) {
+            namelook::Look look;
+            look.banner = slot.banner;
+            onPicture = namelook::DrawBanner(c.draw, c.At(r.left, r.top), c.At(r.right, r.bottom), look, kChipSlant * c.scale);
+        }
+        c.SlabFrame(r, cursor || open ? kGold : kRowLine, kChipSlant, cursor || open ? 2.0f : 1.0f);
+        const bool dark = cursor && !onPicture;
+        float right = r.right - 8.0f;
+        // The open slot's mark: a notch pointing at its looks.
+        if (open) {
+            const float mid = (r.top + r.bottom) * 0.5f, h = std::min(9.0f, r.Height() * 0.2f);
+            c.draw->AddTriangleFilled(c.At(r.right - 14.0f, mid - h), c.At(r.right - 5.0f, mid), c.At(r.right - 14.0f, mid + h), dark ? kInk : kGold);
+            right -= 14.0f;
+        }
+        // A name colour's swatch, an icon's picture.
+        if (slot.swatch != 0) {
+            const float sw = std::min(r.Height() * 0.42f, 22.0f);
+            const Rect box{right - sw, (r.top + r.bottom - sw) * 0.5f, right, (r.top + r.bottom + sw) * 0.5f};
+            c.Fill(box, FromArgb(0xFF000000u | slot.swatch, kRowLine));
+            c.Frame(box, dark ? kInk : kRowLine);
+            right = box.left - 6.0f;
+        }
+        float left = r.left + kChipSlant + 4.0f;
+        const float icon = std::min(r.Height() - 14.0f, 30.0f);
+        if (!onPicture && !slot.icon.empty() && icon > 8.0f &&
+            c.Icon(slot.icon, left, r.top + (r.Height() - icon) * 0.5f, icon, slot.empty ? IM_COL32(255, 255, 255, 90) : IM_COL32(255, 255, 255, 255)))
+            left += icon + 6.0f;
+        // Its NEW looks: a chip in the top right.
+        if (slot.fresh > 0) {
+            const std::string chip = std::to_string(slot.fresh) + " NEW";
+            const float h = std::max(12.0f, kindSize * 1.25f);
+            const float w = c.Width(chip, h * 0.62f) + h * 0.9f;
+            Tag(c, chip, right - w, r.top + 4.0f, h, dark ? kInk : kGold, dark ? kGold : kInk);
+        }
+        const float mid = (r.top + r.bottom) * 0.5f;
+        c.Line(slot.kind, {left, mid - kindSize - 3.0f, right - 4.0f, mid - 1.0f}, kindSize, dark ? kInk : onPicture ? kPaper : kDust);
+        c.Line(slot.name, {left, mid + 1.0f, right - 2.0f, mid + nameSize + 3.0f}, nameSize, dark ? kInk : slot.empty ? kMuted : kPaper);
+    }
+}
+
 void DrawShopStrip(const Canvas& c, const shoplayout::Shelf& s, const View& v) {
     const nativemenu::ShopShelf& shelf = *v.shop;
     if (s.slots.empty()) return;
+    if (shelf.locker) {
+        DrawLockerSlots(c, s, v);
+        return;
+    }
     c.Fill(s.face, kCell);
     if (!Bust(c, shelf.portrait, s.face)) c.Centred("?", s.face, s.face.Height() * 0.5f, kMuted);
     c.Frame(s.face, kGold);
@@ -4916,7 +5029,9 @@ void DrawShopTabs(const Canvas& c, const shoplayout::Shelf& s, const View& v) {
         const Rect r = boxes[i];
         c.Slab(r, on ? kGold : kRow, kChipSlant);
         if (!on) c.SlabFrame(r, kRowLine, kChipSlant);
-        const std::string count = tab.total > 0 ? std::to_string(tab.owned) + "/" + std::to_string(tab.total) : std::string();
+        const std::string count = tab.total > 0 ? std::to_string(tab.owned) + "/" + std::to_string(tab.total)
+                                  : tab.held >= 0 ? std::to_string(tab.held)
+                                                  : std::string();
         const float nameW = c.Width(tab.name, size), countW = count.empty() ? 0.0f : c.Width(count, size * 0.8f) + 8.0f;
         float x = (r.left + r.right - nameW - countW) * 0.5f;
         c.Line(tab.name, {x, r.top, x + nameW + 1.0f, r.bottom}, size, on ? kInk : kPaper);
@@ -4989,8 +5104,9 @@ void DrawShopSide(const Canvas& c, const shoplayout::Shelf& s, const View& v, co
                {box.left, bar.top - size - 4.0f, box.right, bar.top - 2.0f}, size * 0.8f, kGreen);
         box.bottom = bar.top - size - 12.0f;
     }
-    // Its picture (smaller with its health under its words), its name and who it is for, its chip.
-    const float big = std::min(box.Width() * (v.healthRows.empty() ? 0.36f : 0.26f), v.compact ? 80.0f : 128.0f);
+    // Its picture (smaller with its health under its words, and in the WARDROBE, whose try-on is under it), its name and who it
+    // is for, its chip.
+    const float big = std::min(box.Width() * (v.healthRows.empty() && !v.shop->locker ? 0.36f : 0.26f), v.compact ? 80.0f : v.shop->locker ? 104.0f : 128.0f);
     const Rect pic{box.left, box.top, box.left + big, box.top + big};
     c.Fill(pic, kCell);
     c.Frame(pic, sq != nullptr && sq->rarity != 0 ? FromArgb(0xFF000000u | sq->rarity, kRowLine) : kRowLine, sq != nullptr && sq->rarity != 0 ? 2.0f : 1.0f);
@@ -5016,8 +5132,13 @@ void DrawShopSide(const Canvas& c, const shoplayout::Shelf& s, const View& v, co
         y += size * 1.15f + 4.0f;
     }
     box.top = std::max(pic.bottom, y) + pad * 0.7f;
-    // A season look on the player's name (Y: the try-on).
-    if (v.season && row.index >= 0) SeasonLooks(c, box, v, row, static_cast<std::size_t>(row.index), pad);
+    // A season look on the player's name (Y: the try-on); the WARDROBE's in three places.
+    if (v.season && row.index >= 0 && v.shop->locker) {
+        WardrobeTryOn(c, box, v, static_cast<std::size_t>(row.index), sq != nullptr && sq->chip != "WEARING" && sq->chip != "IN USE" && sq->chip != "ON",
+                      v.shop->portrait, pad);
+    } else if (v.season && row.index >= 0) {
+        SeasonLooks(c, box, v, row, static_cast<std::size_t>(row.index), pad);
+    }
     // Its numbers, each with its bar.
     if (sq != nullptr && !sq->facts.empty()) {
         const float lineH = size * 1.35f;
@@ -5131,6 +5252,23 @@ std::vector<Prompt> ShopPrompts(const View& v, const ViewRow* selected, const Sh
     std::vector<Prompt> out;
     const nativemenu::ShopShelf& shelf = *v.shop;
     const bool pad = v.input == prompts::Input::Pad, mouse = v.input == prompts::Input::Mouse;
+    // The WARDROBE: A opens a slot, wears a look; X and Y their own words; B from a look goes back to the slots.
+    if (shelf.locker) {
+        if (!mouse && shelf.tabs.size() > 1) AddPrompt(out, v, "LBRB", "Tab");
+        AddPrompt(out, v, "DPAD", "Move");
+        if (selected && sq == nullptr && selected->index >= 0 && static_cast<std::size_t>(selected->index) < shelf.strip.size()) {
+            AddPrompt(out, v, "A", selected->detail.empty() ? std::string("Open") : selected->detail);
+            const std::string& x = shelf.strip[static_cast<std::size_t>(selected->index)].x;
+            if (!x.empty()) AddPrompt(out, v, "X", x);
+        } else if (sq != nullptr) {
+            if (!sq->action.empty()) AddPrompt(out, v, "A", sq->action);
+            if (!sq->x.empty()) AddPrompt(out, v, "X", sq->x);
+            if (!sq->y.empty()) AddPrompt(out, v, "Y", sq->y);
+        }
+        if (v.musicButton) AddPrompt(out, v, "VIEW", "Music");
+        AddPrompt(out, v, "B", sq != nullptr && !shelf.back.empty() ? shelf.back : v.backAction.empty() ? std::string("Back") : v.backAction);
+        return out;
+    }
     if (!mouse) {
         AddPrompt(out, v, "LBRB", "Tab");
         if (!shelf.filters.empty()) {
@@ -5252,6 +5390,21 @@ void DrawShop(const Canvas& c, const Layout& layout, const View& v, const Motion
         if (cursorSquare != nullptr) {
             DrawShopSide(c, s, v, *selected, cursorSquare, seat, now);
             if (shelf.inspect) DrawShopInspect(c, s, v, *selected, *cursorSquare);
+        } else if (shelf.locker) {
+            // A WARDROBE slot: its kind, what is in it, the card as worn now, its help.
+            Plate(c, s.side);
+            const float pad = v.compact ? 10.0f : 16.0f;
+            Rect box{s.side.left + pad + kTileSlant * 0.5f, s.side.top + pad, s.side.right - pad, s.side.bottom - pad};
+            const float size = v.compact ? 13.0f : 15.0f + static_cast<float>(std::clamp(v.textSize, 0, 2)) * 1.5f;
+            const std::size_t i = selected->index >= 0 ? static_cast<std::size_t>(selected->index) : 0;
+            if (i < shelf.strip.size()) {
+                c.Line(shelf.strip[i].kind, {box.left, box.top, box.right, box.top + size}, size * 0.8f, kDust);
+                box.top += size * 1.1f;
+            }
+            c.Title(selected->label, {box.left, box.top, box.right, box.top + size * 1.8f}, size * 1.3f, kGold);
+            box.top += size * 2.0f + pad * 0.4f;
+            if (v.season && selected->index >= 0) WardrobeTryOn(c, box, v, i, false, shelf.portrait, pad);
+            if (!v.help.empty() && box.Height() > size) c.Block(v.help, box, size * 0.92f, kPaper);
         } else {
             Plate(c, s.side);
             const float pad = v.compact ? 10.0f : 16.0f;
@@ -7704,9 +7857,14 @@ void DrawIntermissionPanel(const View& v, int seat) {
             if (row.button == "X") f.x = row.label;
             if (row.button == "Y") f.y = row.label;
         }
+        std::vector<Prompt> list = prompts::Build(f);
+        // RB's WEAR IT: what the run's achievements gave (the Wardrobe out of the shop workshop's q-runend).
+        for (const ViewRow& row : v.rows) {
+            if (row.button == "RB") AddPrompt(list, v, "RB", row.label);
+        }
         Rect footer = layout.footer;
         footer.right -= kPanelSlant * 1.25f;
-        c.Prompts(prompts::Build(f), footer, layout.detailSize * 0.85f, kMuted);
+        c.Prompts(list, footer, layout.detailSize * 0.85f, kMuted);
         c.draw->PopClipRect();
         return;
     }

@@ -392,7 +392,7 @@ inline ShopParts SeasonShopItems(const ShopInputs& in, const TextFn& plain = Sam
         else if (rm::season::IsNew(row.from, in.now)) help += "\nNEW: this drop came out on " + rm::season::DayMonth(row.from) + ".";
         help += "\n" + season + ". Its items never come back once it ends.";
         if (owned) {
-            help += it->kind == Kind::Set ? "\nYours: its pieces are in the WARDROBE." : "\nYours: wear it from the WARDROBE.";
+            help += it->kind == Kind::Set ? "\nYours: its pieces are in the WARDROBE. A opens it." : "\nYours: A opens it in the WARDROBE, to wear it.";
         } else {
             help += "\n" + wallet;
             if (row.price > s->balance) help += "\nShort by " + BountyText(row.price - s->balance) + ".";

@@ -586,7 +586,7 @@ inline std::vector<nativemenu::Item> ProfileTiles(const rm::achievements::Catalo
          "trophy", std::to_string(have), "OF " + std::to_string(all) + " EARNED");
     if (const auto worn = WornTitleItem(cat, p, everything); worn && !worn->text.empty()) {
         const std::string title = UpperText(worn->text);
-        tile("ach-title", "TITLE: " + title, "Worn from the WARDROBE (the SHOP) or ACHIEVEMENTS.", "badge", title, "TITLE WORN");
+        tile("ach-title", "TITLE: " + title, "Worn from the WARDROBE or ACHIEVEMENTS.", "badge", title, "TITLE WORN");
         // In its own ink (its metal's, as on the player's name; the Achievements that fit workshop: "in its own letters").
         if (const std::uint32_t ink = namelook::TitleInk(worn->metal); ink != 0) out.back().tint = 0xFF000000u | ink;
     }

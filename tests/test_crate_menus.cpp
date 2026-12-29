@@ -138,9 +138,9 @@ TEST_CASE("crate menus: the LOOKS tab's taunts: the seven for sale bought, then 
         const shopshelf::Good* g = Find(goods, key);
         CHECK(g->owned);
         CHECK(g->price == -1);
-        CHECK(g->square.action.empty());  // set up in the WARDROBE
-        CHECK(g->square.chip == "OWNED");
-        CHECK(g->item.help.find("WARDROBE > TAUNTS") != std::string::npos);
+        CHECK(g->square.action == "Open in WARDROBE");  // set up in the WARDROBE, which A opens on it
+        CHECK(g->square.chip == "IN WARDROBE");
+        CHECK(g->item.help.find("WARDROBE's TAUNTS") != std::string::npos);
         CHECK_FALSE(g->square.pin);
     }
     // The tab's count: the taunts for sale (the crates are never owned).
@@ -203,6 +203,43 @@ TEST_CASE("crate menus: the WARDROBE's TAUNTS: the set's four slots, the stage c
     CHECK(goods.size() == 4 + 1 + 3);
     in.clear = "random";
     CHECK(Find(cratemenus::TauntGoods(in), "tclear")->item.label == "RANDOM FROM MY SET");
+    // NEW by the taunt's id (rm::CratesRecord::unseen keeps ids), not its key.
+    in.fresh = {"pose-jill"};
+    CHECK(Find(cratemenus::TauntGoods(in), "taunt/pose-jill")->fresh);
+    CHECK_FALSE(Find(cratemenus::TauntGoods(in), "taunt/pose-wag")->fresh);
+}
+
+TEST_CASE("crate menus: the WARDROBE's STAGE CLEAR choices: your own, RANDOM FROM MY SET, each taunt owned", "[crates][crate-menus][taunts]") {
+    const Catalogue cat = Shipped();
+    cratemenus::TauntInputs in;
+    in.cat = &cat;
+    in.owned = {"pose-wag"};
+    in.fresh = {"pose-wag"};
+    auto goods = cratemenus::ClearGoods(in);
+    REQUIRE(goods.size() == 3);
+    CHECK(goods[0].item.key == "tpick/own");
+    CHECK(goods[0].item.label == "OWN TAUNT");
+    CHECK(goods[0].equipped);  // none picked: your own
+    CHECK(goods[0].square.action.empty());
+    CHECK(goods[1].item.key == "tpick/random");
+    CHECK(goods[1].item.label == "RANDOM FROM MY SET");
+    CHECK(goods[1].square.action == "Play it");
+    CHECK(goods[2].item.key == "tpick/pose-wag");
+    CHECK(goods[2].item.label == "NO, NO, NO");
+    for (const shopshelf::Good& g : goods) {
+        CHECK_FALSE(g.counted);  // counted (and NEW) once, in YOUR TAUNTS
+        CHECK_FALSE(g.fresh);
+    }
+    in.clear = "pose-wag";
+    in.noteKey = "tpick/pose-wag";
+    in.note = "AT THE STAGE CLEAR: NO, NO, NO.";
+    goods = cratemenus::ClearGoods(in);
+    CHECK_FALSE(goods[0].equipped);
+    CHECK(goods[2].equipped);
+    CHECK(goods[2].item.help.rfind("AT THE STAGE CLEAR: NO, NO, NO.\n", 0) == 0);
+    // The unlocked package: every taunt.
+    in.show = true;
+    CHECK(cratemenus::ClearGoods(in).size() == 2 + cat.poses.size());
 }
 
 TEST_CASE("crate menus: the WARDROBE's crate finishes: worn first, then the rarest, the newest; a band a gun; X twice scraps",

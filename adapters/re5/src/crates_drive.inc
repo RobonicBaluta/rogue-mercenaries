@@ -4,6 +4,8 @@
 // then wears); the WARDROBE's crate finishes (A wears, X twice scraps); the opening (ScreenId::CrateOpen: the style boxes'
 // reel, a lane a crate); the lobby's wire of what this player wears from them. What is worn: crates_state.inc.
 
+void OpenWardrobe(const std::string& tab, const std::string& open, const std::string& focus, bool fromShop);  // wardrobe_drive.inc
+
 // A key of the crates' squares and rows.
 bool IsCrateKey(const std::string& key) {
     return key.rfind(cratemenus::kCrateKey, 0) == 0 || key.rfind(cratemenus::kPoseKey, 0) == 0 || key.rfind(cratemenus::kDropKey, 0) == 0 ||
@@ -93,7 +95,23 @@ std::vector<shopshelf::Good> CrateTauntGoods(const rm::RunController& run) {
     return cratemenus::TauntGoods(in);
 }
 
-// The WARDROBE's crate finishes (its FINISHES filter, a band a gun).
+// The WARDROBE's STAGE CLEAR choices (its TAUNTS tab).
+std::vector<shopshelf::Good> CrateClearGoods(const rm::RunController& run) {
+    cratemenus::TauntInputs in;
+    if (!g_crates.cat) return {};
+    const rm::Profile& profile = run.profile();
+    in.cat = &*g_crates.cat;
+    in.clear = rm::crates::ClearPick(*g_crates.cat, profile, CratesEverything());
+    in.owned = profile.crates.poses;
+    in.show = CratesEverything();
+    in.fresh = g_season.wardrobeFresh;
+    in.note = g_crates.note;
+    in.noteKey = g_crates.noteKey;
+    in.plain = Plain;
+    return cratemenus::ClearGoods(in);
+}
+
+// The WARDROBE's crate finishes (its GUNS, a slot a gun).
 std::vector<shopshelf::Good> CrateDropGoods(const rm::RunController& run) {
     cratemenus::DropInputs in;
     if (!g_crates.cat) return {};
@@ -168,6 +186,7 @@ std::vector<nativemenu::Item> CrateOpenedItems(const rm::RunController& run) {
         const std::size_t k = static_cast<std::size_t>(std::atoi(item.key.c_str() + std::string(cratemenus::kWonKey).size()));
         if (k >= g_crates.opened.draws.size()) continue;
         const rm::crates::Draw& d = g_crates.opened.draws[k];
+        if (d.what.taunt) continue;  // A opens it in the WARDROBE's TAUNTS (its help says so)
         bool worn = false;
         if (d.what.look) {
             const rm::crates::Look* look = g_crates.cat->FindLook(d.what.item);
@@ -234,6 +253,18 @@ nativemenu::Decision CrateOpenDecide(rm::RunController& run, int index) {
     if (k >= g_crates.opened.draws.size()) return d;
     const rm::crates::Draw& draw = g_crates.opened.draws[k];
     d.focus = key;
+    // A taunt it gave: the WARDROBE's TAUNTS on it (the Wardrobe out of the shop workshop, w-shop: "A on a row of what it gave
+    // wears it"; it is in the set's first empty slot already), B back here.
+    if (draw.what.taunt) {
+        int slot = 0;
+        const rm::crates::TauntSet set = rm::crates::WornTaunts(*g_crates.cat, run.profile(), CratesEverything());
+        for (int i = 0; i < rm::crates::kTauntSlots; ++i)
+            if (set[static_cast<std::size_t>(i)] == draw.what.item) slot = i;
+        OpenWardrobe(wardrobe::kTaunts, wardrobe::kTauntSlot + std::to_string(slot), cratemenus::kTauntKey + draw.what.item, true);
+        d.outcome = Outcome::Push;
+        d.next = nativemenu::ScreenId::Wardrobe;
+        return d;
+    }
     if (draw.what.look) {
         const auto slot = run.WearCrateLook(*g_crates.cat, draw.what.item, CratesEverything());
         if (!slot) {
@@ -350,10 +381,10 @@ nativemenu::Decision CrateShopDecide(rm::RunController& run, const std::string& 
                 if (run.profile().crates.taunts[static_cast<std::size_t>(i)] == id) slot = i;
             RM_LOGI("crates: taunt %s bought for %lld Credits%s%s", id.c_str(), static_cast<long long>(pose->price), slot >= 0 ? ", in the set's " : " (the set is full)",
                     slot >= 0 ? rm::crates::SlotName(slot) : "");
-            say(slot >= 0 ? std::string("YOURS, IN YOUR SET'S ") + rm::crates::SlotName(slot) + "." : std::string("YOURS: YOUR SET IS FULL, SET IT UP IN WARDROBE > TAUNTS."));
+            say(slot >= 0 ? std::string("YOURS, IN YOUR SET'S ") + rm::crates::SlotName(slot) + "." : std::string("YOURS: YOUR SET IS FULL. A AGAIN: THE WARDROBE'S TAUNTS."));
             return d;
         }
-        say("YOURS: SET IT UP IN WARDROBE > TAUNTS.");
+        say("YOURS: THE WARDROBE'S TAUNTS PUT IT IN YOUR SET.");
         return d;
     }
     // A crate finish: worn on its gun (over the season's finish on it), or taken off.

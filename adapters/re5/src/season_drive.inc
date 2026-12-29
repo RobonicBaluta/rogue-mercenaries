@@ -79,8 +79,11 @@ struct SeasonClient {
     rm::season::Look pcLook;  // the achievements' looks worn on this PC (AchievementLookWorn), as of shownAt
     rm::season::Look crateLook;  // the Credits crates' name looks worn (CrateLookWorn; never sent to the boards), as of shownAt
     double shownAt = -1.0e9;  // when ShownLook was last worked out (once a second unless forced: rm::looks::Worn is not cheap)
-    // The WARDROBE's NEW marks this visit (the looks not looked at when its tab opened; qp-new).
+    // The WARDROBE's NEW marks (the looks had and not looked at yet; the Wardrobe out of the shop workshop's q-new: each stays until
+    // the cursor rests on it), as its last build read them.
     std::set<std::string> wardrobeFresh;
+    // An outfit's season pieces (wardrobe_drive.inc): kind, item, key, body, sent one call at a time once the last one went through.
+    std::vector<std::array<std::string, 4>> queued;
     // The WARDROBE on the boards (the desk card wardrobe): the achievements' looks worn here go to the server (wear_pc)
     // after each wear or climb (a CAREER badge's metal), and once a session when the boards show none yet and this PC
     // wears some; only to a server whose state answers `pc`. A wallet's other PC (a Deck on the same Steam account)
@@ -248,31 +251,6 @@ std::string ShownTitleText(const rm::RunController& run) {
                                                      : achmenus::WornTitle(*run.AchievementCatalogue(), run.profile(), AchievementLooksEverything());
     SeasonResolveShown();
     return g_season.shown ? g_season.shown->title : std::string();
-}
-
-// The WARDROBE was looked at (its tab shown): its looks not seen yet are NEW for this visit and seen from now (qp-new); its
-// visit over (another tab, another screen), the marks go.
-void WardrobeLookedAt(bool showing) {
-    if (!showing) {
-        g_season.wardrobeFresh.clear();
-        return;
-    }
-    // The crates' looks and finishes not looked at yet (rm::CratesRecord::unseen: a look's id, a drop's "d<serial>").
-    if (g && g->run && !g->run->profile().crates.unseen.empty()) {
-        const std::vector<std::string> crates(g->run->profile().crates.unseen.begin(), g->run->profile().crates.unseen.end());
-        g_season.wardrobeFresh.insert(crates.begin(), crates.end());
-        g->run->MarkCratesSeen(crates);
-        RM_LOGI("crates: the WARDROBE shows %zu new crate look(s) and finish(es)", crates.size());
-    }
-    if (!g || !g->run || g->run->AchievementCatalogue() == nullptr) return;
-    std::vector<std::string> server;
-    if (g_season.state && g_season.state->in_season)
-        for (const rm::season::Owned& o : g_season.state->owned) server.push_back(o.item);
-    const std::vector<std::string> unseen = rm::looks::Unseen(*g->run->AchievementCatalogue(), g->run->profile(), server);
-    if (unseen.empty()) return;
-    g_season.wardrobeFresh.insert(unseen.begin(), unseen.end());
-    g->run->MarkLooksSeen(unseen);
-    RM_LOGI("season: the WARDROBE shows %zu new look(s)", unseen.size());
 }
 
 // The achievements' looks this PC sends for the boards (wear_pc): only the ones its achievements earned (developer mode's
@@ -625,7 +603,7 @@ bool SeasonTakes(const boardnet::Answer& a, double now) {
         const rm::season::Outcome outcome = rm::season::ActionOutcome(a.status, a.body);
         g_season.noteKey = g_season.actionKey;
         g_season.note = outcome == rm::season::Outcome::Done
-                            ? (g_season.actionKind == "buy" ? "BOUGHT: IT'S IN YOUR WARDROBE." : g_season.actionKind == "gift" ? "GIVEN. THANK YOU." : "")
+                            ? (g_season.actionKind == "buy" ? "BOUGHT: A OPENS IT IN YOUR WARDROBE." : g_season.actionKind == "gift" ? "GIVEN. THANK YOU." : "")
                             : rm::season::OutcomeText(outcome) + ".";
         RM_LOGI("season: %s %s: %d %.200s", g_season.actionKind.c_str(), g_season.actionItem.c_str(), a.status, a.body.c_str());
         if (outcome == rm::season::Outcome::NoSeason) {
@@ -742,6 +720,12 @@ bool SeasonTakes(const boardnet::Answer& a, double now) {
 // Each tick from DriveBoards: the looks asked for, the Steam link's wait, this player's look in the lobby, the partner's.
 void DriveSeason(double now) {
     if (!g_season.catalogue) return;
+    // An outfit's season pieces, one call after another.
+    if (g_season.actionCall == 0 && !g_season.queued.empty() && SeasonBlocked().empty()) {
+        const std::array<std::string, 4> step = g_season.queued.front();
+        g_season.queued.erase(g_season.queued.begin());
+        SeasonAction(step[0], step[1], step[2], step[3]);
+    }
     // The Cheaters workshop's notices: in the menus, every ten minutes.
     if (g_season.noticesCall == 0 && !g->match.inMatch && now - g_season.noticesAt >= 600.0 && SeasonBlocked().empty()) {
         g_season.noticesAt = now;

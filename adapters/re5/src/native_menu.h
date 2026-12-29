@@ -105,7 +105,10 @@ enum class ScreenId {
     InviteCard,
     // A Credits crate opened (the Credits Shop and Crate workshop, 2026-12-27, crates_drive.inc): its reel (a lane a crate), what it
     // gave, OPEN ANOTHER, OPEN FIVE, BACK.
-    CrateOpen
+    CrateOpen,
+    // The WARDROBE, out of the SHOP (the Wardrobe out of the shop workshop, 2026-12-29, wardrobe_menus.h): its own main menu row
+    // under PERKS, a locker (ShopShelf::locker) of NAME CARD, GUNS, TAUNTS, VOICES & MUSIC and OUTFITS.
+    Wardrobe
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -767,6 +770,7 @@ struct ShopShelf {
         std::string name;          // "PERKS"
         int owned = 0, total = 0;  // "23/59" (total 0: no count)
         bool fresh = false;        // something in it is NEW
+        int held = -1;             // the WARDROBE's: how many looks it holds, "14" (-1 none; total's count first)
     };
     struct Filter {
         std::string name;   // "STYLE", a character's "CHRIS"
@@ -796,6 +800,7 @@ struct ShopShelf {
         std::string action;                              // A's word here ("Buy", "Equip", "Take off"; "" A does nothing)
         bool pin = false;                                // X pins it as the goal (a Credits item for sale)
         std::string x;                                   // X's own word here ("Open 5", "Scrap"; "" pin's or none)
+        std::string y;                                   // the WARDROBE's Y word here ("Hear it"; "" none)
         std::string listTitle;                           // the closer look's list's title ("" SONGS): a crate's WHAT'S INSIDE
         std::vector<std::string> wheel;                  // the taunts' set as the fight's wheel on the side panel (UP, RIGHT, DOWN,
         int wheelLit = -1;                               // LEFT; empty none), the slot lit
@@ -808,6 +813,9 @@ struct ShopShelf {
         std::string icon;
         bool empty = true;
         std::string banner;  // a banner's picture behind it (look_pictures.h; "" none): the PLATE slot with a banner worn
+        int fresh = 0;             // the WARDROBE's: its looks still NEW ("2 NEW")
+        std::uint32_t swatch = 0;  // ... a name colour's own (0xRRGGBB; 0 none)
+        std::string x;             // ... X's word on it ("Empty", "Save here"; "" none)
     };
     std::vector<Tab> tabs;
     int tab = 0;
@@ -819,6 +827,11 @@ struct ShopShelf {
     std::vector<Square> squares;  // by item after the strip
     bool inspect = false;         // Y's closer look of the cursor's square, over the panel
     std::string empty;            // the words of a tab or filter with nothing in it
+    // The WARDROBE's locker (the Wardrobe out of the shop workshop, 2026-12-29, "locker"): the strip is the tab's slots down the
+    // left, what fits the open one beside them (three across), the cursor's on the right; no filters.
+    bool locker = false;
+    int open = -1;                // the strip's slot whose looks the squares are
+    std::string back;             // B's word on a square ("Back to the slots"; "" Back)
 };
 
 // The run's shop between arenas as shelves (the user's Refine shop answers, 2026-12-25,
@@ -1034,6 +1047,11 @@ struct Screen {
     // Model::Press takes X and Y); empty: the usual ones.
     std::string chooseWord, xWord, yWord;
     std::string backWord;  // B's word on such a screen (YOUR ONLINE RUN: "Skip"); empty: "Back"
+    // B asks the model first (Model::Press "BACK"; the WARDROBE's: from a look back to its slot); Stay: the usual back.
+    bool backPress = false;
+    // The cursor resting on an item (0.4 s) tells the model once a visit (Model::Press "REST"; the WARDROBE's NEW goes once seen,
+    // the open slot follows the cursor); Refresh rebuilds it without a sound.
+    bool restPress = false;
 };
 
 enum class Outcome {

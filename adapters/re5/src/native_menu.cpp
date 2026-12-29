@@ -439,6 +439,10 @@ std::uint64_t g_autoGoneAt = 0;  // the Screen::goAt last pressed by itself (eac
 // out of the Play menu, or a decide that reopened the mod menu).
 bool g_holdVanilla = false;
 unsigned g_lastTabButtons = 0;  // LB and RB held last frame (the tabs' jump on a press)
+// Screen::restPress: the item the cursor is on, since when, and whether the model heard it rest there.
+std::string g_restKey;
+std::uint64_t g_restSince = 0;
+bool g_restTold = false;
 
 void Rebuild() {
     Model* model = g_model.load();
@@ -1108,10 +1112,19 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                 }
                 if (!chipClick.empty() && !g_buttonLatch) press = chipClick;
             } else if ((pressed & 0x0300u) && n > 0) {
-                const int to = intermissionnav::CategoryJump(g_screen, level->cursor, (pressed & 0x0200u) != 0);
+                // An item that carries LB or RB (the run's end's WEAR IT, the Wardrobe out of the shop workshop) is chosen by it, as
+                // X and Y choose theirs; else the tabs' jump.
+                const std::string want = (pressed & 0x0200u) ? "RB" : "LB";
+                for (int i = 0; i < n && !g_buttonLatch; ++i) {
+                    if (g_screen.items[static_cast<std::size_t>(i)].button != want) continue;
+                    MoveCursor(self, *level, i);
+                    shortcut = true;
+                    break;
+                }
+                const int to = shortcut ? -1 : intermissionnav::CategoryJump(g_screen, level->cursor, (pressed & 0x0200u) != 0);
                 if (to >= 0 && to != level->cursor) MoveCursor(self, *level, to);
             }
-            if ((pressed & 0xC000u) && n > 0 && !g_buttonLatch) {
+            if ((pressed & 0xC000u) && n > 0 && !g_buttonLatch && !shortcut) {
                 const std::string want = (pressed & 0x4000u) ? "X" : "Y";
                 for (int i = 0; i < n; ++i) {
                     if (g_screen.items[static_cast<std::size_t>(i)].button != want) continue;
@@ -1221,6 +1234,11 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                     g_stack.push_back(Level{d.next});
                     Rebuild();
                     SetBallIndex(self, 0);
+                } else if (d.outcome == Outcome::Refresh) {
+                    // RB's "Wear its looks" (the WARDROBE workshop's quick pick): done, the screen again without it.
+                    PlaySound(re5::addr::kFnMenuSoundDecide, self);
+                    Rebuild();
+                    SetBallIndex(self, 0);
                 } else if (d.outcome == Outcome::Denied) {
                     PlaySound(re5::addr::kFnMenuSoundDeny, self);
                 }
@@ -1297,14 +1315,29 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
             }
         } else if (cancel && !g_buttonLatch) {
             g_buttonLatch = true;
-            PlaySound(re5::addr::kFnMenuSoundCancel, self);
-            if (g_stack.size() > 1) {
-                g_stack.pop_back();
+            // A screen whose B is its own first (Screen::backPress: the WARDROBE's, from a look back to its slot); Stay: the usual.
+            Decision own;
+            if (showPanel && g_screen.backPress) {
+                if (Model* model = g_model.load()) own = model->Press(level->id, "BACK", level->cursor);
+            }
+            if (own.outcome == Outcome::Refresh) {
+                PlaySound(re5::addr::kFnMenuSoundCancel, self);
                 Rebuild();
+                FocusKey(self, own.focus);
                 level = &g_stack.back();
-                SetBallIndex(self, std::min(level->cursor, kMaxRows - 1));
+            } else if (own.outcome != Outcome::Stay) {
+                if (ApplyPress(self, own)) return true;  // the menu closed
+                level = &g_stack.back();
             } else {
-                return LeaveByPress(self);
+                PlaySound(re5::addr::kFnMenuSoundCancel, self);
+                if (g_stack.size() > 1) {
+                    g_stack.pop_back();
+                    Rebuild();
+                    level = &g_stack.back();
+                    SetBallIndex(self, std::min(level->cursor, kMaxRows - 1));
+                } else {
+                    return LeaveByPress(self);
+                }
             }
         } else if (const int side = n == 2 && showPanel && g_screen.confirm ? matchui::MenuLeftRight(matchui::PrimaryMenuButtons()) : 0;
                    side != 0) {
@@ -1346,6 +1379,28 @@ bool ModMenuFrame(std::uintptr_t self, bool readInput) {
                 menumouse::KeyNavigated();
             }
         }
+    }
+    // The cursor resting on one item (Screen::restPress, 0.4 s): the model hears it once a visit; its Refresh rebuilds the
+    // screen without a sound (the WARDROBE's NEW gone, its open slot following the cursor).
+    if (showPanel && g_screen.restPress && !g_stack.empty()) {
+        const Level& at = g_stack.back();
+        const std::string key = at.cursor >= 0 && at.cursor < static_cast<int>(g_screen.items.size()) ? g_screen.items[static_cast<std::size_t>(at.cursor)].key
+                                                                                                         : std::string();
+        const std::uint64_t now = GetTickCount64();
+        if (key != g_restKey) {
+            g_restKey = key;
+            g_restSince = now;
+            g_restTold = false;
+        } else if (!g_restTold && !key.empty() && now - g_restSince >= 400) {
+            g_restTold = true;
+            if (Model* model = g_model.load(); model && model->Press(at.id, "REST", at.cursor).outcome == Outcome::Refresh) {
+                Rebuild();
+                level = &g_stack.back();
+            }
+        }
+    } else if (!g_restKey.empty()) {
+        g_restKey.clear();  // another screen: the next visit rests anew
+        g_restTold = false;
     }
     if (showPanel) {
         auto view = matchui::MenuView(g_screen, level->cursor, level->offset, false, matchui::MenuTextSize());

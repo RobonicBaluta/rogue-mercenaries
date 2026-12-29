@@ -779,6 +779,7 @@ Result<std::int64_t> BuyPose(const Catalogue& cat, Profile& profile, std::string
         return Status::Error(ErrorCode::InsufficientFunds, pose->name + " costs " + std::to_string(pose->price) + ", balance " +
                                                                std::to_string(profile.credits.balance()));
     profile.crates.poses.insert(pose->id);
+    profile.crates.unseen.insert(pose->id);  // NEW in the WARDROBE's TAUNTS until the cursor rests on it
     IntoSet(profile.crates, pose->id);
     return pose->price;
 }

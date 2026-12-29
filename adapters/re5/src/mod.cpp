@@ -207,6 +207,7 @@
 #include "rm/crates.h"
 #include "season_menus.h"
 #include "crate_menus.h"
+#include "wardrobe_menus.h"  // the WARDROBE's locker (wardrobe_drive.inc)
 #include "settings_tabs.h"
 #include "achievements_menus.h"
 #include "match_ui.h"
@@ -5762,10 +5763,12 @@ bool OnlineMapShowing(bool chosen);
 // A slot's perk list opened from the SHOP's strip (the Easier perk picking workshop): the SHOP's song plays on under it, as
 // while the SHOP itself is up. Set where the list opens (OpenPerkList).
 std::atomic<bool> g_perkListOverShop{false};
+std::atomic<bool> g_wardrobeOverShop{false};  // the WARDROBE opened from the SHOP (wardrobe_drive.inc): its song plays on under it
 
 ShopPlace CurrentShopPlace() {
     if (nativemenu::IsShowing(nativemenu::ScreenId::CreditShop)) return ShopPlace::MenuShop;
     if (g_perkListOverShop.load() && nativemenu::IsShowing(nativemenu::ScreenId::PerkList)) return ShopPlace::MenuShop;
+    if (g_wardrobeOverShop.load() && nativemenu::IsShowing(nativemenu::ScreenId::Wardrobe)) return ShopPlace::MenuShop;
     if (OnlineShopShowing()) return ShopPlace::OnlineShop;
     if (OnlineMapShowing(false)) return ShopPlace::OnlineMap;
     if (OnlineMapShowing(true)) return ShopPlace::OnlineLeaving;
@@ -6963,7 +6966,6 @@ void StartShopVisit(const rm::RunController& run, const std::string& tab, bool m
     g_shop.view.clear();
     g_shop.order.clear();
     g_shop.fresh.clear();
-    WardrobeLookedAt(false);  // the WARDROBE's NEW marks of the last visit go
     const std::filesystem::path file = ShopFile(L"shop_seen.txt");
     bool found = false;
     const std::vector<std::string> lines = ReadShopLines(file, &found);
@@ -7115,13 +7117,12 @@ ShopNow ShopShelfNow(rm::RunController& run) {
         if (!owned) {
             help += "\nOnce bought it comes on at once: it plays in the arenas,\nthe boss fights and the menus." + shortBy(a.price);
             good.square.action = "Buy";
-        } else if (on) {
-            help += playing.size() > 1 ? "\nOn: it plays in your runs and the menus. A switches it off." : "\nOn, the only music on: switch another on first.";
-            good.square.action = playing.size() > 1 ? "Switch off" : "";
-            good.square.chip = "ON";
         } else {
-            help += "\nYours. A switches it on.";
-            good.square.action = "Switch on";
+            // Yours: the WARDROBE's VOICES & MUSIC switches it (the Wardrobe out of the shop workshop, w-shop "jump").
+            help += on ? "\nOn: it plays in your runs and the menus." : "\nYours, off now.";
+            help += "\nA opens it in the WARDROBE (VOICES & MUSIC), which switches it.";
+            good.square.action = "Open in WARDROBE";
+            good.square.chip = on ? "ON" : "IN WARDROBE";
         }
         help += "\nY: a closer look and a taste of its next song.";
         good.item.help = std::move(help);
@@ -7153,12 +7154,12 @@ ShopNow ShopShelfNow(rm::RunController& run) {
                 help += std::string("\nOnce bought it is in use at once: ") + (merchant ? "it speaks in the run's SHOP." : "it calls your arenas.") +
                         shortBy(p.price);
                 good.square.action = "Buy";
-            } else if (inUse) {
-                help += merchant ? "\nIn use: the Merchant you hear." : "\nIn use: the announcer you hear.";
-                good.square.chip = "IN USE";
             } else {
-                help += "\nYours. A puts it in use.";
-                good.square.action = "Use";
+                // Yours: the WARDROBE's VOICES & MUSIC puts it in use (w-shop "jump").
+                help += inUse ? (merchant ? "\nIn use: the Merchant you hear." : "\nIn use: the announcer you hear.") : "\nYours, not in use now.";
+                help += "\nA opens it in the WARDROBE (VOICES & MUSIC), which puts it in use.";
+                good.square.action = "Open in WARDROBE";
+                good.square.chip = inUse ? "IN USE" : "IN WARDROBE";
             }
             const int volume = merchant ? g->settings.voiceMerchantVolume : g->settings.voiceAnnouncerVolume;
             if (volume <= 0) help += merchant ? "\nMERCHANT VOICE is OFF in MOD SETTINGS." : "\nANNOUNCER is OFF in MOD SETTINGS.";
@@ -7179,33 +7180,26 @@ ShopNow ShopShelfNow(rm::RunController& run) {
         in.goods.push_back(std::move(good));
     }
 
-    // SEASON and WARDROBE: the Season Shop's rows (season_drive.inc), BOUNTY's; its contracts first. The WARDROBE's NEW marks
-    // first, for this visit of its tab (season_drive.inc), so its rows carry them.
-    WardrobeLookedAt(g_shop.tab == shopshelf::kWardrobe);
-    // The WARDROBE's crate finishes (its FINISHES, a band a gun): the season's finishes there are a band of their own then.
-    std::vector<shopshelf::Good> crateDrops = CrateDropGoods(run);
+    // SEASON: the Season Shop's rows (season_drive.inc), BOUNTY's; its contracts first. Its WARDROBE rows are the WARDROBE's own
+    // screen's now (wardrobe_drive.inc; the Wardrobe out of the shop workshop): the SHOP only sells.
     if (g_season.catalogue) {
         now.season = SeasonShopParts();
         const seasonmenus::ShopParts& parts = now.season;
         for (std::size_t i = 0; i < parts.items.size(); ++i) {
             const nativemenu::Item& row = parts.items[i];
+            if (row.category == seasonmenus::kWardrobeTab) continue;
             shopshelf::Good good;
             good.item = row;
             good.item.locked = false;
             good.source = static_cast<int>(i);
-            const bool wear = row.category == seasonmenus::kWardrobeTab;
-            good.tab = wear ? shopshelf::kWardrobe : shopshelf::kSeason;
+            good.tab = shopshelf::kSeason;
             good.kind = i < parts.kinds.size() ? parts.kinds[i] : std::string();
             good.band = i < parts.bands.size() ? parts.bands[i] : std::string();
             good.info = good.kind.empty();  // a contract, or a note ("ASKING THE SERVER", "NOTHING YET")
-            const bool none = row.key == seasonmenus::kNoBannerKey;  // BANNERS' NO BANNER YET: under BACKGROUNDS alone, A nothing
-            good.filterOnly = none;
-            good.item.locked = none;  // faded, no A on the footer
             const std::int64_t price = i < parts.prices.size() ? parts.prices[i] : -1;
             good.bounty = true;
             good.price = price;
-            good.owned = (wear && !none) || row.detail == "OWNED";
-            good.equipped = row.detail == "WEARING";
+            good.owned = row.detail == "OWNED";
             good.soon = row.detail.rfind("FROM ", 0) == 0;
             good.fresh = row.badge == "NEW";
             good.square.rarity = i < parts.rarity.size() ? parts.rarity[i] : 0u;
@@ -7213,34 +7207,19 @@ ShopNow ShopShelfNow(rm::RunController& run) {
             const std::string word = i < parts.lines.size() ? parts.lines[i] : std::string();
             good.square.line = good.info ? row.detail : !word.empty() ? word : ShopSeasonLine(good.kind);
             good.square.price = good.soon ? row.detail : price >= 0 ? rm::season::Amount(price, true) + " BOUNTY" : std::string();
-            // A season finish on a gun with a crate finish on it: covered (A puts it on again, the crate's comes off).
-            if (wear && good.kind == "FINISHES") {
-                if (!crateDrops.empty()) good.band = "SEASON FINISHES";
-                if (good.equipped && row.gameItem != 0 && CrateDropOnGun(row.gameItem)) {
-                    good.equipped = false;
-                    good.item.detail = "COVERED";
-                    good.item.help += "\nA crate finish is on this gun now: A puts this one on again.";
-                }
-            }
-            good.square.chip = good.equipped ? std::string("WEARING") : row.badge;
-            if (!good.info && !none) good.square.action = wear ? (good.equipped ? "Take off" : "Wear") : good.owned || good.soon ? "" : "Buy";
+            // Owned: IN WARDROBE, A opens the WARDROBE on it (w-shop "jump").
+            good.square.chip = good.owned && row.badge.empty() ? std::string("IN WARDROBE") : row.badge;
+            if (!good.info) good.square.action = good.owned ? "Open in WARDROBE" : good.soon ? "" : "Buy";
             in.goods.push_back(std::move(good));
         }
     }
-    for (shopshelf::Good& good : crateDrops) in.goods.push_back(std::move(good));
-    for (shopshelf::Good& good : CrateTauntGoods(run)) in.goods.push_back(std::move(good));  // the WARDROBE's TAUNTS
 
     // The tabs, the PERKS faces and filters, the order.
     in.tabs = {shopshelf::kGuns, shopshelf::kPerks};
     if (!g->albums.albums.empty()) in.tabs.push_back(shopshelf::kMusic);
     if (!voiceout::Packs().packs.empty()) in.tabs.push_back(shopshelf::kVoices);
     if (g_crates.cat) in.tabs.push_back(cratemenus::kLooksTab);  // after VOICES (the workshop's "where")
-    if (g_season.catalogue) {
-        in.tabs.push_back(shopshelf::kSeason);
-        in.tabs.push_back(shopshelf::kWardrobe);
-    } else if (g_crates.cat) {
-        in.tabs.push_back(shopshelf::kWardrobe);  // the crates' finishes and looks
-    }
+    if (g_season.catalogue) in.tabs.push_back(shopshelf::kSeason);
     for (std::size_t i = 0; i < characters.size(); ++i) {
         const rm::CharacterAvailability& c = characters[i];
         const rm::CharacterDef* def = content.FindCharacter(c.id);
@@ -7277,7 +7256,6 @@ ShopNow ShopShelfNow(rm::RunController& run) {
     in.bandOrder = {"BANNERS", "PLATES", "SEASON FINISHES"};
     if (g_shop.view == in.tab + "/" + in.filter) in.order = g_shop.order;
     now.r = shopshelf::Build(in);
-    if (now.r.tab != shopshelf::kWardrobe) WardrobeLookedAt(false);
     g_shop.tab = now.r.tab;
     g_shop.filter[now.r.tab] = now.r.filter;
     if (const std::string shown = now.r.tab + "/" + now.r.filter; g_shop.view != shown) {
@@ -7319,24 +7297,7 @@ ShopNow ShopShelfNow(rm::RunController& run) {
         shelf.strip.push_back({"SKIN", item.label, build.icon.empty() ? std::string("person") : build.icon, false});
         now.strip.push_back(std::move(item));
     }
-    if (g_season.catalogue) {
-        // The background shown: an achievement's plate or banner over the season's (ShownLook, one look a slot).
-        const bool inSeason = g_season.state && g_season.state->in_season;
-        SeasonResolveShown();
-        const std::string& shownPlate = g_season.shownLook.plate;
-        const rm::season::Item* plate = shownPlate.empty() ? nullptr : g_season.catalogue->Find(shownPlate);
-        nativemenu::Item item;
-        item.key = "slot/plate";
-        item.label = plate != nullptr ? Upper(Plain(plate->name)) : std::string("NONE");
-        item.icon = "badge";
-        item.detail = "Wardrobe";
-        item.help = inSeason ? "Your name's background, the same for every character:\nthe lobby and your partner's HUD (the boards: the season's).\nA: the WARDROBE's backgrounds."
-                             : "Your name's background: an achievement's, or the season's once the server answers.\nA: the WARDROBE.";
-        // A banner worn: the slot says BANNER over its picture (the Enemy issues workshop's quick pick, "do now").
-        const bool banner = plate != nullptr && !plate->picture.empty();
-        shelf.strip.push_back({banner ? "BANNER" : "PLATE", item.label, "badge", plate == nullptr, banner ? plate->picture : std::string()});
-        now.strip.push_back(std::move(item));
-    }
+    // (The background's slot is the WARDROBE's NAME CARD now: the Wardrobe out of the shop workshop.)
     return now;
 }
 
@@ -7376,6 +7337,8 @@ std::shared_ptr<const nativemenu::SeasonShop> ShopSeasonCard(const ShopNow& now)
     }
     return SeasonShopCard(aligned, 0, total);
 }
+
+#include "wardrobe_drive.inc"  // the WARDROBE, its own screen (the Wardrobe out of the shop workshop, 2026-12-29)
 
 // ---- PERKS, a screen of its own again (the user's Easier perk picking answers, 2026-12-13, desk easier-perk-picking) -------
 // https://claude.ai/artifact/RJw6yKg6kReHuAURcRSrYR: "Your three slots, then a list" (perk_picker.h): the main menu's PERKS,
@@ -9604,6 +9567,13 @@ nativemenu::Screen RunResultsScreen(rm::RunController& run) {
     boards.key = "run_end/boards";
     boards.button = "X";
     screen.items.push_back(std::move(boards));
+    // RB wears what the run's achievements gave (the Wardrobe out of the shop workshop's quick pick), while any is not worn.
+    if (!RunEndLooksToWear(run).empty()) {
+        nativemenu::Item wear{"Wear its looks", "", false, 0, "person"};
+        wear.key = "run_end/wear";
+        wear.button = "RB";
+        screen.items.push_back(std::move(wear));
+    }
     return screen;
 }
 
@@ -9677,7 +9647,7 @@ void CaptureStartRunInput() {
 double TeamChainSeconds(const rm::RunController& run);  // below, by the info panel (the stage clear's chain text)
 
 enum class MainRow {
-    Continue, Start, Daily, Style, Players, PlayerOne, PlayerTwo, Characters, Perks, Shop, MapEditor, OnlineCoop, Statistics, Achievements,
+    Continue, Start, Daily, Style, Players, PlayerOne, PlayerTwo, Characters, Perks, Wardrobe, Shop, MapEditor, OnlineCoop, Statistics, Achievements,
     Leaderboards, Settings, Credits
 };
 std::vector<MainRow> MainRows(rm::RunController& run) {
@@ -9695,6 +9665,7 @@ std::vector<MainRow> MainRows(rm::RunController& run) {
         rows.push_back(MainRow::Characters);
     }
     rows.push_back(MainRow::Perks);
+    rows.push_back(MainRow::Wardrobe);  // what you wear, out of the SHOP (wardrobe_drive.inc; w-where "perks")
     rows.push_back(MainRow::Shop);  // everything Credits buy (meta_menus.h)
     if (g->settings.mapEditor) rows.push_back(MainRow::MapEditor);
     rows.push_back(MainRow::OnlineCoop);
@@ -10683,6 +10654,9 @@ private:
                     d.outcome = Outcome::Refresh;
                 }
                 break;
+            case ScreenId::Wardrobe:
+                d = WardrobePress(run, button, index);
+                break;
             case ScreenId::CreditShop: {
                 const ShopNow now = ShopShelfNow(run);
                 // The tab (LB, RB, a tab clicked) and the filter (LT, RT, a filter clicked); the cursor on the first square.
@@ -11189,8 +11163,20 @@ private:
                             screen.items.push_back(std::move(item));
                             break;
                         }
+                        case MainRow::Wardrobe: {
+                            // What you wear and how many looks are NEW (q-row "do": "TITLE · 2 NEW").
+                            int fresh = 0;
+                            Item item{"WARDROBE",
+                                      "Your name card, gun finishes, taunts, the voices you hear\nand the music that plays: the same for every character.",
+                                      false, 0, "person"};
+                            item.key = "main:wardrobe";
+                            item.detail = WardrobeRowDetail(run, &fresh);
+                            if (fresh > 0) item.help += "\n" + std::to_string(fresh) + (fresh == 1 ? " look is" : " looks are") + " NEW.";
+                            screen.items.push_back(std::move(item));
+                            break;
+                        }
                         case MainRow::Shop: {
-                            Item item{"SHOP", "Guns, perks, music and the season's items: buy them,\nsee them and equip them. You have " + CreditsLine() + ".", false, 0, "credits"};
+                            Item item{"SHOP", "Guns, perks, music, voices, crates and the season's items:\nbuy them here; the WARDROBE wears them. You have " + CreditsLine() + ".", false, 0, "credits"};
                             item.detail = Upper(rm::CreditsText(profile.credits.balance()));
                             screen.items.push_back(std::move(item));
                             break;
@@ -13108,6 +13094,10 @@ private:
                 // A Credits crate opened (crates_drive.inc): its reel, a lane a crate, over what it gave.
                 CrateOpenScreen(run, screen);
             }); break;
+            case ScreenId::Wardrobe: OwnFrame([&] {
+                // The WARDROBE's locker (wardrobe_drive.inc).
+                WardrobeScreen(run, screen);
+            }); break;
             case ScreenId::Statistics: OwnFrame([&] {
                 // The records and the last run (the old CREDITS screen's; the user, 2026-12-02: "separate statistics").
                 screen.header = "STATISTICS";
@@ -13271,6 +13261,13 @@ private:
                 if (row == MainRow::Settings) {
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::ModSettings;
+                    break;
+                }
+                if (row == MainRow::Wardrobe) {
+                    g->menuPlayer = 0;
+                    OpenWardrobe(std::string(), std::string(), std::string(), false);  // on the last tab and slot
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::Wardrobe;
                     break;
                 }
                 if (row == MainRow::Shop || row == MainRow::Statistics) {
@@ -14384,8 +14381,12 @@ private:
                 if (index < 0 && run.phase() != rm::Phase::RouteSelection) d = BackToShop(run, id);
                 break;
             case ScreenId::RunResults:
-                // The run's end: A goes on; Y (row 1) the run's rows, X (row 2) the boards, on the run's own board.
-                if (index == 1 && run.last_summary()) {
+                // The run's end: A goes on; Y (row 1) the run's rows, X (row 2) the boards, on the run's own board; RB (row 3)
+                // wears what its achievements gave.
+                if (index == 3) {
+                    d.outcome = WearRunEndLooks(run) > 0 ? Outcome::Refresh : Outcome::Denied;
+                    d.focus = "run_end/continue";
+                } else if (index == 1 && run.last_summary()) {
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::RunDetails;
                 } else if (index == 2 && run.last_summary()) {
@@ -14549,6 +14550,9 @@ private:
             case ScreenId::CrateOpen:
                 d = CrateOpenDecide(run, index);
                 break;
+            case ScreenId::Wardrobe:
+                d = WardrobeDecide(run, index);
+                break;
             case ScreenId::Statistics: {
                 const auto items = StatisticsRows(run);
                 if (index >= 0 && index < static_cast<int>(items.size()) && items[static_cast<std::size_t>(index)].key == "last_run") {
@@ -14558,9 +14562,10 @@ private:
                 break;
             }
             case ScreenId::CreditShop: {
-                // A strip slot opens its perks (or SKINS, or the WARDROBE's plates); a square's key names what it is
-                // ("weapon/<id>", "perk/<id>", "album/<id>", a season item's): A buys it at once (the user's pick, "Instant"),
-                // or equips it, switches it, wears it.
+                // A strip slot opens its perks (or SKINS); a square's key names what it is ("weapon/<id>", "perk/<id>",
+                // "album/<id>", a season item's): A buys it at once (the user's pick, "Instant"), or equips a perk; a look, a
+                // voice or an album owned opens the WARDROBE on it (the Wardrobe out of the shop workshop, w-shop "jump"),
+                // where B comes back to it.
                 const ShopNow now = ShopShelfNow(run);
                 const auto strip = static_cast<int>(now.strip.size());
                 index = ShopIndexNow(now, index);
@@ -14573,41 +14578,33 @@ private:
                         break;
                     }
                     g_shop.inspect = false;
-                    std::string want;
-                    if (slot == "slot/plate") {
-                        g_shop.tab = shopshelf::kWardrobe;
-                        g_shop.filter[shopshelf::kWardrobe] = "BACKGROUNDS";
-                        SeasonResolveShown();
-                        if (!g_season.shownLook.plate.empty()) want = seasonmenus::kWearKey + g_season.shownLook.plate;
-                    } else {
-                        // A perk slot: its list on PERKS (the Easier perk picking workshop: "the perk slots on the SHOP's strip
-                        // would all open it"); B comes back here.
-                        if (SelectedCharacterId(run).empty()) {
-                            d.outcome = Outcome::Denied;
-                            break;
-                        }
-                        OpenPerkList(run, SlotCategory(Upper(slot.substr(5))), true);  // "slot/style": STYLE
-                        d.outcome = Outcome::Push;
-                        d.next = ScreenId::PerkList;
+                    // A perk slot: its list on PERKS (the Easier perk picking workshop: "the perk slots on the SHOP's strip
+                    // would all open it"); B comes back here.
+                    if (SelectedCharacterId(run).empty()) {
+                        d.outcome = Outcome::Denied;
                         break;
                     }
-                    const ShopNow after = ShopShelfNow(run);
-                    d.outcome = Outcome::Refresh;
-                    d.focus = !want.empty() && after.Has(want) ? want : after.FirstKey();
+                    OpenPerkList(run, SlotCategory(Upper(slot.substr(5))), true);  // "slot/style": STYLE
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::PerkList;
                     break;
                 }
                 const std::string& key = now.r.items[static_cast<std::size_t>(index - strip)].key;
-                // BANNERS' NO BANNER YET: a note, A does nothing.
-                if (key == seasonmenus::kNoBannerKey) {
-                    d.outcome = Outcome::Stay;
+                // Owned: the WARDROBE on it (wardrobe_drive.inc); B comes back to this square.
+                if (const std::optional<WardrobeJump> jump = WardrobeJumpFor(run, key)) {
+                    g_shop.inspect = false;
+                    OpenWardrobe(jump->tab, jump->open, jump->focus, true);
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::Wardrobe;
+                    d.focus = key;
                     break;
                 }
-                // The LOOKS tab's crates and poses, the WARDROBE's crate finishes (crates_drive.inc).
+                // The LOOKS tab's crates and poses (crates_drive.inc).
                 if (IsCrateKey(key)) {
                     d = CrateShopDecide(run, key);
                     break;
                 }
-                // The SEASON tab buys with BOUNTY on the server; the WARDROBE wears (season_drive.inc).
+                // The SEASON tab buys with BOUNTY on the server (season_drive.inc).
                 if (const std::string item = seasonmenus::ItemOfKey(key); !item.empty()) {
                     d = SeasonDecide(key, item);
                     break;
@@ -50111,8 +50108,12 @@ void DriveRogueLobby(std::uintptr_t menu) {
         if (pointerRow >= 0 && pointerRow < n) level.cursor = pointerRow;
         if ((decide || cancel) && !latch) {
             if (cancel) {
+                // A screen that hears B first (Screen::backPress; the WARDROBE: from a look back to its slot).
+                const nativemenu::Decision back =
+                    screen.backPress && n > 0 ? g_menuModel.Press(level.id, "BACK", level.cursor) : nativemenu::Decision{};
                 nativemenu::Sound(nativemenu::SoundKind::Cancel, menu);
-                pops = 1;
+                if (back.outcome == Outcome::Refresh) nextFocus = back.focus;
+                else pops = 1;
             } else if (n > 0) {
                 decideRow(level.cursor);
             }
@@ -50124,6 +50125,23 @@ void DriveRogueLobby(std::uintptr_t menu) {
                 level.cursor = after;
                 nativemenu::Sound(nativemenu::SoundKind::Move, menu);
             }
+        }
+    }
+    // The cursor resting on one item (Screen::restPress, 0.4 s, as on the title menu: native_menu.cpp): the model hears it once.
+    {
+        static std::string restKey;
+        static std::uint64_t restSince = 0;
+        static bool restTold = false;
+        const std::string key = !grid && screen.restPress && level.cursor >= 0 && level.cursor < n ? screen.items[static_cast<std::size_t>(level.cursor)].key
+                                                                                                    : std::string();
+        const std::uint64_t now = GetTickCount64();
+        if (key != restKey) {
+            restKey = key;
+            restSince = now;
+            restTold = false;
+        } else if (!restTold && !key.empty() && now - restSince >= 400 && pushed.empty() && pops == 0) {
+            restTold = true;
+            if (g_menuModel.Press(level.id, "REST", level.cursor).outcome == Outcome::Refresh && nextFocus.empty()) nextFocus = key;
         }
     }
     if (viewPress && pushed.empty() && pops == 0) {

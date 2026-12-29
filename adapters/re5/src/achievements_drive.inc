@@ -247,6 +247,37 @@ void AddAchievementChips(nativemenu::RunEnd& end, const rm::RunController& run, 
 }
 void AddAchievementChips(nativemenu::RunEnd& end, const rm::RunController& run) { AddAchievementChips(end, run, run.RunAchievements()); }
 
+// The run's end's RB (the Wardrobe out of the shop workshop's quick pick "wear from the run's end"): the run's achievements whose
+// looks are not all worn yet.
+std::vector<std::string> RunEndLooksToWear(const rm::RunController& run) {
+    std::vector<std::string> tiles;
+    const rm::achievements::Catalogue* cat = run.AchievementCatalogue();
+    if (cat == nullptr) return tiles;
+    const bool everything = AchievementLooksEverything();
+    for (const rm::achievements::Earned& e : run.RunAchievements()) {
+        if (std::find(tiles.begin(), tiles.end(), e.id) != tiles.end()) continue;
+        if (rm::looks::TileLooks(*cat, run.profile(), e.id, everything).empty() || rm::looks::TileWorn(*cat, run.profile(), e.id, everything)) continue;
+        tiles.push_back(e.id);
+    }
+    return tiles;
+}
+
+// RB there: each of them worn (one a slot: the last one's over the first's; a crate's look in a slot they fill comes off).
+int WearRunEndLooks(rm::RunController& run) {
+    const std::vector<std::string> tiles = RunEndLooksToWear(run);
+    if (tiles.empty()) return 0;
+    const bool everything = AchievementLooksEverything();
+    const rm::season::Look before = AchievementLookWorn();
+    for (const std::string& tile : tiles)
+        if (!rm::looks::TileWorn(*run.AchievementCatalogue(), run.profile(), tile, everything)) run.WearTileLooks(tile, everything);
+    const rm::season::Look after = AchievementLookWorn();
+    for (const rm::season::Kind slot : {rm::season::Kind::Plate, rm::season::Kind::Title, rm::season::Kind::Badge, rm::season::Kind::Colour})
+        if (!LookSlot(after, slot).empty() && LookSlot(after, slot) != LookSlot(before, slot)) run.ClearCrateLook(slot);
+    AchievementLooksChanged();
+    RM_LOGI("achievements: the run's end wears the looks of %zu achievement(s)", tiles.size());
+    return static_cast<int>(tiles.size());
+}
+
 // ACHIEVEMENTS opened from the main menu: this visit's NEW tags are the ones not seen yet, and they count as seen now (the
 // main row's NEW goes); the server's part is asked again (at most once a minute).
 void OpenAchievements(rm::RunController& run) {
