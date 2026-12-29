@@ -147,6 +147,38 @@ TEST_CASE("A run's arena builds its score from kills and grades the clear on it"
     CHECK(h.sink.Count(EventType::ArenaCompleted) == 1);
 }
 
+// The Taunts workshop's qp-effect (2026-12-29): a taunt near a live enemy keeps the chain going (no points), once each
+// taunt_cooldown seconds; too far, no chain, or the arena over: nothing.
+TEST_CASE("A taunt near an enemy keeps the chain going, no points, once each cooldown", "[economy][taunts]") {
+    test::Harness h;
+    REQUIRE(h.rc.StartRun("alpha", 7).ok());
+    REQUIRE(h.rc.BeginArena(0.0).ok());
+    const auto& rules = h.rc.content().economy().rating.score;
+    REQUIRE(rules.taunt_meters > 0.0);
+    const auto kill = [&](double t) {
+        KillEvent k;
+        k.now = t;
+        k.by_player = true;
+        k.target_hp_max = 600.0;
+        return h.rc.OnEnemyKilled(k);
+    };
+    CHECK_FALSE(h.rc.TauntNear(5.0, 2.0));  // no chain yet: nothing kept, the cooldown not spent
+    REQUIRE(kill(10.0).score_chain == 1);
+    const std::int64_t score = h.rc.Snapshot(10.0).score;
+    CHECK_FALSE(h.rc.TauntNear(11.0, rules.taunt_meters + 0.5));  // too far
+    CHECK_FALSE(h.rc.TauntNear(11.0, -1.0));                      // no enemy
+    CHECK(h.rc.TauntNear(13.0, 2.0));                              // within the window: kept from 13 s
+    CHECK(h.rc.Snapshot(13.0).score == score);                     // no points
+    // A kill past the old window but within the new one still chains.
+    REQUIRE(13.0 + rules.chain_seconds - 0.5 > 10.0 + rules.chain_seconds);
+    CHECK(kill(13.0 + rules.chain_seconds - 0.5).score_chain == 2);
+    // The cooldown: the next one counts taunt_cooldown seconds later.
+    const double next = 13.0 + rules.chain_seconds - 0.4;
+    CHECK_FALSE(h.rc.TauntNear(next, 2.0));
+    REQUIRE(kill(13.0 + rules.taunt_cooldown + 1.0).score_chain == 1);
+    CHECK(h.rc.TauntNear(13.0 + rules.taunt_cooldown + 2.0, 1.0));
+}
+
 TEST_CASE("Points read with thousands marks, the fifth mark is S+", "[economy]") {
     CHECK(score::FormatPoints(0) == "0");
     CHECK(score::FormatPoints(950) == "950");

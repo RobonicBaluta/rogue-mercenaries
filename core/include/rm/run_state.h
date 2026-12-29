@@ -149,6 +149,8 @@ struct ArenaMetrics {
     // economy's rating.score.chain_seconds.
     double chain_window = 0.0;
     std::array<double, 4> seat_last_hit{};
+    // When each seat's taunt last kept the chain (RunController::TauntNear; its cooldown).
+    std::array<double, 4> seat_taunt_at{-1.0e9, -1.0e9, -1.0e9, -1.0e9};
     bool last_kill_melee = false;
     std::int64_t last_gain = 0;  // what the last scored kill added (the HUD's "+450")
     int gain_serial = 0;         // counts the scored kills (a new gain to show)

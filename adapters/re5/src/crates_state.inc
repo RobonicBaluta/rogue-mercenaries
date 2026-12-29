@@ -17,6 +17,7 @@ struct CrateClient {
     double scrapArmedAt = 0.0;
     std::string note, noteKey;    // the last press's outcome, on its square
     std::set<std::string> pictures;  // the picture keys added (gunlooks::AddFinishPictures)
+    int tauntSlot = 0;               // the WARDROBE's TAUNTS: the slot A puts a taunt in
 };
 CrateClient g_crates;
 
@@ -31,13 +32,19 @@ rm::season::Look CrateLookWorn() {
     return rm::crates::WornLooks(*g_crates.cat, g->run->profile(), CratesEverything());
 }
 
-// What this player wears from the crates (a drop a gun, the pose), or the online partner's as their wire says.
+// What this player wears from the crates (a drop a gun, the stage clear's pose, the taunts' set), or the online partner's as their
+// wire says. RANDOM FROM MY SET at the clear: drawn from the set once an arena (the run's seed and the arena's number), so the
+// wire tells the partner the one this arena's clear plays.
 rm::crates::Worn CrateWorn(bool partner) {
     if (!g_crates.cat) return {};
     if (partner) return g_crates.partner;
     if (!g || !g->run) return {};
-    rm::crates::Worn w = rm::crates::WornOf(*g_crates.cat, g->run->profile());
-    w.pose = rm::crates::PoseWorn(*g_crates.cat, g->run->profile(), CratesEverything());
+    const rm::Profile& profile = g->run->profile();
+    rm::crates::Worn w = rm::crates::WornOf(*g_crates.cat, profile);
+    w.taunts = rm::crates::WornTaunts(*g_crates.cat, profile, CratesEverything());
+    std::uint64_t seed = 0x7A0A75ull ^ static_cast<std::uint64_t>(g->matchGeneration) * 0x9E3779B97F4A7C15ull;  // online: each match its own
+    if (g->run->HasActiveRun()) seed ^= g->run->state().seed * 31ull + static_cast<std::uint64_t>(g->run->state().arena_index);
+    w.pose = rm::crates::ClearPoseFor(*g_crates.cat, profile, CratesEverything(), seed);
     return w;
 }
 

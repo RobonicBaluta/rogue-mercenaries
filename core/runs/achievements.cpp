@@ -15,10 +15,10 @@ using json = nlohmann::json;
 
 namespace {
 
-constexpr std::array<const char*, 20> kGlobalCounters = {
+constexpr std::array<const char*, 21> kGlobalCounters = {
     "kills", "runs", "arenas", "clean_arenas", "s_ratings", "headshot_kills", "melee_kills", "explosive_kills",
     "bosses", "credits", "dailies", "style_runs", "online_arenas", "ascension", "characters", "stops", "bonus_maps",
-    "nightmare_bosses", "random_wins", "cult_maps"};
+    "nightmare_bosses", "random_wins", "cult_maps", "taunts"};
 constexpr std::array<const char*, 5> kCharacterCounters = {"runs_as", "kills_as", "splus_as", "bosses_as", "marathons_as"};
 constexpr std::array<const char*, 25> kFeats = {
     "flawless_short", "chain_30", "grenade_5", "melee_arena", "handgun_short", "no_heal_long", "no_shop", "all_splus",
@@ -576,6 +576,7 @@ std::int64_t CounterValue(const Profile& profile, std::string_view counter, cons
     else if (counter == "credits") v = s.credits_earned;
     else if (counter == "style_runs") v = profile.style_runs;
     else if (counter == "characters") v = live.characters_open;
+    else if (counter == "taunts") v = static_cast<std::int64_t>(profile.crates.poses.size());  // the taunts owned (rm/crates.h)
     else if (counter == "nightmare_bosses") {
         for (const std::string& key : s.bosses_beaten) v += key.rfind("nightmare:", 0) == 0 ? 1 : 0;
     }

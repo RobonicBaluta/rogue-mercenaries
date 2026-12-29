@@ -196,7 +196,16 @@ struct OnlineArenaBonus {
                 partner = std::hypot(a[0] - b[0], a[2] - b[2]) / 100.0;
             }
             RM_LOGI("online bonus: host: player %d taunts%s, %.1f m from the partner, %.1f m from the boss (-1: none)", seat + 1, how, partner, boss);
-            session.WithSeatRun(seat, [&](rm::RunController& run) { run.NoteTaunt(now, boss, partner); });
+            // A live enemy near: the chain kept (the Taunts workshop's qp-effect; the host's runs, as the HUD shows both).
+            float at[3];
+            UnitPosition(unit, at);
+            const float enemy = NearestEnemyMeters(at);
+            bool kept = false;
+            session.WithSeatRun(seat, [&](rm::RunController& run) {
+                run.NoteTaunt(now, boss, partner);
+                kept = run.TauntNear(now, enemy);
+            });
+            if (kept) RM_LOGI("online bonus: host: player %d's taunt %.1f m from an enemy keeps the chain", seat + 1, enemy);
         }
     }
 

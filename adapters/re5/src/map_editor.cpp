@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include "taunt_set.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -2162,8 +2164,9 @@ void Tick(const Frame& frame) {
     if (!g_enabled.load()) return;
     // L3 + R3 on player 1's pad in a match: held kPadHoldMs they open the editor, open a press closes it. The game sees
     // them as well (its taunt).
+    // Not while the taunts' set has the combo (a run's arena: held, it is the taunts' wheel; taunt_set.h).
     const unsigned short pad = RawXInputButtons();
-    if ((pad & kPadCombo) != kPadCombo || !frame.inMatch) {
+    if ((pad & kPadCombo) != kPadCombo || !frame.inMatch || (!Open() && tauntset::g_padTaken.load())) {
         g_padHeldSince = 0;
         g_padFired = false;
     } else if (!g_padFired && Open()) {

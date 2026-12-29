@@ -15,7 +15,8 @@ namespace rmre5::posepack {
 
 /// Asks for the pose's archive: at once when built before from the same file, else on a thread of its own. Asking again is nothing.
 void Request(const Paths& paths, const rm::crates::Pose& pose);
-/// The archive once it is there; empty before, or when it could not be built (said in the log once).
-std::filesystem::path Ready(const std::string& pose);
+/// The archive once it is there; empty before, or when it could not be built (said in the log once). Taunts borrowed from one
+/// list share one archive (rm::crates::PoseArchiveName).
+std::filesystem::path Ready(const rm::crates::Pose& pose);
 
 }  // namespace rmre5::posepack

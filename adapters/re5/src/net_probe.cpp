@@ -64,6 +64,8 @@ constexpr std::uint16_t kNemesisProtocol = online_nemesis::kProtocol;  // Nemesi
 static_assert(online_nemesis::kProtocol == 28 && online_nemesis::kPacketSize == 80, "Update the native Nemesis packet check as well");
 constexpr std::uint16_t kGunWireProtocol = online_gunwire::kProtocol;  // guns as solo shows them, the host's (online_gun_wire.h, 2026-12-28)
 static_assert(online_gunwire::kProtocol == 33 && online_gunwire::kPacketSize == 240, "Update the native gun wire packet check as well");
+constexpr std::uint16_t kTauntProtocol = tauntset::kProtocol;  // the taunt a provoke plays (taunt_set.h, 2026-12-29)
+static_assert(tauntset::kProtocol == 34 && tauntset::kPacketSize == 64, "Update the native taunt packet check as well");
 // "Still here", each second while a Rogue pair shares RE5's session (steam_word.cpp, 2026-12-23): between arenas the two games
 // say little else for a while, and Steam's word that the partner is gone is weighed against their silence.
 constexpr std::uint16_t kAliveProtocol = 25;
@@ -199,6 +201,8 @@ online_specials::Inbox g_specialsIn;  // the host's: the guest's special uses
 online_runcard::Inbox g_runCardIn;    // each machine's: the partner's RUN card side (2026-12-09)
 online_bonus::Inbox g_bonusIn;        // the guest's: the host's hourglasses and card; the host's: the guest's report (2026-12-17)
 online_supply::Inbox g_supplyIn;      // each machine's: the partner's supply crate (2026-12-19)
+tauntset::Inbox g_tauntIn;            // each machine's: the partner's newest taunt (2026-12-29)
+DWORD g_tauntInAt = 0;                 // ... when it came (GetTickCount)
 droneview::Inbox g_droneIn;           // each machine's: the downed partner's newest ping (2026-12-23)
 dronefly::Inbox g_dronePoseIn;        // each machine's: the downed partner's drone, newest (2026-12-25) ...
 DWORD g_dronePoseAt = 0;              // ... and when it came (GetTickCount)
@@ -581,6 +585,19 @@ void ReceiveDrone(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32
 }
 
 // The downed partner's drone (2026-12-25, drone_flight.h): the chest messages' binding, the direction the partner's.
+// The partner's taunt (2026-12-29, taunt_set.h): the chest messages' binding, the direction the partner's.
+void ReceiveTaunt(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
+    tauntset::Packet packet{};
+    LiveSession live;
+    bool host = false;
+    if (!bytes || size != packet.size() || !SafeCopy(packet.data(), reinterpret_cast<std::uintptr_t>(bytes), size) ||
+        !ReadLiveSession(live) || live.manager != manager || !ReadArenaRole(host)) return;
+    std::lock_guard lock(g_statusMutex);
+    const auto binding = ChestBindingLocked(live, host, GetTickCount());
+    tauntset::Taunt taunt;
+    if (binding && tauntset::Decode(*binding, packet, taunt) && taunt.fromHost != host && g_tauntIn.Accept(taunt)) g_tauntInAt = GetTickCount();
+}
+
 void ReceiveDronePose(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_t size) {
     dronefly::Packet packet{};
     LiveSession live;
@@ -1001,6 +1018,10 @@ void ReceivePing(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32_
         ReceiveDrone(manager, bytes, size);
         return;
     }
+    if (protocol == kTauntProtocol) {
+        ReceiveTaunt(manager, bytes, size);
+        return;
+    }
     if (protocol == kDronePoseProtocol) {
         ReceiveDronePose(manager, bytes, size);
         return;
@@ -1162,6 +1183,8 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         je check_nemesis_size
         cmp word ptr [edi + 2], 33
         je check_gun_wire_size
+        cmp word ptr [edi + 2], 34
+        je check_taunt_size
         cmp word ptr [edi + 2], 3
         jne forward_to_game
         cmp dword ptr [esp + 4], 152
@@ -1263,6 +1286,12 @@ extern "C" __declspec(naked) void RmNetProbeCustomMessageDetour() {
         cmp dword ptr [esp + 4], 240
         jne forward_to_game
         cmp dword ptr [edi + 4], 31574D52h  // "RMW1": guns as solo shows them, the host's (2026-12-28)
+        jne forward_to_game
+        jmp consume_probe
+    check_taunt_size:
+        cmp dword ptr [esp + 4], 64
+        jne forward_to_game
+        cmp dword ptr [edi + 4], 31424D52h  // "RMB1": the taunt a provoke plays (2026-12-29)
         jne forward_to_game
         jmp consume_probe
     check_intermission_size:
@@ -1730,6 +1759,29 @@ bool SendDronePing(const droneview::Ping& ping) {
         if (!binding || binding->epoch != ping.epoch || !droneview::Encode(*binding, ping, packet)) return false;
     }
     return SendToPartner(live, packet);
+}
+
+bool SendTaunt(const tauntset::Taunt& taunt) {
+    LiveSession live;
+    bool host = false;
+    if (!ReadLiveSession(live) || !ReadArenaRole(host) || host != taunt.fromHost) return false;
+    tauntset::Packet packet{};
+    {
+        std::lock_guard lock(g_statusMutex);
+        const auto binding = ChestBindingLocked(live, host, GetTickCount());
+        if (!binding || binding->epoch != taunt.epoch || !tauntset::Encode(*binding, taunt, packet)) return false;
+    }
+    return SendToPartner(live, packet);
+}
+
+std::optional<tauntset::Taunt> LatestTaunt(std::uint64_t epoch, double* secondsAgo) {
+    LiveSession live;
+    bool host = false;
+    if (!epoch || !ReadLiveSession(live) || !ReadArenaRole(host)) return std::nullopt;
+    std::lock_guard lock(g_statusMutex);
+    if (g_tauntIn.epoch != epoch || !g_tauntIn.sequence || g_tauntIn.latest.fromHost == host) return std::nullopt;
+    if (secondsAgo != nullptr) *secondsAgo = static_cast<double>(GetTickCount() - g_tauntInAt) / 1000.0;
+    return g_tauntIn.latest;
 }
 
 std::optional<droneview::Ping> LatestDronePing(std::uint64_t epoch) {

@@ -20,6 +20,7 @@
 #include "online_selection_codec.h"
 #include "online_intermission_messages.h"
 #include "online_run_card.h"
+#include "taunt_set.h"
 
 namespace rmre5::netprobe {
 
@@ -172,6 +173,12 @@ std::optional<online_supply::Message> LatestSupply(std::uint64_t epoch);
 // newest for a second; the partner's newest of this arena, peeked on the game thread (its sequence tells a new one).
 bool SendDronePing(const droneview::Ping& ping);
 std::optional<droneview::Ping> LatestDronePing(std::uint64_t epoch);
+
+// The taunt a provoke plays (the Taunts workshop, 2026-12-29; taunt_set.h, "RMB1"), bound as the pings are: sent as this PC's
+// player's provoke starts; the partner's newest of this arena with how many seconds ago it came (their copy's provoke here
+// plays it).
+bool SendTaunt(const tauntset::Taunt& taunt);
+std::optional<tauntset::Taunt> LatestTaunt(std::uint64_t epoch, double* secondsAgo);
 
 // The downed player's drone (desk drone-flight-modes-and-a-drone-you-can-s; drone_flight.h, "RMD3"), bound as the pings are:
 // the flying PC sends where it is about 15 times a second, but only while RE5's queue to the partner is nearly empty (it is a

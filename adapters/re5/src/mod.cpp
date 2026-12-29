@@ -130,6 +130,7 @@
 #include "cockpit_hud.h"
 #include "skill_keys.h"
 #include "taunt_key.h"
+#include "taunt_set.h"
 #include "stage_map_guard.h"
 #include "online_combat_stats.h"
 #include "gun_looks.h"
@@ -287,6 +288,7 @@
 
 namespace rmre5 {
 void DriveRogueLobby(std::uintptr_t menu);  // the Rogue lobby's screens, near DrawOnlineLobby
+float NearestEnemyMeters(const float at[3]);  // the nearest living enemy, in metres (with the HUD's markers)
 namespace {
 skillcue::Cue g_skillCue;  // what this PC's player's last skill shows on the partner's screen (skill_cues.h, ShowSkillToPartner)
 wesker::Look WeskerLocalLook();  // how this machine's player looks to the other one online (Midnight Wesker's rework, below)
@@ -4565,20 +4567,21 @@ void UpdateModRedirects() {
     }
     for (const auto& [id, model] : finishModels) key += "finish:" + id + ",";
     g_finishModels = finishModels;  // the loads' (UpdatePreloads) and the guns' (DriveFinishModels)
-    // The stage clear poses worn here and by the online partner: each one's motion list copied from this PC's own game archive
-    // under the mod's own path (posepack), loaded with the stage once built (the character's own taunt until then).
+    // The taunts worn here and by the online partner (both sets and stage clear poses; the Taunts workshop, 2026-12-29): each
+    // one's motion list copied from this PC's own game archive under the mod's own path (posepack; taunts of one list share it),
+    // loaded with the stage once built (the character's own taunt until then).
     std::vector<std::string> poseArchives;
     for (const std::string& id : CratePosesWorn()) {
         const rm::crates::Pose* pose = CratePoseOf(id);
         if (pose == nullptr) continue;
         posepack::Request(g->paths, *pose);
-        const std::filesystem::path built = posepack::Ready(pose->id);
-        if (built.empty()) continue;
-        const std::string name = rm::crates::PoseArchiveName(pose->id);
+        const std::filesystem::path built = posepack::Ready(*pose);
+        const std::string name = rm::crates::PoseArchiveName(*pose);
+        if (built.empty() || std::find(poseArchives.begin(), poseArchives.end(), name) != poseArchives.end()) continue;
         const std::string tail = "Image\\Archive\\" + name + ".arc";
         redirects.push_back({fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end())), built.wstring()});
         poseArchives.push_back(name);
-        key += "pose:" + pose->id + ",";
+        key += "pose:" + name + ",";
     }
     g_poseArchives = poseArchives;
     // The arena's enemy from the mods folder (the New Enemies workshop, offline runs): its archives for the arena's loads, the
@@ -7225,6 +7228,7 @@ ShopNow ShopShelfNow(rm::RunController& run) {
         }
     }
     for (shopshelf::Good& good : crateDrops) in.goods.push_back(std::move(good));
+    for (shopshelf::Good& good : CrateTauntGoods(run)) in.goods.push_back(std::move(good));  // the WARDROBE's TAUNTS
 
     // The tabs, the PERKS faces and filters, the order.
     in.tabs = {shopshelf::kGuns, shopshelf::kPerks};
@@ -36154,9 +36158,9 @@ void KeepBackGuns() {
 }
 
 // A borrowed motion on the body of a player, or of the online partner's copy here.
-bool PlayBorrowedMotion(std::uintptr_t unit, int slot, int index, float speed) {
+bool PlayBorrowedMotion(std::uintptr_t unit, int slot, int index, float speed, float startFrame = 0.0f) {
     HoldBackGun(unit);
-    return engine::PlayMotion(unit, slot, index, kBossMotionBlend, speed);
+    return engine::PlayMotion(unit, slot, index, kBossMotionBlend, speed, startFrame);
 }
 
 // Starts the borrowed version of `move` (true), or says why not (false: the caller's own way).
@@ -40924,40 +40928,119 @@ std::string TauntKeyName() {
 // The keyboard player's taunt key in a run's arena (Discord "Taunt botton not present for a timer", 2026-12-18): the game's
 // own taunt started by id, as the stage clear's pose starts it (DriveClearPose). The missions watch the player's action and
 // count it as any taunt. `why`: SpecialBlocked's reason ("" in control, no screen open).
-void DriveTauntKey(double now, int seat, bool arena, const std::string& why) {
-    tauntkey::Seat& s = g_tauntKeys[static_cast<std::size_t>(std::clamp(seat, 0, 3))];
+// The taunts' set (taunt_set.h; the Taunts workshop, 2026-12-29): the taunt (L3 + R3, the keyboard's taunt key) tapped plays the
+// set's top one, held opens the wheel (D-pad or 1 to 4 picks); the taunt asked for starts the game's own taunt by id from standing
+// (as the key did: taunt_key.h, kept kKeepSeconds for the player to stand), and the watch (wesker_taunts.inc) plays the set's
+// over it. The combo is the mod's while the set has more than the character's own (else the game's, as before); the D-pad and
+// 1 to 4 only while the wheel is open. `owned` gets them.
+void DriveTauntKey(double now, int seat, bool arena, const std::string& why, std::vector<OwnedInput>* owned) {
+    const std::size_t i = static_cast<std::size_t>(std::clamp(seat, 0, 3));
+    tauntkey::Seat& s = g_tauntKeys[i];
+    tauntset::Wheel& wheel = g_tauntWheels[i];
+    TauntAsk& ask = g_tauntAsks[i];
     const int key = g->settings.tauntKey;
-    if (!arena || !tauntkey::KeyOn(key) || seat != KeyboardSeat()) {
-        tauntkey::Idle(s, tauntkey::KeyOn(key) && RawKeyDown(key));  // T held as the arena starts is no press
+    const bool keyboard = tauntkey::KeyOn(key) && seat == KeyboardSeat();
+    const unsigned short pad = seat == 0 ? RawXInputButtons() : RawXInputButtonsOf(PadUserOfSeat(seat));
+    const bool keyDown = keyboard && RawKeyDown(key);
+    const bool down = (pad & tauntset::kPadCombo) == tauntset::kPadCombo || keyDown;
+    const rm::crates::TauntSet set = OwnTauntSet();
+    const std::uintptr_t player = engine::LocalPlayer();
+    // The set worth the combo: more than the character's own (one OWN TAUNT alone, or nothing: the game's taunt as before).
+    const int top = rm::crates::TapSlot(set);
+    const bool plain = rm::crates::TauntsIn(set) == 0 || (rm::crates::TauntsIn(set) == 1 && set[static_cast<std::size_t>(top)] == rm::crates::kOwnTaunt);
+    const bool form = player != 0 && g_uro.player == player;  // Uroboros' form: the game's taunt (his shield show)
+    if (!arena || !g_crates.cat) {
+        tauntkey::Idle(s, keyDown);
+        wheel.Idle(down);
+        g_tauntPadWas[i] = pad;
+        if (seat == 0) tauntset::g_padTaken = false;
         return;
+    }
+    const bool takes = !plain && !form;
+    if (seat == 0) tauntset::g_padTaken = takes;
+    if (owned != nullptr && takes) {
+        OwnedInput combo;
+        combo.xinput = tauntset::kPadCombo;
+        owned->push_back(combo);
     }
     static bool told = false;
     if (!told) {
         told = true;
-        RM_LOGI("taunt key: %s (scan code %d) taunts for the keyboard's player in an arena (the game's own is a pad's R3 + L3)",
-                TauntKeyName().c_str(), key);
+        RM_LOGI("taunts: the set %s / %s / %s / %s; L3 + R3%s taunt in an arena (a tap the top one, held the wheel)", set[0].empty() ? "-" : set[0].c_str(),
+                set[1].empty() ? "-" : set[1].c_str(), set[2].empty() ? "-" : set[2].c_str(), set[3].empty() ? "-" : set[3].c_str(),
+                tauntkey::KeyOn(key) ? (" and " + TauntKeyName()).c_str() : "");
     }
-    const std::uintptr_t player = engine::LocalPlayer();
     const std::string action = player ? engine::CurrentActionName(player) : std::string();
     static int taunts = 0, unseen = 0, waits = 0;  // each kind of line its own count (the why-not lines past many taunts)
     if (tauntkey::Seen(s, action, now) == tauntkey::Shown::No && unseen++ < 40) {
-        RM_LOGI("taunt key: player %d's taunt never showed (%s %.1f s after it was started)", seat + 1, action.c_str(), tauntkey::kTakeSeconds);
+        RM_LOGI("taunts: player %d's taunt never showed (%s %.1f s after it was started)", seat + 1, action.c_str(), tauntkey::kTakeSeconds);
     }
-    const bool may = player != 0 && why.empty() && g_busy.slot < 0 && !MovePlaying() && g_uro.player != player && !g_clearPose.beat.on;
-    const bool down = RawKeyDown(key), pressed = down && !s.was;
-    if (!tauntkey::Step(s, down, action, may, now)) {
-        if (pressed && waits++ < 40) {
-            RM_LOGI("taunt key: player %d pressed it while %s: kept %.1f s for the player to stand", seat + 1,
+    const bool may = player != 0 && why.empty() && g_busy.slot < 0 && !MovePlaying() && !form && !g_clearPose.beat.on;
+    // The wheel's pick: a D-pad press, or 1 to 4 on the keyboard.
+    const unsigned short pressed = static_cast<unsigned short>(pad & ~g_tauntPadWas[i]);
+    g_tauntPadWas[i] = pad;
+    int pick = tauntset::SlotOfDpad(pressed);
+    if (keyboard) {
+        bool any = false;
+        for (int d = 0; d < 4; ++d) {
+            const bool on = RawKeyDown(0x02 + d);  // 1 to 4
+            any = any || on;
+            if (on && !g_tauntDigitsWas[i] && pick < 0) pick = d;
+        }
+        g_tauntDigitsWas[i] = any;
+    }
+    if (takes || wheel.Open() || wheel.Holding()) {
+        const tauntset::Out out = wheel.Step(down, wheel.Open() ? pick : -1, set, may || wheel.Open() || wheel.Holding(), now);
+        if (out.opened) RM_LOGI("taunts: player %d's wheel open", seat + 1);
+        if (out.closed && out.play < 0) RM_LOGI("taunts: player %d's wheel closed without a pick", seat + 1);
+        if (out.play >= 0) {
+            ask = {player, set[static_cast<std::size_t>(out.play)], now, false};
+            s.pressedAt = now;  // started below once the player stands (kKeepSeconds)
+            RM_LOGI("taunts: player %d asks for %s (%s, %s)", seat + 1, ask.id.c_str(), rm::crates::SlotName(out.play), out.closed ? "the wheel" : "a tap");
+        }
+    } else {
+        wheel.Idle(down);
+    }
+    if (owned != nullptr && wheel.Open()) {  // the D-pad and 1 to 4 pick while it is open
+        for (const unsigned short bit : {tauntset::kDpadUp, tauntset::kDpadRight, tauntset::kDpadDown, tauntset::kDpadLeft}) {
+            OwnedInput o;
+            o.xinput = bit;
+            o.windowMs = 0;
+            owned->push_back(o);
+        }
+        if (keyboard) {
+            for (int d = 0; d < 4; ++d) {
+                OwnedInput o;
+                o.key = 0x02 + d;
+                owned->push_back(o);
+            }
+        }
+    }
+    // Plain (no set to pick from): the key starts the game's taunt as before; the pad's combo is the game's own.
+    const bool keyPress = plain && keyboard && keyDown && !s.was;
+    if (plain) s.was = keyDown;
+    if (keyPress) s.pressedAt = now;
+    if (now - s.pressedAt > tauntkey::kKeepSeconds) return;
+    if (!may || !tauntkey::From(action)) {
+        if ((keyPress || (ask.at == now)) && waits++ < 40) {
+            RM_LOGI("taunts: player %d asked while %s: kept %.1f s for the player to stand", seat + 1,
                     !why.empty() ? why.c_str() : !may ? "in a move of the mod's or a form" : action.c_str(), tauntkey::kKeepSeconds);
         }
         return;
     }
+    s.pressedAt = -100.0;
     const std::vector<int> ids = engine::ActionIdsOf(player, tauntkey::kTauntClass);
     const bool ok = !ids.empty() && engine::StartAction(player, ids.front(), tauntkey::kTauntClass);
-    if (ok) tauntkey::Started(s, now);
+    if (ok) {
+        tauntkey::Started(s, now);
+        if (ask.unit == player && now - ask.at <= tauntkey::kKeepSeconds) {
+            ask.started = true;
+            ask.at = now;  // the provoke the watch sees next is this one
+        }
+    }
     if (taunts++ < 200) {
         const std::string what = ok ? "taunts (action " + std::to_string(ids.front()) + ")" : ids.empty() ? "has no taunt among its actions" : "taunt refused";
-        RM_LOGI("taunt key: player %d (%s) %s from %s", seat + 1, engine::ClassName(player).c_str(), what.c_str(), action.c_str());
+        RM_LOGI("taunts: player %d (%s) %s from %s", seat + 1, engine::ClassName(player).c_str(), what.c_str(), action.c_str());
     }
 }
 
@@ -41048,10 +41131,11 @@ void DriveSpecial(double now) {
             taunt.key = g->settings.tauntKey;
             skills.push_back(taunt);
         }
-        DriveTauntKey(now, seat, true, why);
+        // The taunts' set: L3 + R3 (and the wheel's picks while it is open) the mod's while the skills' are.
+        DriveTauntKey(now, seat, true, why, gameHas ? nullptr : &skills);
     } else {
         buttons = {};
-        DriveTauntKey(now, seat, false, std::string());
+        DriveTauntKey(now, seat, false, std::string(), nullptr);
     }
     // The keyboard is KeyboardSeat()'s (SpecialComboDown reads it for that seat alone): its keys follow that player's state
     // and build. Player 2's are kept in their turn and set with player 1's bindings at player 1's (a tick later at most).
@@ -49116,6 +49200,70 @@ void DrawMiniBossTags() {
     }
 }
 
+// The taunts' wheel (the Taunts workshop, 2026-12-29; taunt_set.h): while a player holds the taunt, the set's four round the
+// middle of the screen, a direction each (the D-pad, or 1 to 4), the top one (a tap's) marked; the empty ones dim.
+void DrawTauntWheel() {
+    if (!g->match.inMatch || !TauntSetLive()) return;
+    int seat = -1;
+    for (int i = 0; i < 4; ++i) {
+        if (g_tauntWheels[static_cast<std::size_t>(i)].Open()) seat = i;
+    }
+    if (seat < 0) return;
+    const rm::crates::TauntSet set = OwnTauntSet();
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    ImDrawList* list = ImGui::GetForegroundDrawList();
+    const float px = arenalook::DisplayScale() * arenatags::TextScale(HudTextSize());
+    const float w = 190.0f * px, h = 46.0f * px, gap = 70.0f * px;
+    const float cx = display.x * 0.5f, cy = display.y * 0.56f;
+    const int top = rm::crates::TapSlot(set);
+    const char* keys[4] = {"1", "2", "3", "4"};
+    const bool keyboard = seat == KeyboardSeat() && tauntkey::KeyOn(g->settings.tauntKey) && (RawXInputButtons() & tauntset::kPadCombo) != tauntset::kPadCombo;
+    ImFont* name = arenalook::Display(17.0f * px);
+    ImFont* tag = arenalook::Body(13.0f * px);
+    const std::array<ImVec2, 4> at = {ImVec2(cx, cy - gap), ImVec2(cx + gap + w * 0.5f, cy), ImVec2(cx, cy + gap), ImVec2(cx - gap - w * 0.5f, cy)};
+    arenalook::CentredIn(list, tag, 14.0f * px, {cx - w, cy - h * 0.4f, cx + w, cy + h * 0.4f}, arenalook::kDust, "TAUNT");
+    for (int i = 0; i < 4; ++i) {
+        const std::string& id = set[static_cast<std::size_t>(i)];
+        const arenatags::Box b{at[i].x - w * 0.5f, at[i].y - h * 0.5f, at[i].x + w * 0.5f, at[i].y + h * 0.5f};
+        const bool empty = id.empty();
+        arenalook::Slab(list, b, empty ? arenalook::Fade(arenalook::kPanel, 0.6f) : arenalook::kPanel, 8.0f * px);
+        arenalook::SlabFrame(list, b, i == top ? arenalook::kGold : arenalook::kRowLine, 8.0f * px, i == top ? 2.0f : 1.0f);
+        const std::string label = empty ? std::string("EMPTY") : TauntName(id);
+        const std::string hint = std::string(rm::crates::SlotName(i)) + (keyboard ? std::string("  ") + keys[i] : std::string());
+        arenalook::Text(list, tag, 12.0f * px, {b.left + 10.0f * px, b.top + 3.0f * px}, arenalook::kMuted, hint.c_str());
+        arenalook::Text(list, name, 17.0f * px, {b.left + 10.0f * px, b.top + 18.0f * px}, empty ? arenalook::kMuted : arenalook::kPaper, label.c_str(),
+                        empty ? 0.6f : 1.0f);
+    }
+}
+
+// The partner's taunt's name over their head a moment (the Taunts workshop's qp-partner).
+void DrawPartnerTauntTag() {
+    if (g_partnerTauntTag.name.empty() || Now() > g_partnerTauntTag.until || !g->match.inMatch) return;
+    const std::uintptr_t unit = OnlinePartnerUnit();
+    if (!unit) return;
+    const auto views = engine::ReadCameraViews();
+    if (views.empty()) return;
+    const engine::CameraView& cam = views.front();
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const rm::screenfx::Mat4 viewProj =
+        rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
+                               rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
+    float pos[3];
+    UnitPosition(unit, pos);
+    const float head[3] = {pos[0], pos[1] + 215.0f, pos[2]};
+    const auto p = rm::screenfx::Project(viewProj, head, display.x, display.y);
+    if (!p || p->x < 40.0f || p->x > display.x - 40.0f || p->y < 30.0f || p->y > display.y - 10.0f) return;
+    ImDrawList* list = ImGui::GetBackgroundDrawList();
+    const float px = arenalook::DisplayScale() * arenatags::TextScale(HudTextSize());
+    ImFont* font = arenalook::Display(16.0f * px);
+    const float tw = arenalook::Width(font, 16.0f * px, g_partnerTauntTag.name.c_str());
+    const arenatags::Box b{p->x - tw * 0.5f - 12.0f * px, p->y - 14.0f * px, p->x + tw * 0.5f + 12.0f * px, p->y + 14.0f * px};
+    const float fade = static_cast<float>(std::clamp((g_partnerTauntTag.until - Now()) / 0.4, 0.0, 1.0));
+    arenalook::Slab(list, b, arenalook::Fade(arenalook::kPanel, fade), 6.0f * px);
+    arenalook::SlabFrame(list, b, arenalook::Fade(arenalook::kGold, fade), 6.0f * px, 1.5f);
+    arenalook::CentredIn(list, font, 16.0f * px, b, arenalook::kPaper, g_partnerTauntTag.name.c_str(), fade);
+}
+
 void DrawLastEnemyMarkers() {
     rm::RunController& run = *g->run;
     const double now = Now();
@@ -50312,9 +50460,11 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawYardEdge"); DrawYardEdge(); }
     { ProfileScope p("draw:DrawAnchorGrabs"); DrawAnchorGrabs(Now()); }
     { ProfileScope p("draw:DrawMiniBossTags"); DrawMiniBossTags(); }
+    { ProfileScope p("draw:DrawPartnerTauntTag"); DrawPartnerTauntTag(); }  // the partner's taunt's name (wesker_taunts.inc)
     mapeditor::Draw({g->run.get(), CurrentMapKey(), g->match.inMatch});
     { ProfileScope p("draw:DrawSplitHud"); DrawSplitHud(); }
     { ProfileScope p("draw:DrawOwnHud"); DrawOwnHud(Now()); }  // before what shares its corner and the top middle
+    { ProfileScope p("draw:DrawTauntWheel"); DrawTauntWheel(); }  // the taunts' wheel while the taunt is held
     { ProfileScope p("draw:DrawSpecialWidgets"); WithSpecialsRun([] { DrawSpecialWidgets(); }); }
     { ProfileScope p("draw:DrawDroneView"); DrawDroneView(Now()); }  // after the own HUD: its corner's height is known
     { ProfileScope p("draw:DrawMovesCard"); WithSpecialsRun([] { DrawMovesCard(); }); }

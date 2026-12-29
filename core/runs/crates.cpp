@@ -216,18 +216,23 @@ std::optional<Catalogue> LoadCatalogue(std::string_view json_text, std::string* 
             crate.season = cr.value("season", 0);
             crate.from = cr.value("from", std::string());
             if (!crate.from.empty() && season::DayMonth(crate.from).empty()) return fail("crate " + crate.id + " has a bad from date");
-            for (const json& g : cr.at("guns")) {
+            const json none = json::array();
+            for (const json& g : cr.value("guns", none)) {
                 crate.guns.push_back(g.get<std::string>());
                 if (!c.FindGun(crate.guns.back())) return fail("crate " + crate.id + " names a gun that isn't listed");
             }
-            for (const json& f : cr.at("finishes")) {
+            for (const json& f : cr.value("finishes", none)) {
                 crate.finishes.push_back(f.get<std::string>());
                 if (!c.FindFinish(crate.finishes.back())) return fail("crate " + crate.id + " names a finish that isn't listed");
             }
-            for (const json& l : cr.at("looks")) {
+            if (!crate.finishes.empty() && crate.guns.empty()) return fail("crate " + crate.id + " has finishes but no gun");
+            for (const json& l : cr.value("looks", none)) {
                 crate.looks.push_back(l.get<std::string>());
                 if (!c.FindLook(crate.looks.back())) return fail("crate " + crate.id + " names a look that isn't listed");
             }
+            // Its taunts (the Taunts workshop, t-sell "crate"): listed after the poses, so they are checked below.
+            for (const json& t : cr.value("taunts", none)) crate.taunts.push_back(t.get<std::string>());
+            if (crate.finishes.empty() && crate.looks.empty() && crate.taunts.empty()) return fail("crate " + crate.id + " holds nothing");
             c.crates.push_back(std::move(crate));
         }
         if (const auto ps = j.find("poses"); ps != j.end())
@@ -237,8 +242,8 @@ std::optional<Catalogue> LoadCatalogue(std::string_view json_text, std::string* 
                 if (!IdText(pose.id, 24) || c.FindPose(pose.id)) return fail("bad or repeated pose \"" + pose.id + "\"");
                 pose.name = p.at("name").get<std::string>();
                 pose.about = p.value("about", std::string());
-                pose.price = p.at("price").get<std::int64_t>();
-                if (pose.price <= 0) return fail("pose " + pose.id + " has no price");
+                pose.price = p.value("price", std::int64_t{0});  // none: the crate's alone
+                if (pose.price < 0) return fail("pose " + pose.id + " has a price below 0");
                 pose.from = p.value("from", std::string());
                 pose.icon = p.value("icon", std::string("person"));
                 pose.archive = p.at("archive").get<std::string>();
@@ -246,11 +251,35 @@ std::optional<Catalogue> LoadCatalogue(std::string_view json_text, std::string* 
                 pose.index = p.at("index").get<int>();
                 pose.speed = p.value("speed", 1.0f);
                 pose.seconds = p.value("seconds", 2.3f);
+                pose.start = p.value("start", 0.0f);
+                pose.sound = p.value("sound", std::string());
+                pose.sound_at = p.value("sound_at", 0.0f);
+                if (const auto r = p.find("rarity"); r != p.end()) {
+                    const auto rarity = ParseRarity(r->get<std::string>());
+                    if (!rarity || static_cast<int>(*rarity) >= kRarities) return fail("pose " + pose.id + " has an unknown rarity");
+                    pose.rarity = *rarity;
+                }
                 if (pose.archive.empty() || pose.list.empty() || pose.index < 0 || pose.index > 255 || pose.speed <= 0.0f ||
-                    pose.seconds <= 0.0f || pose.seconds > 5.0f)
-                    return fail("pose " + pose.id + " needs its archive, list, a motion 0 to 255, a speed and 0 to 5 seconds");
+                    pose.seconds <= 0.0f || pose.seconds > 10.0f || pose.start < 0.0f || pose.start > 30.0f)
+                    return fail("pose " + pose.id + " needs its archive, list, a motion 0 to 255, a speed, 0 to 10 seconds and a start 0 to 30");
+                if (!pose.sound.empty() && (!WireWord(pose.sound) || pose.sound_at < 0.0f || pose.sound_at > 10.0f))
+                    return fail("pose " + pose.id + " has a bad sound (a file name of letters, digits, '-' and '_'; 0 to 10 seconds in)");
                 c.poses.push_back(std::move(pose));
             }
+        for (Crate& crate : c.crates)
+            for (const std::string& t : crate.taunts) {
+                const Pose* pose = c.FindPose(t);
+                if (pose == nullptr) return fail("crate " + crate.id + " names a taunt that isn't listed");
+                if (std::count(crate.taunts.begin(), crate.taunts.end(), t) > 1) return fail("crate " + crate.id + " names " + t + " twice");
+            }
+        // A taunt with no price comes from a crate, or it could never be had.
+        for (const Pose& pose : c.poses) {
+            if (pose.Sold()) continue;
+            if (std::none_of(c.crates.begin(), c.crates.end(), [&](const Crate& cr) {
+                    return std::find(cr.taunts.begin(), cr.taunts.end(), pose.id) != cr.taunts.end();
+                }))
+                return fail("pose " + pose.id + " has no price and no crate gives it");
+        }
     } catch (const std::exception& e) {
         return fail(e.what());
     }
@@ -288,6 +317,15 @@ std::vector<Entry> Contents(const Catalogue& cat, const Crate& crate) {
         c.rarity = l->rarity;
         out.push_back(std::move(c));
     }
+    for (const std::string& tid : crate.taunts) {
+        const Pose* t = cat.FindPose(tid);
+        if (t == nullptr) continue;
+        Entry c;
+        c.taunt = true;
+        c.item = tid;
+        c.rarity = t->rarity;
+        out.push_back(std::move(c));
+    }
     return out;
 }
 
@@ -303,7 +341,22 @@ std::array<double, kRarities> Chances(const Catalogue& cat, const Crate& crate) 
     return out;
 }
 
-Draw DrawOne(const Catalogue& cat, const Crate& crate, const StringSet& owned_looks, Rng& rng) {
+namespace {
+// A look or a taunt the player owns already (a finish is never owned: each drop is its own).
+bool Owned(const Entry& c, const StringSet& owned_looks, const StringSet& owned_taunts) {
+    return c.look ? owned_looks.count(c.item) > 0 : c.taunt ? owned_taunts.count(c.item) > 0 : false;
+}
+bool IsFinish(const Entry& c) { return !c.look && !c.taunt; }
+}  // namespace
+
+int NewLeft(const Catalogue& cat, const Crate& crate, const StringSet& owned_looks, const StringSet& owned_taunts) {
+    if (!crate.finishes.empty()) return -1;
+    int left = 0;
+    for (const Entry& c : Contents(cat, crate)) left += Owned(c, owned_looks, owned_taunts) ? 0 : 1;
+    return left;
+}
+
+Draw DrawOne(const Catalogue& cat, const Crate& crate, const StringSet& owned_looks, Rng& rng, const StringSet& owned_taunts) {
     const std::vector<Entry> all = Contents(cat, crate);
     Draw out;
     if (all.empty()) return out;
@@ -312,25 +365,37 @@ Draw DrawOne(const Catalogue& cat, const Crate& crate, const StringSet& owned_lo
         const std::array<double, kRarities> chances = Chances(cat, crate);
         for (int r = 0; r < kRarities; ++r) weights[static_cast<std::size_t>(r)] = chances[static_cast<std::size_t>(r)];
     }
+    // A crate of new things alone (no finish to fall back on): the rarities with nothing left are not drawn.
+    if (crate.finishes.empty()) {
+        std::array<bool, kRarities> left{};
+        for (const Entry& c : all)
+            if (!Owned(c, owned_looks, owned_taunts)) left[static_cast<std::size_t>(RarityAt(c.rarity))] = true;
+        double sum = 0.0;
+        for (int r = 0; r < kRarities; ++r) {
+            if (!left[static_cast<std::size_t>(r)]) weights[static_cast<std::size_t>(r)] = 0.0;
+            sum += weights[static_cast<std::size_t>(r)];
+        }
+        if (sum <= 0.0) return out;  // nothing left: Open refuses before drawing
+    }
     std::size_t rarity = rng.WeightedIndex(weights);
     if (rarity >= weights.size()) rarity = 0;
-    // That rarity's things: its finishes, and its name looks not owned yet; every look owned, its finishes alone.
+    // That rarity's things: its finishes, and its name looks and taunts not owned yet; every one owned, its finishes alone.
     std::vector<const Entry*> pool, finishes;
     for (const Entry& c : all) {
         if (RarityAt(c.rarity) != static_cast<int>(rarity)) continue;
-        if (!c.look) finishes.push_back(&c);
-        if (!c.look || owned_looks.count(c.item) == 0) pool.push_back(&c);
+        if (IsFinish(c)) finishes.push_back(&c);
+        if (!Owned(c, owned_looks, owned_taunts)) pool.push_back(&c);
     }
     if (pool.empty()) pool = finishes;
     if (pool.empty()) {
         // Only owned looks at this rarity and no finish: any finish at all (a crate of looks alone gives a look again).
         for (const Entry& c : all)
-            if (!c.look) pool.push_back(&c);
+            if (IsFinish(c)) pool.push_back(&c);
         if (pool.empty())
             for (const Entry& c : all) pool.push_back(&c);
     }
     out.what = *pool[rng.Index(pool.size())];
-    if (!out.what.look) {
+    if (IsFinish(out.what)) {
         out.pattern = static_cast<int>(rng.UniformInt(1, cat.patterns));
         const std::array<double, kWears> wear{static_cast<double>(cat.wear[0]), static_cast<double>(cat.wear[1]), static_cast<double>(cat.wear[2])};
         const std::size_t w = rng.WeightedIndex(wear);
@@ -376,6 +441,18 @@ std::string PatternText(int pattern) {
 
 std::string WornWire(const Worn& worn) {
     std::string pose = !worn.pose.empty() && WireWord(worn.pose) ? "o=" + worn.pose : std::string();
+    // The set (the Taunts workshop): "t=" and its four slots, an empty one as nothing between its commas; none at all when
+    // every slot is empty or OWN TAUNT alone is on top (what an older partner's PC plays anyway).
+    std::string taunts;
+    bool any = false;
+    for (int i = 0; i < kTauntSlots; ++i) {
+        const std::string& t = worn.taunts[static_cast<std::size_t>(i)];
+        const bool ok = !t.empty() && WireWord(t);
+        taunts += (i == 0 ? "" : ",") + (ok ? t : std::string());
+        any = any || (ok && !(i == 0 && t == kOwnTaunt));
+    }
+    taunts = any ? "t=" + taunts : std::string();
+    const std::size_t tail = (pose.empty() ? 0 : 1 + pose.size()) + (taunts.empty() ? 0 : 1 + taunts.size());
     std::string out;
     std::string drops;
     std::set<std::string> guns;
@@ -384,11 +461,12 @@ std::string WornWire(const Worn& worn) {
         if (!guns.insert(d.gun).second) continue;
         const std::string one = d.gun + "." + d.finish + "." + std::to_string(d.pattern) + "." + std::to_string(d.wear);
         const std::string next = drops.empty() ? one : drops + "," + one;
-        if (2 + next.size() + (pose.empty() ? 0 : 1 + pose.size()) > kWireMax) break;
+        if (2 + next.size() + tail > kWireMax) break;
         drops = next;
     }
     if (!drops.empty()) out = "d=" + drops;
     if (!pose.empty()) out += (out.empty() ? "" : ";") + pose;
+    if (!taunts.empty()) out += (out.empty() ? "" : ";") + taunts;
     return out;
 }
 
@@ -402,6 +480,16 @@ bool ParseWornWire(std::string_view text, Worn* worn) {
         if (part.size() >= 2 && part[1] == '=') {
             const std::string_view value = part.substr(2);
             if (part[0] == 'o' && WireWord(value)) w.pose = value;
+            if (part[0] == 't') {
+                std::size_t at = 0;
+                for (int i = 0; i < kTauntSlots; ++i) {
+                    const std::size_t comma = std::min(value.find(',', at), value.size());
+                    const std::string_view one = value.substr(std::min(at, value.size()), comma - std::min(at, value.size()));
+                    if (WireWord(one)) w.taunts[static_cast<std::size_t>(i)] = one;
+                    if (comma >= value.size()) break;
+                    at = comma + 1;
+                }
+            }
             if (part[0] == 'd') {
                 std::size_t at = 0;
                 while (at < value.size() && w.drops.size() < 16) {
@@ -454,6 +542,7 @@ Worn WornOf(const Catalogue& cat, const Profile& profile) {
         out.drops.push_back({d->gun, d->finish, d->pattern, d->wear});
     }
     out.pose = PoseWorn(cat, profile, false);
+    out.taunts = WornTaunts(cat, profile, false);
     return out;
 }
 
@@ -462,6 +551,10 @@ Worn Known(const Catalogue& cat, const Worn& worn) {
     for (const Worn::Drop& d : worn.drops)
         if (cat.FindGun(d.gun) != nullptr && cat.FindFinish(d.finish) != nullptr) out.drops.push_back(d);
     if (cat.FindPose(worn.pose) != nullptr) out.pose = worn.pose;
+    for (std::size_t i = 0; i < out.taunts.size(); ++i) {
+        const std::string& t = worn.taunts[i];
+        if (t == kOwnTaunt || cat.FindPose(t) != nullptr) out.taunts[i] = t;
+    }
     return out;
 }
 
@@ -488,6 +581,11 @@ Result<Opened> Open(const Catalogue& cat, Profile& profile, std::string_view cra
     if (!crate->from.empty() && !season::OnSale(crate->from, now_iso))
         return Status::Error(ErrorCode::Locked, crate->name + " is on sale from " + season::DayMonth(crate->from));
     CratesRecord& rec = profile.crates;
+    // A crate of new things alone opens only for what is left (OPEN 5 with three left: not opened, it says so).
+    if (const int left = NewLeft(cat, *crate, rec.looks, rec.poses); left >= 0 && left < count) {
+        return Status::Error(ErrorCode::NotEligible, left == 0 ? "you own everything in the " + crate->name
+                                                               : "only " + std::to_string(left) + " left to find in the " + crate->name);
+    }
     Opened out;
     out.free_used = for_show ? 0 : std::min(rec.free, count);
     out.spent = for_show ? 0 : crate->price * (count - out.free_used);
@@ -495,10 +593,11 @@ Result<Opened> Open(const Catalogue& cat, Profile& profile, std::string_view cra
         return Status::Error(ErrorCode::InsufficientFunds, crate->name + " x" + std::to_string(count) + " costs " + std::to_string(out.spent) +
                                                                ", balance " + std::to_string(profile.credits.balance()));
     Rng rng = Rng::Derive(seed, "crate");
-    StringSet looks = rec.looks;
+    StringSet looks = rec.looks, taunts = rec.poses;
     for (int i = 0; i < count; ++i) {
-        Draw d = DrawOne(cat, *crate, looks, rng);
+        Draw d = DrawOne(cat, *crate, looks, rng, taunts);
         if (d.what.look) looks.insert(d.what.item);
+        if (d.what.taunt) taunts.insert(d.what.item);
         out.draws.push_back(std::move(d));
     }
     if (for_show) {
@@ -516,6 +615,24 @@ Result<Opened> Open(const Catalogue& cat, Profile& profile, std::string_view cra
         if (d.what.look) {
             out.drops.push_back(0);
             if (rec.looks.insert(d.what.item).second) rec.unseen.insert(d.what.item);
+            continue;
+        }
+        if (d.what.taunt) {
+            // Yours, NEW in the WARDROBE's TAUNTS, and in the set's first empty slot when there is one.
+            out.drops.push_back(0);
+            if (rec.poses.insert(d.what.item).second) {
+                rec.unseen.insert(d.what.item);
+                if (std::find(rec.taunts.begin(), rec.taunts.end(), d.what.item) == rec.taunts.end())
+                    for (std::string& slot : rec.taunts)
+                        if (slot.empty()) {
+                            slot = d.what.item;
+                            break;
+                        }
+            }
+            continue;
+        }
+        if (d.what.item.empty() && d.what.finish.empty()) {  // nothing drawn (a crate of new things, all owned)
+            out.drops.push_back(0);
             continue;
         }
         CrateDrop drop;
@@ -610,31 +727,48 @@ season::Look WornLooks(const Catalogue& cat, const Profile& profile, bool everyt
 }
 
 namespace {
-// A pose id's part after "pose-", '-' as '_' (a path part and a file name).
-std::string PoseLeaf(std::string_view pose) {
-    std::string leaf(pose.rfind("pose-", 0) == 0 ? pose.substr(5) : pose);
-    for (char& ch : leaf)
-        if (ch == '-') ch = '_';
+// A pose's list as a path part and a file name: its archive's name and its list's, lower case, '_' between ("uem80_em80_pr").
+std::string PoseLeaf(const Pose& pose) {
+    const std::size_t cut = pose.list.find_last_of("\\/");
+    std::string leaf = pose.archive + "_" + (cut == std::string::npos ? pose.list : pose.list.substr(cut + 1));
+    for (char& ch : leaf) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))) ch = '_';
+    }
     return leaf;
 }
 constexpr std::uint32_t kTypeMotionList = 0x76820D81;  // rMotionList (.lmt)
 }  // namespace
 
-std::string PoseListPath(std::string_view pose) { return "pawn\\pl\\rm\\pose\\" + PoseLeaf(pose); }
-std::string PoseArchiveName(std::string_view pose) { return "rmPose_" + PoseLeaf(pose); }
+std::string PoseListPath(const Pose& pose) { return "pawn\\pl\\rm\\pose\\" + PoseLeaf(pose); }
+std::string PoseArchiveName(const Pose& pose) { return "rmPose_" + PoseLeaf(pose); }
 
 std::optional<fx::Bytes> BuildPoseArchive(const fx::Bytes& source, const Pose& pose) {
     std::optional<fx::Bytes> list = fx::ReadArchiveEntry(source, pose.list, kTypeMotionList);
     if (!list || list->empty()) return std::nullopt;
-    fx::Bytes out = fx::WriteArchive({fx::ArcEntry{PoseListPath(pose.id), kTypeMotionList, std::move(*list)}});
+    fx::Bytes out = fx::WriteArchive({fx::ArcEntry{PoseListPath(pose), kTypeMotionList, std::move(*list)}});
     if (out.empty()) return std::nullopt;
     return out;
 }
+
+namespace {
+// Into the set's first empty slot (one already in the set stays where it is). True when it went in.
+bool IntoSet(CratesRecord& rec, const std::string& id) {
+    if (std::find(rec.taunts.begin(), rec.taunts.end(), id) != rec.taunts.end()) return false;
+    for (std::string& slot : rec.taunts)
+        if (slot.empty()) {
+            slot = id;
+            return true;
+        }
+    return false;
+}
+}  // namespace
 
 Result<std::int64_t> BuyPose(const Catalogue& cat, Profile& profile, std::string_view id) {
     const Pose* pose = cat.FindPose(id);
     if (pose == nullptr) return Status::Error(ErrorCode::UnknownId, "no pose '" + std::string(id) + "'");
     if (profile.crates.poses.count(id) > 0) return Status::Error(ErrorCode::AlreadyUnlocked, pose->name + " is yours already");
+    if (!pose->Sold()) return Status::Error(ErrorCode::NotEligible, pose->name + " comes only from a crate");
     const std::string tx = "unlock:pose:" + pose->id;
     const TxResult r = profile.credits.Debit(tx, pose->price);
     if (r == TxResult::AlreadyApplied) {
@@ -645,26 +779,101 @@ Result<std::int64_t> BuyPose(const Catalogue& cat, Profile& profile, std::string
         return Status::Error(ErrorCode::InsufficientFunds, pose->name + " costs " + std::to_string(pose->price) + ", balance " +
                                                                std::to_string(profile.credits.balance()));
     profile.crates.poses.insert(pose->id);
-    profile.crates.pose = pose->id;
+    IntoSet(profile.crates, pose->id);
     return pose->price;
 }
 
-Result<bool> WearPose(const Catalogue& cat, Profile& profile, std::string_view id, bool everything) {
-    const Pose* pose = cat.FindPose(id);
-    if (pose == nullptr) return Status::Error(ErrorCode::UnknownId, "no pose '" + std::string(id) + "'");
-    if (!everything && profile.crates.poses.count(id) == 0) return Status::Error(ErrorCode::Locked, pose->name + " is not yours");
-    if (profile.crates.pose == id) {
-        profile.crates.pose.clear();
-        return false;
+const char* SlotName(int slot) {
+    switch (slot) {
+        case 0: return "UP";
+        case 1: return "RIGHT";
+        case 2: return "DOWN";
+        case 3: return "LEFT";
+        default: return "";
     }
-    profile.crates.pose = pose->id;
+}
+
+bool TauntOwned(const Catalogue& cat, const Profile& profile, std::string_view id, bool everything) {
+    if (id == kOwnTaunt) return true;
+    return cat.FindPose(id) != nullptr && (everything || profile.crates.poses.count(id) > 0);
+}
+
+TauntSet WornTaunts(const Catalogue& cat, const Profile& profile, bool everything) {
+    TauntSet out{};
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const std::string& t = profile.crates.taunts[i];
+        if (!t.empty() && TauntOwned(cat, profile, t, everything)) out[i] = t;
+    }
+    return out;
+}
+
+Status SetTauntSlot(const Catalogue& cat, Profile& profile, int slot, std::string_view id, bool everything) {
+    if (slot < 0 || slot >= kTauntSlots) return Status::Error(ErrorCode::InvalidArgument, "a set has four slots");
+    if (id != kOwnTaunt && cat.FindPose(id) == nullptr) return Status::Error(ErrorCode::UnknownId, "no taunt '" + std::string(id) + "'");
+    if (!TauntOwned(cat, profile, id, everything)) return Status::Error(ErrorCode::Locked, std::string(id) + " is not yours");
+    for (std::string& s : profile.crates.taunts)
+        if (s == id) s.clear();
+    profile.crates.taunts[static_cast<std::size_t>(slot)] = std::string(id);
+    return Status::Success();
+}
+
+bool ClearTauntSlot(Profile& profile, int slot) {
+    if (slot < 0 || slot >= kTauntSlots) return false;
+    std::string& s = profile.crates.taunts[static_cast<std::size_t>(slot)];
+    if (s.empty()) return false;
+    s.clear();
     return true;
 }
 
-std::string PoseWorn(const Catalogue& cat, const Profile& profile, bool everything) {
+int TapSlot(const TauntSet& set) {
+    for (int i = 0; i < kTauntSlots; ++i)
+        if (!set[static_cast<std::size_t>(i)].empty()) return i;
+    return -1;
+}
+
+int TauntsIn(const TauntSet& set) {
+    return static_cast<int>(std::count_if(set.begin(), set.end(), [](const std::string& s) { return !s.empty(); }));
+}
+
+Status SetClearPose(const Catalogue& cat, Profile& profile, std::string_view id, bool everything) {
+    if (id.empty() || id == kRandomPose || id == kOwnTaunt) {
+        profile.crates.pose = id == kRandomPose ? std::string(kRandomPose) : std::string();
+        return Status::Success();
+    }
+    if (cat.FindPose(id) == nullptr) return Status::Error(ErrorCode::UnknownId, "no taunt '" + std::string(id) + "'");
+    if (!TauntOwned(cat, profile, id, everything)) return Status::Error(ErrorCode::Locked, std::string(id) + " is not yours");
+    profile.crates.pose = std::string(id);
+    return Status::Success();
+}
+
+std::string ClearPick(const Catalogue& cat, const Profile& profile, bool everything) {
     const std::string& id = profile.crates.pose;
+    if (id == kRandomPose) return id;
     if (id.empty() || cat.FindPose(id) == nullptr) return {};
     return everything || profile.crates.poses.count(id) > 0 ? id : std::string();
+}
+
+std::string ClearPoseFor(const Catalogue& cat, const Profile& profile, bool everything, std::uint64_t seed) {
+    const std::string pick = ClearPick(cat, profile, everything);
+    if (pick != kRandomPose) return pick;
+    std::vector<std::string> in;
+    for (const std::string& t : WornTaunts(cat, profile, everything))
+        if (!t.empty()) in.push_back(t);
+    if (in.empty()) return {};
+    Rng rng = Rng::Derive(seed, "clear-pose");
+    const std::string& drawn = in[rng.Index(in.size())];
+    return drawn == kOwnTaunt ? std::string() : drawn;
+}
+
+std::string PoseWorn(const Catalogue& cat, const Profile& profile, bool everything) {
+    const std::string pick = ClearPick(cat, profile, everything);
+    return pick == kRandomPose ? std::string() : pick;
+}
+
+std::pair<int, int> TauntsOwned(const Catalogue& cat, const Profile& profile) {
+    int owned = 0;
+    for (const Pose& p : cat.poses) owned += profile.crates.poses.count(p.id) > 0 ? 1 : 0;
+    return {owned, static_cast<int>(cat.poses.size())};
 }
 
 bool GiveFree(Profile& profile, FreeReason why, std::string_view key) {

@@ -104,10 +104,11 @@ TEST_CASE("crate menus: the LOOKS tab's crate: its price, its odds, what's insid
     }
 }
 
-TEST_CASE("crate menus: the LOOKS tab's poses: bought, then worn, then taken off", "[crates][crate-menus]") {
+TEST_CASE("crate menus: the LOOKS tab's taunts: the seven for sale bought, then set up in the WARDROBE; the Taunt Crate", "[crates][crate-menus][taunts]") {
     const Catalogue cat = Shipped();
     REQUIRE_FALSE(cat.poses.empty());
     const rm::crates::Pose& pose = cat.poses.front();
+    REQUIRE(pose.Sold());
     const std::string key = cratemenus::kPoseKey + pose.id;
     cratemenus::LooksInputs in;
     in.cat = &cat;
@@ -117,13 +118,19 @@ TEST_CASE("crate menus: the LOOKS tab's poses: bought, then worn, then taken off
         const auto goods = cratemenus::LooksGoods(in);
         const shopshelf::Good* g = Find(goods, key);
         REQUIRE(g != nullptr);
-        CHECK(g->kind == "POSES");
+        CHECK(g->kind == "TAUNTS");
         CHECK(g->counted);
         CHECK_FALSE(g->owned);
         CHECK(g->price == pose.price);
         CHECK(g->square.action == "Buy");
         CHECK(g->square.pin);  // X pins it as the goal
-        CHECK(g->square.line == "CLEAR POSE");
+        CHECK(g->square.line == "TAUNT");
+        for (const rm::crates::Pose& p : cat.poses) CHECK((Find(goods, cratemenus::kPoseKey + p.id) != nullptr) == p.Sold());  // the crate's: not sold
+        const shopshelf::Good* crate = Find(goods, "crate/taunts");
+        REQUIRE(crate != nullptr);
+        CHECK(crate->square.who.find("20 taunts, 20 still to find") != std::string::npos);
+        CHECK(crate->square.action == "Open");
+        CHECK(crate->square.x == "Open 5");
     }
     in.poses.insert(pose.id);
     {
@@ -131,18 +138,12 @@ TEST_CASE("crate menus: the LOOKS tab's poses: bought, then worn, then taken off
         const shopshelf::Good* g = Find(goods, key);
         CHECK(g->owned);
         CHECK(g->price == -1);
-        CHECK(g->square.action == "Wear");
+        CHECK(g->square.action.empty());  // set up in the WARDROBE
+        CHECK(g->square.chip == "OWNED");
+        CHECK(g->item.help.find("WARDROBE > TAUNTS") != std::string::npos);
         CHECK_FALSE(g->square.pin);
     }
-    in.pose = pose.id;
-    {
-        const auto goods = cratemenus::LooksGoods(in);
-        const shopshelf::Good* g = Find(goods, key);
-        CHECK(g->equipped);
-        CHECK(g->square.chip == "WEARING");
-        CHECK(g->square.action == "Take off");
-    }
-    // The tab's count: the poses (the crate is never owned).
+    // The tab's count: the taunts for sale (the crates are never owned).
     shopshelf::Inputs shelf;
     shelf.goods = cratemenus::LooksGoods(in);
     shelf.tabs = {"LOOKS"};
@@ -150,8 +151,58 @@ TEST_CASE("crate menus: the LOOKS tab's poses: bought, then worn, then taken off
     shelf.credits = in.credits;
     const shopshelf::Result r = shopshelf::Build(shelf);
     REQUIRE(r.shelf.tabs.size() == 1);
-    CHECK(r.shelf.tabs[0].total == static_cast<int>(cat.poses.size()));
+    CHECK(r.shelf.tabs[0].total == 7);
     CHECK(r.shelf.tabs[0].owned == 1);
+    // Every taunt of the Taunt Crate owned: ALL YOURS, nothing to open; four left: no OPEN 5.
+    const rm::crates::Crate& tc = *cat.FindCrate("taunts");
+    for (std::size_t i = 0; i + 4 < tc.taunts.size(); ++i) in.poses.insert(tc.taunts[i]);
+    CHECK(Find(cratemenus::LooksGoods(in), "crate/taunts")->square.x.empty());
+    for (const std::string& t : tc.taunts) in.poses.insert(t);
+    const auto all = cratemenus::LooksGoods(in);
+    const shopshelf::Good* done = Find(all, "crate/taunts");
+    REQUIRE(done != nullptr);
+    CHECK(done->square.chip == "ALL YOURS");
+    CHECK(done->square.action.empty());
+}
+
+TEST_CASE("crate menus: the WARDROBE's TAUNTS: the set's four slots, the stage clear's pick, the taunts owned", "[crates][crate-menus][taunts]") {
+    const Catalogue cat = Shipped();
+    cratemenus::TauntInputs in;
+    in.cat = &cat;
+    in.set = {"own", "pose-wag", "", ""};
+    in.picked = 2;
+    in.owned = {"pose-wag", "pose-jill"};
+    const auto goods = cratemenus::TauntGoods(in);
+    const shopshelf::Good* up = Find(goods, "tslot/0");
+    const shopshelf::Good* right = Find(goods, "tslot/1");
+    const shopshelf::Good* down = Find(goods, "tslot/2");
+    REQUIRE(up != nullptr);
+    REQUIRE(right != nullptr);
+    REQUIRE(down != nullptr);
+    CHECK(up->item.label == "OWN TAUNT");
+    CHECK(up->square.chip == "TAP");
+    CHECK(right->item.label == "NO, NO, NO");
+    CHECK(right->square.x == "Empty");
+    CHECK(down->item.label == "EMPTY");
+    CHECK(down->square.chip == "PICKED");
+    CHECK(down->square.x.empty());
+    CHECK(up->square.wheel == std::vector<std::string>{"OWN TAUNT", "NO, NO, NO", "", ""});
+    CHECK(up->tab == shopshelf::kWardrobe);
+    CHECK(up->kind == "TAUNTS");
+    const shopshelf::Good* clear = Find(goods, "tclear");
+    REQUIRE(clear != nullptr);
+    CHECK(clear->item.label == "OWN TAUNT");
+    CHECK(clear->square.action == "Change");
+    // YOUR TAUNTS: OWN TAUNT and the two owned, nothing else; A puts one in the picked slot.
+    CHECK(Find(goods, "taunt/own") != nullptr);
+    const shopshelf::Good* jill = Find(goods, "taunt/pose-jill");
+    REQUIRE(jill != nullptr);
+    CHECK(jill->square.action == "Into DOWN");
+    CHECK(Find(goods, "taunt/pose-wag")->square.chip == "IN SET: RIGHT");
+    CHECK(Find(goods, "taunt/pose-chin") == nullptr);
+    CHECK(goods.size() == 4 + 1 + 3);
+    in.clear = "random";
+    CHECK(Find(cratemenus::TauntGoods(in), "tclear")->item.label == "RANDOM FROM MY SET");
 }
 
 TEST_CASE("crate menus: the WARDROBE's crate finishes: worn first, then the rarest, the newest; a band a gun; X twice scraps",

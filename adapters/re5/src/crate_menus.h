@@ -33,6 +33,11 @@ inline constexpr const char* kLooksTab = "LOOKS";
 inline constexpr const char* kCrateKey = "crate/";     // a crate's square: "crate/<id>"
 inline constexpr const char* kPoseKey = "pose/";       // a pose's square: "pose/<id>"
 inline constexpr const char* kDropKey = "drop/";       // a crate finish in the WARDROBE: "drop/<serial>"
+// The WARDROBE's TAUNTS (the Taunts workshop, 2026-12-29): a slot of the set, a taunt owned (OWN TAUNT: "taunt/own"), the clear.
+inline constexpr const char* kTauntSlotKey = "tslot/";  // "tslot/<0..3>"
+inline constexpr const char* kTauntKey = "taunt/";      // "taunt/<id>"
+inline constexpr const char* kClearKey = "tclear";
+inline constexpr const char* kTauntsKind = "TAUNTS";
 inline constexpr const char* kWonKey = "opened/won/";  // what an opening gave: "opened/won/<n>"
 inline constexpr const char* kAgainKey = "opened/again";
 inline constexpr const char* kFiveKey = "opened/five";
@@ -84,12 +89,17 @@ inline std::vector<std::string> ContentLines(const rm::crates::Catalogue& cat, c
                                              const seasonmenus::TextFn& plain = seasonmenus::Same) {
     std::array<std::vector<std::string>, rm::crates::kRarities> finishes;  // by rarity: "MOLTEN (M92F, L.HAWK)"
     std::array<int, rm::crates::kRarities> looks{};
+    std::array<int, rm::crates::kRarities> taunts{};
     std::map<std::string, std::vector<std::string>> guns;                   // finish -> its guns' names
     std::vector<std::string> order;
     for (const rm::crates::Entry& e : rm::crates::Contents(cat, crate)) {
         const std::size_t r = std::min<std::size_t>(rm::RarityIndex(e.rarity), rm::crates::kRarities - 1);
         if (e.look) {
             if (cat.FindLook(e.item) != nullptr) ++looks[r];
+            continue;
+        }
+        if (e.taunt) {
+            if (cat.FindPose(e.item) != nullptr) ++taunts[r];
             continue;
         }
         const rm::crates::Gun* gun = cat.FindGun(e.gun);
@@ -113,10 +123,11 @@ inline std::vector<std::string> ContentLines(const rm::crates::Catalogue& cat, c
     std::vector<std::string> out;
     for (int r = rm::crates::kRarities - 1; r >= 0; --r) {
         const auto k = static_cast<std::size_t>(r);
-        if (finishes[k].empty() && looks[k] == 0) continue;
+        if (finishes[k].empty() && looks[k] == 0 && taunts[k] == 0) continue;
         std::string parts;
         for (const std::string& f : finishes[k]) parts += (parts.empty() ? "" : ", ") + f;
         if (looks[k] > 0) parts += (parts.empty() ? "" : ", ") + std::to_string(looks[k]) + (looks[k] == 1 ? " NAME LOOK" : " NAME LOOKS");
+        if (taunts[k] > 0) parts += (parts.empty() ? "" : ", ") + std::to_string(taunts[k]) + (taunts[k] == 1 ? " TAUNT" : " TAUNTS");
         out.push_back(RarityWord(static_cast<rm::Rarity>(r)) + " " + ChanceText(chances[k]) + "   " + parts);
     }
     return out;
@@ -130,8 +141,9 @@ struct LooksInputs {
     int free = 0;                   // free crates held
     std::string now;                // ISO 8601 UTC (a crate's on sale from)
     bool show = false;              // the unlocked package: a crate opens for show (nothing kept), every pose is worn without buying
-    rm::StringSet poses;            // the poses bought
-    std::string pose;               // the one worn ("" the character's own taunt)
+    rm::StringSet poses;            // the taunts owned
+    rm::StringSet looks;            // the name looks owned (a crate of new things alone: how many are left)
+    std::string pose;               // the stage clear's ("" the character's own taunt)
     rm::StringSet fresh;            // NEW on this visit (keys)
     std::string note, noteKey;      // the last press's outcome, on its square
     seasonmenus::TextFn plain = seasonmenus::Same;
@@ -166,8 +178,19 @@ inline std::vector<shopshelf::Good> LooksGoods(const LooksInputs& in) {
         if (free) sq.chip = "FREE";
         std::size_t finishes = 0;
         for (const std::string& f : crate.finishes) finishes += in.cat->FindFinish(f) != nullptr ? 1 : 0;
-        sq.who = std::to_string(crate.guns.size()) + " guns, " + std::to_string(finishes) + " gun finishes, " + std::to_string(crate.looks.size()) +
-                 " name looks";
+        std::string who;
+        const auto part = [&](std::size_t n, const char* one, const char* many) {
+            if (n > 0) who += (who.empty() ? "" : ", ") + std::to_string(n) + " " + (n == 1 ? one : many);
+        };
+        part(crate.guns.size(), "gun", "guns");
+        part(finishes, "gun finish", "gun finishes");
+        part(crate.looks.size(), "name look", "name looks");
+        part(crate.taunts.size(), "taunt", "taunts");
+        sq.who = who;
+        // A crate of new things alone (the Taunt Crate): what is left to find; none, it opens no more.
+        const int left = crate.OnlyNew() && !in.show ? rm::crates::NewLeft(*in.cat, crate, in.looks, in.poses) : -1;
+        if (left >= 0) sq.who += ", " + std::to_string(left) + " still to find";
+        const bool done = left == 0;
         // The odds, always shown (the workshop's "odds"): each rarity's chance and its bar.
         const std::array<double, rm::crates::kRarities> chances = rm::crates::Chances(*in.cat, crate);
         for (int r = 0; r < rm::crates::kRarities; ++r) {
@@ -178,51 +201,61 @@ inline std::vector<shopshelf::Good> LooksGoods(const LooksInputs& in) {
         sq.songs = ContentLines(*in.cat, crate, plain);
         sq.listTitle = "WHAT'S INSIDE";
         sq.listBeside = true;
-        if (!g.soon) {
+        if (!g.soon && !done) {
             sq.action = free ? "Open free" : "Open";
-            sq.x = "Open 5";
+            if (left < 0 || left >= 5) sq.x = "Open 5";
+        }
+        if (done) {
+            sq.chip = "ALL YOURS";
+            sq.price.clear();
+            g.price = 0;
+            g.item.detail = "ALL YOURS";
         }
         std::string help = noteFor(g.item.key) + (crate.about.empty() ? std::string() : plain(crate.about) + "\n");
-        if (g.soon) {
+        if (done) {
+            help += "You own everything in it.";
+        } else if (g.soon) {
             help += "On sale from " + rm::season::DayMonth(crate.from) + ".";
         } else {
             help += "A opens one for " + rm::CreditsText(crate.price) + ", X five for " + rm::CreditsText(crate.price * 5) + ".";
             if (free) help += in.free == 1 ? "\nYour free crate opens first." : "\nYour " + std::to_string(in.free) + " free crates open first.";
         }
-        help += "\nWhat it gives goes to the WARDROBE, each finish with a pattern (1 to " + std::to_string(in.cat->patterns) + ") and a wear of its own.\nY: what's inside.";
+        if (crate.OnlyNew()) help += "\nNever one you own: once you own them all, it opens no more. What it gives goes to WARDROBE > TAUNTS.\nY: what's inside.";
+        else help += "\nWhat it gives goes to the WARDROBE, each finish with a pattern (1 to " + std::to_string(in.cat->patterns) + ") and a wear of its own.\nY: what's inside.";
         if (in.show) help += "\nTHE UNLOCKED PACKAGE: a crate opens to show its reel; nothing is kept.";
         else if (!free && !g.soon) help += shortBy(crate.price);
         g.item.help = std::move(help);
         out.push_back(std::move(g));
     }
+    // The taunts for sale (the first seven; the Taunt Crate's twenty are its own): A buys one, into the set's first empty slot.
     for (const rm::crates::Pose& pose : in.cat->poses) {
+        if (!pose.Sold()) continue;
         shopshelf::Good g;
         g.item.key = kPoseKey + pose.id;
         g.item.label = namelook::Caps(plain(pose.name));
         g.item.icon = pose.icon;
         g.tab = kLooksTab;
-        g.kind = "POSES";
+        g.kind = kTauntsKind;
         const bool owned = in.show || in.poses.count(pose.id) > 0;
-        const bool worn = in.pose == pose.id;
         g.owned = owned;
-        g.equipped = worn;
+        g.equipped = false;
         g.price = owned ? -1 : pose.price;
         g.fresh = in.fresh.count(g.item.key) > 0;
         g.item.price = g.price;
-        g.item.detail = worn ? "WEARING" : owned ? "OWNED" : CreditsWords(pose.price);
+        g.item.detail = owned ? "OWNED" : CreditsWords(pose.price);
         nativemenu::ShopShelf::Square& sq = g.square;
-        sq.line = "CLEAR POSE";
-        sq.who = pose.from.empty() ? std::string("A stage clear pose") : "From " + plain(pose.from) + ", as each arena ends";
+        sq.line = "TAUNT";
+        sq.who = pose.from.empty() ? std::string("A taunt") : "From " + plain(pose.from);
         sq.price = owned ? std::string() : CreditsWords(pose.price);
-        if (worn) sq.chip = "WEARING";
-        sq.action = !owned ? "Buy" : worn ? "Take off" : "Wear";
+        if (owned) sq.chip = "OWNED";
+        sq.action = !owned ? "Buy" : "";
         sq.pin = !owned;
         std::string help = noteFor(g.item.key) + (pose.about.empty() ? std::string() : plain(pose.about) + "\n") +
-                           "As each arena ends you play it in place of your own taunt. Your online partner sees it too.";
-        if (!owned) help += "\nOnce bought it is yours for good, worn at once." + shortBy(pose.price);
-        else if (worn) help += "\nWearing it: A takes it off (your character's own taunt again).";
-        else help += "\nYours. A wears it.";
-        if (in.show && in.poses.count(pose.id) == 0) help += "\nTHE UNLOCKED PACKAGE: worn without buying it.";
+                           "A taunt for your set of four: tap the taunt (L3 + R3) for the top one, hold it for the wheel. At the stage clear too, "
+                           "and your online partner sees it.";
+        if (!owned) help += "\nOnce bought it is yours for good, in your set's first empty slot." + shortBy(pose.price);
+        else help += "\nYours: set it up in WARDROBE > TAUNTS.";
+        if (in.show && in.poses.count(pose.id) == 0) help += "\nTHE UNLOCKED PACKAGE: yours without buying it.";
         g.item.help = std::move(help);
         out.push_back(std::move(g));
     }
@@ -298,6 +331,122 @@ inline std::vector<shopshelf::Good> DropGoods(const DropInputs& in) {
     return out;
 }
 
+// ---- the WARDROBE's TAUNTS -----------------------------------------------------------------------------------------------------
+
+struct TauntInputs {
+    const rm::crates::Catalogue* cat = nullptr;
+    rm::crates::TauntSet set{};     // as worn
+    std::string clear;              // the stage clear's pick ("" own, kRandomPose, an id)
+    int picked = 0;                 // the slot A puts a taunt in
+    rm::StringSet owned;            // the taunts owned
+    bool show = false;              // the unlocked package: every one
+    std::set<std::string> fresh;    // NEW on this visit (keys)
+    std::string note, noteKey;
+    seasonmenus::TextFn plain = seasonmenus::Same;
+};
+
+/// A taunt's name as the menus show it ("OWN TAUNT" for the character's own; "" for none).
+inline std::string TauntLabel(const rm::crates::Catalogue& cat, const std::string& id, const seasonmenus::TextFn& plain = seasonmenus::Same) {
+    if (id.empty()) return std::string();
+    if (id == rm::crates::kOwnTaunt) return "OWN TAUNT";
+    if (id == rm::crates::kRandomPose) return "RANDOM FROM MY SET";
+    const rm::crates::Pose* p = cat.FindPose(id);
+    return p != nullptr ? namelook::Caps(plain(p->name)) : namelook::Caps(id);
+}
+
+/// The WARDROBE's TAUNTS: YOUR SET (a slot a square: A picks it, X empties it), AT THE STAGE CLEAR (A changes it: your own, RANDOM
+/// FROM MY SET, each taunt owned), YOUR TAUNTS (OWN TAUNT and each owned: A puts it in the picked slot). The side panel draws the
+/// set as the fight's wheel.
+inline std::vector<shopshelf::Good> TauntGoods(const TauntInputs& in) {
+    std::vector<shopshelf::Good> out;
+    if (in.cat == nullptr) return out;
+    const auto& plain = in.plain;
+    const auto noteFor = [&](const std::string& key) { return in.noteKey == key && !in.note.empty() ? in.note + "\n" : std::string(); };
+    std::vector<std::string> wheel;
+    for (const std::string& t : in.set) wheel.push_back(TauntLabel(*in.cat, t, plain));
+    const int top = rm::crates::TapSlot(in.set);
+    const auto base = [&](const std::string& key, const std::string& band) {
+        shopshelf::Good g;
+        g.item.key = key;
+        g.tab = shopshelf::kWardrobe;
+        g.kind = kTauntsKind;
+        g.band = band;
+        g.owned = true;
+        g.price = -1;
+        g.item.price = -1;
+        g.counted = false;
+        g.fresh = in.fresh.count(key) > 0;
+        g.square.wheel = wheel;
+        return g;
+    };
+    for (int i = 0; i < rm::crates::kTauntSlots; ++i) {
+        const std::string& id = in.set[static_cast<std::size_t>(i)];
+        shopshelf::Good g = base(kTauntSlotKey + std::to_string(i), "YOUR SET");
+        const rm::crates::Pose* pose = id.empty() || id == rm::crates::kOwnTaunt ? nullptr : in.cat->FindPose(id);
+        g.item.label = id.empty() ? std::string("EMPTY") : TauntLabel(*in.cat, id, plain);
+        g.item.icon = pose != nullptr ? pose->icon : id.empty() ? std::string("flag") : std::string("person");
+        g.item.detail = rm::crates::SlotName(i);
+        g.equipped = i == in.picked;
+        nativemenu::ShopShelf::Square& sq = g.square;
+        sq.line = rm::crates::SlotName(i);
+        sq.who = i == top ? std::string("A tap plays it; the D-pad's ") + rm::crates::SlotName(i) + " on the wheel"
+                          : std::string("The D-pad's ") + rm::crates::SlotName(i) + " on the wheel (hold the taunt)";
+        sq.chip = i == in.picked ? "PICKED" : i == top ? "TAP" : "";
+        sq.action = "Pick";
+        sq.x = id.empty() ? std::string() : std::string("Empty");
+        sq.wheelLit = i;
+        if (pose != nullptr) sq.rarity = RarityArgb(pose->rarity) & 0xFFFFFFu;
+        g.item.help = noteFor(g.item.key) + "Your set's " + rm::crates::SlotName(i) + ": " + (id.empty() ? std::string("empty") : TauntLabel(*in.cat, id, plain)) +
+                      ".\nA picks this slot, then A on one of YOUR TAUNTS puts it here." + (id.empty() ? std::string() : "\nX empties it.") +
+                      "\nIn a fight: tap the taunt (L3 + R3, or the taunt key) for the top one; hold it for the wheel, and the D-pad (or 1 to 4) picks.";
+        out.push_back(std::move(g));
+    }
+    {
+        shopshelf::Good g = base(kClearKey, "AT THE STAGE CLEAR");
+        const std::string pick = in.clear.empty() ? std::string(rm::crates::kOwnTaunt) : in.clear;
+        g.item.label = TauntLabel(*in.cat, pick, plain);
+        const rm::crates::Pose* pose = in.cat->FindPose(pick);
+        g.item.icon = pose != nullptr ? pose->icon : pick == rm::crates::kRandomPose ? std::string("dice") : std::string("person");
+        g.item.detail = "STAGE CLEAR";
+        nativemenu::ShopShelf::Square& sq = g.square;
+        sq.line = "STAGE CLEAR";
+        sq.who = "What you play as each arena ends";
+        sq.action = "Change";
+        g.item.help = noteFor(g.item.key) + "As each arena ends you play " + (pick == rm::crates::kOwnTaunt ? std::string("your character's own taunt")
+                                                                            : pick == rm::crates::kRandomPose ? std::string("one of your set, drawn each arena")
+                                                                                                              : TauntLabel(*in.cat, pick, plain)) +
+                      ".\nA changes it: your own, RANDOM FROM MY SET, or each taunt you own.";
+        out.push_back(std::move(g));
+    }
+    std::vector<std::string> ids = {rm::crates::kOwnTaunt};
+    for (const rm::crates::Pose& p : in.cat->poses) {
+        if (in.show || in.owned.count(p.id) > 0) ids.push_back(p.id);
+    }
+    for (const std::string& id : ids) {
+        shopshelf::Good g = base(kTauntKey + id, "YOUR TAUNTS");
+        const rm::crates::Pose* pose = in.cat->FindPose(id);
+        g.item.label = TauntLabel(*in.cat, id, plain);
+        g.item.icon = pose != nullptr ? pose->icon : std::string("person");
+        int in_slot = -1;
+        for (int i = 0; i < rm::crates::kTauntSlots; ++i)
+            if (in.set[static_cast<std::size_t>(i)] == id) in_slot = i;
+        g.equipped = in_slot >= 0;
+        g.item.detail = in_slot >= 0 ? std::string("IN SET: ") + rm::crates::SlotName(in_slot) : std::string("TAUNT");
+        nativemenu::ShopShelf::Square& sq = g.square;
+        sq.line = pose != nullptr ? RarityWord(pose->rarity) : std::string("TAUNT");
+        sq.who = pose == nullptr ? std::string("Your character's own taunt") : pose->from.empty() ? std::string("A taunt") : "From " + plain(pose->from);
+        sq.chip = in_slot >= 0 ? std::string("IN SET: ") + rm::crates::SlotName(in_slot) : std::string();
+        sq.action = std::string("Into ") + rm::crates::SlotName(in.picked);
+        sq.wheelLit = in.picked;
+        if (pose != nullptr) sq.rarity = RarityArgb(pose->rarity) & 0xFFFFFFu;
+        g.item.help = noteFor(g.item.key) + (pose != nullptr && !pose->about.empty() ? plain(pose->about) + "\n" : std::string()) +
+                      "A puts it in your set's " + rm::crates::SlotName(in.picked) + " (pick another slot in YOUR SET first)." +
+                      (pose != nullptr ? "\nIt plays over your own taunt, about " + std::to_string(static_cast<int>(pose->seconds + 0.5f)) + " s." : std::string());
+        out.push_back(std::move(g));
+    }
+    return out;
+}
+
 // ---- the crate's reel and what it gave ----------------------------------------------------------------------------------------
 
 /// One of the crate's things as a card of its reel: a finish on its gun (its picture painted), a name look's icon. A drawn
@@ -313,6 +462,14 @@ inline nativemenu::Roulette::Card CardOf(const rm::crates::Catalogue& cat, const
         card.icon = seasonmenus::ItemIcon(it);
         card.label = namelook::Caps(plain(it.kind == rm::season::Kind::Title ? it.text : it.name));
         card.sub = seasonmenus::LookWord(it);
+        return card;
+    }
+    if (e.taunt) {
+        const rm::crates::Pose* pose = cat.FindPose(e.item);
+        if (pose == nullptr) return card;
+        card.icon = pose->icon;
+        card.label = namelook::Caps(plain(pose->name));
+        card.sub = "TAUNT";
         return card;
     }
     const rm::crates::Finish* f = cat.FindFinish(e.finish);
@@ -404,6 +561,15 @@ inline std::vector<nativemenu::Item> OpenedItems(const OpenedInputs& in) {
             item.help = std::string(rm::season::KindLabel(it.kind)) + ": " + plain(it.kind == rm::season::Kind::Title ? it.text : it.name) +
                         (it.about.empty() ? std::string(".") : ". " + plain(it.about));
             item.help += in.show ? "\nShown only: the unlocked package keeps nothing." : "\nYours, in the WARDROBE: wear it there, the same for every character.";
+        } else if (d.what.taunt) {
+            const rm::crates::Pose* pose = cat.FindPose(d.what.item);
+            if (pose == nullptr) continue;
+            item.label = namelook::Caps(plain(pose->name));
+            item.icon = pose->icon;
+            item.level = "TAUNT";
+            item.help = "TAUNT" + (pose->from.empty() ? std::string() : " from " + plain(pose->from)) + (pose->about.empty() ? std::string(".") : ": " + plain(pose->about));
+            item.help += in.show ? "\nShown only: the unlocked package keeps nothing."
+                                 : "\nYours, in your set's first empty slot when it had one: WARDROBE > TAUNTS sets it up.";
         } else {
             const rm::crates::Finish* f = cat.FindFinish(d.what.finish);
             const rm::crates::Gun* gun = cat.FindGun(d.what.gun);

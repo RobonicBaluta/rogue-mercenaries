@@ -797,6 +797,8 @@ struct ShopShelf {
         bool pin = false;                                // X pins it as the goal (a Credits item for sale)
         std::string x;                                   // X's own word here ("Open 5", "Scrap"; "" pin's or none)
         std::string listTitle;                           // the closer look's list's title ("" SONGS): a crate's WHAT'S INSIDE
+        std::vector<std::string> wheel;                  // the taunts' set as the fight's wheel on the side panel (UP, RIGHT, DOWN,
+        int wheelLit = -1;                               // LEFT; empty none), the slot lit
         bool listBeside = false;                         // the closer look's list beside its picture, in place of its facts (a crate:
                                                          // its odds' bars are on the side panel)
     };

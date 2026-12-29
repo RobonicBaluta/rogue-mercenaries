@@ -900,9 +900,9 @@ bool CallMotionListSet(std::uintptr_t model, std::uintptr_t list, int slot) {
     return true;
 }
 
-bool CallCharSetMotion(std::uintptr_t character, unsigned id, float blend, float speed) {
+bool CallCharSetMotion(std::uintptr_t character, unsigned id, float blend, float speed, float startFrame = 0.0f) {
     __try {
-        reinterpret_cast<CharSetMotionFn>(re5::addr::kFnCharSetMotion)(character, 0, id, blend, 0.0f, speed, kPlayOnce);
+        reinterpret_cast<CharSetMotionFn>(re5::addr::kFnCharSetMotion)(character, 0, id, blend, startFrame, speed, kPlayOnce);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
@@ -1300,12 +1300,12 @@ std::optional<MotionFit> CheckMotion(std::uintptr_t unit, int slot, int index) {
     return fit;
 }
 
-bool PlayMotion(std::uintptr_t unit, int slot, int index, float blendFrames, float speed) {
+bool PlayMotion(std::uintptr_t unit, int slot, int index, float blendFrames, float speed, float startFrame) {
     if (!g_caps.motions || !MotionRecord(unit, slot, index) || ReadOr<std::uint32_t>(unit + re5::off::kMotionLayerCount, 0) == 0) {
         return false;
     }
     const unsigned id = static_cast<unsigned>(slot) << 8 | static_cast<unsigned>(index);
-    if (!CallCharSetMotion(unit, id, blendFrames, speed)) {
+    if (!CallCharSetMotion(unit, id, blendFrames, speed, std::max(0.0f, startFrame))) {
         RM_LOGW("motions: the motion call faulted; borrowed motions off");
         g_caps.motions = false;
         return false;

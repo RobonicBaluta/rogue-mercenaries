@@ -30,9 +30,11 @@ Result<crates::Opened> RunController::OpenCrate(const crates::Catalogue& cat, st
                                                 std::string_view today, std::string_view now_iso, bool for_show) {
     if (run_.active) return Status::Error(ErrorCode::RunInProgress, "crates open between runs");
     if (for_show) return crates::Open(cat, profile_, crate, count, seed, today, now_iso, true);
-    return SavedChange(
+    Result<crates::Opened> out = SavedChange(
         profile_, "crate", [&] { return crates::Open(cat, profile_, crate, count, seed, today, now_iso, false); },
         [this](std::string_view why) { return SaveProfile(why); });
+    if (out.ok()) AwardAchievements();  // a taunt drawn counts toward owning them all
+    return out;
 }
 
 Result<std::int64_t> RunController::ScrapCrateDrop(const crates::Catalogue& cat, std::int64_t serial) {
@@ -65,13 +67,27 @@ void RunController::ClearCrateLook(season::Kind slot) {
 
 Result<std::int64_t> RunController::BuyPose(const crates::Catalogue& cat, std::string_view pose) {
     if (run_.active) return Status::Error(ErrorCode::RunInProgress, "poses are bought between runs");
-    return SavedChange(
+    Result<std::int64_t> out = SavedChange(
         profile_, "pose", [&] { return crates::BuyPose(cat, profile_, pose); }, [this](std::string_view why) { return SaveProfile(why); });
+    if (out.ok()) AwardAchievements();
+    return out;
 }
 
-Result<bool> RunController::WearPose(const crates::Catalogue& cat, std::string_view pose, bool everything) {
+Status RunController::SetTauntSlot(const crates::Catalogue& cat, int slot, std::string_view taunt, bool everything) {
     return SavedChange(
-        profile_, "pose_wear", [&] { return crates::WearPose(cat, profile_, pose, everything); },
+        profile_, "taunt_set", [&] { return crates::SetTauntSlot(cat, profile_, slot, taunt, everything); },
+        [this](std::string_view why) { return SaveProfile(why); });
+}
+
+bool RunController::ClearTauntSlot(int slot) {
+    if (!crates::ClearTauntSlot(profile_, slot)) return false;
+    (void)SaveProfile("taunt_set");
+    return true;
+}
+
+Status RunController::SetClearPose(const crates::Catalogue& cat, std::string_view pose, bool everything) {
+    return SavedChange(
+        profile_, "clear_pose", [&] { return crates::SetClearPose(cat, profile_, pose, everything); },
         [this](std::string_view why) { return SaveProfile(why); });
 }
 

@@ -14,6 +14,7 @@ struct ClearPoseMotion {
     int slot = -1;
     int index = 0;
     float speed = 1.0f;
+    float start = 0.0f;       // its first frame (a taunt cut from a long idle)
     double seconds = 0.0;
     double askedAt = 0.0, retryAt = 0.0, playAt = 0.0;
 };
@@ -41,12 +42,12 @@ PartnerPoseState g_partnerPose;
 
 // The pose's list bound on `unit`: its slot, or -1 (`why` says why).
 int BindPoseList(std::uintptr_t unit, const rm::crates::Pose& pose, std::string* why) {
-    const std::string archive = rm::crates::PoseArchiveName(pose.id);
+    const std::string archive = rm::crates::PoseArchiveName(pose);
     if (resources::Available() && !resources::ArchiveLoaded(archive)) {
         *why = archive + " not loaded (built the first time it is worn, it loads with the next arena)";
         return -1;
     }
-    const std::string path = rm::crates::PoseListPath(pose.id);
+    const std::string path = rm::crates::PoseListPath(pose);
     const std::uintptr_t list = engine::LoadedMotionList(path.c_str());
     if (!list) {
         *why = path + " not in memory";
@@ -94,7 +95,8 @@ bool StartClearPoseMotion(std::uintptr_t unit, double now) {
     m.slot = slot;
     m.index = pose->index;
     m.speed = pose->speed > 0.0f ? pose->speed : 1.0f;
-    m.seconds = std::clamp(static_cast<double>(pose->seconds), 0.5, clearpose::kMaxSeconds - 0.5);
+    m.start = pose->start * 60.0f;
+    m.seconds = std::clamp(static_cast<double>(pose->seconds) / m.speed, 0.5, clearpose::kMaxSeconds - 0.5);
     m.askedAt = now;
     m.retryAt = now;
     return true;
@@ -122,7 +124,7 @@ void StepClearPoseMotion(double now, const std::string& action) {
     if (!m.on) return;
     if (!m.playing) {
         if (action == kHoldClass) {
-            if (!PlayBorrowedMotion(m.unit, m.slot, m.index, m.speed)) {
+            if (!PlayBorrowedMotion(m.unit, m.slot, m.index, m.speed, m.start)) {
                 EndClearPoseMotion("its motion was refused");
                 return;
             }
@@ -201,7 +203,7 @@ void DrivePartnerClearPose(double now) {
                     slot < 0 ? why.c_str() : "it does not fit their model here");
         return;
     }
-    if (!PlayBorrowedMotion(unit, slot, pose->index, pose->speed > 0.0f ? pose->speed : 1.0f)) {
+    if (!PlayBorrowedMotion(unit, slot, pose->index, pose->speed > 0.0f ? pose->speed : 1.0f, pose->start * 60.0f)) {
         RM_LOGI("partner look: their pose %s refused on the copy", id.c_str());
         return;
     }
@@ -209,7 +211,7 @@ void DrivePartnerClearPose(double now) {
     p.slot = slot;
     p.index = pose->index;
     p.pose = id;
-    p.seconds = std::clamp(static_cast<double>(pose->seconds), 0.5, clearpose::kMaxSeconds);
+    p.seconds = std::clamp(static_cast<double>(pose->seconds) / (pose->speed > 0.0f ? pose->speed : 1.0f), 0.5, clearpose::kMaxSeconds);
     p.playAt = now;
     p.playing = true;
     RM_LOGI("partner look: their pose %s plays on the copy (motion %02X, slot %d), %.2f s into this PC's beat", id.c_str(), pose->index, slot,

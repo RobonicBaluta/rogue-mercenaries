@@ -869,10 +869,13 @@ public:
     std::optional<season::Kind> WearCrateLook(const crates::Catalogue& cat, std::string_view item, bool everything);
     /// Takes the crate's name look off `slot` (another look was worn there). Saved when it changed.
     void ClearCrateLook(season::Kind slot);
-    /// Buys a stage clear pose (rm::crates::BuyPose; worn at once).
+    /// Buys a taunt (rm::crates::BuyPose; into the set's first empty slot).
     Result<std::int64_t> BuyPose(const crates::Catalogue& cat, std::string_view pose);
-    /// Wears a pose or takes it off (rm::crates::WearPose). True: worn now.
-    Result<bool> WearPose(const crates::Catalogue& cat, std::string_view pose, bool everything);
+    /// The taunts' set (the Taunts workshop, 2026-12-29): a taunt into a slot (rm::crates::SetTauntSlot), a slot emptied, the
+    /// stage clear's pick (rm::crates::SetClearPose). Saved.
+    Status SetTauntSlot(const crates::Catalogue& cat, int slot, std::string_view taunt, bool everything);
+    bool ClearTauntSlot(int slot);
+    Status SetClearPose(const crates::Catalogue& cat, std::string_view pose, bool everything);
     /// The SHOP looked at these drops, looks and poses: not NEW any more. Saved when it changed.
     void MarkCratesSeen(const std::vector<std::string>& keys);
     /// The free crates waiting (rm::crates::GiveFree: a Marathon win, a CAREER tier, the first daily of the week).
@@ -1006,6 +1009,11 @@ public:
     /// The active seat's player taunted (the game's provoke), `boss_meters` from the arena's boss (-1: none on the field) and
     /// `partner_meters` from the other player (-1: none in the arena).
     void NoteTaunt(double now, double boss_meters = -1.0, double partner_meters = -1.0);
+    /// The active seat's player taunted with a live enemy `enemy_meters` away (-1: none; the Taunts workshop's qp-effect,
+    /// 2026-12-29): within rating.score.taunt_meters, once each taunt_cooldown seconds a seat, it keeps the score chain going
+    /// as a kill would (no points: the chain's window starts again) and a style stage's clock gains taunt_style_seconds (the
+    /// cap's). True: it did one of them.
+    bool TauntNear(double now, double enemy_meters);
     /// The active seat's mission now: `state` its state (empty `id`: none yet this stage), `slot` the schedule, `next_mult`
     /// the streak's multiplier for the next one done; nullopt outside a style stage or with missions off.
     struct MissionView {

@@ -6,7 +6,8 @@
 
 // A key of the crates' squares and rows.
 bool IsCrateKey(const std::string& key) {
-    return key.rfind(cratemenus::kCrateKey, 0) == 0 || key.rfind(cratemenus::kPoseKey, 0) == 0 || key.rfind(cratemenus::kDropKey, 0) == 0;
+    return key.rfind(cratemenus::kCrateKey, 0) == 0 || key.rfind(cratemenus::kPoseKey, 0) == 0 || key.rfind(cratemenus::kDropKey, 0) == 0 ||
+           key.rfind(cratemenus::kTauntSlotKey, 0) == 0 || key.rfind(cratemenus::kTauntKey, 0) == 0 || key == cratemenus::kClearKey;
 }
 
 // A finish on a gun as the menus show it (the gun's own picture, painted as the drop paints), once a key.
@@ -65,12 +66,31 @@ std::vector<shopshelf::Good> CrateLooksGoods(const rm::RunController& run) {
     in.now = SeasonNow();
     in.show = CratesForShow();
     in.poses = profile.crates.poses;
-    in.pose = rm::crates::PoseWorn(*g_crates.cat, profile, CratesEverything());
+    in.looks = profile.crates.looks;
+    in.pose = rm::crates::ClearPick(*g_crates.cat, profile, CratesEverything());
     in.fresh = g_shop.fresh;
     in.note = g_crates.note;
     in.noteKey = g_crates.noteKey;
     in.plain = Plain;
     return cratemenus::LooksGoods(in);
+}
+
+// The WARDROBE's TAUNTS (the Taunts workshop, 2026-12-29): the set, the stage clear's pick, the taunts owned.
+std::vector<shopshelf::Good> CrateTauntGoods(const rm::RunController& run) {
+    cratemenus::TauntInputs in;
+    if (!g_crates.cat) return {};
+    const rm::Profile& profile = run.profile();
+    in.cat = &*g_crates.cat;
+    in.set = rm::crates::WornTaunts(*g_crates.cat, profile, CratesEverything());
+    in.clear = rm::crates::ClearPick(*g_crates.cat, profile, CratesEverything());
+    in.picked = std::clamp(g_crates.tauntSlot, 0, rm::crates::kTauntSlots - 1);
+    in.owned = profile.crates.poses;
+    in.show = CratesEverything();
+    in.fresh = g_season.wardrobeFresh;
+    in.note = g_crates.note;
+    in.noteKey = g_crates.noteKey;
+    in.plain = Plain;
+    return cratemenus::TauntGoods(in);
 }
 
 // The WARDROBE's crate finishes (its FINISHES filter, a band a gun).
@@ -265,6 +285,46 @@ nativemenu::Decision CrateShopDecide(rm::RunController& run, const std::string& 
         d.next = nativemenu::ScreenId::CrateOpen;
         return d;
     }
+    // The WARDROBE's TAUNTS: A on a slot picks it; on a taunt puts it there; on the stage clear's changes it.
+    if (key.rfind(cratemenus::kTauntSlotKey, 0) == 0) {
+        g_crates.tauntSlot = std::clamp(std::atoi(key.c_str() + std::string(cratemenus::kTauntSlotKey).size()), 0, rm::crates::kTauntSlots - 1);
+        say("PICKED: A ON ONE OF YOUR TAUNTS PUTS IT HERE.");
+        return d;
+    }
+    if (key.rfind(cratemenus::kTauntKey, 0) == 0) {
+        const std::string id = key.substr(std::string(cratemenus::kTauntKey).size());
+        const int slot = std::clamp(g_crates.tauntSlot, 0, rm::crates::kTauntSlots - 1);
+        const rm::Status st = run.SetTauntSlot(cat, slot, id, CratesEverything());
+        Report(st, ("menu taunt " + id).c_str());
+        if (!st.ok()) {
+            say("NOT SET: " + Upper(st.message) + ".");
+            return d;
+        }
+        RM_LOGI("taunts: %s in the set's %s", id.c_str(), rm::crates::SlotName(slot));
+        say(std::string("IN YOUR SET'S ") + rm::crates::SlotName(slot) + ".");
+        g_crates.noteKey = cratemenus::kTauntSlotKey + std::to_string(slot);
+        d.focus = key;
+        return d;
+    }
+    if (key == cratemenus::kClearKey) {
+        // Your own, RANDOM FROM MY SET, then each taunt owned, round again.
+        std::vector<std::string> order = {"", rm::crates::kRandomPose};
+        for (const rm::crates::Pose& p : cat.poses) {
+            if (rm::crates::TauntOwned(cat, run.profile(), p.id, CratesEverything())) order.push_back(p.id);
+        }
+        const std::string now = rm::crates::ClearPick(cat, run.profile(), CratesEverything());
+        auto it = std::find(order.begin(), order.end(), now);
+        const std::string next = it == order.end() || std::next(it) == order.end() ? order.front() : *std::next(it);
+        const rm::Status st = run.SetClearPose(cat, next, CratesEverything());
+        Report(st, "menu clear pose");
+        if (!st.ok()) {
+            say("NOT CHANGED: " + Upper(st.message) + ".");
+            return d;
+        }
+        RM_LOGI("taunts: the stage clear plays %s", next.empty() ? "the character's own taunt" : next.c_str());
+        say("AT THE STAGE CLEAR: " + cratemenus::TauntLabel(cat, next.empty() ? std::string(rm::crates::kOwnTaunt) : next, Plain) + ".");
+        return d;
+    }
     if (key.rfind(cratemenus::kPoseKey, 0) == 0) {
         const std::string id = key.substr(std::string(cratemenus::kPoseKey).size());
         const rm::crates::Pose* pose = cat.FindPose(id);
@@ -285,17 +345,15 @@ nativemenu::Decision CrateShopDecide(rm::RunController& run, const std::string& 
                 return d;
             }
             if (ShopGoal() == key) SetShopGoal(std::string());
-            RM_LOGI("crates: pose %s bought for %lld Credits, worn", id.c_str(), static_cast<long long>(pose->price));
-            say("YOURS, WORN: YOU PLAY IT AS EACH ARENA ENDS.");
+            int slot = -1;
+            for (int i = 0; i < rm::crates::kTauntSlots; ++i)
+                if (run.profile().crates.taunts[static_cast<std::size_t>(i)] == id) slot = i;
+            RM_LOGI("crates: taunt %s bought for %lld Credits%s%s", id.c_str(), static_cast<long long>(pose->price), slot >= 0 ? ", in the set's " : " (the set is full)",
+                    slot >= 0 ? rm::crates::SlotName(slot) : "");
+            say(slot >= 0 ? std::string("YOURS, IN YOUR SET'S ") + rm::crates::SlotName(slot) + "." : std::string("YOURS: YOUR SET IS FULL, SET IT UP IN WARDROBE > TAUNTS."));
             return d;
         }
-        const auto worn = run.WearPose(cat, id, CratesEverything());
-        if (!worn.ok()) {
-            d.outcome = Outcome::Denied;
-            return d;
-        }
-        RM_LOGI("crates: pose %s %s", id.c_str(), *worn ? "worn" : "taken off (the character's own taunt)");
-        say(*worn ? "WEARING IT: YOU PLAY IT AS EACH ARENA ENDS." : "TAKEN OFF: YOUR CHARACTER'S OWN TAUNT.");
+        say("YOURS: SET IT UP IN WARDROBE > TAUNTS.");
         return d;
     }
     // A crate finish: worn on its gun (over the season's finish on it), or taken off.
@@ -330,6 +388,15 @@ nativemenu::Decision CrateShopPress(rm::RunController& run, const std::string& k
         d.next = nativemenu::ScreenId::CrateOpen;
         return d;
     }
+    // X on a slot of the set: emptied.
+    if (key.rfind(cratemenus::kTauntSlotKey, 0) == 0) {
+        const int slot = std::clamp(std::atoi(key.c_str() + std::string(cratemenus::kTauntSlotKey).size()), 0, rm::crates::kTauntSlots - 1);
+        if (run.ClearTauntSlot(slot)) RM_LOGI("taunts: the set's %s emptied", rm::crates::SlotName(slot));
+        g_crates.note = std::string("YOUR SET'S ") + rm::crates::SlotName(slot) + " IS EMPTY.";
+        g_crates.noteKey = key;
+        d.outcome = Outcome::Refresh;
+        return d;
+    }
     if (key.rfind(cratemenus::kDropKey, 0) != 0) {
         d.outcome = Outcome::Denied;
         return d;
@@ -362,12 +429,17 @@ nativemenu::Decision CrateShopPress(rm::RunController& run, const std::string& k
     return d;
 }
 
-// The stage clear poses worn here and by the online partner (their lists' archives built and loaded with the stage).
+// The taunts worn here and by the online partner: both sets and both stage clear poses (their lists' archives built and loaded
+// with the stage). A RANDOM FROM MY SET clear draws from the set, which is loaded already.
 std::vector<std::string> CratePosesWorn() {
     std::vector<std::string> out;
+    const auto add = [&](const std::string& id) {
+        if (!id.empty() && id != rm::crates::kOwnTaunt && std::find(out.begin(), out.end(), id) == out.end()) out.push_back(id);
+    };
     for (const bool partner : {false, true}) {
-        const std::string pose = CrateWorn(partner).pose;
-        if (!pose.empty() && std::find(out.begin(), out.end(), pose) == out.end()) out.push_back(pose);
+        const rm::crates::Worn w = CrateWorn(partner);
+        add(w.pose);
+        for (const std::string& t : w.taunts) add(t);
     }
     return out;
 }
@@ -381,7 +453,7 @@ void DriveCrates() {
     g_crates.partnerWire = theirs;
     rm::crates::Worn worn;
     if (theirs.empty() || !rm::crates::ParseWornWire(theirs, &worn)) {
-        if (!g_crates.partner.drops.empty() || !g_crates.partner.pose.empty())
+        if (!g_crates.partner.drops.empty() || !g_crates.partner.pose.empty() || rm::crates::TauntsIn(g_crates.partner.taunts) > 0)
             RM_LOGI("crates: the partner wears nothing from the crates now%s", theirs.empty() ? "" : " (a wire this version does not read)");
         g_crates.partner = {};
         return;
@@ -390,8 +462,10 @@ void DriveCrates() {
     std::string list;
     for (const rm::crates::Worn::Drop& drop : g_crates.partner.drops)
         list += (list.empty() ? "" : ", ") + drop.finish + " " + drop.gun + " #" + std::to_string(drop.pattern) + " " + rm::crates::WearName(drop.wear);
-    RM_LOGI("crates: the partner wears %zu crate finish(es)%s%s; pose %s (painted and played here from this PC's own files)",
-            g_crates.partner.drops.size(), list.empty() ? "" : ": ", list.c_str(), g_crates.partner.pose.empty() ? "their own taunt" : g_crates.partner.pose.c_str());
+    const rm::crates::TauntSet& t = g_crates.partner.taunts;
+    RM_LOGI("crates: the partner wears %zu crate finish(es)%s%s; pose %s; taunts %s / %s / %s / %s (painted and played here from this PC's own files)",
+            g_crates.partner.drops.size(), list.empty() ? "" : ": ", list.c_str(), g_crates.partner.pose.empty() ? "their own taunt" : g_crates.partner.pose.c_str(),
+            t[0].empty() ? "-" : t[0].c_str(), t[1].empty() ? "-" : t[1].c_str(), t[2].empty() ? "-" : t[2].c_str(), t[3].empty() ? "-" : t[3].c_str());
 }
 
 // A pose of the catalogue (UpdateModRedirects).

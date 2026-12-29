@@ -5036,6 +5036,23 @@ void DrawShopSide(const Canvas& c, const shoplayout::Shelf& s, const View& v, co
         }
         box.top += pad * 0.5f;
     }
+    // The taunts' set as the fight's wheel (the WARDROBE's TAUNTS): four slots round a middle, the lit one framed.
+    if (sq != nullptr && sq->wheel.size() == 4 && box.Height() > size * 9.0f) {
+        const float cellW = std::min(box.Width() * 0.42f, size * 9.0f), cellH = size * 1.9f;
+        const float cx = (box.left + box.right) * 0.5f, cy = box.top + cellH * 1.6f;
+        const std::array<std::pair<float, float>, 4> at = {{{cx, cy - cellH * 1.1f}, {cx + cellW * 0.62f, cy}, {cx, cy + cellH * 1.1f}, {cx - cellW * 0.62f, cy}}};
+        static const char* kSlots[4] = {"UP", "RIGHT", "DOWN", "LEFT"};
+        for (int i = 0; i < 4; ++i) {
+            const Rect cell{at[i].first - cellW * 0.5f, at[i].second - cellH * 0.5f, at[i].first + cellW * 0.5f, at[i].second + cellH * 0.5f};
+            const std::string& name = sq->wheel[static_cast<std::size_t>(i)];
+            c.Fill(cell, kCell);
+            c.Frame(cell, i == sq->wheelLit ? kGold : kRowLine, i == sq->wheelLit ? 2.0f : 1.0f);
+            c.Line(kSlots[i], {cell.left + 6.0f, cell.top + 2.0f, cell.right - 4.0f, cell.top + size * 0.85f}, size * 0.62f, kDust);
+            c.Line(name.empty() ? std::string("EMPTY") : name, {cell.left + 6.0f, cell.top + size * 0.8f, cell.right - 4.0f, cell.bottom - 2.0f}, size * 0.78f,
+                   name.empty() ? kMuted : kPaper);
+        }
+        box.top = cy + cellH * 1.7f + pad * 0.5f;
+    }
     HealthRows(c, box, v.healthRows, size, v.help.empty() ? 0.0f : c.WrappedHeight(v.help, size * 0.92f, box.Width()));
     // What it does: its help.
     if (!v.help.empty() && box.Height() > size) c.Block(v.help, box, size * 0.92f, kPaper);

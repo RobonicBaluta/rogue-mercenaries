@@ -139,8 +139,8 @@ TEST_CASE("achievements.json loads: every tab's achievements, five mastery ones 
     // Dice, Wheel of Fortune: the Random Character and Skin workshop, 2026-12-22), and Nightmare El Gigante (the Nightmare El
     // Gigante workshop, 2026-12-23), Nemesis' two (S.T.A.R.S., Nightmare Nemesis: the Nemesis as a boss workshop, 2026-12-25),
     // and GIANT SLAYERS (Project Bingo online, 2026-12-25), and MISSIONARIES (the "Los Iluminados on every map" workshop,
-    // 2026-12-25).
-    CHECK(feats == 31);
+    // 2026-12-25), and SHOWMAN (own every taunt: the Taunts workshop, 2026-12-29).
+    CHECK(feats == 32);
     CHECK(ladder == 10);
     CHECK(secrets == 11);
     CHECK(mastery == static_cast<int>(chars.size()) * 5);

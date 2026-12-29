@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -307,8 +308,12 @@ struct CratesRecord {
     StringMap<std::int64_t> worn;       // gun -> the drop worn on it (its serial)
     // The name looks worn, slot by slot ("" none): over the season's and the achievements' in their slot.
     std::string plate, title, badge, colour;
-    StringSet poses;                    // the poses bought
-    std::string pose;                   // the pose at the stage clear ("" the character's own taunt)
+    StringSet poses;                    // the taunts owned (bought, or from the Taunt Crate)
+    // The stage clear's pick ("" the character's own taunt, "random" RANDOM FROM MY SET, else a taunt owned).
+    std::string pose;
+    // The taunts worn (the Taunts workshop, 2026-12-29): four slots, up, right, down, left ("own" OWN TAUNT, "" empty), the
+    // same for every character. A profile from before it: OWN TAUNT on top and the pose it wore at the clear beside it.
+    std::array<std::string, 4> taunts{"own", "", "", ""};
     int free = 0;                       // free crates waiting
     StringSet free_given;               // what gave one ("marathon:<run>", "career:<achievement>:<tier>", "week:2026-W53")
     StringSet unseen;                   // NEW: drops ("d<serial>"), looks and poses not looked at yet

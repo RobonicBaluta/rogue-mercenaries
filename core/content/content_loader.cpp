@@ -4649,7 +4649,8 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
                 CheckKeys(scd, *sc, {"enabled", "hp_per_point", "default_points", "min_points", "max_points", "boss_points",
                                      "elite_mult", "chain_seconds", "chain_full", "chain_max", "clean_step_seconds",
                                      "clean_step", "clean_max", "untouched_bonus", "quick_per_second", "quick_max",
-                                     "finisher_points", "par_mult", "marks", "plus_credits_mult", "_comment"});
+                                     "finisher_points", "par_mult", "marks", "plus_credits_mult", "taunt_meters", "taunt_cooldown",
+                                     "taunt_style_seconds", "_comment"});
                 GetBool(scd, *sc, "enabled", r.enabled, false);
                 const auto number = [&](const char* key, double& out, double lo, double hi) {
                     if (GetNumber(scd, *sc, key, out, false)) CheckRange(scd, key, out, lo, hi);
@@ -4678,6 +4679,9 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
                 integer("finisher_points", r.finisher_points, 0, 1000000);
                 number("par_mult", r.par_mult, 0.01, 100.0);
                 number("plus_credits_mult", r.plus_credits_mult, 0.0, 100.0);
+                number("taunt_meters", r.taunt_meters, 0.0, 50.0);
+                number("taunt_cooldown", r.taunt_cooldown, 0.0, 600.0);
+                number("taunt_style_seconds", r.taunt_style_seconds, 0.0, 10.0);
                 if (r.min_points > r.max_points) scd.Error("min_points must be <= max_points");
                 if (const json* m = Get(*sc, "marks"); m != nullptr) {
                     if (!m->is_array() || m->size() != r.marks.size()) {

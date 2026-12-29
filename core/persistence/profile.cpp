@@ -318,6 +318,7 @@ json Body(const Profile& p) {
         if (!c.badge.empty()) out["badge"] = c.badge;
         if (!c.colour.empty()) out["colour"] = c.colour;
         if (!c.pose.empty()) out["pose"] = c.pose;
+        out["taunts"] = json::array({c.taunts[0], c.taunts[1], c.taunts[2], c.taunts[3]});
         j["crates"] = std::move(out);
     }
     return j;
@@ -961,6 +962,14 @@ Result<ParsedProfile> ParseV1(const json& doc) {
         slot("badge", c.badge);
         slot("colour", c.colour);
         slot("pose", c.pose);
+        // The taunts' set (2026-12-29); a profile from before it wears OWN TAUNT on top and its clear pose beside it.
+        if (const auto t = cr->find("taunts"); t != cr->end() && t->is_array()) {
+            c.taunts = {};
+            for (std::size_t i = 0; i < c.taunts.size() && i < t->size(); ++i)
+                if ((*t)[i].is_string()) c.taunts[i] = (*t)[i].get<std::string>();
+        } else {
+            c.taunts = {"own", c.pose == "random" ? std::string() : c.pose, "", ""};
+        }
     }
     return out;
 }

@@ -8,6 +8,7 @@
 #include <cmath>
 #include <fstream>
 #include <map>
+#include <utility>
 #include <set>
 #include <sstream>
 #include <string>
@@ -55,6 +56,10 @@ Catalogue WithPose() {
     const std::string text = Edited([](nlohmann::json& j) {
         j["poses"] = nlohmann::json::array({{{"id", "pose-test"}, {"name", "Test Pose"}, {"price", 7500}, {"archive", "uEm80"},
                                              {"list", "pawn\\em\\em80\\motion\\em80"}, {"index", 0x29}, {"seconds", 2.0}}});
+        nlohmann::json crates = nlohmann::json::array();  // the crates of the shipped taunts go with them
+        for (const auto& c : j["crates"])
+            if (!c.contains("taunts")) crates.push_back(c);
+        j["crates"] = crates;
     });
     std::string error;
     const auto c = LoadCatalogue(text, &error);
@@ -62,6 +67,9 @@ Catalogue WithPose() {
     REQUIRE(c.has_value());
     return *c;
 }
+
+// A taunt's id must fit the partner's message (the adapter's taunt_set.h: 24 bytes, zero padded).
+constexpr std::size_t tauntset_id_limit() { return 24; }
 
 Profile Rich(std::int64_t credits) {
     Profile p;
@@ -371,32 +379,116 @@ TEST_CASE("wearing: one drop a gun, A again takes it off; a name look a slot", "
     CHECK(sc.Find("cr-plate-hazard")->hidden);
 }
 
-TEST_CASE("poses: bought once for their price and worn at once; A takes one off for the character's own taunt", "[crates]") {
+TEST_CASE("taunts: one for sale bought once into the set's first empty slot; the set's four slots; the clear's pick", "[crates][taunts]") {
     const Catalogue cat = WithPose();
     const Pose* pose = cat.FindPose("pose-test");
     REQUIRE(pose != nullptr);
     CHECK(pose->index == 0x29);
+    CHECK(pose->Sold());
     Profile p = Rich(7000);
-    CHECK(BuyPose(cat, p, "pose-test").code() == ErrorCode::InsufficientFunds);
+    // A new profile: OWN TAUNT on top, the rest empty; the clear plays the character's own.
+    CHECK(WornTaunts(cat, p, false) == TauntSet{kOwnTaunt, "", "", ""});
+    CHECK(TapSlot(WornTaunts(cat, p, false)) == 0);
     CHECK(PoseWorn(cat, p, false).empty());
+    CHECK(BuyPose(cat, p, "pose-test").code() == ErrorCode::InsufficientFunds);
     REQUIRE(p.credits.Credit("bank:x", 1000) == TxResult::Applied);
     const auto bought = BuyPose(cat, p, "pose-test");
     REQUIRE(bought.ok());
     CHECK(*bought == 7500);
     CHECK(p.credits.balance() == 500);
-    CHECK(PoseWorn(cat, p, false) == "pose-test");
+    CHECK(WornTaunts(cat, p, false) == TauntSet{kOwnTaunt, "pose-test", "", ""});  // RIGHT: the first empty one
+    CHECK(TauntsIn(WornTaunts(cat, p, false)) == 2);
     CHECK(BuyPose(cat, p, "pose-test").code() == ErrorCode::AlreadyUnlocked);
-    CHECK_FALSE(*WearPose(cat, p, "pose-test", false));
+    // A taunt is in one slot at most: put on top, it leaves RIGHT; OWN TAUNT moves the same way.
+    REQUIRE(SetTauntSlot(cat, p, 0, "pose-test", false).ok());
+    CHECK(WornTaunts(cat, p, false) == TauntSet{"pose-test", "", "", ""});
+    REQUIRE(SetTauntSlot(cat, p, 3, kOwnTaunt, false).ok());
+    CHECK(WornTaunts(cat, p, false) == TauntSet{"pose-test", "", "", kOwnTaunt});
+    CHECK(SetTauntSlot(cat, p, 4, kOwnTaunt, false).code == ErrorCode::InvalidArgument);
+    CHECK(SetTauntSlot(cat, p, 1, "pose-none", false).code == ErrorCode::UnknownId);
+    CHECK(ClearTauntSlot(p, 0));
+    CHECK_FALSE(ClearTauntSlot(p, 0));
+    CHECK(TapSlot(WornTaunts(cat, p, false)) == 3);  // the first one with a taunt, round from UP
+    CHECK(ClearTauntSlot(p, 3));
+    CHECK(TapSlot(WornTaunts(cat, p, false)) == -1);
+    // The clear: own, RANDOM FROM MY SET (drawn from the set; OWN TAUNT drawn or an empty set: own), a taunt owned.
+    REQUIRE(SetClearPose(cat, p, "pose-test", false).ok());
+    CHECK(PoseWorn(cat, p, false) == "pose-test");
+    CHECK(ClearPoseFor(cat, p, false, 1) == "pose-test");
+    REQUIRE(SetClearPose(cat, p, kRandomPose, false).ok());
+    CHECK(ClearPick(cat, p, false) == kRandomPose);
     CHECK(PoseWorn(cat, p, false).empty());
-    CHECK(*WearPose(cat, p, "pose-test", false));
+    CHECK(ClearPoseFor(cat, p, false, 7).empty());  // an empty set
+    REQUIRE(SetTauntSlot(cat, p, 2, "pose-test", false).ok());
+    for (std::uint64_t seed = 0; seed < 8; ++seed) CHECK(ClearPoseFor(cat, p, false, seed) == "pose-test");
+    REQUIRE(SetClearPose(cat, p, "", false).ok());
+    CHECK(ClearPick(cat, p, false).empty());
+    // Not owned: refused, except with everything (the unlocked package).
     Profile other = Rich(0);
-    CHECK(WearPose(cat, other, "pose-test", false).code() == ErrorCode::Locked);
-    CHECK(*WearPose(cat, other, "pose-test", true));  // the unlocked package
-    CHECK(PoseWorn(cat, other, true) == "pose-test");
-    CHECK(PoseWorn(cat, other, false).empty());
+    CHECK(SetTauntSlot(cat, other, 1, "pose-test", false).code == ErrorCode::Locked);
+    CHECK(SetClearPose(cat, other, "pose-test", false).code == ErrorCode::Locked);
+    REQUIRE(SetTauntSlot(cat, other, 1, "pose-test", true).ok());
+    CHECK(WornTaunts(cat, other, true)[1] == "pose-test");
+    CHECK(WornTaunts(cat, other, false)[1].empty());
+    CHECK(std::string(SlotName(0)) == "UP");
+    CHECK(std::string(SlotName(3)) == "LEFT");
 }
 
-TEST_CASE("a pose's archive: its list copied from the game's archive under the mod's own path; the shipped six", "[crates]") {
+TEST_CASE("the Taunt Crate: never one owned, a rarity with nothing left skipped, all twenty in at most twenty crates", "[crates][taunts]") {
+    const Catalogue cat = RealCatalogue();
+    const Crate* crate = cat.FindCrate("taunts");
+    REQUIRE(crate != nullptr);
+    CHECK(crate->OnlyNew());
+    CHECK(crate->taunts.size() == 20);
+    for (const std::string& id : crate->taunts) {
+        INFO(id);
+        REQUIRE(cat.FindPose(id) != nullptr);
+        CHECK_FALSE(cat.FindPose(id)->Sold());  // the crate's alone (t-sell "crate")
+    }
+    Profile p = Rich(crate->price * 25);
+    CHECK(NewLeft(cat, *crate, p.crates.looks, p.crates.poses) == 20);
+    CHECK(NewLeft(cat, *cat.FindCrate("field"), p.crates.looks, p.crates.poses) == -1);  // finishes: never runs out
+    std::set<std::string> got;
+    int opened = 0;
+    for (std::uint64_t seed = 1; NewLeft(cat, *crate, p.crates.looks, p.crates.poses) > 0; ++seed) {
+        const auto o = Open(cat, p, "taunts", 1, seed, kToday, kNow, false);
+        REQUIRE(o.ok());
+        ++opened;
+        REQUIRE(o->draws.size() == 1);
+        CHECK(o->draws[0].what.taunt);
+        CHECK(got.insert(o->draws[0].what.item).second);  // never one owned
+    }
+    CHECK(opened == 20);
+    CHECK(p.crates.poses.size() == 20);
+    // The set's empty slots took the first three; the rest wait in the WARDROBE.
+    CHECK(TauntsIn(WornTaunts(cat, p, false)) == 4);
+    // All owned: it opens no more (and nothing is taken).
+    const std::int64_t before = p.credits.balance();
+    const auto again = Open(cat, p, "taunts", 1, 99, kToday, kNow, false);
+    CHECK(again.code() == ErrorCode::NotEligible);
+    CHECK(p.credits.balance() == before);
+    // OPEN 5 with fewer than five left: refused.
+    Profile q = Rich(crate->price * 10);
+    for (std::size_t i = 0; i < 17; ++i) q.crates.poses.insert(crate->taunts[i]);
+    CHECK(NewLeft(cat, *crate, q.crates.looks, q.crates.poses) == 3);
+    CHECK(Open(cat, q, "taunts", 5, 3, kToday, kNow, false).code() == ErrorCode::NotEligible);
+    const auto three = Open(cat, q, "taunts", 1, 3, kToday, kNow, false);
+    REQUIRE(three.ok());
+    CHECK(q.crates.poses.size() == 18);
+    // The unlocked package's for show: draws, keeps nothing.
+    Profile show = Rich(0);
+    const auto shown = Open(cat, show, "taunts", 5, 5, kToday, kNow, true);
+    REQUIRE(shown.ok());
+    CHECK(shown->draws.size() == 5);
+    CHECK(show.crates.poses.empty());
+    // Owning every taunt (the achievement's count).
+    Profile all;
+    for (const Pose& pose : cat.poses) all.crates.poses.insert(pose.id);
+    CHECK(TauntsOwned(cat, all) == std::pair<int, int>(27, 27));
+    CHECK(TauntsOwned(cat, show).first == 0);
+}
+
+TEST_CASE("a taunt's archive: its list copied from the game's archive under the mod's own path, one a list; the shipped 27", "[crates][taunts]") {
     const Catalogue cat = WithPose();
     const Pose& pose = *cat.FindPose("pose-test");
     constexpr std::uint32_t kList = 0x76820D81, kTexture = 0x241F5DEB;
@@ -406,10 +498,9 @@ TEST_CASE("a pose's archive: its list copied from the game's archive under the m
     REQUIRE_FALSE(game.empty());
     const auto built = BuildPoseArchive(game, pose);
     REQUIRE(built.has_value());
-    CHECK(PoseListPath("pose-test") == "pawn\\pl\\rm\\pose\\test");
-    CHECK(PoseArchiveName("pose-test") == "rmPose_test");
-    CHECK(PoseListPath("pose-two-words") == "pawn\\pl\\rm\\pose\\two_words");
-    const auto copied = fx::ReadArchiveEntry(*built, PoseListPath(pose.id), kList);
+    CHECK(PoseListPath(pose) == "pawn\\pl\\rm\\pose\\uem80_em80");
+    CHECK(PoseArchiveName(pose) == "rmPose_uem80_em80");
+    const auto copied = fx::ReadArchiveEntry(*built, PoseListPath(pose), kList);
     REQUIRE(copied.has_value());
     CHECK(*copied == list);
     CHECK_FALSE(fx::ReadArchiveEntry(*built, pose.list, kList).has_value());  // only under its own path
@@ -418,22 +509,34 @@ TEST_CASE("a pose's archive: its list copied from the game's archive under the m
     CHECK_FALSE(BuildPoseArchive(without, pose).has_value());
     CHECK_FALSE(BuildPoseArchive(fx::Bytes{1, 2, 3}, pose).has_value());
 
-    // The shipped poses (checked offline on every playable model, 96 to 100% of their body joints): four taunts and two unused
-    // motions of the players' own lists, a boss's two; each within the stage clear's five seconds.
+    // The shipped taunts: the seven for sale (four taunts and two unused motions of the players' own lists, a boss's two), the
+    // Taunt Crate's twenty (checked offline on every playable model: the boss Wesker's seven, the six characters' own, seven
+    // idles). One archive a list: taunts of one list share it, two lists never.
     const Catalogue shipped = RealCatalogue();
-    REQUIRE(shipped.poses.size() == 7);
-    std::set<std::string> paths;
+    REQUIRE(shipped.poses.size() == 27);
+    std::map<std::string, std::string> byPath;
+    int sold = 0;
     for (const Pose& p : shipped.poses) {
         INFO(p.id);
-        CHECK(p.price >= 7500);
-        CHECK(p.seconds <= 4.0f);
-        CHECK(PoseListPath(p.id).size() < 64);
-        CHECK(paths.insert(PoseListPath(p.id)).second);
+        if (p.Sold()) {
+            ++sold;
+            CHECK(p.price >= 7500);
+        }
+        CHECK(p.seconds <= 10.0f);
+        CHECK(p.id.size() < tauntset_id_limit());
+        CHECK(PoseListPath(p).size() < 64);
+        const auto [it, fresh] = byPath.emplace(PoseListPath(p), p.archive + "|" + p.list);
+        if (!fresh) CHECK(it->second == p.archive + "|" + p.list);
         CHECK(p.list.rfind("pawn\\", 0) == 0);
     }
+    CHECK(sold == 7);
     CHECK(shipped.FindPose("pose-wesker")->index == 0xBC);
     CHECK(shipped.FindPose("pose-dust")->index == 0xBB);  // his Clean Dust (the Wesker and Uroboros Wesker workshop, 2026-12-28)
     CHECK(shipped.FindPose("pose-beckon")->archive == "uEm84");
+    CHECK(PoseArchiveName(*shipped.FindPose("pose-wag")) == PoseArchiveName(*shipped.FindPose("pose-turnback")));
+    CHECK(PoseArchiveName(*shipped.FindPose("pose-wag")) != PoseArchiveName(*shipped.FindPose("pose-kick")));
+    CHECK(shipped.FindPose("pose-glasses")->start > 4.0f);  // a cut of a long idle
+    CHECK(shipped.FindPose("pose-josh")->list == "pawn\\pl\\pl00\\motion\\pl04action");  // his own chest thump, not Chris's
 }
 
 TEST_CASE("free crates: once each, the ISO week of a daily", "[crates]") {
@@ -490,6 +593,31 @@ TEST_CASE("the partner's wire: drops worn and the pose, one a gun, within its li
     REQUIRE(known.drops.size() == 1);
     CHECK(known.drops[0].gun == "ak74");
     CHECK(known.pose.empty());
+    // The taunts' set (the Taunts workshop): "t=" and its four slots; none when OWN TAUNT alone is on top; an unknown one left out.
+    Worn set;
+    set.taunts = {kOwnTaunt, "pose-wag", "", "pose-jill"};
+    set.pose = "pose-wag";
+    CHECK(WornWire(set) == "o=pose-wag;t=own,pose-wag,,pose-jill");
+    Worn setBack;
+    REQUIRE(ParseWornWire(WornWire(set), &setBack));
+    CHECK(setBack.taunts == set.taunts);
+    Worn plain;
+    plain.taunts = {kOwnTaunt, "", "", ""};
+    CHECK(WornWire(plain).empty());
+    Worn odd2;
+    odd2.taunts = {"pose-none", kOwnTaunt, "pose-wag", ""};
+    CHECK(Known(cat, odd2).taunts == TauntSet{"", kOwnTaunt, "pose-wag", ""});
+    // An older wire (no set) reads with none; a longer set's extra slot is skipped.
+    REQUIRE(ParseWornWire("o=pose-jill", &setBack));
+    CHECK(setBack.taunts == TauntSet{});
+    REQUIRE(ParseWornWire("t=a,b,c,d,e", &setBack));
+    CHECK(setBack.taunts == TauntSet{"a", "b", "c", "d"});
+    // Never over its limit with the set: the drops give way.
+    many.taunts = {"pose-turnback", "pose-dusthands", "pose-afteryou", "pose-ponytail"};
+    many.pose = "pose-dusthands";
+    const std::string full = WornWire(many);
+    CHECK(full.size() <= kWireMax);
+    CHECK(full.find(";t=pose-turnback,pose-dusthands,pose-afteryou,pose-ponytail") != std::string::npos);
 }
 
 TEST_CASE("the profile keeps the crates: drops, looks, what is worn, poses, the free crates; older profiles have none", "[crates]") {
@@ -508,8 +636,9 @@ TEST_CASE("the profile keeps the crates: drops, looks, what is worn, poses, the 
     p.crates.looks = {"cr-title-lucky"};
     p.crates.worn["ak74"] = 3;
     p.crates.title = "cr-title-lucky";
-    p.crates.poses = {"pose-wesker"};
-    p.crates.pose = "pose-wesker";
+    p.crates.poses = {"pose-wesker", "pose-wag"};
+    p.crates.pose = "random";
+    p.crates.taunts = {"pose-wag", "own", "", "pose-wesker"};
     p.crates.free = 2;
     p.crates.free_given = {"week:2026-W53", "marathon:run_0001"};
     p.crates.unseen = {"d3"};
@@ -522,6 +651,23 @@ TEST_CASE("the profile keeps the crates: drops, looks, what is worn, poses, the 
     CHECK(text.find("\"crates\"") == std::string::npos);
     REQUIRE(ParseProfile(text).ok());
     CHECK(ParseProfile(text)->profile.crates == CratesRecord{});
+    // A profile from before the set: OWN TAUNT on top, the pose it wore at the clear beside it (and still at the clear).
+    {
+        Profile old = Rich(10);
+        old.crates.poses = {"pose-jill"};
+        old.crates.pose = "pose-jill";
+        nlohmann::json oj = nlohmann::json::parse(SerializeProfile(old));
+        oj["crates"].erase("taunts");
+        oj.erase("checksum");
+        const std::string body = oj.dump();
+        char hex[17];
+        std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(Fnv1a64(body)));
+        oj["checksum"] = std::string("fnv1a64:") + hex;
+        const auto back = ParseProfile(oj.dump());
+        REQUIRE(back.ok());
+        CHECK(back->profile.crates.taunts == std::array<std::string, 4>{"own", "pose-jill", "", ""});
+        CHECK(back->profile.crates.pose == "pose-jill");
+    }
     // A drop that doesn't read is refused with the file.
     const auto resealed = [](nlohmann::json j) {
         j.erase("checksum");

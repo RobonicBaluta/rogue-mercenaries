@@ -142,6 +142,12 @@ struct EconomyConfig {
             double par_mult = 2.0;         // the arena's par: its enemies' own points times this
             std::array<double, 5> marks{0.40, 0.60, 0.80, 1.00, 1.30};  // C, B, A, S, S+ as shares of par
             double plus_credits_mult = 1.25;  // S+: the clear's credits once more by this
+            // A taunt with a live enemy near (the Taunts workshop's qp-effect, 2026-12-29; RunController::TauntNear): within
+            // taunt_meters, once each taunt_cooldown seconds a player, it keeps the chain going (no points) and a style stage's
+            // clock gains taunt_style_seconds. taunt_meters 0: off.
+            double taunt_meters = 4.0;
+            double taunt_cooldown = 12.0;
+            double taunt_style_seconds = 1.0;
         } score;
     } rating;
 

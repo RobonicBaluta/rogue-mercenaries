@@ -249,6 +249,7 @@ void RunController::PauseClocks(double now, double seconds) {
     });
     if (ArenaMetrics* a = CurrentArena()) {
         p.Since(a->last_kill_time);  // the chain's window
+        for (double& t : a->seat_taunt_at) p.Since(t);  // a taunt's cooldown
         for (double& t : a->seat_last_hit) p.Since(t);  // the clean streaks
         for (MissionState& m : a->missions) p.Mission(m);
         p.Mission(a->bonus);
@@ -3421,6 +3422,27 @@ void RunController::NoteTaunt(double now, double boss_meters, double partner_met
         .Add("now", now);
     if (done) e.Add("points", PayMission(content_->economy().style, mc, *a, s, *m, now)).Add("streak", s.streak);
     Emit(std::move(e));
+}
+
+bool RunController::TauntNear(double now, double enemy_meters) {
+    const EconomyConfig::RatingRules::Score& rules = content_->economy().rating.score;
+    ArenaMetrics* a = CurrentArena();
+    if (!run_.active || run_.phase != Phase::ArenaActive || a == nullptr || a->completed || IsArenaComplete()) return false;
+    if (!(rules.taunt_meters > 0.0) || !(enemy_meters >= 0.0) || enemy_meters > rules.taunt_meters) return false;
+    const int seat = std::clamp(ActiveSeat(), 0, 3);
+    double& last = a->seat_taunt_at[static_cast<std::size_t>(seat)];
+    if (now - last < rules.taunt_cooldown) return false;
+    // The chain: kept as a kill would keep it (its window starts again), no points. A style stage: its clock, the cap's.
+    const bool chained = rules.enabled && a->chain > 0 && now - a->last_kill_time <= a->ChainWindow(rules.chain_seconds);
+    const double seconds = run_.style ? StyleClock(content_->missions().bonus_time, *a, rules.taunt_style_seconds, now) : 0.0;
+    if (!chained && seconds == 0.0) return false;  // nothing kept: the next taunt may still
+    last = now;
+    if (chained) a->last_kill_time = now;
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "taunt").Add("trigger", "near").Add("seat", seat).Add("meters", enemy_meters).Add("chain", chained ? a->chain : 0)
+        .Add("seconds", seconds).Add("now", now);
+    Emit(std::move(e));
+    return true;
 }
 
 std::optional<RunController::MissionView> RunController::Mission(double now) const {
