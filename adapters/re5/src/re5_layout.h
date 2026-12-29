@@ -1619,6 +1619,13 @@ constexpr std::uint32_t kAppPauseRequest = 0x800;
 constexpr std::uint32_t kAppPaused = 0x1000;
 // uEnemy
 constexpr std::size_t kEnemyLastHitPlayer = 0x136C;  // int32 player number or -1
+// The time-bonus pickup's action (vtable 0x00FEFF60, its update addr::kFnTimeBonusAction): +0xC the uPlayer it was started for,
+// the statue's opener (2026-12-29, verified-static). The statue's open (uOm0100 vtable +0x188, 0x00AD8AB0) starts it through
+// the unit's set-action (+0xDC, 0x00B59030, which writes its target argument to the action's +0xC) with GetPlayer(the opener's
+// slot); its start (0x00AD8F70) plays that player's open motion and its update grants only when +0xC is a uPlayer
+// (0x00920C50). Online the guest's open reaches the host's statue with the guest's slot (0x00A83370 sends event 3, the host's
+// 0x0078C410 calls 0x00A83370 again there with it), so the host's PC breaks every statue, each for its own opener.
+constexpr std::size_t kTimeBonusActionPlayer = 0xC;
 // sPlayer
 constexpr std::size_t kSPlayerList = 0x24;   // uPlayer*[4]
 constexpr std::size_t kSPlayerCount = 0x34;  // uint32

@@ -42,6 +42,16 @@ constexpr std::uint8_t kTiers = 6;  // rm::kRarityCount
 using Packet = std::array<std::uint8_t, 88>;
 using online_inventory::Binding;
 
+// Whose a time statue's break is on this PC (2026-12-29, Discord 1587527121151201320, "Clock (Chests) always give the contents
+// to the host"): the game breaks every statue on the host's PC, the guest's too (the guest's open is sent to the host and opened
+// there for the guest's slot; re5_layout.h kTimeBonusActionPlayer), and its pickup knows its opener. Each PC claims only its own
+// player's break, and the partner's PC asks for the partner's (an Open). An unread opener counts as this PC's player's, as
+// every break did before.
+enum class Breaker : std::uint8_t { Mine, Partner };
+constexpr Breaker BrokeBy(std::uintptr_t opener, std::uintptr_t owner, std::uintptr_t local) {
+    return !opener || opener == owner || opener == local ? Breaker::Mine : Breaker::Partner;
+}
+
 // A firearm of RE5's weapon group (its grenades and the proximity bomb are consumables).
 constexpr bool Gun(std::uint16_t item) { return (item >> 8) == 1 && !online_inventory::ShopConsumable(item); }
 

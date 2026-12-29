@@ -205,24 +205,36 @@ void __fastcall AddTimeDetour(std::uintptr_t self, void*, int seconds) {
 }
 
 std::mutex g_pickupMutex;
-struct ChestPickup { std::uintptr_t unit; std::array<float, 3> pos; };
+struct ChestPickup { std::uintptr_t unit; std::array<float, 3> pos; std::uintptr_t opener; };
 std::vector<ChestPickup> g_pickupPositions;
+
+// The sPlayer slot of `unit` (-1: none of the four).
+int PlayerSlotOf(std::uintptr_t unit) {
+    const auto players = unit ? ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0) : 0;
+    if (!players) return -1;
+    for (int i = 0; i < 4; ++i)
+        if (ReadOr<std::uintptr_t>(players + re5::off::kSPlayerList + i * 4, 0) == unit) return i;
+    return -1;
+}
 
 void __fastcall TimeBonusActionDetour(std::uintptr_t self, void*) {
     const auto before = ReadOr<std::uint8_t>(self + 0x14, 0xFF);
     const auto object = ReadOr<std::uintptr_t>(self + 0x18, 0);
+    // Its opener (re5_layout.h kTimeBonusActionPlayer): online the host's PC breaks the guest's statues too.
+    const auto opener = ReadOr<std::uintptr_t>(self + re5::off::kTimeBonusActionPlayer, 0);
     g_origTimeBonus(self);
     if (before == 1 && object && ReadOr<std::uint8_t>(self + 0x14, 0) == 2) {
         {
             std::lock_guard lock(g_pickupMutex);
             g_pickupPositions.push_back({object, {ReadOr<float>(object + re5::off::kUnitPosition, 0.0f),
                                          ReadOr<float>(object + re5::off::kUnitPosition + 4, 0.0f),
-                                         ReadOr<float>(object + re5::off::kUnitPosition + 8, 0.0f)}});
+                                         ReadOr<float>(object + re5::off::kUnitPosition + 8, 0.0f)}, opener});
             if (g_pickupPositions.size() > 16) g_pickupPositions.erase(g_pickupPositions.begin());
             g_pickups.fetch_add(1);
         }
-        RM_LOGI("time bonus picked up: object %08X (%s, %d s)", static_cast<unsigned>(object),
-                engine::ClassName(object).c_str(), ReadOr<std::int16_t>(object + 0x1364, 0));
+        RM_LOGI("time bonus picked up: object %08X (%s, %d s), opened by %08X (player slot %d)", static_cast<unsigned>(object),
+                engine::ClassName(object).c_str(), ReadOr<std::int16_t>(object + 0x1364, 0), static_cast<unsigned>(opener),
+                PlayerSlotOf(opener));
     }
 }
 
@@ -238,10 +250,11 @@ bool MercCounterShows() {
 void SuppressMercAddTime(bool suppress) { g_suppressAddTime = suppress; }
 int TakeTimeBonusPickups() { return g_pickups.exchange(0); }
 
-bool TakeTimeBonusPosition(float pos[3], std::uintptr_t* openedUnit) {
+bool TakeTimeBonusPosition(float pos[3], std::uintptr_t* openedUnit, std::uintptr_t* opener) {
     std::lock_guard lock(g_pickupMutex);
     if (g_pickupPositions.empty()) return false;
     if (openedUnit) *openedUnit = g_pickupPositions.front().unit;
+    if (opener) *opener = g_pickupPositions.front().opener;
     for (int k = 0; k < 3; ++k) pos[k] = g_pickupPositions.front().pos[static_cast<std::size_t>(k)];
     g_pickupPositions.erase(g_pickupPositions.begin());
     return true;

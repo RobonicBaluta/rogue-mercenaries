@@ -255,7 +255,8 @@ void SkipMercIntro(bool skip);  // the match's intro (its camera shots, controls
 bool MercStartRunning();        // the Mercenaries start (main state 6) ran in the last 300 ms
 bool MercIntroShotsPlaying();   // ... at one of its intro's shots (the run's skip did not end it)
 int TakeTimeBonusPickups();               // time-bonus pickups collected since the last call
-bool TakeTimeBonusPosition(float pos[3], std::uintptr_t* openedUnit = nullptr);
+/// The oldest pickup's statue, its place and (opener) the uPlayer it opened for: online the host's PC breaks the guest's too.
+bool TakeTimeBonusPosition(float pos[3], std::uintptr_t* openedUnit = nullptr, std::uintptr_t* opener = nullptr);
 void SimulateTimeBonusPickup();           // developer: count one pickup
 MercTimerView ReadMercTimer();
 /// Developer: the in-match cockpit HUD objects the timer draw has seen (0 and 1 in a split screen).

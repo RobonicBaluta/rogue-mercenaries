@@ -4,6 +4,8 @@
 // the Fidelity Card's every third chest of its carrier) goes to its opener's grid as the chest's item does, into their own storage
 // when it has no room (sold when that is full); a chest's refine goes to the gun in the opener's hands (the guest's Open says which).
 // Every chest logs "online chest: host: player N opened site S holding XXXX: ..." on the host and its card on the opener's PC.
+// A chest is its opener's (2026-12-29, Discord 1587527121151201320): the host's PC breaks the guest's statues too, so each PC
+// claims only its own player's break (online_chest::BrokeBy) and logs "site S broke for the partner" for the other's.
 struct OnlineArenaChests {
     using State = online_chest::State;
     using Request = online_chest::Request;
@@ -23,6 +25,7 @@ struct OnlineArenaChests {
     std::array<std::uintptr_t, 64> statues{};
     std::array<double, 64> retryAt{};
     std::array<std::uint16_t, 64> heldAt{};  // the gun in this player's hands when each chest broke: its refine's
+    std::array<bool, 64> heldForGuest{};     // the host's PC: a site broken for the guest, its statue kept down until the guest's Open
     std::deque<unsigned> requests;
     online_inventory::Journal grants;
     double nextSend = 0, grantSince = -1, closingProgress = -1;
@@ -60,9 +63,9 @@ struct OnlineArenaChests {
     void Collect(const rm::MapDef& map, bool active, double now) {
         const int pickups = TakeTimeBonusPickups();
         for (int n = 0; n < pickups; ++n) {
-            std::uintptr_t unit = 0;
+            std::uintptr_t unit = 0, opener = 0;
             float pos[3]{};
-            if (!TakeTimeBonusPosition(pos, &unit) || !active || !unit) continue;
+            if (!TakeTimeBonusPosition(pos, &unit, &opener) || !active || !unit) continue;
             const auto found = std::find(statues.begin(), statues.end(), unit);
             if (found == statues.end()) {
                 // The Signal Flare's crate (online_flare_drive.inc), a supply crate's (online_supply_drive.inc), or nothing of ours.
@@ -78,7 +81,19 @@ struct OnlineArenaChests {
                 std::abs(pos[2] - expected[2]) > 4) continue;
             *found = 0; // this statue is already running its native break animation
             retryAt[site] = now + 2.5;
-            if (!(state.opened & (UINT64_C(1) << site))) { heldAt[site] = HeldGun(); requests.push_back(site); }
+            if (state.opened & (UINT64_C(1) << site)) continue;
+            if (online_chest::BrokeBy(opener, owner, engine::LocalPlayer()) == online_chest::Breaker::Partner) {
+                // The partner's break (the host's PC breaks the guest's statues too: Discord 1587527121151201320): the partner's
+                // PC asks for it with its own Open, and the host's run opens it for them. The host's PC keeps its statue down
+                // until that Open is answered (Host: it can wait behind the guest's earlier chests' deliveries), a minute at
+                // most; the guest's PC stands the host's again as the host's own does (the host answers its own breaks at once).
+                if (host) { heldForGuest[site] = true; retryAt[site] = now + 60.0; }
+                RM_LOGI("online chest: %s: site %u broke for the partner (%08X): theirs, their PC asks for it", host ? "host" : "guest",
+                        site, static_cast<unsigned>(opener));
+                continue;
+            }
+            heldAt[site] = HeldGun();
+            requests.push_back(site);
         }
     }
 
@@ -224,6 +239,15 @@ struct OnlineArenaChests {
             } else {
                 const auto loot = session.OpenChestSite(1, peer->site, now, peer->held);
                 Opened(1, peer->site, peer->held, loot);
+                if (const auto site = peer->site % heldForGuest.size(); heldForGuest[site]) {
+                    // The guest's own chest answered: opened it is gone for good; else (locked, the guest down, the arena over)
+                    // its statue stands again here as on the guest's PC.
+                    heldForGuest[site] = false;
+                    if (loot.outcome != Outcome::Opened) retryAt[site] = std::min(retryAt[site], now + 0.5);
+                }
+                if (loot.outcome != Outcome::Opened)
+                    RM_LOGI("online chest: host: player 2's Open of site %u: outcome %u (1 opened, 2 locked, 3 already opened, 0 refused: "
+                            "the guest down or the arena over)", static_cast<unsigned>(peer->site), static_cast<unsigned>(loot.outcome));
                 state.outcome = loot.outcome; state.item = loot.item; state.count = loot.count;
                 state.supplies = loot.supplies; state.receipt = loot.count ? peer->revision : 0;
                 state.stored = false;

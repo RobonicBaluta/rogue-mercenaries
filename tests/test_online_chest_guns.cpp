@@ -441,3 +441,60 @@ TEST_CASE("Online: the Tricell Lab Bench's three elements and a random one on th
     CHECK(ui.PendingIntermissionAction()->choice == 2);  // the third element, not the random one
     CHECK(im::kRandomElement == 3);
 }
+
+// Discord 1587527121151201320 ("Clock (Chests) always give the contents to the host", 2026-12-29): the game breaks every statue
+// on the host's PC, the guest's too (the guest's open is sent to the host and opened there for the guest's slot), and the host's
+// PC took each break as its own player's, so the guest's Open of its own chest came back "already opened". Each PC now claims
+// only its own player's break (online_chest::BrokeBy, the pickup's opener); the partner's PC asks for the partner's.
+TEST_CASE("Online chests: a chest is its opener's, though the host's PC breaks the guest's statues too", "[online][online_chest]") {
+    // Each PC's units: its own player and its copy of the partner's.
+    constexpr std::uintptr_t hostPlayer = 0x1000, guestOnHost = 0x2000, guestPlayer = 0x3000, hostOnGuest = 0x4000;
+    CHECK(chest::BrokeBy(guestOnHost, hostPlayer, hostPlayer) == chest::Breaker::Partner);  // the host's PC leaves the guest's
+    CHECK(chest::BrokeBy(guestPlayer, guestPlayer, guestPlayer) == chest::Breaker::Mine);   // ... which the guest's PC asks for
+    CHECK(chest::BrokeBy(hostPlayer, hostPlayer, hostPlayer) == chest::Breaker::Mine);
+    CHECK(chest::BrokeBy(hostOnGuest, guestPlayer, guestPlayer) == chest::Breaker::Partner);
+    CHECK(chest::BrokeBy(0, hostPlayer, hostPlayer) == chest::Breaker::Mine);            // an unread opener: this PC's, as before
+    CHECK(chest::BrokeBy(hostPlayer, 0x9000, hostPlayer) == chest::Breaker::Mine);       // this PC's player now, whatever the arena began with
+
+    // The host's run as the two PCs drive it (online_arena_chests.inc): a break is opened for a seat only by that seat's PC.
+    const auto content = test::Load(Sources(Chests(1.0)));
+    HostSession host(content, {}, Capabilities::All());
+    REQUIRE(host.Start({"alpha", ""}, {"beta", ""}, 22, 0, 1.0).ok());
+    auto breaks = [&](int pc, std::uintptr_t opener, unsigned site, double now) -> std::optional<HostSession::ChestLoot> {
+        const std::uintptr_t mine = pc == 0 ? hostPlayer : guestPlayer;
+        if (chest::BrokeBy(opener, mine, mine) == chest::Breaker::Partner) return std::nullopt;
+        return host.OpenChestSite(pc, site, now);
+    };
+    const std::size_t hostGuns = Guns(host, 0);
+    // The guest breaks site 2: the host's PC sees it first (its statue breaks before the guest's Open arrives) and leaves it.
+    CHECK_FALSE(breaks(0, guestOnHost, 2, 40.0));
+    CHECK_FALSE(host.ChestDeliveryPending(0));
+    const auto guests = breaks(1, guestPlayer, 2, 40.2);
+    REQUIRE(guests);
+    REQUIRE(guests->outcome == chest::Outcome::Opened);
+    REQUIRE(chest::Gun(guests->item));
+    CHECK(GunOf(host, 1, guests->item));        // the guest's run's gun
+    CHECK_FALSE(GunOf(host, 0, guests->item));  // never the host's
+    CHECK(Guns(host, 0) == hostGuns);
+    CHECK(host.ChestDeliveryPending(1));
+    CHECK_FALSE(host.ChestDeliveryPending(0));
+    CHECK(host.OpenedChests() & (UINT64_C(1) << 2));
+    // The guest hears its own loot on the wire, as its card says it.
+    const auto said = Wired(Said(*guests, 2, 1));
+    CHECK(said.outcome == chest::Outcome::Opened);
+    CHECK(said.item == guests->item);
+    CHECK(said.count == 1);
+    REQUIRE(host.SettleChestItem(1, 2, 1));
+
+    // The host breaks site 3: the guest's PC sees it too and leaves it; the host's own.
+    CHECK_FALSE(breaks(1, hostOnGuest, 3, 41.0));
+    const auto hosts = breaks(0, hostPlayer, 3, 41.0);
+    REQUIRE(hosts);
+    REQUIRE(hosts->outcome == chest::Outcome::Opened);
+    CHECK(GunOf(host, 0, hosts->item));
+    CHECK_FALSE(host.ChestDeliveryPending(1));
+    REQUIRE(host.SettleChestItem(0, 3, 1));
+    // Once opened, a late Open of the same chest is the partner's already (each chest once).
+    CHECK(host.OpenChestSite(0, 2, 42.0).outcome == chest::Outcome::AlreadyOpened);
+    CHECK(host.OpenChestSite(1, 3, 42.0).outcome == chest::Outcome::AlreadyOpened);
+}
