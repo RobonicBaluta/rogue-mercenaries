@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-29T12:46:48+01:00",
+ "updated": "2026-12-29T13:05:09+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -33339,9 +33339,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 145,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-28T22:19:42+01:00",
-   "updated": "2026-12-29T12:46:48+01:00",
+   "updated": "2026-12-29T13:05:09+01:00",
    "history": [
     {
      "at": "2026-12-28T22:19:42+01:00",
@@ -33409,9 +33409,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Built and tested (both trees): the hit reaction hook, the dash 7 m, the lunge with the shift's blur and stop, the burst as the boss's Hurricane Kick with his kick voice. The second read caught three things, now fixed: an instant kill's death would have been refused, a broken grab's longer wait was unguarded, the lunge's blow came before the knee. Rebuilding"
+    },
+    {
+     "at": "2026-12-29T13:05:09+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Landed f68bdc31, installed on this PC and the Deck (DLL 6DA884D1710ED422 + characters.json; the Deck's other rule files and the three Wesker sounds brought up to main too). desktop-rjc1qut had RE5 open (Piers), so it gets the build by itself as soon as the game closes there. What your log showed: every hit the dodge took still played the game's hit reaction (the game applies the damage before it picks the reaction, so the mod cleared it too late): no sidestep, so no kick ever came, and hits cut the Uroboros moves too. Fixed with a hook on the game's hit reaction. Also: the dash 7 m (5), the lu",
+     "commit": "f68bdc31"
     }
    ],
-   "progress": "Built and tested (both trees): the hit reaction hook, the dash 7 m, the lunge with the shift's blur and stop, the burst as the boss's Hurricane Kick with his kick voice. The second read caught three things, now fixed: an instant kill's death would have been refused, a broken grab's longer wait was unguarded, the lunge's blow came before the knee. Rebuilding",
+   "progress": "Landed f68bdc31, installed on this PC and the Deck (DLL 6DA884D1710ED422 + characters.json; the Deck's other rule files and the three Wesker sounds brought up to main too). desktop-rjc1qut had RE5 open (Piers), so it gets the build by itself as soon as the game closes there. What your log showed: every hit the dodge took still played the game's hit reaction (the game applies the damage before it picks the reaction, so the mod cleared it too late): no sidestep, so no kick ever came, and hits cut the Uroboros moves too. Fixed with a hook on the game's hit reaction. Also: the dash 7 m (5), the lu",
    "workshop": {
     "url": "https://claude.ai/artifact/Cmu3oLq2cx1k5wZwELVkzG",
     "title": "Wesker and Uroboros Wesker"
@@ -33430,73 +33437,44 @@
    ],
    "checks": [
     {
-     "text": "Any Wesker (Midnight, default, S.T.A.R.S.), L3+R3 at any health: he taunts (his beckon); no speed dash, no health lost",
+     "text": "Midnight, the gold pip full: let a Majini hit you. No damage, no flinch, he sidesteps with the boss's dodge and the whoosh (log: 'hit reaction: action .. refused', then 'wesker dodge: player 1 dodges a hit')",
      "result": "",
      "note": ""
     },
     {
-     "text": "Every second taunt he brushes the dust off his shoulder instead of the beckon; both count as taunts (a taunt mission, Bonus Time)",
+     "text": "Take three dodges (6 s apart): the third one answers with the SUCCESSIVE KICK at whoever missed, flooring them",
      "result": "",
      "note": ""
     },
     {
-     "text": "Midnight transformed (L3 at 30 virus), L3+R3: the boss's shield show, the mass wrapping him with its effect; he is back in control after it, never stuck",
+     "text": "A Majini grabs you while the pip is full: GRAB DODGED, he's thrown off, then the sidestep once Wesker is free (not 'did not play' in the log)",
      "result": "",
      "note": ""
     },
     {
-     "text": "Midnight: a gold pip at the lower right of his health ring, full when the dodge is ready; it refills over 6 s after a dodge",
+     "text": "LB+RB in the open: the shift goes about 2 m further than before",
      "result": "",
      "note": ""
     },
     {
-     "text": "A Majini's blow or a shot while ready: no damage, no flinch, DODGE on screen, he sidesteps with the boss's dodge away from whoever hit him (a back dodge from behind), with the boss's whoosh",
+     "text": "LB+RB at a Majini ahead: the blur across with its whoosh, then the knee with the stop's effect; the Majini reacts as the knee lands",
      "result": "",
      "note": ""
     },
     {
-     "text": "A grab while ready: GRAB DODGED, the grabber thrown off, then the sidestep. A second hit during the dodge does nothing",
+     "text": "R3 burst: the boss's Hurricane Kick (a full spin) with his kick voice and the ring on the floor",
      "result": "",
      "note": ""
     },
     {
-     "text": "Not dodged: grenades and barrels, hits while he is down, dying, flinching or in his own melee blow",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Every third dodge: SUCCESSIVE KICK at whoever missed (else the nearest within 6 m), flooring them, never carrying him past them",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Burst at Lv 3 (its text: Fires after each dodge, when it's ready): it goes off right after a dodge and after the kick when ready",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "LB+RB (Midnight): the boss's whole shift: crouch, blur across, stop, the speed dash's effects and a whoosh; still through enemies; the 12 m knee lunge as before; Piers' dash unchanged",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Transformed: his core glows and the arm sparks every 1-3 s; both gone when he changes back",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "SHOP > LOOKS: Brush It Off for 7,500 Credits (7 poses); worn, he brushes the dust off at the stage clear",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Online (both PCs on this build): the partner sees your dodge, kick and shift on your character with their sounds; the dust on the same taunt on both screens",
+     "text": "Transformed (L3 at 30 virus): let Majini hit you during the lash or the javelin; he doesn't flinch and the move plays to its end",
      "result": "",
      "note": ""
     }
    ],
    "commits": [
-    "972388a2"
+    "972388a2",
+    "f68bdc31"
    ]
   }
  ],
