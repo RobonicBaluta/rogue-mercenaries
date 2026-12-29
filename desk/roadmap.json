@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-29T19:02:23+01:00",
+ "updated": "2026-12-29T19:03:10+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -33485,9 +33485,9 @@
    "area": "online",
    "priority": "next",
    "rank": 146,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-29T14:11:25+01:00",
-   "updated": "2026-12-29T14:31:56+01:00",
+   "updated": "2026-12-29T19:03:10+01:00",
    "history": [
     {
      "at": "2026-12-29T14:11:25+01:00",
@@ -33506,14 +33506,139 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Seven questions on wearing a set of taunts (how you pick one in a fight: a D-pad wheel, tap+hold, next in line or shuffle; how many; the own taunt; one set or per character; the stage clear; the WARDROBE screen; sold or from the crate) and 22 new taunts for the shop with clips, the boss Wesker's finger wag (em80_pr 0x01) first; quick picks, ideas"
+    },
+    {
+     "at": "2026-12-29T15:55:15+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered 29 Dec: a set of four worn by every character, tap L3+R3 for the top one and hold for the wheel; 20 new taunts only from the crate"
+    },
+    {
+     "at": "2026-12-29T16:07:07+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Building: a set of four taunts worn by every character (tap L3+R3 for the top one, hold for the wheel), WARDROBE > TAUNTS drawn as the wheel, the CLEAR POSE pick, a Taunt Crate with the 20 new ones (never one you own), the partner's taunt online with its name over their head, each taunt's own sound, keeping the score chain alive near enemies, and an achievement with a title"
+    },
+    {
+     "at": "2026-12-29T19:03:10+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Built and landed 01fa4e7b: a set of four taunts worn by every character (WARDROBE > TAUNTS drawn as the wheel; tap L3+R3 plays the top slot, hold 0.5 s for the wheel, D-pad or keys 1-4 pick), OWN TAUNT free, the stage clear's own pick (a taunt, RANDOM FROM MY SET, the old pose), the Taunt Crate (7,500, the 20 new taunts, never one you own; Wesker's seven em80_pr taunts with the finger wag, the six characters' own, seven idles), the partner's taunt on their copy with its name (message RMB1 + the lobby wire), a taunt within 4 m of an enemy keeps the chain (12 s cooldown, a style stage +1 s, no p",
+     "commit": "01fa4e7b"
     }
    ],
-   "progress": "Seven questions on wearing a set of taunts (how you pick one in a fight: a D-pad wheel, tap+hold, next in line or shuffle; how many; the own taunt; one set or per character; the stage clear; the WARDROBE screen; sold or from the crate) and 22 new taunts for the shop with clips, the boss Wesker's finger wag (em80_pr 0x01) first; quick picks, ideas",
+   "progress": "Built and landed 01fa4e7b: a set of four taunts worn by every character (WARDROBE > TAUNTS drawn as the wheel; tap L3+R3 plays the top slot, hold 0.5 s for the wheel, D-pad or keys 1-4 pick), OWN TAUNT free, the stage clear's own pick (a taunt, RANDOM FROM MY SET, the old pose), the Taunt Crate (7,500, the 20 new taunts, never one you own; Wesker's seven em80_pr taunts with the finger wag, the six characters' own, seven idles), the partner's taunt on their copy with its name (message RMB1 + the lobby wire), a taunt within 4 m of an enemy keeps the chain (12 s cooldown, a style stage +1 s, no p",
    "workshop": {
     "url": "https://claude.ai/artifact/UBjBoKwmkJww11SqCJwSLK",
     "title": "Taunts"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Picking in a fight (t-pick taphold): a tap of L3+R3 plays the taunt on top of the wheel at once; held for half a second it opens the wheel and the D-pad picks (keyboard: X or T, 1-4 while it shows)",
+    "How many (t-count four): four, one per D-pad direction",
+    "Own taunt (t-own free): OWN TAUNT is free for everyone, put in any slot or left out; it plays whichever character you are",
+    "One set for every character (t-who one)",
+    "Stage clear (t-clear own): a CLEAR POSE pick of its own: any taunt owned, or RANDOM FROM MY SET",
+    "Set up (t-menu wheel): WARDROBE > TAUNTS drawn as the wheel; D-pad picks the slot, A puts a taunt there, X empties it",
+    "Sold (t-sell crate, not my pick): the new taunts come only out of the crate; the seven poses stay on sale in LOOKS",
+    "New taunts, all added: No No No, Slick Back, Gloves On, Dust Off Hands, Bring It, After You, Turn Your Back; Chris's, Sheva's, Josh's, Excella's, Barry's, Rebecca's taunts; Hands On Hips, Wipe The Brow, Ponytail, Thinking; left out: Backflip, Super Jump",
+    "Their notes: Josh's taunt is a chest bump, not the come-on one (find his real one); 'Check The Watch' is him adjusting his glasses; 'Stretch' is a brace; 'Hair Flick' (no pick): not a hair flick, a pose maybe (added, renamed)",
+    "Quick picks: an achievement and title for owning every taunt (do); see which one your partner used, its name over their head (do); each borrowed taunt's own sound (do); taunts that do something near enemies (do, not my pick); the TAUNTS tab between arenas (leave)",
+    "Their idea: a workshop to move the WARDROBE out of the shop and refine it (its own card)"
+   ],
+   "checks": [
+    {
+     "text": "SHOP > LOOKS: TAUNT CRATE 7,500, '20 still to find'; each opening gives one you don't own; OPEN 5 gone with fewer than 5 left; all 20: ALL YOURS, no more openings",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "WARDROBE > TAUNTS: YOUR SET as a wheel (UP RIGHT DOWN LEFT), A picks a slot then a taunt, X empties; a new taunt goes into the first empty slot",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In an arena, any character: tap L3+R3 plays the top slot; hold it for the wheel, the D-pad picks (keyboard: hold T, then 1-4); try Adjust The Glasses, Hands On Hips, Turn Your Back, No No No on someone other than Wesker",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A set of only OWN TAUNT: L3+R3 as the game's; Wesker's dust alternation and the transformed shield show as before",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A chain going: a taunt within 4 m of an enemy fills the chain bar again (once each 12 s), a style stage's clock +1 s",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "AT THE STAGE CLEAR pick plays at the clear; RANDOM FROM MY SET draws one of your set each arena",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, both PCs this build: the partner's taunt plays on their copy with its name over their head; the log lines in TESTING.md's Taunts row",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "01fa4e7b"
+   ]
+  },
+  {
+   "id": "wardrobe-out-of-the-shop",
+   "title": "Wardrobe out of the shop",
+   "ask": "make a workshop to move wardobe outside the shop and refining it",
+   "source": "You, 2026-12-29: \"make a workshop to move wardobe outside the shop and refining it\" (an idea on the Taunts workshop)",
+   "area": "menus",
+   "priority": "next",
+   "rank": 147,
+   "stage": "decided",
+   "created": "2026-12-29T15:55:16+01:00",
+   "updated": "2026-12-29T18:52:59+01:00",
+   "history": [
+    {
+     "at": "2026-12-29T15:55:16+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-29T18:27:52+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-29T18:41:27+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "Seven questions on moving the WARDROBE out of the SHOP and refining it: where it opens (its own main menu row under PERKS, under SHOP, or inside CHARACTERS), what it holds (the looks others see, plus voices and music, or plus skins), the layout (a locker of slots, today's shelf on its own screen, or a carousel), the try-on while you choose, what the SHOP does with what you own, the order; nine quick picks, ideas"
+    },
+    {
+     "at": "2026-12-29T18:52:59+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered 29 Dec: the WARDROBE gets its own main menu row under PERKS, as a locker (NAME CARD, GUNS, TAUNTS, plus the voices and music you hear), try-on in three places; the SHOP only sells"
+    }
+   ],
+   "progress": "Answered 29 Dec: the WARDROBE gets its own main menu row under PERKS, as a locker (NAME CARD, GUNS, TAUNTS, plus the voices and music you hear), try-on in three places; the SHOP only sells",
+   "workshop": {
+    "url": "https://claude.ai/artifact/GojpLsbhDCd3V9Biji8Ybx",
+    "title": "Wardrobe out of the shop"
+   },
+   "waiting": "",
+   "decisions": [
+    "Where (w-where perks): its own main menu row under PERKS: CHARACTERS, PERKS, WARDROBE, SHOP",
+    "What it holds (w-what heard, not my pick): the looks others see (name card, gun finishes, taunt set, stage clear) and what you hear: the Merchant and the announcer in use (the SHOP's VOICES only sells them) and which albums play (the View button's MUSIC screen stays)",
+    "Layout (w-layout locker): tabs (NAME CARD, GUNS, TAUNTS, and one for what you hear) with every slot and what's in it on the left; A on a slot opens only the looks that fit it, beside it; A wears, B back to the slots",
+    "Try-on (w-preview three): the look under the cursor on your card in the lobby card, the partner's HUD and a leaderboard row, TRYING ON until A wears it; a finish shows its painted gun, TAUNTS its wheel",
+    "The SHOP (w-shop jump): it only sells; an owned square says IN WARDROBE and A opens the WARDROBE on it, B back to the same square; after a crate opens, A on a row of what it gave wears it",
+    "Order (w-order newest): the worn one first, then the newest",
+    "Quick picks: the row says what you wear (do), NEW stays until seen (do), how many you own (do), saved outfits of three whole looks (do, not my pick), wear it from the run's end (do, not my pick); hide a look (leave), the WARDROBE from the online lobby (leave), a random look each run (leave), pinned achievements here (leave)"
+   ]
   },
   {
    "id": "4-player-online-coop",
@@ -33606,10 +33731,17 @@
    "about": "The plan in seven steps (step 0: four machines in one plain RE5 match, the go or no-go) and twelve questions: how it gets built, who plays seats 3 and 4 in tests (rjc1qut shares SUPER HOT's account), how a lobby fills, the four-seat lobby (mockups), teammates on the HUD (mockups), enemies and bosses for three and four, a fall, a drop, Naira, the route vote, the boards; ten quick picks and an ideas box. Found: RE5 keeps four player slots and QOL's FourPlayerMercs already opens Mercenaries to four (22 places Rogue knows). Store answers/<id>, ideas/<id>."
   },
   {
+   "url": "https://claude.ai/artifact/GojpLsbhDCd3V9Biji8Ybx",
+   "title": "Wardrobe out of the shop",
+   "date": "2026-12-29",
+   "state": "answered",
+   "about": "Seven questions on moving the WARDROBE out of the SHOP and refining it: where it opens (its own main menu row under PERKS, under SHOP, or inside CHARACTERS), what it holds (the looks others see, plus voices and music, or plus skins), the layout (a locker of slots, today's shelf on its own screen, or a carousel), the try-on while you choose, what the SHOP does with what you own, the order; nine quick picks, ideas"
+  },
+  {
    "url": "https://claude.ai/artifact/UBjBoKwmkJww11SqCJwSLK",
    "title": "Taunts",
    "date": "2026-12-29",
-   "state": "open",
+   "state": "answered",
    "about": "Seven questions on wearing a set of taunts (how you pick one in a fight: a D-pad wheel, tap+hold, next in line or shuffle; how many; the own taunt; one set or per character; the stage clear; the WARDROBE screen; sold or from the crate) and 22 new taunts for the shop with clips, the boss Wesker's finger wag (em80_pr 0x01) first; quick picks, ideas"
   },
   {
