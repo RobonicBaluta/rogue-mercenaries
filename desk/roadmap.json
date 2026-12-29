@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-29T14:31:56+01:00",
+ "updated": "2026-12-29T19:02:23+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -33514,9 +33514,97 @@
     "title": "Taunts"
    },
    "waiting": ""
+  },
+  {
+   "id": "4-player-online-coop",
+   "title": "4 player online coop",
+   "ask": "make a plan to reliably make work a 4 player coop for online (it can be also 2 or 3, its not a separate thing, its an option)",
+   "source": "You, 2026-12-29",
+   "area": "online",
+   "priority": "next",
+   "rank": 148,
+   "stage": "decided",
+   "created": "2026-12-29T18:28:18+01:00",
+   "updated": "2026-12-29T19:02:23+01:00",
+   "history": [
+    {
+     "at": "2026-12-29T18:28:18+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-29T18:28:18+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Claude: make a workshop"
+    },
+    {
+     "at": "2026-12-29T18:41:31+01:00",
+     "by": "claude",
+     "stage": "workshop",
+     "text": "The plan in seven steps (step 0: four machines in one plain RE5 match, the go or no-go) and twelve questions: how it gets built, who plays seats 3 and 4 in tests (rjc1qut shares SUPER HOT's account), how a lobby fills, the four-seat lobby (mockups), teammates on the HUD (mockups), enemies and bosses for three and four, a fall, a drop, Naira, the route vote, the boards; ten quick picks and an ideas box. Found: RE5 keeps four player slots and QOL's FourPlayerMercs already opens Mercenaries to four (22 places Rogue knows). Store answers/<id>, ideas/<id>."
+    },
+    {
+     "at": "2026-12-29T19:02:23+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered 29 Dec: all seven steps built at once then one test with testers in two seats; up to four, start with whoever's in; four lobby cards in a row; teammates stacked above the ring; enemies +half a solo a player; bosses x2.1 / x2.6"
+    }
+   ],
+   "progress": "Answered 29 Dec: all seven steps built at once then one test with testers in two seats; up to four, start with whoever's in; four lobby cards in a row; teammates stacked above the ring; enemies +half a solo a player; bosses x2.1 / x2.6",
+   "workshop": {
+    "url": "https://claude.ai/artifact/NWZbF5oDz3gNQxzg8LB9CL",
+    "title": "4 player online co-op"
+   },
+   "waiting": "",
+   "decisions": [
+    "How it gets built (p-build all, not my pick): all seven steps, then one test with the whole group",
+    "Seats 3 and 4 in tests (p-test testers, not my pick): a closed beta with two Discord testers, for step 0 and the whole run's test",
+    "How a lobby fills (l-size open): four seats; the host starts once everyone in is READY, two, three or four; empty seats open until the countdown",
+    "The lobby (l-look row): four cards in a row, each with bust, name, character, READY and ping; yours with the gold edge; perks under X PERKS",
+    "The HUD (h-look stack): three teammate cards like today's partner card, stacked above your ring; a fallen one says DOWN and DRONE VIEW",
+    "Enemies (e-enemies half): three x2.5 the enemies and x1.75 at once, four x3.0 and x2.0 at once (pairs keep x2.0 / x1.5); at once capped by what four machines keep in step",
+    "Bosses (e-bosses more): three x2.1 their solo health, four x2.6 (pairs keep x1.6)",
+    "A fall (d-down next): as today, the drone until the arena is cleared, back with half health; the run ends only when everyone is down",
+    "A drop (d-leave rejoin): a guest's seat is kept, the others play on, the guest REJOINs at the next shop with character, gear and purse; the host dropping stops everyone (REJOIN as today)",
+    "Naira (m-money split): split between everyone the moment it's earned; Y gives 1,000 to the teammate you pick",
+    "The route vote (r-vote most): most votes win, a tie drawn among the tied",
+    "Boards (b-boards chip): ONLINE gets a 2 / 3 / 4 size chip, each size its own board, a row with every name, each person's best once per size",
+    "Quick picks, do: free seats in Quick Join and Browse Hosts; invite for every empty seat; the Discord card says the seats; AGAIN TOGETHER for the group; team box 24 places for three or four; everyone's ping in the pause menu; DAILY FOR TWO for three and four (not my pick); Project Bingo for three and four (not my pick)",
+    "Quick picks, leave: teammates marked through walls (mine was later); split screen into an online run (mine was later)",
+    "Their idea \"bomb FPV has longer cooldown\": its own card"
+   ]
+  },
+  {
+   "id": "drone-bomb-longer-cooldown-in-fpv",
+   "title": "Drone bomb: longer cooldown in FPV",
+   "ask": "bomb FPV has longer cooldown",
+   "source": "You, 2026-12-29: \"bomb FPV has longer cooldown\" (an idea on the 4 player online co-op workshop)",
+   "area": "online",
+   "priority": "next",
+   "rank": 149,
+   "stage": "asked",
+   "created": "2026-12-29T19:02:23+01:00",
+   "updated": "2026-12-29T19:02:23+01:00",
+   "history": [
+    {
+     "at": "2026-12-29T19:02:23+01:00",
+     "by": "claude",
+     "stage": "asked",
+     "text": "Asked"
+    }
+   ]
   }
  ],
  "workshops": [
+  {
+   "url": "https://claude.ai/artifact/NWZbF5oDz3gNQxzg8LB9CL",
+   "title": "4 player online co-op",
+   "date": "2026-12-29",
+   "state": "answered",
+   "about": "The plan in seven steps (step 0: four machines in one plain RE5 match, the go or no-go) and twelve questions: how it gets built, who plays seats 3 and 4 in tests (rjc1qut shares SUPER HOT's account), how a lobby fills, the four-seat lobby (mockups), teammates on the HUD (mockups), enemies and bosses for three and four, a fall, a drop, Naira, the route vote, the boards; ten quick picks and an ideas box. Found: RE5 keeps four player slots and QOL's FourPlayerMercs already opens Mercenaries to four (22 places Rogue knows). Store answers/<id>, ideas/<id>."
+  },
   {
    "url": "https://claude.ai/artifact/UBjBoKwmkJww11SqCJwSLK",
    "title": "Taunts",
