@@ -233,6 +233,7 @@
 #include "aheri_push.h"
 #include "boss_armor.h"
 #include "boss_entrance.h"
+#include "move_path.h"
 #include "jill_pair.h"
 #include "build_stacks.h"
 #include "coop_pads.h"
@@ -26847,10 +26848,10 @@ std::vector<std::pair<std::uintptr_t, float>> EnemiesAround(std::uintptr_t playe
 // (engine::TurnTo) and ends in front of it facing it, so the game's own melee prompt is up and his
 // own melee move finishes it. The second special (slot 1) is the burst. Every move is checked
 // against the level with the game's own segment query, the one its dodges use
-// (engine::CastSegment): he stops short of walls and lands on a floor within a step of his own,
-// else he does not move. The dash and the lunge play his own forward dodge (engine::StartDodge),
-// started the way the game starts one. A Majini he hits takes the game's own reaction
-// (engine::StartAction).
+// (engine::CastSegment), walked in steps (ClearDistance, move_path.h): he stops short of walls,
+// railings and edges, on a floor he could walk to, else he does not move. The dash and the lunge
+// play his own forward dodge (engine::StartDodge), started the way the game starts one. A Majini
+// he hits takes the game's own reaction (engine::StartAction).
 constexpr double kDashSeconds = 0.15;
 constexpr double kShiftStartLongest = 0.6;  // the shift's ride waits for its start's crouch this long at most (StepSpecial)
 constexpr double kDodgeRideSeconds = 0.22;  // Midnight's dodge: his ride aside (DriveWeskerDodge)
@@ -26864,9 +26865,7 @@ constexpr double kBurstSeconds = 0.3;
 // boss's motions, Piers's, as before). The lunge (2026-12-29): across 0.15 s before the knee's 1.6; the burst's Hurricane Kick
 // 1.08 s.
 constexpr double kDashBusy = 1.5, kShiftBusy = 1.85, kLungeBusy = 1.75, kBurstBusy = 1.1;
-constexpr float kChestHeight = 110.0f;    // the wall check's height above his feet
-constexpr float kWallMargin = 60.0f;      // he stops this far before a wall
-constexpr float kMaxStep = 150.0f;        // a floor further above or below is not taken
+constexpr float kMaxStep = 150.0f;       // a floor further above or below is not taken
 constexpr float kDashHitRadius = 120.0f;  // enemies this close to the dash's line are hit
 constexpr int kDashDamage = 200;
 constexpr float kLungeRange = 1200.0f;       // 12 m: an enemy lined up ahead
@@ -26916,13 +26915,31 @@ bool FloorAt(float x, float y, float z, float& floorY) {
     return std::fabs(floorY - y) <= kMaxStep;
 }
 
-// How far he can go from `from` along (dx, dz), up to `want`: the wall check at chest height, then
-// a floor at the end (shortened in fifths until there is one). Writes the end; 0 = no move.
+// How far he can go from `from` along (dx, dz), up to `want`, as if walked (move_path.h; Discord "out of bounds with claire
+// dodge", 2026-12-29: one cast at the chest and a floor at the end let Claire's charge over a railing): in steps, nothing at the
+// knees or the chest across each, each step's floor a stair from the last. Writes the end, on the floor; 0 = no move.
+static_assert(movepath::kWaterSurface == re5::off::kSurfaceWater);
 float ClearDistance(const float from[3], float dx, float dz, float want, float end[3], std::string& why) {
+    const movepath::Walk w = movepath::WalkLine(from, dx, dz, want, [](const float a[3], const float b[3]) -> std::optional<movepath::Hit> {
+        const auto r = engine::CastSegment(a, b);
+        if (!r) return std::nullopt;
+        return movepath::FromSegment(r->flags, r->hit, r->surface);
+    });
+    for (int k = 0; k < 3; ++k) end[k] = w.end[k];
+    why = w.why;
+    return w.asked ? w.reach : 0.0f;
+}
+
+// Where something lands (a blast's spot, a bomblet, a thrown body), not where a player goes: a cast at chest height that a
+// wall stops, then a floor within kMaxStep of `from` at the end (shortened in fifths until there is one): over sandbags, off
+// a platform, from a body's height above the floor. ClearDistance's walked line until 2026-12-29. Writes the end; 0 = none.
+constexpr float kLandingChest = 110.0f;  // the wall check's height above `from`
+constexpr float kLandingMargin = 60.0f;  // it stops this far before a wall
+float LandingDistance(const float from[3], float dx, float dz, float want, float end[3], std::string& why) {
     for (int k = 0; k < 3; ++k) end[k] = from[k];
     float reach = want;
-    const float a[3] = {from[0], from[1] + kChestHeight, from[2]};
-    const float b[3] = {from[0] + dx * want, from[1] + kChestHeight, from[2] + dz * want};
+    const float a[3] = {from[0], from[1] + kLandingChest, from[2]};
+    const float b[3] = {from[0] + dx * want, from[1] + kLandingChest, from[2] + dz * want};
     const auto wall = engine::CastSegment(a, b);
     if (!wall) {
         why = "no collision query";
@@ -26931,8 +26948,8 @@ float ClearDistance(const float from[3], float dx, float dz, float want, float e
     char text[96];
     if (wall->Blocked()) {
         const float hitAt[3] = {wall->hit[0], from[1], wall->hit[2]};
-        reach = std::clamp(Horizontal(from, hitAt) - kWallMargin, 0.0f, want);
-        std::snprintf(text, sizeof(text), "wall at %.1f m (flags %X)", (reach + kWallMargin) / 100.0f, wall->flags);
+        reach = std::clamp(Horizontal(from, hitAt) - kLandingMargin, 0.0f, want);
+        std::snprintf(text, sizeof(text), "wall at %.1f m (flags %X)", (reach + kLandingMargin) / 100.0f, wall->flags);
     } else {
         std::snprintf(text, sizeof(text), "clear (flags %X)", wall->flags);
     }
@@ -26953,8 +26970,9 @@ float ClearDistance(const float from[3], float dx, float dz, float want, float e
     return 0.0f;
 }
 
-// What the special's button does now, with the world checked.
-DashPlan PlanDash(std::uintptr_t local, float dashDistance) {
+// What the special's button does now, with the world checked. `moveOnly` (the HUD ring, ten times a second): which move it
+// would be, without walking the dash's line (a lunge's is walked: whether it goes depends on it).
+DashPlan PlanDash(std::uintptr_t local, float dashDistance, bool moveOnly = false) {
     DashPlan plan;
     float origin[3];
     for (int k = 0; k < 3; ++k) origin[k] = ReadOr<float>(local + re5::off::kUnitPosition + k * 4, 0.0f);
@@ -27002,6 +27020,7 @@ DashPlan PlanDash(std::uintptr_t local, float dashDistance) {
         }
     }
     plan.move = "dash";
+    if (moveOnly) return plan;
     plan.distance = ClearDistance(origin, fx, fz, dashDistance, plan.end, plan.why);
     return plan;
 }
@@ -33646,7 +33665,7 @@ void DriveLevelHits(double now) {
                 if (want > 1.0f) {
                     float end[3];
                     std::string why;
-                    if (ClearDistance(centre.data(), dx / want, dz / want, want, end, why) > 1.0f) b.to = {end[0], end[1], end[2]};
+                    if (LandingDistance(centre.data(), dx / want, dz / want, want, end, why) > 1.0f) b.to = {end[0], end[1], end[2]};
                 }
                 b.damage = blast.damage * blast.bombletFraction;
                 b.radius = static_cast<float>(blast.bombletRadius);
@@ -36901,7 +36920,7 @@ void ThrowBody(std::uintptr_t enemy, const float from[3], ThrowReach reach, doub
     const float want = (reach.least + (reach.most - reach.least) * share) * 100.0f;
     float end[3];
     std::string why;
-    const float d = ClearDistance(at, dx, dz, want, end, why);
+    const float d = LandingDistance(at, dx, dz, want, end, why);
     static int told = 0;
     if (d < 100.0f) {
         if (told++ < 20) RM_LOGI("uroboros: %s not thrown (%s)", engine::ClassName(enemy).c_str(), why.c_str());
@@ -39664,7 +39683,7 @@ void StartSkillEffect(double now, const rm::SkinSpecial& sp, std::uintptr_t loca
         const float yaw = AimYaw(local);
         const float ux = std::sin(yaw), uz = std::cos(yaw);
         std::string why;
-        const float reach = ClearDistance(from, ux, uz, kUmbrellaReach, spot, why);
+        const float reach = LandingDistance(from, ux, uz, kUmbrellaReach, spot, why);
         if (reach <= 1.0f) {
             for (int k = 0; k < 3; ++k) spot[k] = from[k];
         }
@@ -41242,7 +41261,7 @@ void DriveSpecial(double now) {
     if (sp.kind == "dash" && g_move.kind.empty() && now - g_armedAt >= 0.1) {
         g_armedAt = now;
         if (const auto local = engine::LocalPlayer()) {
-            g_armedMove = PlanDash(local, static_cast<float>(sp.power > 0.0 ? sp.power : 5.0) * 100.0f).move;
+            g_armedMove = PlanDash(local, static_cast<float>(sp.power > 0.0 ? sp.power : 5.0) * 100.0f, true).move;
         }
     }
 }

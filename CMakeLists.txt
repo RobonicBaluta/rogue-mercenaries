@@ -474,6 +474,7 @@ if(RM_BUILD_TESTS)
         tests/test_match_check.cpp
         tests/test_curse_card.cpp
         tests/test_curse_toll.cpp
+        tests/test_move_path.cpp
     )
     target_link_libraries(rm_tests PRIVATE rm_core rm_json rm_catch2 rm_launcher_sign)
     if(WIN32)
