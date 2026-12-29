@@ -4764,14 +4764,38 @@ void ParseEconomy(const Diag& file, const json& doc, EconomyConfig& eco) {
     if (Get(doc, "coop") != nullptr) {
         if (const json* s = Section(d, doc, "coop")) {
             const Diag cd = d.Sub(": coop");
-            CheckKeys(cd, *s, {"enemy_mult", "alive_mult", "boss_hp_mult", "revive_health", "max_players", "_comment"});
+            CheckKeys(cd, *s, {"enemy_mult", "alive_mult", "boss_hp_mult", "revive_health", "max_players", "groups", "_comment"});
             if (GetNumber(cd, *s, "enemy_mult", eco.coop.enemy_mult, false)) CheckRange(cd, "enemy_mult", eco.coop.enemy_mult, 1.0, 4.0);
             if (GetNumber(cd, *s, "alive_mult", eco.coop.alive_mult, false)) CheckRange(cd, "alive_mult", eco.coop.alive_mult, 1.0, 3.0);
             if (GetNumber(cd, *s, "boss_hp_mult", eco.coop.boss_hp_mult, false)) CheckRange(cd, "boss_hp_mult", eco.coop.boss_hp_mult, 1.0, 4.0);
             if (GetNumber(cd, *s, "revive_health", eco.coop.revive_health, false)) CheckRange(cd, "revive_health", eco.coop.revive_health, 0.05, 1.0);
             std::int64_t players = eco.coop.max_players;
-            if (GetInt(cd, *s, "max_players", players, false)) CheckRange(cd, "max_players", static_cast<double>(players), 1, 2);
+            if (GetInt(cd, *s, "max_players", players, false)) CheckRange(cd, "max_players", static_cast<double>(players), 1, 4);
             eco.coop.max_players = static_cast<int>(players);
+            // Three and four players online (economy.h Coop::groups): each size once, above a pair, up to max_players.
+            eco.coop.groups.clear();
+            if (const json* groups = Get(*s, "groups")) {
+                if (!groups->is_array()) cd.Error("field 'groups' must list {players, enemy_mult, alive_mult, boss_hp_mult} entries");
+                for (std::size_t i = 0; groups->is_array() && i < groups->size(); ++i) {
+                    const json& g = (*groups)[i];
+                    const Diag gd = cd.Sub(": groups[" + std::to_string(i) + "]");
+                    if (!g.is_object()) {
+                        gd.Error("must be an object");
+                        continue;
+                    }
+                    CheckKeys(gd, g, {"players", "enemy_mult", "alive_mult", "boss_hp_mult", "_comment"});
+                    EconomyConfig::Coop::Group group;
+                    GetIntRange(gd, g, "players", group.players, true, 3, 4);
+                    if (GetNumber(gd, g, "enemy_mult", group.enemy_mult, true)) CheckRange(gd, "enemy_mult", group.enemy_mult, 1.0, 6.0);
+                    if (GetNumber(gd, g, "alive_mult", group.alive_mult, true)) CheckRange(gd, "alive_mult", group.alive_mult, 1.0, 4.0);
+                    if (GetNumber(gd, g, "boss_hp_mult", group.boss_hp_mult, true)) CheckRange(gd, "boss_hp_mult", group.boss_hp_mult, 1.0, 6.0);
+                    if (group.players > eco.coop.max_players) gd.Error("players " + std::to_string(group.players) + " is more than max_players");
+                    for (const auto& seen : eco.coop.groups) {
+                        if (seen.players == group.players) gd.Error("players " + std::to_string(group.players) + " is listed twice");
+                    }
+                    eco.coop.groups.push_back(group);
+                }
+            }
         }
     }
     if (Get(doc, "elites") != nullptr) {

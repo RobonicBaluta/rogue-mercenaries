@@ -76,6 +76,7 @@ RunController::RunController(std::shared_ptr<const Content> content, Profile pro
       boss_stages_(options.boss_stages),
       elites_(options.elites),
       own_wallets_(options.own_wallets),
+      wallet_players_(std::clamp(options.wallet_players, 1, 4)),
       break_ins_(options.break_ins),
       named_guns_(options.named_guns),
       online_run_(options.online),
@@ -2343,7 +2344,7 @@ void RunController::EquipSeat(const CharacterDef& character) {
     const EconomyConfig& eco = content_->economy();
     // Unspent loadout points become supplies (the run's starting supplies once, with the first seat; with own wallets each
     // player has their part of it). Ascension's Empty start: none at all.
-    const std::int64_t team_start = run_.own_wallets ? eco.run.starting_supplies / std::max(1, eco.coop.max_players)
+    const std::int64_t team_start = run_.own_wallets ? eco.run.starting_supplies / wallet_players_
                                     : run_.active_seat == 0 ? eco.run.starting_supplies : 0;
     const std::int64_t starting_supplies = Ascension().empty_start
                                                ? 0
@@ -2716,7 +2717,8 @@ Status RunController::BeginArena(double now) {
     ++run_.arena_index;
     StampCurses();  // the curses this arena is the first fight of: the HUD's card names them
     const EconomyConfig::Ladder& ladder = content_->economy().ladder;
-    const EconomyConfig::Coop& coop = content_->economy().coop;
+    // The group's numbers: a pair's, or three's and four's online (economy.json coop "groups", 2026-12-29).
+    const EconomyConfig::Coop::Group coop = content_->economy().coop.For(SeatCount());
     const bool together = SeatCount() > 1;
     // What a "?" stop put on this arena (rm/stops.h): taken now, kept on its metrics.
     StopArenaMods stopMods = std::exchange(run_.stop_next, StopArenaMods{});
@@ -2895,7 +2897,7 @@ Status RunController::BeginArena(double now) {
             }
             MapDef arena = *map;
             if (together) {
-                // Two players: more of them at once too (the map's cap and the arena's threat cap). A roster entry's own
+                // Two players or more: more of them at once too (the map's cap and the arena's threat cap). A roster entry's own
                 // cap stays as it is (the dogs' 2: the user, 2026-11-24, "maybe less dogs at one time in SP and MP?").
                 auto scaled = [&](int n) { return std::clamp(static_cast<int>(std::lround(n * coop.alive_mult)), 1, 40); };
                 arena.max_alive = scaled(arena.max_alive);

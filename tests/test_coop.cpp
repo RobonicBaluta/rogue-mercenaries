@@ -1,7 +1,9 @@
 // Local co-op (ROADMAP M10, F1): a run with a seat per player. Each seat has its own character,
 // build, loadout, perks, weapons, rewards and shop; the seed, run map, route and supplies are the
 // players' together.
+#include <algorithm>
 #include <cmath>
+#include <functional>
 #include <set>
 #include <string>
 #include <utility>
@@ -283,6 +285,119 @@ TEST_CASE("co-op's shipped numbers: twice a solo arena's enemies and 1.5 times a
     CHECK(soloCap == 6);      // threat level 1's cap, under the map's 12
     CHECK(duoBudget == 40);
     CHECK(duoCap == 9);       // 6 x 1.5, under the map's 18
+}
+
+// Three and four players online (the 4 player online workshop, answered 2026-12-29): three x2.5 an arena and x1.75 at once,
+// four x3.0 and x2.0; a pair keeps x2.0 and x1.5.
+TEST_CASE("co-op: three and four players take their group's numbers", "[run][coop]") {
+    ContentLoadResult loaded = Content::LoadFromDirectory(test::ConfigDir());
+    for (const std::string& e : loaded.errors) UNSCOPED_INFO(e);
+    REQUIRE(loaded.ok());
+    const EconomyConfig::Coop& coop = loaded.content->economy().coop;
+    CHECK(coop.max_players == 4);
+    CHECK(coop.For(2).enemy_mult == 2.0);
+    CHECK(coop.For(2).alive_mult == 1.5);
+    CHECK(coop.For(2).boss_hp_mult == 1.6);
+    CHECK(coop.For(3).enemy_mult == 2.5);
+    CHECK(coop.For(3).alive_mult == 1.75);
+    CHECK(coop.For(3).boss_hp_mult == 2.1);
+    CHECK(coop.For(4).enemy_mult == 3.0);
+    CHECK(coop.For(4).alive_mult == 2.0);
+    CHECK(coop.For(4).boss_hp_mult == 2.6);
+    CHECK(coop.For(1).enemy_mult == 2.0);  // a pair's below two (callers apply them to two or more only)
+
+    const auto first = [&](int players) {
+        test::Harness h(loaded.content);
+        h.rc.SetMapStage(0);  // Public Assembly: 12 at once on its own
+        REQUIRE(h.rc.StartRun("chris", 9).ok());
+        const char* more[] = {"sheva", "chris", "sheva"};
+        for (int i = 1; i < players; ++i) REQUIRE(h.rc.AddSeat(more[i - 1], "").ok());
+        REQUIRE(h.rc.SeatCount() == players);
+        REQUIRE(h.rc.BeginArena(0.0).ok());
+        REQUIRE(h.rc.director() != nullptr);
+        return std::pair<int, int>{h.rc.state().arenas.back().budget, h.rc.director()->alive_cap()};
+    };
+    const auto [duoBudget, duoCap] = first(2);
+    const auto [trioBudget, trioCap] = first(3);
+    const auto [fourBudget, fourCap] = first(4);
+    CHECK(duoBudget == 40);
+    CHECK(duoCap == 9);
+    CHECK(trioBudget == 50);   // the Patrol's 20 x 2.5
+    CHECK(trioCap == 11);      // threat level 1's 6 x 1.75, rounded
+    CHECK(fourBudget == 60);   // 20 x 3.0
+    CHECK(fourCap == 12);      // 6 x 2.0
+}
+
+TEST_CASE("co-op: a fifth player is refused, four join", "[run][coop]") {
+    ContentLoadResult loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    test::Harness h(loaded.content);
+    REQUIRE(h.rc.StartRun("chris", 7).ok());
+    REQUIRE(h.rc.AddSeat("sheva", "").ok());
+    REQUIRE(h.rc.AddSeat("chris", "").ok());
+    REQUIRE(h.rc.AddSeat("sheva", "").ok());
+    CHECK(h.rc.SeatCount() == 4);
+    CHECK(h.rc.AddSeat("chris", "").code == ErrorCode::NotEligible);
+}
+
+TEST_CASE("co-op: each group size's starting Naira is split between its players", "[run][coop]") {
+    ContentLoadResult loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const std::int64_t start = loaded.content->economy().run.starting_supplies;
+    REQUIRE(start > 0);
+    const auto purse = [&](int players) {
+        RunControllerOptions options;
+        options.capabilities = Capabilities::All();
+        options.own_wallets = true;
+        options.wallet_players = players;
+        RunController rc(loaded.content, Profile{}, options);
+        REQUIRE(rc.StartRun("chris", 7).ok());
+        const std::int64_t loadout = std::max<std::int64_t>(rc.state().loadout.budget - rc.state().loadout.spent, 0) +
+                                     std::max<std::int64_t>(rc.state().character.build.starting_supplies, 0);
+        return rc.state().supplies.balance() - loadout;
+    };
+    CHECK(purse(2) == start / 2);
+    CHECK(purse(3) == start / 3);
+    CHECK(purse(4) == start / 4);
+}
+
+TEST_CASE("co-op: the groups' numbers are checked when loaded", "[content][coop]") {
+    const auto errors = [](const std::function<void(nlohmann::json&)>& edit) {
+        std::vector<std::string> read;
+        ContentSources src = ReadContentSources(test::ConfigDir(), &read);
+        REQUIRE(read.empty());
+        nlohmann::json eco = nlohmann::json::parse(src.economy);
+        edit(eco["coop"]);
+        src.economy = eco.dump();
+        const ContentLoadResult r = Content::LoadFromStrings(src);
+        std::string all;
+        for (const std::string& e : r.errors) all += e + "\n";
+        return all;
+    };
+    CHECK(errors([](nlohmann::json&) {}).empty());
+    CHECK(errors([](nlohmann::json& c) { c["groups"][0]["players"] = 5; }).find("players") != std::string::npos);
+    CHECK(errors([](nlohmann::json& c) { c["groups"][1]["players"] = 3; }).find("listed twice") != std::string::npos);
+    CHECK(errors([](nlohmann::json& c) { c["max_players"] = 3; }).find("more than max_players") != std::string::npos);
+    CHECK(errors([](nlohmann::json& c) { c["max_players"] = 5; }).find("max_players") != std::string::npos);
+    CHECK(errors([](nlohmann::json& c) { c["groups"][0].erase("enemy_mult"); }).find("enemy_mult") != std::string::npos);
+    CHECK(errors([](nlohmann::json& c) { c["groups"] = 3; }).find("groups") != std::string::npos);
+}
+
+TEST_CASE("co-op: the route vote goes to the most votes, a tie drawn among the tied", "[run][coop]") {
+    const auto drawn = [](std::vector<int> picks) {
+        std::set<int> seen;
+        for (int i = 0; i < 200; ++i) seen.insert(ResolveRouteVote(picks));
+        return seen;
+    };
+    CHECK(drawn({2, 2}) == std::set<int>{2});
+    CHECK(drawn({0, 1}) == std::set<int>{0, 1});           // a pair that disagrees: drawn, as before
+    CHECK(drawn({1, 1, 0}) == std::set<int>{1});           // three: two against one
+    CHECK(drawn({0, 1, 2}) == std::set<int>{0, 1, 2});     // three ways: drawn among all three
+    CHECK(drawn({2, 0, 2, 1}) == std::set<int>{2});        // four: two against one each
+    CHECK(drawn({0, 1, 1, 0}) == std::set<int>{0, 1});     // two against two: drawn between them
+    CHECK(drawn({0, 0, 0, 1}) == std::set<int>{0});
+    CHECK(ResolveRouteVote(std::vector<int>{1, -1, 1}) == -1);  // a vote missing: not settled
+    CHECK(ResolveRouteVote(std::vector<int>{}) == -1);
 }
 
 TEST_CASE("co-op: a finished run counts for both players' characters", "[run]") {

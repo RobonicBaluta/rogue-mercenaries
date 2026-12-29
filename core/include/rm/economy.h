@@ -598,6 +598,7 @@ struct EconomyConfig {
     } style;
 
     struct Coop {
+        /// A pair's numbers (online and split screen).
         double enemy_mult = 1.5;
         /// How many may be alive at once, times this (the map's max_alive and the arena's threat
         /// cap; the user, 2026-11-21: "up a bit the amount of enemies at 1 time for the coop").
@@ -605,6 +606,24 @@ struct EconomyConfig {
         double boss_hp_mult = 1.6;
         double revive_health = 0.5;
         int max_players = 2;
+        /// A group of three or four online ("groups"; the 4 player online workshop, answered 2026-12-29: three x2.5 enemies,
+        /// x1.75 at once, bosses x2.1; four x3.0, x2.0, x2.6). A group with no entry of its own takes the biggest below it.
+        struct Group {
+            int players = 3;
+            double enemy_mult = 1.0;
+            double alive_mult = 1.0;
+            double boss_hp_mult = 1.0;
+        };
+        std::vector<Group> groups;
+
+        /// The numbers for `players` together (a pair's for 2 or fewer: callers apply them only to two or more).
+        [[nodiscard]] Group For(int players) const {
+            Group g{2, enemy_mult, alive_mult, boss_hp_mult};
+            for (const Group& more : groups) {
+                if (more.players <= players && more.players > g.players) g = more;
+            }
+            return g;
+        }
     } coop;
 
     /// Nightmare bosses (economy.json "nightmare"; the Boss Alternative workshop, answered 2026-12-17: "you only get 2 options

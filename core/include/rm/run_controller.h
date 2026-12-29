@@ -423,6 +423,9 @@ struct RunControllerOptions {
     /// Each player of the run has their own Naira (RunState::own_wallets): online (online_run_session.h). A run resumed keeps
     /// what it was saved with.
     bool own_wallets = false;
+    /// With own wallets: how many players share the starting Naira (online: the group, 2 to 4; a pair's half each until
+    /// 2026-12-29, when max_players went to 4).
+    int wallet_players = 2;
     /// False: no elites, whatever the profile has opened (online, until elites are seen on both machines: M11b B6; the
     /// online combat stops an arena on an elite request).
     bool elites = true;
@@ -2135,6 +2138,7 @@ private:
     bool champions_ = false;  // RunControllerOptions::champions
     bool elites_ = true;      // RunControllerOptions::elites
     bool own_wallets_ = false;  // RunControllerOptions::own_wallets, for the next run started
+    int wallet_players_ = 2;    // RunControllerOptions::wallet_players
     bool break_ins_ = true;   // RunControllerOptions::break_ins
     bool named_guns_ = true;  // RunControllerOptions::named_guns
     bool online_run_ = false;  // RunControllerOptions::online

@@ -116,6 +116,9 @@ inline constexpr double kBumpEvery = 10.0;            // "You can't do it again 
 // can explode on impact? only when you are using on the angle or acro"): ANGLE and ACRO only, charged as the arena's drone
 // first flies, then kBlastEvery after each; a crash or a flight into an enemy with the charge ready and an enemy in reach.
 inline constexpr double kBlastEvery = 30.0;
+// With more players its charge takes longer (the 4 player online workshop, 2026-12-29, the user: "make it more cooldown if
+// there's more players, so its more balanced"): 45 s with three, 60 s with four; a pair and a player alone keep 30 s.
+inline constexpr double BlastEvery(int players) { return players >= 4 ? 60.0 : players == 3 ? 45.0 : kBlastEvery; }
 inline constexpr float kBlastRadius = 400.0f;         // its reach from the impact to an enemy's middle: 4 m
 inline constexpr float kBlastMiddle = 90.0f;          // an enemy's middle over its feet
 inline constexpr int kBlastDamage = 1000;             // a Majini's whole health (Barry's Demolition Charge: 1500 within 5 m)
@@ -758,11 +761,15 @@ inline int BumpTarget(const Vec3& at, const std::vector<Vec3>& feet) {
 }
 inline bool BumpReady(double lastBump, double now) { return now - lastBump >= kBumpEvery; }
 
-/// The blast's charge: ready kBlastEvery after the last (`lastBlast` -100 before the arena's first: ready), and only in
-/// ANGLE and ACRO.
-inline bool BlastReady(Flight f, double lastBlast, double now) { return IsFpv(f) && now - lastBlast >= kBlastEvery; }
+/// The blast's charge: ready BlastEvery(players) after the last (`lastBlast` -100 before the arena's first: ready), and only
+/// in ANGLE and ACRO. `players`: the run's group.
+inline bool BlastReady(Flight f, double lastBlast, double now, int players = 2) {
+    return IsFpv(f) && now - lastBlast >= BlastEvery(players);
+}
 /// Seconds until it is charged again (0: ready).
-inline double BlastLeft(double lastBlast, double now) { return std::max(0.0, kBlastEvery - (now - lastBlast)); }
+inline double BlastLeft(double lastBlast, double now, int players = 2) {
+    return std::max(0.0, BlastEvery(players) - (now - lastBlast));
+}
 /// The enemies a blast at `at` reaches (`feet` each one's feet): their middles within kBlastRadius.
 inline std::vector<int> BlastTargets(const Vec3& at, const std::vector<Vec3>& feet) {
     std::vector<int> out;

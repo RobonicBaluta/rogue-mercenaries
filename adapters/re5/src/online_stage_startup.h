@@ -29,14 +29,16 @@ enum class Prepare { Pending, Ready, Failed };
 // The first arena's co-op budget at the host's Ascension level, rounded step by step as RunController::BeginArena does (the
 // ladder's, then co-op's, then Crowded's budget_mult). Until 2026-12-19 it left Ascension out: a host at a level with Crowded
 // could never start (11 Dec, CUMLORD [MLG] at level 8: "Advertised enemy budget differs: the run's 63, advertised 50").
-inline std::optional<std::uint32_t> FirstCoopBudget(const rm::Content& content, int ascension = 0) {
+// `players`: the group (2 to 4; economy.json coop "groups" for three and four, since 2026-12-29).
+inline std::optional<std::uint32_t> FirstCoopBudget(const rm::Content& content, int ascension = 0, int players = 2) {
     const auto& economy = content.economy();
     const auto* route = content.FindRoute(economy.run.starting_route);
-    if (!route || !route->enabled || route->enemy_budget <= 0 || economy.coop.max_players < 2 ||
-        !std::isfinite(economy.coop.enemy_mult) || economy.coop.enemy_mult <= 0.0 || ascension < 0) return std::nullopt;
+    const double mult = economy.coop.For(players).enemy_mult;
+    if (!route || !route->enabled || route->enemy_budget <= 0 || economy.coop.max_players < 2 || players < 2 ||
+        players > economy.coop.max_players || !std::isfinite(mult) || mult <= 0.0 || ascension < 0) return std::nullopt;
     const double base = static_cast<double>(route->enemy_budget) +
                         static_cast<double>(economy.ladder.budget_per_arena) * economy.ladder.Steps(1);
-    const double scaled = base * economy.coop.enemy_mult;
+    const double scaled = base * mult;
     if (!std::isfinite(scaled) || scaled <= 0.0 || scaled > 1000.0) return std::nullopt;
     const long coop = std::max(1L, std::lround(scaled));
     const double crowd = rm::ResolveAscension(economy.ascension, ascension).budget_mult;
@@ -55,12 +57,12 @@ inline int AwardTarget(std::uint32_t budget, std::uint64_t kills) {
 // The Ascension level whose first co-op budget is `target`, `preferred` first (the guest's reading of the host's lobby), then
 // the levels from 0 up: the guest takes the host's advertised budget when some level of this content makes it, so a lobby
 // that says nothing (a host before 0.3.7) or says it late cannot leave the start waiting.
-inline std::optional<int> FirstCoopAscension(const rm::Content& content, std::uint32_t target, int preferred) {
+inline std::optional<int> FirstCoopAscension(const rm::Content& content, std::uint32_t target, int preferred, int players = 2) {
     if (!target) return std::nullopt;
-    if (preferred >= 0 && FirstCoopBudget(content, preferred) == target) return preferred;
+    if (preferred >= 0 && FirstCoopBudget(content, preferred, players) == target) return preferred;
     const int levels = content.economy().ascension.Levels();
     for (int level = 0; level <= levels; ++level) {
-        if (FirstCoopBudget(content, level) == target) return level;
+        if (FirstCoopBudget(content, level, players) == target) return level;
     }
     return std::nullopt;
 }

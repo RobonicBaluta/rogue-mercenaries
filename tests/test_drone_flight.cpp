@@ -530,6 +530,16 @@ TEST_CASE("drone flight: the blast is charged at the start and every 30 s after,
     CHECK(df::BlastReady(Flight::Acro, 10.0, 40.0));         // "once every 30 seconds"
     CHECK(df::BlastLeft(10.0, 17.0) == Approx(23.0));
     CHECK(df::BlastLeft(10.0, 45.0) == 0.0);
+    // More players, a longer charge (2026-12-29): 45 s with three, 60 s with four, a pair's 30.
+    CHECK(df::BlastEvery(1) == 30.0);
+    CHECK(df::BlastEvery(2) == 30.0);
+    CHECK(df::BlastEvery(3) == 45.0);
+    CHECK(df::BlastEvery(4) == 60.0);
+    CHECK_FALSE(df::BlastReady(Flight::Acro, 10.0, 40.0, 3));
+    CHECK(df::BlastReady(Flight::Acro, 10.0, 55.0, 3));
+    CHECK_FALSE(df::BlastReady(Flight::Acro, 10.0, 69.9, 4));
+    CHECK(df::BlastReady(Flight::Acro, 10.0, 70.0, 4));
+    CHECK(df::BlastLeft(10.0, 17.0, 4) == Approx(53.0));
     // Its reach: 4 m from the impact to each enemy's middle (90 cm over its feet).
     const std::vector<Vec3> feet{{0.0f, 0.0f, 0.0f}, {380.0f, 90.0f, 0.0f}, {0.0f, 0.0f, 420.0f}, {NAN, 0.0f, 0.0f}, {-200.0f, -300.0f, 0.0f}};
     const std::vector<int> reach = df::BlastTargets({0.0f, 90.0f, 0.0f}, feet);

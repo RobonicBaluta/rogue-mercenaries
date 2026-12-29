@@ -65,9 +65,23 @@ bool SharesStage(const Content& content, int a, int b) {
 int ResolveRouteVote(std::span<const int> picks) {
     if (picks.empty() || std::any_of(picks.begin(), picks.end(), [](int pick) { return pick < 0; })) return -1;
     if (std::all_of(picks.begin(), picks.end(), [&](int pick) { return pick == picks.front(); })) return picks.front();
+    // Most votes win; a tie is drawn among the tied (the 4 player online workshop, 2026-12-29). Two players who disagree are
+    // a tie of one each: drawn as before.
+    std::vector<int> tied;
+    std::size_t most = 0;
+    for (const int pick : picks) {
+        if (std::find(tied.begin(), tied.end(), pick) != tied.end()) continue;
+        const auto votes = static_cast<std::size_t>(std::count(picks.begin(), picks.end(), pick));
+        if (votes > most) {
+            most = votes;
+            tied.clear();
+        }
+        if (votes == most) tied.push_back(pick);
+    }
+    if (tied.size() == 1) return tied.front();
     std::random_device device;
-    std::uniform_int_distribution<std::size_t> index(0, picks.size() - 1);
-    return picks[index(device)];
+    std::uniform_int_distribution<std::size_t> index(0, tied.size() - 1);
+    return tied[index(device)];
 }
 
 RunMap GenerateRunMap(const Content& content, Rng& rng, const std::vector<int>& arenas, int first) {
