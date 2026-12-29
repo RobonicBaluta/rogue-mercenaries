@@ -129,6 +129,11 @@ inline rm::IncomingProfile IncomingFromWire(const netprobe::ArenaIncoming& w) {
 
 class HostSession {
 public:
+    // Up to four players online (desk 4-player-online-coop, 2026-12-29): seat 0 the host's, 1 to 3 the guests'. A pair's run has
+    // two. Start's (one seat a player) or a save's (Resume).
+    static constexpr int kMaxSeats = online_stops::kMaxSeats;
+    int Seats() const { return seats_; }
+
     HostSession(std::shared_ptr<const rm::Content> content, rm::Profile profile, rm::Capabilities capabilities)
         : content_(std::move(content)), profile_(std::move(profile)), capabilities_(std::move(capabilities)) {
         // A player's existing suspended run must not be settled as a side effect
@@ -317,12 +322,12 @@ public:
     // What `seat` can spend (the one purse without own wallets).
     std::int64_t SeatSupplies(int seat) const { return run_ ? rm::PurseOf(run_->state(), seat).balance : 0; }
     // How many times the partner gave this seat Naira since the session began (its shop says so once each).
-    std::uint8_t Gifts(int seat) const { return seat == 0 || seat == 1 ? gifts_[static_cast<std::size_t>(seat)] : 0; }
+    std::uint8_t Gifts(int seat) const { return seat >= 0 && seat < seats_ ? gifts_[static_cast<std::size_t>(seat)] : 0; }
 
     // Optional per-player eligibility and equipped perks, supplied only after
     // validating each peer's session-bound claims against the live actor.
     rm::Status SetSeatContext(int seat, rm::OnlineSeatContext context) {
-        if (run_ || seat < 0 || seat >= 2)
+        if (run_ || seat < 0 || seat >= kMaxSeats)
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "set a valid seat before starting");
         seatContexts_[static_cast<std::size_t>(seat)] = std::move(context);
         return rm::Status::Success();
@@ -332,7 +337,17 @@ public:
     // until bosses are seen on both machines (M11b B8): every arena of any length is a regular one.
     rm::Status Start(const Player& host, const Player& guest, std::uint64_t seed, int stage, double now,
                      std::string_view length = {}) {
+        return StartGroup(host, std::vector<Player>{guest}, seed, stage, now, length);
+    }
+    // A group of three or four (desk 4-player-online-coop): one guest a seat, seat 1 first. DAILY FOR TWO with three or four: seats
+    // 2 and 3 play the day's two characters again, the day's character then the partner's.
+    rm::Status StartGroup(const Player& host, const std::vector<Player>& guests, std::uint64_t seed, int stage, double now,
+                          std::string_view length = {}) {
         if (run_) return rm::Status::Error(rm::ErrorCode::RunInProgress, "online run already started");
+        if (guests.empty() || guests.size() >= static_cast<std::size_t>(kMaxSeats))
+            return rm::Status::Error(rm::ErrorCode::InvalidArgument, "an online run takes one to three guests");
+        const Player& guest = guests.front();
+        const int seats = 1 + static_cast<int>(guests.size());
         const bool startAt = startAt_ > 1;  // SetStartAt: its boss's stage, no map of the pool
         if (!content_ || !std::isfinite(now) || now < 0.0 || !capabilities_.Has(rm::cap::kDirector) ||
             !capabilities_.Has(rm::cap::kKillEvents) || !content_->FindMapByStage(stage) ||
@@ -348,8 +363,13 @@ public:
             // The day's first map: any map an online run may start on (online_maps::DailyPool, since 2026-12-28; the five Duo
             // stages before), as the host's ONLINE CO-OP row draws it; the route pool is where later arenas go.
             const std::vector<int> pool = online_maps::DailyPool(*content_);
-            if (startAt || !day->has_partner() || host.character != day->character_id || host.skin != day->skin_id ||
-                guest.character != day->partner_character_id || guest.skin != day->partner_skin_id ||
+            bool pair = true;  // each seat the day's character or its partner's, in turn
+            for (std::size_t i = 0; i < guests.size(); ++i) {
+                const bool partner = i % 2 == 0;
+                pair = pair && guests[i].character == (partner ? day->partner_character_id : day->character_id) &&
+                       guests[i].skin == (partner ? day->partner_skin_id : day->skin_id);
+            }
+            if (startAt || !day->has_partner() || host.character != day->character_id || host.skin != day->skin_id || !pair ||
                 rm::DailyFirstStage(*day, pool) != stage)
                 return rm::Status::Error(rm::ErrorCode::NotEligible, "the daily run for two of " + daily_ + " is " + day->character_id + "/" +
                                          day->skin_id + " with " + day->partner_character_id + "/" + day->partner_skin_id + " on stage " +
@@ -368,6 +388,7 @@ public:
         options.boss_champion = bossChampion_;
         options.elites = elites_;  // SetElites (M11b B6): off until the adapter's arena plays them
         options.own_wallets = ownWallets_;
+        options.wallet_players = seats;  // the starting Naira split between everyone (own wallets)
         // Big ones breaking in as solo's since 2026-12-23 (desk new-enemies-online): planned with the run, Hunted's hunter one of
         // them (rm::RunController::PickHunter); both PCs load the next arena's (the intermission view's extras) and the host lets
         // one in only once the guest's PC holds its class (online_new_enemies::Check). Until then false (the map's own heavyweight
@@ -387,7 +408,7 @@ public:
         candidate->SetProjectBingo(bingoParts_);
         candidate->SetProjectBingoTest(bingoTest_);
         candidate->SetBingoReady(bingoReady_);
-        for (int seat = 0; seat < 2; ++seat) {
+        for (int seat = 0; seat < seats; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
             if (context) {
                 const auto status = candidate->SetOnlineSeatContext(seat, *context);
@@ -402,6 +423,10 @@ public:
         if (!status.ok()) return status;
         if (!day) status = candidate->AddSeat(guest.character, guest.skin);
         if (!status.ok()) return status;
+        for (std::size_t i = 1; i < guests.size(); ++i) {
+            status = day ? candidate->AddDailySeat(daily_) : candidate->AddSeat(guests[i].character, guests[i].skin);
+            if (!status.ok()) return status;
+        }
         if (startAt) {
             status = candidate->StartAtArena(startAt_, stage, startNightmare_);
             if (!status.ok()) return status;
@@ -426,6 +451,7 @@ public:
         }
         LeaveOutBossAdds(*candidate);
         run_ = std::move(candidate);
+        SetSeats(seats);
         initialStage_ = stage;
         arenaStartedAt_ = now;
         TakeLook();
@@ -449,7 +475,7 @@ public:
     // arena's enemies as the host announced them, which the resumed arena opens with again.
     std::optional<std::string> SaveCleared(std::uint32_t budget) {
         if (!run_ || run_->phase() != rm::Phase::ArenaResults || finishedArena_ <= 0 || budget == 0 ||
-            run_->state().arena_index >= run_->state().arena_count || resultsReady_[0] || resultsReady_[1]) return std::nullopt;
+            run_->state().arena_index >= run_->state().arena_count || AnyResultsReady()) return std::nullopt;
         return WriteResume({{"cleared", finishedArena_}, {"budget", budget}});
     }
 
@@ -459,17 +485,17 @@ private:
     // and two grenades, online since 2026-12-28: each player's, as solo's at the next arena's start), queued by the core's
     // BeginArena for each seat (the only items it queues online), handed out by the adapter (TakeArenaGifts); the heartbeat's stop
     // block says which came, and each PC shows its own text.
-    static std::array<std::size_t, 2> GrantsQueued(rm::RunController& run) {
-        std::array<std::size_t, 2> queued{};
-        for (int seat = 0; seat < 2; ++seat) {
+    static std::array<std::size_t, kMaxSeats> GrantsQueued(rm::RunController& run) {
+        std::array<std::size_t, kMaxSeats> queued{};
+        for (int seat = 0; seat < std::min(run.SeatCount(), kMaxSeats); ++seat) {
             rm::SeatScope scope(run, seat);
             if (scope.ok()) queued[static_cast<std::size_t>(seat)] = run.state().item_grants.size();
         }
         return queued;
     }
-    void TakeGifts(rm::RunController& run, const std::array<std::size_t, 2>& before) {
+    void TakeGifts(rm::RunController& run, const std::array<std::size_t, kMaxSeats>& before) {
         giftArena_ = dropArena_ = false;
-        for (int seat = 0; seat < 2; ++seat) {
+        for (int seat = 0; seat < std::min(run.SeatCount(), kMaxSeats); ++seat) {
             auto& gifts = arenaGifts_[static_cast<std::size_t>(seat)];
             gifts.clear();
             rm::SeatScope scope(run, seat);
@@ -555,7 +581,7 @@ public:
         candidate->SetProjectBingo(bingoParts_);
         candidate->SetProjectBingoTest(bingoTest_);
         candidate->SetBingoReady(bingoReady_);
-        for (int seat = 0; seat < 2; ++seat) {
+        for (int seat = 0; seat < kMaxSeats; ++seat) {
             const auto& context = seatContexts_[static_cast<std::size_t>(seat)];
             if (context) {
                 const auto status = candidate->SetOnlineSeatContext(seat, *context);
@@ -567,7 +593,8 @@ public:
         if (arenaPool_) candidate->SetArenaPool(*arenaPool_, -1);
         const auto own = candidate->ResumeRun();
         if (!own.ok()) return own.status();
-        if (candidate->SeatCount() != 2) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "the saved run is not a two-player run");
+        if (candidate->SeatCount() < 2 || candidate->SeatCount() > kMaxSeats)
+            return rm::Status::Error(rm::ErrorCode::InvalidArgument, "the saved run is not a run of two to four players");
         const int stage = candidate->PlannedMapKey();
         if (loaded >= 0 && stage != loaded)
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "the saved run goes on at another arena than the loaded one");
@@ -604,11 +631,12 @@ public:
             for (const auto& b : session["box"]) {
                 const auto item = b.value("item", std::int64_t{0});
                 const auto count = b.value("count", 0);
-                if (ShopConsumable(item) && count > 0 && count <= online_inventory::kMaxCount && box.size() < kBoxSlots)
+                if (ShopConsumable(item) && count > 0 && count <= online_inventory::kMaxCount && box.size() < kBigBoxSlots)
                     box.push_back({0, item, count});
             }
         }
         run_ = std::move(candidate);
+        SetSeats(run_->SeatCount());
         box_.clear();
         for (auto& kept : kept_) kept.clear();
         for (auto& b : box) {
@@ -725,7 +753,7 @@ public:
         // The run's first arena: a START AT run's is its boss's (2026-12-21: at arena 4 both seats were refused, "starting
         // weapon cannot be changed now", and played the costumes' Mercenaries guns instead of the outfits').
         if (!active() || !run_ || run_->state().arena_index != std::max(1, startAt_) || directorTicked_ ||
-            !pending_.empty() || !live_.empty() || seat < 0 || seat >= 2 || id.empty())
+            !pending_.empty() || !live_.empty() || seat < 0 || seat >= seats_ || id.empty())
             return rm::Status::Error(rm::ErrorCode::InvalidArgument, "starting weapon cannot be changed now");
         auto& observed = observedWeapons_[static_cast<std::size_t>(seat)];
         if (!observed.empty()) {
@@ -764,7 +792,7 @@ public:
     // already are). False, and `f` not run, when the run or the seat is unavailable.
     template <class F>
     bool WithSeatRun(int seat, F&& f) {
-        if (!active() || seat < 0 || seat >= 2) return false;
+        if (!active() || seat < 0 || seat >= seats_) return false;
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok()) return false;
         f(*run_);
@@ -778,7 +806,7 @@ public:
 
     // The seat's first gun refined to Epic and waiting for its element (M11b B5), if any.
     std::optional<rm::ElementChoice> PendingElementChoice(int seat) {
-        if (!run_ || seat < 0 || seat >= 2) return std::nullopt;
+        if (!run_ || seat < 0 || seat >= seats_) return std::nullopt;
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok()) return std::nullopt;
         auto pending = run_->PendingElementChoices();
@@ -788,14 +816,14 @@ public:
 
     // The seat's guns that are back at every arena (rm::WeaponBaseDef::restocks), as game items (online_restock.h).
     std::vector<std::int64_t> RestockWeaponItems(int seat) {
-        if (!run_ || seat < 0 || seat >= 2) return {};
+        if (!run_ || seat < 0 || seat >= seats_) return {};
         rm::SeatScope scope(*run_, seat);
         return scope.ok() ? run_->RestockWeaponItems() : std::vector<std::int64_t>{};
     }
 
     // The seat's share of a price its sales pay (The Merchant's, else the half), for its ORGANIZE's prices (2026-12-20).
     double SeatSaleShare(int seat) {
-        if (!run_ || seat < 0 || seat >= 2) return 0.5;
+        if (!run_ || seat < 0 || seat >= seats_) return 0.5;
         rm::SeatScope scope(*run_, seat);
         return scope.ok() ? run_->SaleShare() : 0.5;
     }
@@ -803,13 +831,13 @@ public:
     // The seat's chain window in seconds: solo's 3.5, or Lazy Killer's 6 (online since 2026-12-28), for its kills' chain on the
     // host (OnlineStageCombat's PersonalCombatStats) and so the heartbeat's chainLeftMs both PCs' HUD reads.
     double SeatChainSeconds(int seat) const {
-        if (!run_ || seat < 0 || seat >= std::min(2, run_->SeatCount())) return 0.0;
+        if (!run_ || seat < 0 || seat >= std::min(seats_, run_->SeatCount())) return 0.0;
         return run_->ChainSeconds(seat);
     }
 
     // The seat's gun of that instance, as the run holds it (its element after a choice).
     std::optional<rm::WeaponInstance> SeatWeapon(int seat, std::string_view instance) {
-        if (!run_ || seat < 0 || seat >= 2) return std::nullopt;
+        if (!run_ || seat < 0 || seat >= seats_) return std::nullopt;
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok()) return std::nullopt;
         for (const auto& w : run_->state().weapons)
@@ -853,7 +881,7 @@ public:
     // as solo's goes to the gun in hand, else to the best gun that can go up (rm::RunController::RefineTarget).
     ChestLoot OpenChestSite(int seat, unsigned site, double now, std::uint16_t held = 0) {
         using online_chest::Outcome;
-        if (!active() || (seat != 0 && seat != 1) || site >= online_chest::kMaxSites || !std::isfinite(now)) return {};
+        if (!active() || (seat < 0 || seat >= seats_) || site >= online_chest::kMaxSites || !std::isfinite(now)) return {};
         const auto bit = UINT64_C(1) << site;
         if (!(ChestSites() & bit)) return {};
         if (openedChests_ & bit) return {Outcome::AlreadyOpened};
@@ -919,7 +947,7 @@ public:
     // sale proceeds, so both owners see the amount credited. A gun so sold leaves the opener's run.
     std::optional<std::int64_t> SettleChestItem(int seat, unsigned site, std::uint32_t delivered, bool* stored = nullptr) {
         if (stored) *stored = false;
-        if (!run_ || (seat != 0 && seat != 1)) return std::nullopt;
+        if (!run_ || (seat < 0 || seat >= seats_)) return std::nullopt;
         auto& pending = pendingChests_[seat];
         if (!pending.count || pending.site != site || delivered > pending.count) return std::nullopt;
         rm::SeatScope owner(*run_, seat);
@@ -943,14 +971,14 @@ public:
 
     // A curse's cost for this seat's shots, charged now and off its player's health a moment later, on their own PC.
     void ExpectToll(int seat, double share, double now) {
-        if (active() && seat >= 0 && seat < 2) tolls_[static_cast<std::size_t>(seat)].Add(share, now);
+        if (active() && seat >= 0 && seat < seats_) tolls_[static_cast<std::size_t>(seat)].Add(share, now);
     }
 
     // RE5 synchronizes both actors' health on the host. Record net losses on the bound
     // actors, including a guest hit that only ran the game's local damage hook on the guest. `shared`: `max` already has this
     // seat's max health share on it (OnlineMaxShareApplied).
     void ObserveHealth(int seat, int hp, int max, double now, bool shared = false) {
-        if (!active() || seat < 0 || seat >= 2 || max <= 0 || max > INT16_MAX || hp < 0 || hp > max || !std::isfinite(now)) return;
+        if (!active() || seat < 0 || seat >= seats_ || max <= 0 || max > INT16_MAX || hp < 0 || hp > max || !std::isfinite(now)) return;
         auto& prior = health_[static_cast<std::size_t>(seat)];
         // A max health share (a stop's Uroboros Strain, 2026-12-20) set on the player's own PC: health falling to that share
         // of the same max is the share's clamp, never a hit: that PC's change is heard before this one makes its own. With the
@@ -980,7 +1008,10 @@ public:
         SettleKillHeals(seat);
     }
 
-    const std::array<std::uint32_t, 2>& EarnedHealHp() const { return earnedHealHp_; }
+    // For the heartbeat to `recipient` (the wire's two: the host's, the recipient's).
+    std::array<std::uint32_t, 2> EarnedHealHp(int recipient = 1) const {
+        return {earnedHealHp_[0], recipient > 0 && recipient < seats_ ? earnedHealHp_[static_cast<std::size_t>(recipient)] : 0u};
+    }
 
     // A champion fight (the user's pick for online runs until bosses are seen there): its champion while the arena runs,
     // nullptr otherwise; its health as the host reads it (its share calls its adds: RunController::ChampionHealth). The
@@ -1057,12 +1088,15 @@ public:
     }
 
     bool PlayerFell(int seat, double now) {
-        if (!active() || seat < 0 || seat > 1 || !std::isfinite(now)) return false;
+        if (!active() || seat < 0 || seat >= seats_ || !std::isfinite(now)) return false;
         rm::SeatScope scope(*run_, seat);
         return scope.ok() && run_->OnPlayerDied(now).ok();
     }
 
-    std::optional<netprobe::ArenaHud> CombatHud(double now) {
+    // `recipient`: the guest's seat the heartbeat goes to (its own Naira, incoming damage, kills and clean time are the wire's
+    // second seat; the host's the first).
+    std::optional<netprobe::ArenaHud> CombatHud(double now, int recipient = 1) {
+        if (recipient < 1 || recipient >= seats_) return std::nullopt;
         if (!active() || !std::isfinite(now) || run_->state().arenas.empty()) return std::nullopt;
         const auto toUint = [](double value) {
             return static_cast<std::uint32_t>(std::clamp(value, 0.0, static_cast<double>(UINT32_MAX)));
@@ -1074,21 +1108,23 @@ public:
         hud.supplies = snapshot.supplies;
         if (run_->state().own_wallets) {  // each player's by seat, whoever's turn it is
             hud.supplies = SeatSupplies(0);
-            hud.guestSupplies = SeatSupplies(1);
+            hud.guestSupplies = SeatSupplies(recipient);
         }
         hud.creditsPending = snapshot.credits_pending;
         hud.keys = snapshot.keys;
         hud.elapsedSeconds = toUint(snapshot.arena_seconds);
         hud.parSeconds = toUint(snapshot.par_seconds);
         hud.rating = snapshot.rating_now;
-        for (int seat = 0; seat < 2; ++seat) {
+        const std::array<int, 2> wire{0, recipient};  // the host's seat, the recipient's
+        for (std::size_t w = 0; w < wire.size(); ++w) {
+            const int seat = wire[w];
             rm::SeatScope scope(*run_, seat);
-            hud.seats[seat].keysNeeded = snapshot.keys_enabled && !run_->SeatDown(seat) && !run_->state().character.build.chest_keys_exempt;
-            hud.seats[seat].creditedKills = static_cast<std::uint32_t>(arena.seat_kills[seat]);
-            hud.seats[seat].damageTaken = toUint(arena.seat_damage_taken[seat]);
+            hud.seats[w].keysNeeded = snapshot.keys_enabled && !run_->SeatDown(seat) && !run_->state().character.build.chest_keys_exempt;
+            hud.seats[w].creditedKills = static_cast<std::uint32_t>(arena.seat_kills[static_cast<std::size_t>(seat)]);
+            hud.seats[w].damageTaken = toUint(arena.seat_damage_taken[static_cast<std::size_t>(seat)]);
         }
         // The guest's incoming damage (M11b B3): its hits land on its own machine.
-        if (const auto guest = SeatIncoming(1)) hud.guestIncoming = *guest;
+        if (const auto guest = SeatIncoming(recipient)) hud.guestIncoming = *guest;
         // A champion fight's champion, for both players' boss bar.
         if (const auto* champion = Champion(); champion != nullptr && championHealth_.second > 0) {
             const auto& classes = content_->economy().champions.classes;
@@ -1122,20 +1158,20 @@ public:
             sc.marks = static_cast<std::uint8_t>(std::clamp(snapshot.score_marks, 0, 5));
             if (sc.marks == 5 && sc.par == 0) sc.marks = 0;
             sc.chain = static_cast<std::uint8_t>(std::clamp(snapshot.score_chain, 0, 255));
-            for (int seat = 0; seat < 2; ++seat) {
-                const double clean = std::max(0.0, now - arena.seat_last_hit[static_cast<std::size_t>(seat)]);
-                sc.cleanTenths[static_cast<std::size_t>(seat)] = static_cast<std::uint16_t>(std::clamp(clean * 10.0, 0.0, 65535.0));
+            for (std::size_t w = 0; w < wire.size(); ++w) {
+                const double clean = std::max(0.0, now - arena.seat_last_hit[static_cast<std::size_t>(wire[w])]);
+                sc.cleanTenths[w] = static_cast<std::uint16_t>(std::clamp(clean * 10.0, 0.0, 65535.0));
             }
             sc.lastGain = static_cast<std::uint16_t>(std::clamp<std::int64_t>(snapshot.score_last_gain, 0, 65535));
             sc.gainSerial = static_cast<std::uint16_t>(snapshot.score_gain_serial & 0xFFFF);
         }
-        if (auto stop = StopHud(now)) hud.stop = *stop;
+        if (auto stop = StopHud(now, recipient)) hud.stop = *stop;
         return hud;
     }
 
     // The heartbeat's stop block (2026-12-20, the other 8 "?" stops online): the arena's stop fight and its time, its
     // contract, each seat's max health share; none when there is nothing to say.
-    std::optional<netprobe::ArenaStop> StopHud(double now) const {
+    std::optional<netprobe::ArenaStop> StopHud(double now, int recipient = 1) const {
         using S = netprobe::ArenaStop;
         if (!active() || run_->state().arenas.empty()) return std::nullopt;
         S st;
@@ -1189,9 +1225,9 @@ public:
         st.hunterIn = hunterIn_;
         st.gift = giftArena_;
         st.drop = dropArena_;
-        for (int seat = 0; seat < 2; ++seat)
-            st.maxHealth[static_cast<std::size_t>(seat)] =
-                static_cast<std::uint16_t>(std::clamp<long>(std::lround(MaxHealthShare(seat) * 1000.0), 100L, 4000L));
+        const std::array<int, 2> wire{0, recipient};  // the host's seat, the recipient's (CombatHud)
+        for (std::size_t w = 0; w < wire.size(); ++w)
+            st.maxHealth[w] = static_cast<std::uint16_t>(std::clamp<long>(std::lround(MaxHealthShare(wire[w]) * 1000.0), 100L, 4000L));
         if (st == S{}) return std::nullopt;
         return st;
     }
@@ -1238,7 +1274,7 @@ public:
 
     // A seat's incoming damage for the wire, while its arena runs.
     std::optional<netprobe::ArenaIncoming> SeatIncoming(int seat) const {
-        if (!active() || seat < 0 || seat > 1) return std::nullopt;
+        if (!active() || seat < 0 || seat >= seats_) return std::nullopt;
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok()) return std::nullopt;
         const rm::IncomingProfile profile = run_->MakeIncomingProfile();
@@ -1250,7 +1286,7 @@ public:
 
     // The host's own player's heal (seat 0), as offline: the build's share, and a big heal's windows in the session.
     std::optional<rm::HealOutcome> Healed(int seat, const rm::HealContext& heal) {
-        if (!active() || seat < 0 || seat > 1) return std::nullopt;
+        if (!active() || seat < 0 || seat >= seats_) return std::nullopt;
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok()) return std::nullopt;
         return run_->OnPlayerHealed(heal);
@@ -1258,7 +1294,7 @@ public:
 
     // The host's own player's hit (seat 0), as offline: the run's multiplier and its cheat death (counted here).
     std::optional<rm::IncomingResult> Incoming(int seat, const rm::IncomingContext& hit, double* explosion = nullptr) {
-        if (!active() || seat < 0 || seat > 1) return std::nullopt;
+        if (!active() || seat < 0 || seat >= seats_) return std::nullopt;
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok()) return std::nullopt;
         if (explosion) *explosion = run_->state().character.build.explosion_damage_mult;
@@ -1353,7 +1389,7 @@ public:
     // The run's outgoing multiplier for a hit by `seat`'s player (M11b B3): the host applies each hit's damage, the guest's
     // included, so the attacker's perks, build, streak and crit count there, once.
     std::optional<rm::OutgoingResult> Outgoing(int seat, const rm::HitContext& hit) {
-        if (!active() || seat < 0 || seat > 1) return std::nullopt;
+        if (!active() || seat < 0 || seat >= seats_) return std::nullopt;
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok()) return std::nullopt;
         return run_->ComputeOutgoingMultiplier(hit);
@@ -1390,7 +1426,7 @@ public:
     // The soldier's gift and a stop's supply drop for `seat` at this arena's start (BeginNextArena, Resume), once: into its
     // player's bag as a kill's go (each grant's source says which: "stop_gift", "stop_drop").
     std::vector<rm::ItemGrant> TakeArenaGifts(int seat) {
-        if (seat < 0 || seat >= 2) return {};
+        if (seat < 0 || seat >= seats_) return {};
         return std::exchange(arenaGifts_[static_cast<std::size_t>(seat)], {});
     }
     bool GiftArena() const { return giftArena_; }
@@ -1399,7 +1435,7 @@ public:
     // The items `seat`'s kills gave since it was last asked (a perk's grenade, a chain's, the Reloading Tool's rounds): solo has
     // them in the bag at once, and an online player got them with the arena's reward until 2026-12-21.
     std::vector<rm::ItemGrant> TakeKillGrants(int seat) {
-        if (seat < 0 || seat >= 2) return {};
+        if (seat < 0 || seat >= seats_) return {};
         return std::exchange(killGrants_[static_cast<std::size_t>(seat)], {});
     }
 
@@ -1466,7 +1502,7 @@ public:
     // gained it (Excella's and HUNK Mr. Death's melee kills) and its perks' (a stop's Uroboros Strain, a Field Medkit, at least
     // a tenth); 1 unchanged. Each PC sets its own player's from the heartbeat (netprobe::ArenaStop::maxHealth).
     double MaxHealthShare(int seat) const {
-        if (!run_ || seat < 0 || seat > 1) return 1.0;
+        if (!run_ || seat < 0 || seat >= seats_) return 1.0;
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok()) return 1.0;
         const auto& state = run_->state();
@@ -1491,15 +1527,16 @@ public:
     // its original result without executing it twice. Older, skipped, altered,
     // and overflowing revisions are rejected. Only two seats are supported.
     CommandOutcome ApplyCommand(const Command& command) {
-        if (!run_ || command.seat < 0 || command.seat >= 2 || command.revision == 0 ||
+        if (!run_ || command.seat < 0 || command.seat >= seats_ || command.revision == 0 ||
             (command.kind != CommandKind::ResultsReady && command.kind != CommandKind::ChooseReward && command.kind != CommandKind::RerollReward &&
              command.kind != CommandKind::Purchase && command.kind != CommandKind::RerollShop &&
              command.kind != CommandKind::LeaveShop && command.kind != CommandKind::VoteRoute && command.kind != CommandKind::ChooseElement &&
              command.kind != CommandKind::VoteStop && command.kind != CommandKind::PickStop && command.kind != CommandKind::GiveNaira &&
              command.kind != CommandKind::ReturnToShop) ||
             ((command.kind == CommandKind::ResultsReady || command.kind == CommandKind::RerollShop || command.kind == CommandKind::RerollReward ||
-              command.kind == CommandKind::LeaveShop || command.kind == CommandKind::GiveNaira || command.kind == CommandKind::ReturnToShop) &&
+              command.kind == CommandKind::LeaveShop || command.kind == CommandKind::ReturnToShop) &&
              command.choice != 0) ||
+            (command.kind == CommandKind::GiveNaira && GiveTarget(command.seat, command.choice) < 0) ||
             (command.kind == CommandKind::ChooseElement && command.choice > kRandomElementChoice))
             return {rm::Status::Error(rm::ErrorCode::InvalidArgument, "invalid online command"), false};
         auto& receipt = receipts_[static_cast<std::size_t>(command.seat)];
@@ -1518,9 +1555,11 @@ public:
                 resultsReady_[static_cast<std::size_t>(command.seat)]) {
                 result = rm::Status::Error(rm::ErrorCode::WrongPhase, "results are not awaiting this player");
             } else {
-                const int other = 1 - command.seat;
+                bool othersReady = true;  // the run's last arena: its rewards once everyone else is ready too
+                for (int other = 0; other < seats_; ++other)
+                    if (other != command.seat && !resultsReady_[static_cast<std::size_t>(other)]) othersReady = false;
                 const bool final = run_->state().arena_index >= run_->state().arena_count;
-                if (run_->phase() == rm::Phase::ArenaResults && (!final || resultsReady_[static_cast<std::size_t>(other)]))
+                if (run_->phase() == rm::Phase::ArenaResults && (!final || othersReady))
                     result = run_->ContinueToRewards();
                 if (result.ok()) resultsReady_[static_cast<std::size_t>(command.seat)] = true;
             }
@@ -1549,10 +1588,12 @@ public:
                         ? rm::Status::Error(rm::ErrorCode::AlreadyChosen, "your route vote is in")
                         : run_->ReturnToShop();
                     break;
-                case CommandKind::GiveNaira:
-                    result = run_->GiveSupplies(1 - command.seat, kGiveNaira);
-                    if (result.ok()) ++gifts_[static_cast<std::size_t>(1 - command.seat)];
+                case CommandKind::GiveNaira: {
+                    const int to = GiveTarget(command.seat, command.choice);
+                    result = run_->GiveSupplies(to, kGiveNaira);
+                    if (result.ok()) ++gifts_[static_cast<std::size_t>(to)];
                     break;
+                }
                 case CommandKind::VoteRoute: result = RecordRouteVote(command.seat, command.choice); break;
                 case CommandKind::VoteStop: result = RecordStopVote(command.seat, command.choice, command.holds); break;
                 case CommandKind::PickStop: result = PickAtStop(command.seat, command.choice); break;
@@ -1574,29 +1615,41 @@ public:
         return {result, false, receipt.healFraction};
     }
 
+    // GIVE's teammate (desk 4-player-online-coop: "Y gives 1,000 to a chosen teammate"): `choice` 0 the partner of a pair (as
+    // before), 1 to 4 the seat one less; -1 for none (a seat of no player's, the giver's own, 0 in a group of three or four).
+    int GiveTarget(int seat, std::size_t choice) const {
+        if (seat < 0 || seat >= seats_) return -1;
+        if (choice == 0) return seats_ == 2 ? 1 - seat : -1;
+        const int to = static_cast<int>(choice) - 1;
+        return choice <= static_cast<std::size_t>(kMaxSeats) && to < seats_ && to != seat ? to : -1;
+    }
+    bool AnyResultsReady() const {
+        return std::any_of(resultsReady_.begin(), resultsReady_.begin() + seats_, [](bool ready) { return ready; });
+    }
+
     bool ResultsReady(int seat) const {
-        return seat >= 0 && seat < 2 && resultsReady_[static_cast<std::size_t>(seat)];
+        return seat >= 0 && seat < seats_ && resultsReady_[static_cast<std::size_t>(seat)];
     }
 
     // Each player's part of the run for their run's end's feats (2026-12-21, the workshop's L): whether the seat bought anything
     // in a shop (a run that went on from a save: yes, what it did before is not known), and the curses it carries.
     bool SeatBought(int seat) const {
-        return seat >= 0 && seat < 2 && (seatBought_[static_cast<std::size_t>(seat)] || (run_ && run_->state().ach.resumed));
+        return seat >= 0 && seat < seats_ && (seatBought_[static_cast<std::size_t>(seat)] || (run_ && run_->state().ach.resumed));
     }
     // The perks the seat carries (its record on the boards, L); none without a run.
     // A seat's build feats (All of It, Old Reliable; every achievement online, 2026-12-28), in any phase (a clear's).
     rm::RunController::BuildFeatFacts SeatBuildFeats(int seat) {
-        if (!run_ || seat < 0 || seat >= 2) return {};
+        if (!run_ || seat < 0 || seat >= seats_) return {};
         rm::SeatScope scope(*run_, seat);
         return scope.ok() ? run_->BuildFeats() : rm::RunController::BuildFeatFacts{};
     }
     rm::StringMap<int> SeatPerks(int seat) {
-        if (!run_ || seat < 0 || seat >= 2) return {};
+        if (!run_ || seat < 0 || seat >= seats_) return {};
         rm::SeatScope scope(*run_, seat);
         return scope.ok() ? run_->state().perks : rm::StringMap<int>{};
     }
     int SeatCurses(int seat) {
-        if (!run_ || seat < 0 || seat >= 2) return 0;
+        if (!run_ || seat < 0 || seat >= seats_) return 0;
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok()) return 0;
         int curses = 0;
@@ -1611,7 +1664,7 @@ public:
     // Once both are present the core route is chosen exactly once; a split
     // uses the same shared random tie resolution as local co-op.
     std::optional<int> RouteVoteForSeat(int seat) const {
-        if (seat < 0 || seat >= 2 || routeVotes_[static_cast<std::size_t>(seat)] < 0) return std::nullopt;
+        if (seat < 0 || seat >= seats_ || routeVotes_[static_cast<std::size_t>(seat)] < 0) return std::nullopt;
         return routeVotes_[static_cast<std::size_t>(seat)];
     }
     std::optional<int> ResolvedRouteVote() const {
@@ -1622,7 +1675,7 @@ public:
     // retains the exact command/response for retransmission; this accessor is
     // not a substitute for authenticating the sender or coordinating effects.
     std::optional<std::uint32_t> NextCommandRevision(int seat) const {
-        if (seat < 0 || seat >= 2) return std::nullopt;
+        if (seat < 0 || seat >= seats_) return std::nullopt;
         const auto previous = receipts_[static_cast<std::size_t>(seat)].revision;
         if (previous == UINT32_MAX) return std::nullopt;
         return previous + 1;
@@ -1642,7 +1695,7 @@ public:
         if (!PlaysBoss(stage) && ((arenaPool_ && std::find(arenaPool_->begin(), arenaPool_->end(), stage) == arenaPool_->end()) ||
                                   (!arenaPool_ && stage != initialStage_)))
             return rm::Status::Error(rm::ErrorCode::NotEligible, "next arena has not been approved in the map pool");
-        for (int seat = 0; seat < 2; ++seat)
+        for (int seat = 0; seat < seats_; ++seat)
             if (ChestDeliveryPending(seat) || grants_[static_cast<std::size_t>(seat)].lastRevision == UINT32_MAX || PendingGrantsForSeat(seat) ||
                 StopGrantsPending(seat))
                 return rm::Status::Error(rm::ErrorCode::NotEligible, "owner item grants have not been acknowledged");
@@ -1672,7 +1725,7 @@ public:
         resultsReady_.fill(false);
         championHealth_ = {};
         health_ = {};
-        hurtSince_ = {-1.0, -1.0};
+        hurtSince_.fill(-1.0);
         seenAt_ = {};
         tolls_ = {};
         earnedHealHp_ = {};
@@ -1687,7 +1740,7 @@ public:
         lastStop_.reset();
         finishedArena_ = 0;
         TakeLook();
-        stopRouteVotes_ = {-1, -1};
+        stopRouteVotes_.fill(-1);
         stopResolvedRoute_ = -1;
         timeUp_ = false;
         breakInTicket_ = 0;
@@ -1710,7 +1763,7 @@ public:
         std::string id;
         int index = -1;           // the stop's index in the run's stops (rm::RunController::Stops)
         int choice = -1;          // the choice that went
-        std::array<int, 2> votes{-1, -1};
+        std::array<int, kMaxSeats> votes{-1, -1, -1, -1};
         bool drawn = false;       // a split vote, drawn at random
         bool won = true;          // its chance came up (else its other outcome)
         std::uint32_t serial = 0; // the run's stop_serial after it
@@ -1719,9 +1772,9 @@ public:
         std::string ammo;         // "ammo_all" / "ammo_in_hand": ammo for each player's own guns (the adapter's, as items)
         std::int64_t takeItem = -1;  // the item handed over...
         int giver = -1;              // ... by this seat
-        std::array<double, 2> heal{};                      // each seat's healing (a share of max health)
-        std::array<std::vector<std::string>, 2> gained;     // each seat's perks and curses gained (their names)
-        std::array<std::size_t, 2> items{};                // each seat's items queued
+        std::array<double, kMaxSeats> heal{};                      // each seat's healing (a share of max health)
+        std::array<std::vector<std::string>, kMaxSeats> gained;     // each seat's perks and curses gained (their names)
+        std::array<std::size_t, kMaxSeats> items{};                // each seat's items queued
         std::string split;        // online_stops::Describe of the outcome
         std::string fight;        // its fight ("ambush", "champion", "swarm"): the next arena is the stop's own, no route vote
     };
@@ -1743,7 +1796,7 @@ public:
         return nullptr;
     }
     // The route votes that led to the stop (the stop's screen keeps them for the log and the draw).
-    const std::array<int, 2>& StopRouteVotes() const { return stopRouteVotes_; }
+    const std::array<int, kMaxSeats>& StopRouteVotes() const { return stopRouteVotes_; }
     // The stop met now, its index in the run's stops (-1: none).
     int CurrentStopIndex() const {
         const rm::StopDef* stop = run_ ? run_->CurrentStop() : nullptr;
@@ -1757,13 +1810,13 @@ public:
     void StopVoteAbandoned() { stopVote_.Reset(); }
     // An item for `seat` from the stop (the adapter's ammo for that player's own guns).
     bool QueueStopGrant(int seat, rm::ItemGrant grant) {
-        if (!run_ || seat < 0 || seat > 1 || grant.game_item <= 0 || grant.count <= 0 || grant.count > online_inventory::kMaxCount) return false;
+        if (!run_ || seat < 0 || seat >= seats_ || grant.game_item <= 0 || grant.count <= 0 || grant.count > online_inventory::kMaxCount) return false;
         stopQueue_[static_cast<std::size_t>(seat)].push_back(std::move(grant));
         return true;
     }
     // Items from the stop still to reach `seat` (queued, or one on its way).
     bool StopGrantsPending(int seat) const {
-        if (seat < 0 || seat > 1) return false;
+        if (seat < 0 || seat >= seats_) return false;
         const auto& state = grants_[static_cast<std::size_t>(seat)];
         return !stopQueue_[static_cast<std::size_t>(seat)].empty() ||
                (state.pending && !state.pending->items.empty() && StopSource(state.pending->items.front().source));
@@ -1771,7 +1824,7 @@ public:
     // The next item from the stop for `seat`, as a batch of one, pending for that seat as a purchase's is (until
     // AcknowledgeGrants or DropStopGrant). Empty when none waits or a delivery of the seat's is still pending.
     std::optional<GrantBatch> NextStopGrant(int seat) {
-        if (!run_ || seat < 0 || seat > 1) return std::nullopt;
+        if (!run_ || seat < 0 || seat >= seats_) return std::nullopt;
         auto& state = grants_[static_cast<std::size_t>(seat)];
         auto& queue = stopQueue_[static_cast<std::size_t>(seat)];
         if (state.pending || queue.empty() || state.lastRevision == UINT32_MAX) return std::nullopt;
@@ -1783,7 +1836,7 @@ public:
     // A stop's item that cannot reach its owner (no room): into that player's own storage, as solo; when that is full ammo,
     // healing items and grenades into the team box, else paid at what it sells for; its batch closed. What happened, for the log.
     std::optional<std::string> DropStopGrant(int seat, std::uint32_t revision) {
-        if (!run_ || seat < 0 || seat > 1 || !revision) return std::nullopt;
+        if (!run_ || seat < 0 || seat >= seats_ || !revision) return std::nullopt;
         auto& state = grants_[static_cast<std::size_t>(seat)];
         if (!state.pending || state.pending->revision != revision || state.pending->items.size() != 1 ||
             !StopSource(state.pending->items.front().source)) return std::nullopt;
@@ -1791,7 +1844,7 @@ public:
         std::string went;
         if (KeepIn(kept_[static_cast<std::size_t>(seat)], KeptGrant(item, item.count))) {
             went = "your storage";
-        } else if (ShopConsumable(item.game_item) && box_.size() + BoxTakesPending() < kBoxSlots) {
+        } else if (ShopConsumable(item.game_item) && box_.size() + BoxTakesPending() < BoxSlots()) {
             box_.push_back({NextBoxId(), item.game_item, item.count});
             went = "the team box";
         } else {
@@ -1824,7 +1877,7 @@ public:
     // inventory. This stable batch may be resent until acknowledged; the
     // receiving device must also deduplicate by session, seat and revision.
     std::optional<GrantBatch> PendingGrantsForSeat(int seat) {
-        if (!run_ || seat < 0 || seat >= 2) return std::nullopt;
+        if (!run_ || seat < 0 || seat >= seats_) return std::nullopt;
         auto& state = grants_[static_cast<std::size_t>(seat)];
         if (state.pending) return state.pending;
         if (state.lastRevision == UINT32_MAX) return std::nullopt;
@@ -1844,7 +1897,7 @@ public:
     }
 
     bool AcknowledgeGrants(int seat, std::uint32_t revision) {
-        if (seat < 0 || seat >= 2 || !revision) return false;
+        if (seat < 0 || seat >= seats_ || !revision) return false;
         auto& state = grants_[static_cast<std::size_t>(seat)];
         if (state.lastAcknowledged == revision) return true;
         if (!state.pending || state.pending->revision != revision) return false;
@@ -1869,7 +1922,7 @@ public:
     // the bundle's (desk online-3: 30 rounds with no room paid 30 times it). A prior successful settlement is retryable only with the same
     // quantities. Shop and startup deliveries never use this path.
     bool SettleRewardGrants(int seat, std::uint32_t revision, const std::vector<int>& overflowCounts) {
-        if (!run_ || !content_ || seat < 0 || seat >= 2 || !revision) return false;
+        if (!run_ || !content_ || seat < 0 || seat >= seats_ || !revision) return false;
         auto& state = grants_[static_cast<std::size_t>(seat)];
         if (state.lastSettlementRevision == revision) {
             if (overflowCounts.empty())
@@ -1928,7 +1981,7 @@ public:
     // A shop delivery that cannot finish (M11b A2, 2026-11-29): its price back to the shared wallet and its batch closed, so
     // the shop goes on instead of the stage ending. Only a batch of shop items; the same refund again changes nothing.
     bool RefundShopGrants(int seat, std::uint32_t revision, std::int64_t price) {
-        if (!run_ || seat < 0 || seat >= 2 || !revision || price < 0) return false;
+        if (!run_ || seat < 0 || seat >= seats_ || !revision || price < 0) return false;
         auto& state = grants_[static_cast<std::size_t>(seat)];
         if (state.lastRefundRevision == revision) return state.lastRefund == price;
         if (!state.pending || state.pending->revision != revision || state.pending->items.empty() ||
@@ -1957,7 +2010,9 @@ public:
         std::int64_t item = 0;
         int count = 0;
     };
-    static constexpr std::size_t kBoxSlots = 16;
+    // Its places (desk 4-player-online-coop: "a team box of 24 places for 3-4"): a pair's 16, a group's 24.
+    static constexpr std::size_t kBoxSlots = 16, kBigBoxSlots = 24;
+    std::size_t BoxSlots() const { return seats_ > 2 ? kBigBoxSlots : kBoxSlots; }
     const std::vector<BoxItem>& TeamBox() const { return box_; }
     std::optional<BoxItem> BoxEntry(std::uint8_t id) const {
         const auto it = std::find_if(box_.begin(), box_.end(), [&](const BoxItem& b) { return b.id == id; });
@@ -1967,7 +2022,7 @@ public:
     // not one the box takes, or the box is full (an entry on its way out still holds its place, so it can come back).
     std::optional<std::uint8_t> StoreInBox(int seat, std::int64_t item, int count) {
         if (!run_ || !ShopConsumable(item) || count <= 0 || count > online_inventory::kMaxCount ||
-            box_.size() + BoxTakesPending() >= kBoxSlots) return std::nullopt;
+            box_.size() + BoxTakesPending() >= BoxSlots()) return std::nullopt;
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok() || !run_->CanShop()) return std::nullopt;
         const std::uint8_t id = NextBoxId();
@@ -1978,7 +2033,7 @@ public:
     // AcknowledgeGrants (delivered) or ReturnBoxGrants (back in the box). Empty when the entry is gone (the partner took it),
     // the seat is not shopping, or a delivery of its own is still pending.
     std::optional<GrantBatch> TakeFromBox(int seat, std::uint8_t id) {
-        if (!run_ || seat < 0 || seat >= 2 || !id) return std::nullopt;
+        if (!run_ || seat < 0 || seat >= seats_ || !id) return std::nullopt;
         auto& state = grants_[static_cast<std::size_t>(seat)];
         if (state.pending || state.lastRevision == UINT32_MAX) return std::nullopt;
         const auto it = std::find_if(box_.begin(), box_.end(), [&](const BoxItem& b) { return b.id == id; });
@@ -1993,7 +2048,7 @@ public:
     // A take whose delivery could not finish: the item back in the box (an id of its own again) and its batch closed. The
     // same return again changes nothing.
     bool ReturnBoxGrants(int seat, std::uint32_t revision) {
-        if (seat < 0 || seat >= 2 || !revision) return false;
+        if (seat < 0 || seat >= seats_ || !revision) return false;
         auto& state = grants_[static_cast<std::size_t>(seat)];
         if (state.lastBoxReturnRevision == revision) return true;
         if (!state.pending || state.pending->revision != revision || state.pending->items.empty() ||
@@ -2022,24 +2077,24 @@ public:
     static constexpr int kFullGun = online_inventory::kMaxCount;
     const std::vector<KeptItem>& Kept(int seat) const { return kept_.at(static_cast<std::size_t>(seat)); }
     std::optional<KeptItem> KeptEntry(int seat, std::uint8_t id) const {
-        if (seat < 0 || seat > 1 || !id) return std::nullopt;
+        if (seat < 0 || seat >= seats_ || !id) return std::nullopt;
         for (const auto& k : kept_[static_cast<std::size_t>(seat)])
             if (k.id == id) return k;
         return std::nullopt;
     }
     bool KeepsGun(int seat, std::int64_t item) const {
-        if (seat < 0 || seat > 1 || !IsGunItem(item)) return false;
+        if (seat < 0 || seat >= seats_ || !IsGunItem(item)) return false;
         const auto& kept = kept_[static_cast<std::size_t>(seat)];
         return std::any_of(kept.begin(), kept.end(), [&](const KeptItem& k) { return k.item == item; });
     }
     // Whether the storage would take all of it now.
     bool RoomToKeep(int seat, std::int64_t item, int count) const {
-        return seat >= 0 && seat <= 1 && CanKeep(kept_[static_cast<std::size_t>(seat)], item, count);
+        return seat >= 0 && seat < seats_ && CanKeep(kept_[static_cast<std::size_t>(seat)], item, count);
     }
     // A cell of the seat's own bag into its storage (ORGANIZE's MOVE TO STORAGE), a gun with its rounds and levels as the owner's
     // record has them. Empty when the seat is not shopping, there is no room, or the storage has that gun already.
     std::optional<std::uint8_t> Keep(int seat, std::int64_t item, int count, std::uint32_t levels0 = 0, std::uint32_t levels1 = 0) {
-        if (!run_ || seat < 0 || seat > 1) return std::nullopt;
+        if (!run_ || seat < 0 || seat >= seats_) return std::nullopt;
         rm::SeatScope scope(*run_, seat);
         if (!scope.ok() || !run_->CanShop()) return std::nullopt;
         KeptItem add{0, item, count};
@@ -2071,7 +2126,7 @@ public:
         return state.pending;
     }
     bool DropKeptTake(int seat, std::uint32_t revision) {
-        if (seat < 0 || seat > 1 || !revision) return false;
+        if (seat < 0 || seat >= seats_ || !revision) return false;
         auto& state = grants_[static_cast<std::size_t>(seat)];
         if (!state.pending || state.pending->revision != revision || !state.takingId) return false;
         state.takingId = 0;
@@ -2091,7 +2146,7 @@ public:
     }
     // A shop purchase with no room in the bag, straight into the storage (as solo's): its batch closed.
     bool KeepShopGrants(int seat, std::uint32_t revision) {
-        if (!run_ || seat < 0 || seat > 1 || !revision) return false;
+        if (!run_ || seat < 0 || seat >= seats_ || !revision) return false;
         auto& state = grants_[static_cast<std::size_t>(seat)];
         if (!state.pending || state.pending->revision != revision || state.pending->items.size() != 1 ||
             state.pending->items.front().source != "shop") return false;
@@ -2154,7 +2209,7 @@ private:
         auto& vote = routeVotes_[static_cast<std::size_t>(seat)];
         if (vote >= 0) return rm::Status::Error(rm::ErrorCode::AlreadyChosen, "this player already voted");
         vote = static_cast<int>(choice);
-        const int resolved = rm::ResolveRouteVote(routeVotes_);
+        const int resolved = rm::ResolveRouteVote(std::span<const int>(routeVotes_.data(), static_cast<std::size_t>(seats_)));
         if (resolved < 0) return rm::Status::Success();
         const auto status = run_->ChooseRoute(static_cast<std::size_t>(resolved));
         if (!status.ok()) routeVotes_.fill(-1); // as in the local adapter: vote again if core refuses
@@ -2203,8 +2258,8 @@ private:
         record.choice = resolved;
         record.votes = stopVote_.Votes();
         record.drawn = stopVote_.Drawn();
-        std::array<std::vector<std::string>, 2> before;
-        for (int s = 0; s < 2; ++s) {
+        std::array<std::vector<std::string>, kMaxSeats> before;
+        for (int s = 0; s < seats_; ++s) {
             rm::SeatScope scope(*run_, s);
             for (const auto& [id, stacks] : run_->state().perks) before[static_cast<std::size_t>(s)].push_back(id);
         }
@@ -2226,7 +2281,7 @@ private:
                 record.giver = giver;
             }
         }
-        for (int s = 0; s < 2; ++s) {
+        for (int s = 0; s < seats_; ++s) {
             rm::SeatScope scope(*run_, s);
             if (!scope.ok()) continue;
             for (const auto& h : run_->ConsumeHealRequests()) record.heal[static_cast<std::size_t>(s)] += h.fraction_of_max;
@@ -2267,7 +2322,7 @@ private:
     // any other heal still waiting in the seat's run then. Only once such a perk was taken: nothing else changes. In the seat's
     // scope.
     void KeepTakeHeals(int seat) {
-        if (seat < 0 || seat >= 2 || !content_) return;
+        if (seat < 0 || seat >= seats_ || !content_) return;
         const auto& waiting = run_->state().heal_requests;
         if (std::none_of(waiting.begin(), waiting.end(), [&](const rm::HealRequest& h) {
                 const rm::PerkDef* p = content_->FindPerk(h.source);
@@ -2332,9 +2387,9 @@ private:
             const auto has = [&](const auto& list) {
                 return std::any_of(list.begin(), list.end(), [&](const auto& entry) { return entry.id == nextBoxId_; });
             };
-            if (!has(box_) && !has(kept_[0]) && !has(kept_[1])) return nextBoxId_;
+            if (!has(box_) && std::none_of(kept_.begin(), kept_.end(), has)) return nextBoxId_;
         }
-        return nextBoxId_;  // unreachable: at most kBoxSlots and twice kKeptSlots entries
+        return nextBoxId_;  // unreachable: at most kBigBoxSlots and four times kKeptSlots entries (fewer than 255)
     }
     std::string UnitId(std::uint64_t ticket) const {
         return "online_" + std::to_string(run_->state().arena_index) + "_" + std::to_string(ticket);
@@ -2365,16 +2420,16 @@ private:
     }
     online_stops::StopVote stopVote_;
     std::optional<StopRecord> lastStop_;
-    std::array<int, 2> stopRouteVotes_{-1, -1};
+    std::array<int, kMaxSeats> stopRouteVotes_{-1, -1, -1, -1};
     int stopResolvedRoute_ = -1;  // the route the votes went to when it led to the stop (a fight goes on there)
     bool timeUp_ = false;         // EndOnTime: the next FinishArena ends a timed fight on its time
     std::uint64_t breakInTicket_ = 0;  // the arena's big one breaking in (the director's request)...
     bool hunterIn_ = false;            // ... spawned
-    std::array<bool, 2> holds_{};
-    std::array<std::vector<rm::ItemGrant>, 2> stopQueue_;
-    std::array<std::vector<std::vector<rm::HealRequest>>, 2> unpricedKillHeals_;
-    std::array<std::vector<rm::ItemGrant>, 2> killGrants_;  // each seat's kills' items not taken yet (TakeKillGrants)
-    std::array<std::vector<rm::ItemGrant>, 2> arenaGifts_;  // each seat's gift at this arena's start (TakeArenaGifts)
+    std::array<bool, kMaxSeats> holds_{};
+    std::array<std::vector<rm::ItemGrant>, kMaxSeats> stopQueue_;
+    std::array<std::vector<std::vector<rm::HealRequest>>, kMaxSeats> unpricedKillHeals_;
+    std::array<std::vector<rm::ItemGrant>, kMaxSeats> killGrants_;  // each seat's kills' items not taken yet (TakeKillGrants)
+    std::array<std::vector<rm::ItemGrant>, kMaxSeats> arenaGifts_;  // each seat's gift at this arena's start (TakeArenaGifts)
     bool giftArena_ = false;  // this arena brought the gift (the heartbeat's stop block)
     bool dropArena_ = false;  // ... a stop's supply drop
     // The Signal Flare (online_flare.h): someone in the hold's ring (NoteRing), the crate's statue on the host's PC, the Majini
@@ -2382,20 +2437,20 @@ private:
     bool ringIn_ = false;
     online_flare::Crate flareCrate_ = online_flare::Crate::Coming;
     int flareBlinded_ = 0;
-    std::array<std::vector<rm::HealRequest>, 2> takeHeals_;
-    std::array<std::uint32_t, 2> earnedHealHp_{};
+    std::array<std::vector<rm::HealRequest>, kMaxSeats> takeHeals_;
+    std::array<std::uint32_t, kMaxSeats> earnedHealHp_{};
     std::shared_ptr<const rm::Content> content_;
     rm::Profile profile_;  // copy, with no persistence sink
     rm::Capabilities capabilities_;
     std::optional<std::unordered_set<std::string>> allowedClasses_;
     std::optional<std::vector<int>> arenaPool_;
-    std::array<std::optional<rm::OnlineSeatContext>, 2> seatContexts_{};
+    std::array<std::optional<rm::OnlineSeatContext>, kMaxSeats> seatContexts_{};
     std::unique_ptr<rm::RunController> run_;
-    std::array<std::pair<int, int>, 2> health_{};
-    std::array<double, 2> hurtSince_{-1.0, -1.0};  // each seat seen hurt since (ObserveHealth's clock), -1 not hurt
-    std::array<double, 2> seenAt_{};               // ... and its health last seen
+    std::array<std::pair<int, int>, kMaxSeats> health_{};
+    std::array<double, kMaxSeats> hurtSince_{-1.0, -1.0, -1.0, -1.0};  // each seat seen hurt since (ObserveHealth's clock), -1 not hurt
+    std::array<double, kMaxSeats> seenAt_{};               // ... and its health last seen
     static constexpr double kWaitingHealHurtFor = 1.0;
-    std::array<cursetoll::Expected, 2> tolls_{};  // what Frailty is about to take from each
+    std::array<cursetoll::Expected, kMaxSeats> tolls_{};  // what Frailty is about to take from each
     struct PendingChest {
         unsigned site = 0;
         std::uint32_t count = 0;
@@ -2403,18 +2458,18 @@ private:
         int number = 0;
         std::int64_t item = 0;
     };
-    std::array<PendingChest, 2> pendingChests_{};
+    std::array<PendingChest, kMaxSeats> pendingChests_{};
     std::uint64_t openedChests_ = 0;
     std::unordered_set<std::uint64_t> pending_;
     std::unordered_map<std::uint64_t, std::string> live_;
-    std::array<Receipt, 2> receipts_{};
-    std::array<bool, 2> resultsReady_{};
-    std::array<bool, 2> seatBought_{};  // SeatBought: a purchase of the seat's went through this run
-    std::array<int, 2> routeVotes_{-1, -1};
+    std::array<Receipt, kMaxSeats> receipts_{};
+    std::array<bool, kMaxSeats> resultsReady_{};
+    std::array<bool, kMaxSeats> seatBought_{};  // SeatBought: a purchase of the seat's went through this run
+    std::array<int, kMaxSeats> routeVotes_{-1, -1, -1, -1};
     int resolvedRouteVote_ = -1;
-    std::array<GrantState, 2> grants_{};
+    std::array<GrantState, kMaxSeats> grants_{};
     std::vector<BoxItem> box_;
-    std::array<std::vector<KeptItem>, 2> kept_;  // each player's own storage
+    std::array<std::vector<KeptItem>, kMaxSeats> kept_;  // each player's own storage
     std::uint8_t nextBoxId_ = 0;
     bool champions_ = false;
     std::optional<rm::EconomyConfig::Champions::Class> bossChampion_;  // SetBossChampion
@@ -2459,7 +2514,12 @@ private:
     bool bingoTest_ = false;    // SetProjectBingoTest
     rm::StringSet bingoReady_;  // SetBingoReady
     bool ownWallets_ = false;  // SetOwnWallets
-    std::array<std::uint8_t, 2> gifts_{};  // Gifts
+    std::array<std::uint8_t, kMaxSeats> gifts_{};  // Gifts
+    int seats_ = 2;  // Seats
+    void SetSeats(int seats) {
+        seats_ = std::clamp(seats, 2, kMaxSeats);
+        stopVote_.SetSeats(seats_);
+    }
     // What the run's "?" stops may field (rm::RunControllerOptions::online_limits, 2026-12-20): the allowlist (with the boss
     // probe's boss), an empty list without one. Their maps: the run's arena pool (RunController::SetArenaPool, the pool or
     // the one stage).
@@ -2473,7 +2533,7 @@ private:
         return limits;
     }
     std::pair<int, int> championHealth_{};  // the champion's health and its most, as the host last read them
-    std::array<std::string, 2> observedWeapons_{};
+    std::array<std::string, kMaxSeats> observedWeapons_{};
     double arenaStartedAt_ = 0.0;
     double lastCompletedAt_ = 0.0;
     bool cut_ = false;  // CutArena: the next FinishArena is END THIS ARENA's

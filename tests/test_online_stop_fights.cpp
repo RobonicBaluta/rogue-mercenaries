@@ -736,7 +736,7 @@ TEST_CASE("Online stop fights: Josh's drop is each player's, at the next arena's
     OnlineStopRun run(OnlyStop("radio"), {}, {"sheva", "sheva_bsaa"}, true);
     auto& host = *run.host;
     run.Choose(1);
-    CHECK(host.LastStop()->items == std::array<std::size_t, 2>{0, 0});  // nothing at the stop
+    CHECK(host.LastStop()->items == std::array<std::size_t, 4>{0, 0, 0, 0});  // nothing at the stop
     const std::vector<std::pair<std::int64_t, int>> drop{{772, 1}, {262, 2}};
     CHECK(host.controller()->state().stop_next.supply_drop == drop);
     for (int seat = 0; seat < 2; ++seat) CHECK(host.TakeArenaGifts(seat).empty());

@@ -4,15 +4,21 @@
 // choice at a stop is one vote for both, and a split vote is drawn."). The vote at one stop between the two seats, and what
 // of a choice's outcome goes to each player (their own copy) and what once to the team. No engine, network or session here:
 // HostSession (online_run_session.h) holds one and settles the stop with the core's ChooseStop.
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 
 #include "rm/routes.h"
 #include "rm/stops.h"
 
 namespace rmre5::online_stops {
+
+// The seats an online run has room for (desk 4-player-online-coop, 2026-12-29): the host's and up to three guests'. A pair's run
+// uses the first two.
+inline constexpr int kMaxSeats = 4;
 
 // Why a vote was not taken.
 enum class Refusal { None, NotOpen, Settled, AlreadyVoted, NoSuchChoice, ChoiceClosed };
@@ -41,6 +47,9 @@ inline constexpr const char* kSharedPurseLoanText = "Not in this saved run: one 
 // One stop's vote. A stop is named by its serial (the run's stops met so far): a vote for another one is late and refused.
 class StopVote {
 public:
+    // How many seats vote (2 to kMaxSeats; HostSession's run): every one of them before it settles.
+    void SetSeats(int seats) { seats_ = seats < 2 ? 2 : seats > kMaxSeats ? kMaxSeats : seats; }
+    [[nodiscard]] int Seats() const { return seats_; }
     // The stop met now: a new one opens with no votes; the same one keeps them.
     void Open(std::uint32_t serial) {
         if (open_ && serial == serial_) return;
@@ -57,19 +66,25 @@ public:
     }
 
     // `seat`'s vote for `choice` of `choices` at stop `serial`. `allowed`: whether that seat may take it (its cost from the
-    // shared Naira, its item in that player's hands). Settles once both are in: the same pick goes, two picks one drawn at
-    // random (rm::ResolveRouteVote, the route vote's and couch co-op's).
+    // shared Naira, its item in that player's hands). Settles once every seat's is in: the same pick goes, else the most votes,
+    // a tie drawn among the tied (rm::ResolveRouteVote, the route vote's and couch co-op's).
     Refusal Record(int seat, std::uint32_t serial, int choice, int choices, bool allowed) {
-        if (seat < 0 || seat > 1 || !open_ || serial != serial_) return Refusal::NotOpen;
+        if (seat < 0 || seat >= seats_ || !open_ || serial != serial_) return Refusal::NotOpen;
         if (resolved_ >= 0) return Refusal::Settled;
         if (votes_[static_cast<std::size_t>(seat)] >= 0) return Refusal::AlreadyVoted;
         if (choice < 0 || choice >= choices) return Refusal::NoSuchChoice;
         if (!allowed) return Refusal::ChoiceClosed;
         votes_[static_cast<std::size_t>(seat)] = choice;
-        const int resolved = rm::ResolveRouteVote(votes_);
+        const std::span<const int> cast(votes_.data(), static_cast<std::size_t>(seats_));
+        const int resolved = rm::ResolveRouteVote(cast);
         if (resolved >= 0) {
             resolved_ = resolved;
-            drawn_ = votes_[0] != votes_[1];
+            // Drawn: more than one choice had the most votes (a pair that disagrees, two against two).
+            std::ptrdiff_t most = 0;
+            for (const int v : cast) most = std::max(most, std::count(cast.begin(), cast.end(), v));
+            int top = 0;
+            for (int c = 0; c < choices; ++c) top += std::count(cast.begin(), cast.end(), c) == most ? 1 : 0;
+            drawn_ = top > 1;
         }
         return Refusal::None;
     }
@@ -79,30 +94,32 @@ public:
     [[nodiscard]] bool IsOpen() const { return open_; }
     [[nodiscard]] std::uint32_t Serial() const { return serial_; }
     [[nodiscard]] std::optional<int> Vote(int seat) const {
-        if (seat < 0 || seat > 1 || votes_[static_cast<std::size_t>(seat)] < 0) return std::nullopt;
+        if (seat < 0 || seat >= seats_ || votes_[static_cast<std::size_t>(seat)] < 0) return std::nullopt;
         return votes_[static_cast<std::size_t>(seat)];
     }
     [[nodiscard]] std::optional<int> Resolved() const { return resolved_ < 0 ? std::nullopt : std::optional<int>(resolved_); }
     [[nodiscard]] bool Drawn() const { return resolved_ >= 0 && drawn_; }
-    [[nodiscard]] const std::array<int, 2>& Votes() const { return votes_; }
+    // Every seat's vote, -1 for none (and for the seats past Seats()).
+    [[nodiscard]] const std::array<int, kMaxSeats>& Votes() const { return votes_; }
 
 private:
     void Clear() {
-        votes_ = {-1, -1};
+        votes_.fill(-1);
         resolved_ = -1;
         drawn_ = false;
     }
     bool open_ = false;
     std::uint32_t serial_ = 0;
-    std::array<int, 2> votes_{-1, -1};
+    int seats_ = 2;
+    std::array<int, kMaxSeats> votes_{-1, -1, -1, -1};
     int resolved_ = -1;
     bool drawn_ = false;
 };
 
 // Who hands over a choice's item (the soldier's spray): a seat that voted the settled choice and held it when voting, the
 // host's first; -1 when nobody did.
-inline int Giver(const std::array<int, 2>& votes, int resolved, const std::array<bool, 2>& holds) {
-    for (int seat = 0; seat < 2; ++seat) {
+inline int Giver(const std::array<int, kMaxSeats>& votes, int resolved, const std::array<bool, kMaxSeats>& holds) {
+    for (int seat = 0; seat < kMaxSeats; ++seat) {
         if (votes[static_cast<std::size_t>(seat)] == resolved && holds[static_cast<std::size_t>(seat)]) return seat;
     }
     return -1;

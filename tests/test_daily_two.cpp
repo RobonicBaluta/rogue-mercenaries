@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -264,6 +265,59 @@ TEST_CASE("DAILY FOR TWO: an online run starts as the day's co-op daily with the
     CHECK(normal.controller()->state().seed == 108);
 }
 
+TEST_CASE("DAILY FOR TWO with three and four: seats 2 and 3 play the day's two characters again, with their perks",
+          "[daily][daily-two][online][coop]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& content = loaded.content;
+    const std::string date = Day(GENERATE(0, 3));
+    INFO(date);
+    const DailyPlan plan = PlanDaily(*content, date);
+    REQUIRE(plan.has_partner());
+    const Player own{plan.character_id, plan.skin_id}, partner{plan.partner_character_id, plan.partner_skin_id};
+    const std::vector<int> starts = rmre5::online_maps::DailyPool(*content);
+    const std::vector<int> routes = rmre5::online_maps::RoutePool(*content, true, true);
+    const int stage = DailyFirstStage(plan, starts);
+    REQUIRE(stage >= 0);
+    const auto start = [&](const std::vector<Player>& guests) {
+        auto session = std::make_unique<HostSession>(content, Profile{}, Capabilities::All());
+        REQUIRE(session->SetArenaPool(routes).ok());
+        REQUIRE(session->AllowOnlyClasses({"uEm10"}).ok());
+        REQUIRE(session->SetDaily(date).ok());
+        const auto status = session->StartGroup(own, guests, 108, stage, 1);
+        INFO(status.message);
+        return status.ok() ? std::move(session) : nullptr;
+    };
+    for (const auto& guests : {std::vector<Player>{partner, own}, std::vector<Player>{partner, own, partner}}) {
+        const auto session = start(guests);
+        REQUIRE(session);
+        CHECK(session->Seats() == 1 + static_cast<int>(guests.size()));
+        CHECK(session->controller()->SeatCount() == session->Seats());
+        for (int seat = 0; seat < session->Seats(); ++seat) {
+            const auto player = session->SeatPlayer(seat);
+            REQUIRE(player);
+            CHECK(player->character == (seat % 2 ? plan.partner_character_id : plan.character_id));
+            const auto& perks = seat % 2 ? plan.partner_perks : plan.perks;
+            REQUIRE(session->WithSeatRun(seat, [&](RunController& run) {
+                for (const std::string& id : perks) CHECK(run.state().perks.count(id) == 1);
+            }));
+        }
+    }
+    // Refused: a third seat that is not the day's character, a fourth that is not the partner, a fifth player.
+    CHECK_FALSE(start({partner, partner}));
+    CHECK_FALSE(start({partner, own, own}));
+    CHECK_FALSE(start({partner, own, partner, own}));
+    // Each PC counts its own try: seat 2 the day's character, 3 the partner's.
+    test::TempDir dir("daily-four-try");
+    ProfileStore store(dir.path() / "profile.json");
+    {
+        test::Harness h(content, {}, Capabilities::All(), &store);
+        REQUIRE(h.rc.CountCoopDaily(date, 2).ok());
+    }
+    REQUIRE(store.Load().profile.CoopDailyFor(date) != nullptr);
+    CHECK(store.Load().profile.CoopDailyFor(date)->character_id == plan.character_id);
+}
+
 TEST_CASE("DAILY FOR TWO: only an online run plays a daily with a second seat", "[daily][daily-two]") {
     const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(loaded.ok());
@@ -288,7 +342,8 @@ TEST_CASE("DAILY FOR TWO: each PC counts its own co-op try, apart from its solo 
     {
         test::Harness h(loaded.content, {}, Capabilities::All(), &store);
         REQUIRE(h.rc.CoopDailyOpen(date));
-        CHECK_FALSE(h.rc.CountCoopDaily(date, 2).ok());
+        CHECK_FALSE(h.rc.CountCoopDaily(date, 4).ok());  // seats 0 to 3 (a group of four since 2026-12-29)
+        CHECK_FALSE(h.rc.CountCoopDaily(date, -1).ok());
         REQUIRE(h.rc.CountCoopDaily(date, 1).ok());  // the guest: the partner's seat
         // Its first arena not over yet: a fault there gives the try back (desk online-3), counted once all the same.
         CHECK(h.rc.CoopDailyOpen(date));

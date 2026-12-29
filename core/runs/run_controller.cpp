@@ -2029,6 +2029,15 @@ Status RunController::StartCoopDailyRun(std::string_view date) {
     return AddSeatAs(op, plan.partner_character_id, plan.partner_skin_id, &plan);
 }
 
+Status RunController::AddDailySeat(std::string_view date) {
+    constexpr std::string_view op = "add_daily_seat";
+    const DailyPlan plan = Daily(date);
+    if (!online_run_ || !plan.has_partner() || run_.daily_date != plan.date || SeatCount() < 2)
+        return Fail(op, ErrorCode::NotEligible, "no daily run for two for '" + std::string(date) + "' to join");
+    const bool partner = SeatCount() % 2 == 1;
+    return AddSeatAs(op, partner ? plan.partner_character_id : plan.character_id, partner ? plan.partner_skin_id : plan.skin_id, &plan);
+}
+
 bool RunController::CoopDailyOpen(std::string_view date) const {
     if (!Daily(date).has_partner()) return false;
     const DailyRecord* played = profile_.CoopDailyFor(date);
@@ -2049,7 +2058,7 @@ Status RunController::SpendCoopDaily(std::string_view date) {
 Status RunController::CountCoopDaily(std::string_view date, int seat) {
     constexpr std::string_view op = "count_coop_daily";
     const DailyPlan plan = Daily(date);
-    if (!plan.has_partner() || (seat != 0 && seat != 1))
+    if (!plan.has_partner() || seat < 0 || seat > 3)
         return Fail(op, ErrorCode::NotEligible, "no daily run for two for '" + std::string(date) + "'");
     if (!CoopDailyOpen(date)) return Fail(op, ErrorCode::NotEligible, "the daily run for two of " + plan.date + " was played already");
     const EconomyConfig& eco = content_->economy();
@@ -2066,8 +2075,8 @@ Status RunController::CountCoopDaily(std::string_view date, int seat) {
     if (!record->open) ++record->attempts;  // the same try again after a fault in its first arena
     record->open = true;
     if (!record->finished) {
-        record->character_id = seat == 0 ? plan.character_id : plan.partner_character_id;
-        record->skin_id = seat == 0 ? plan.skin_id : plan.partner_skin_id;
+        record->character_id = seat % 2 == 0 ? plan.character_id : plan.partner_character_id;
+        record->skin_id = seat % 2 == 0 ? plan.skin_id : plan.partner_skin_id;
         record->length_id = plan.length_id;
         const auto* length = eco.ladder.enabled ? eco.ladder.Find(plan.length_id) : nullptr;
         record->arena_count = length != nullptr ? length->arenas : 0;
@@ -2420,7 +2429,7 @@ void RunController::EquipSeat(const CharacterDef& character) {
     // partner seat (seat 1 of an online daily) the day's for the partner, whatever its player's lobby picks were.
     if (!run_.daily_date.empty() && content_->economy().daily.fixed_perks) {
         const DailyPlan day = PlanDaily(*content_, run_.daily_date);
-        const bool partnerSeat = online_run_ && run_.active_seat == 1;
+        const bool partnerSeat = online_run_ && run_.active_seat % 2 == 1;  // seat 3 of a group too (AddDailySeat)
         if (const auto& perks = partnerSeat ? day.partner_perks : day.perks; !perks.empty()) {
             equipped = perks;
             dayPerks = true;
@@ -2549,8 +2558,12 @@ Status RunController::AddSeat(std::string_view character_id, std::string_view sk
 Status RunController::AddSeatAs(std::string_view op, std::string_view character_id, std::string_view skin_id, const DailyPlan* day) {
     if (!run_.active) return Fail(op, ErrorCode::NoActiveRun, "no active run");
     // A daily run is played alone, but DAILY FOR TWO's partner seat (StartCoopDailyRun): online, the plan's own partner.
-    const bool coopPartner = day != nullptr && online_run_ && run_.daily_date == day->date && day->has_partner() &&
-                             character_id == day->partner_character_id && skin_id == day->partner_skin_id;
+    // A group of three or four (AddDailySeat): seat 2 the day's character again, seat 3 the partner's.
+    const int joining = SeatCount();
+    const bool partnerTurn = joining % 2 == 1;
+    const bool coopPartner = day != nullptr && online_run_ && run_.daily_date == day->date && day->has_partner() && joining >= 1 &&
+                             character_id == (partnerTurn ? day->partner_character_id : day->character_id) &&
+                             skin_id == (partnerTurn ? day->partner_skin_id : day->skin_id);
     if (!run_.daily_date.empty() && !coopPartner) return Fail(op, ErrorCode::NotEligible, "a daily run is played alone");
     if (run_.style) return Fail(op, ErrorCode::NotEligible, "a style run is played alone");
     if (run_.phase != Phase::Idle || run_.arena_index != 0) {

@@ -974,12 +974,16 @@ public:
     /// perks for them, whatever either player has opened or equipped. No attempt is counted here: each PC counts its own
     /// (CountCoopDaily).
     Status StartCoopDailyRun(std::string_view date);
+    /// DAILY FOR TWO with three or four players (desk 4-player-online-coop, 2026-12-29): one more seat after StartCoopDailyRun's
+    /// two, before the first arena: seat 2 the day's character again, seat 3 its partner's, each with the day's perks for it.
+    Status AddDailySeat(std::string_view date);
     /// The active run is a co-op daily (StartCoopDailyRun).
     [[nodiscard]] bool CoopDailyRun() const { return DailyRun() && online_run_; }
     /// DAILY FOR TWO on this player's own profile: the day can be played together now (a plan with a partner seat, and no
     /// co-op attempt that day unless EconomyConfig::Daily::retries; apart from the solo daily's try).
     [[nodiscard]] bool CoopDailyOpen(std::string_view date) const;
-    /// Counts this player's co-op attempt of that day as its run starts (`seat` 0 the host's character, 1 the partner's),
+    /// Counts this player's co-op attempt of that day as its run starts (`seat` 0 the host's character, 1 the partner's; 2 and
+    /// 3 of a group of three or four the day's character and the partner's again),
     /// saved at once; refused when the day is not open (CoopDailyOpen).
     /// The try stays open until its first arena is over (RecordOnlineEarnings: cleared or wiped) or SpendCoopDaily: until then
     /// the day can be started again and is not counted twice (a fault inside arena 1 gives the try back; desk online-3).

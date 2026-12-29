@@ -325,7 +325,7 @@ TEST_CASE("Online stops: the host's session at a stop: both screens, one vote ea
     CHECK(settled.id == stop->id);
     CHECK(settled.choice == static_cast<int>(open));
     CHECK_FALSE(settled.drawn);
-    CHECK(settled.votes == std::array<int, 2>{static_cast<int>(open), static_cast<int>(open)});
+    CHECK(settled.votes == std::array<int, 4>{static_cast<int>(open), static_cast<int>(open), -1, -1});
     CHECK(host.phase() != Phase::Stop);
     // Its cost once from the shared Naira, whatever both voted.
     const auto& c = host.controller()->content().stops().Find(settled.id)->choices[open];
