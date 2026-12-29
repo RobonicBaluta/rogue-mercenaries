@@ -166,6 +166,7 @@ const char* BeginOnlineReload(bool host, int stuck, int stage, double now) {
     g_onlineStageRewardGrid.reset();
     g_onlineStageRewardGuard.reset();
     g_onlineStageCombat = {};
+    NoteOnlineShopHealsLost("the stuck arena loads again");
     g_onlineStageStartup.reset();
     NoteOnlineNightmareTravel(-1, 0);  // as StopOnlineStage's
     g_onlineStageUiLost = false;

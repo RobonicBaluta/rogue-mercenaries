@@ -50,6 +50,11 @@ public:
         return static_cast<int>(std::min<std::int64_t>(maximum, hp + combatPending_ + count_ * amount));
     }
     void Applied() { count_ = 0; combatPending_ = 0; }
+    // For the log (Discord "+50%/+30% Health Pickup on Shop Doesn't Always Work", 2026-12-29: the logs could not show
+    // whether a heal bought online was counted, held or lost): the bought heals waiting, the kills' HP beside them.
+    std::uint32_t ShopHeals() const { return count_; }
+    int KillHp() const { return combatPending_; }
+    double ShopFraction() const { return fraction_; }
     // A kill's heal is now or never, as any heal at full health (Discord "jill battlesuit no animation online", 2026-12-21):
     // kept while the owner stood at full, Field Medic's +20 a kill grew into a store that put the next hits back at once, so
     // they seemed to do nothing. The owner alive at full lets go of the kills' HP seen so far; a bought heal (count_) still

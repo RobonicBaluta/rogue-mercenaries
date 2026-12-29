@@ -736,8 +736,22 @@ private:
         // Ascension's Short on herbs: the host's level heals less, so the guest's check uses that level's share.
         const rm::AscensionMods asc =
             rm::ResolveAscension(g->content->economy().ascension, online_sessions::HostLobbyAscension());
-        return heals_.Observe(view, pending,
-                              asc.heal_fraction >= 0.0 ? asc.heal_fraction : g->content->economy().shop.heal_fraction);
+        const double healFraction = asc.heal_fraction >= 0.0 ? asc.heal_fraction : g->content->economy().shop.heal_fraction;
+        const auto counted = heals_.ShopHeals();
+        if (!heals_.Observe(view, pending, healFraction)) {
+            RM_LOGW("online shop heal: %s: the heal's receipt did not check (request %u, its heal %.3f, this PC's %.3f, %s)",
+                    session_ ? "host" : "guest", static_cast<unsigned>(view.acknowledged), view.healFraction, healFraction,
+                    pending && pending->kind == online_intermission::Kind::BuyHeal ? "a heal asked" : "no heal asked");
+            return false;
+        }
+        if (heals_.ShopHeals() > counted) {
+            const auto owner = engine::LocalPlayer();
+            const auto hp = owner ? engine::ReadHp(owner) : std::nullopt;
+            RM_LOGI("online shop heal: %s: request %u counted (%.0f%% each, %u waiting, %d HP of kills): this player at %d/%d",
+                    session_ ? "host" : "guest", static_cast<unsigned>(view.acknowledged), heals_.ShopFraction() * 100.0,
+                    heals_.ShopHeals(), heals_.KillHp(), hp ? hp->hp : -1, hp ? hp->max : -1);
+        }
+        return true;
     }
 
     // What came into this player's storage by itself (no room in the bag: a reward, a stop's or a chest's item, a purchase),
@@ -1046,9 +1060,17 @@ private:
             dirty_ = true; // publish the debit even while the buyer confirms delivery
         } else {
             Finish(seat, action.request, true, {}, result.healFraction);
-            if (action.kind == Kind::Upgrade) {
-                RM_LOGI("online shop: seat=%d bought \"%s\" for %lld Naira", seat, chosenTitle.c_str(),
-                        static_cast<long long>(balanceBefore - session_->SeatSupplies(seat)));
+            // Heals, reroll tokens and RESTOCK too (Discord "+50%/+30% Health Pickup on Shop Doesn't Always Work", 2026-12-29:
+            // a heal bought online left no line on either PC).
+            if (action.kind == Kind::Upgrade || action.kind == Kind::BuyHeal || action.kind == Kind::BuyRewardToken ||
+                action.kind == Kind::Reroll) {
+                const std::string heal = action.kind == Kind::BuyHeal
+                    ? " (request " + std::to_string(action.request) + ", heals its owner " +
+                          std::to_string(std::lround(result.healFraction * 100.0)) + "% of their health)"
+                    : std::string{};
+                RM_LOGI("online shop: seat=%d bought \"%s\" for %lld Naira%s", seat,
+                        !chosenTitle.empty() ? chosenTitle.c_str() : action.kind == Kind::Reroll ? "RESTOCK" : "?",
+                        static_cast<long long>(balanceBefore - session_->SeatSupplies(seat)), heal.c_str());
             }
             if (action.kind == Kind::ReturnToShop) {
                 const auto partnerVote = session_->RouteVoteForSeat(1 - seat);

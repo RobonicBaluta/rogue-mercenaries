@@ -369,15 +369,21 @@ TEST_CASE("A purchased shop heal follows its owner through travel and retransmis
     REQUIRE_FALSE(heals.Observe(arrived, std::nullopt, 0.5));
     REQUIRE_FALSE(heals.Observe(arrived, action, 0.25));
     REQUIRE(heals.Observe(arrived, action, 0.5));
+    // What the log tells of it (Discord "+50%/+30% Health Pickup on Shop Doesn't Always Work", 2026-12-29).
+    CHECK(heals.ShopHeals() == 1);
+    CHECK(heals.ShopFraction() == 0.5);
     REQUIRE(heals.Observe(arrived, std::nullopt, 0.5)); // receipt repeated after closing the shop
+    CHECK(heals.ShopHeals() == 1); // counted once
     CHECK_FALSE(heals.Target(1000, 1000)); // held at full health
     CHECK_FALSE(heals.Target(0, 1000)); // a downed player waits until alive
     CHECK(heals.Target(120, 1000) == 620);
     // A map change can give this character a new actor with a different maximum.
     REQUIRE(heals.Target(120, 1200) == 720);
     heals.Applied();
+    CHECK(heals.ShopHeals() == 0);
     REQUIRE(heals.Observe(arrived, std::nullopt, 0.5));
     CHECK_FALSE(heals.Pending());
+    CHECK(heals.ShopHeals() == 0);
     receipt.receipt = im::Receipt::Refused;
     CHECK_FALSE(im::wire::ValidView(receipt));
     CHECK_FALSE(heals.Observe(receipt, action, 0.5));
@@ -394,6 +400,8 @@ TEST_CASE("Kill heals seen at full health are let go, a bought heal still waits"
     for (std::uint32_t kills = 1; kills <= 15; ++kills) {
         REQUIRE(heals.ObserveCombat(epoch, kills * 20));
         REQUIRE(heals.ObserveCombat(epoch, kills * 20));
+        CHECK(heals.KillHp() == 20);
+        CHECK(heals.ShopHeals() == 0);
         CHECK_FALSE(heals.Target(1000, 1000));
         CHECK(heals.LetGoCombatAtFull(1000, 1000) == 20);
     }
@@ -421,6 +429,8 @@ TEST_CASE("Kill heals seen at full health are let go, a bought heal still waits"
     REQUIRE(heals.ObserveCombat(epoch, 400));
     CHECK(heals.LetGoCombatAtFull(1000, 1000) == 60);
     CHECK(heals.Pending());
+    CHECK(heals.ShopHeals() == 1); // the log's "1 bought heal(s) wait: ... at full health"
+    CHECK(heals.KillHp() == 0);
     CHECK(heals.Target(300, 1000) == 800);
 }
 

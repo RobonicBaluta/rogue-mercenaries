@@ -885,25 +885,66 @@ void StopOnlineStage(const char* reason) {
     RM_LOGW("online stage: stopped: %s", wave.message.c_str());
 }
 
+// The online stage's start (and the bought heals it keeps) is about to go: a heal still waiting is lost, said here.
+void NoteOnlineShopHealsLost(const char* when) {
+    if (g_onlineStageStartup && g_onlineStageStartup->heals.ShopHeals())
+        RM_LOGW("online shop heal: %u bought heal(s) never reached this player (%s)", g_onlineStageStartup->heals.ShopHeals(), when);
+}
+
 #include "online_stuck.inc"
 
 void OnlineStageHit(const EnemyHitResult& hit, double now) {
     if (g_onlineStageStartup) g_onlineStageCombat.Hit(*g_onlineStageStartup, hit, now);
 }
 
+// Why a bought shop heal still waits on its owner's PC, told when the reason changes (at most 16 lines a match). Discord
+// "+50%/+30% Health Pickup on Shop Doesn't Always Work" (2026-12-29): the logs could not show a heal held or lost.
+void NoteOnlineShopHealHeld(const OnlineExperimentalStartup& startup, const char* why) {
+    static int generation = -1, lines = 0;
+    static std::string last;
+    if (generation != g->matchGeneration) {
+        generation = g->matchGeneration;
+        lines = 0;
+        last.clear();
+    }
+    if (!why || !startup.heals.ShopHeals()) {
+        last.clear();
+        return;
+    }
+    if (last == why || lines >= 16) return;
+    last = why;
+    ++lines;
+    RM_LOGI("online shop heal: %u bought heal(s) wait: %s", startup.heals.ShopHeals(), why);
+}
+
 bool ServiceOnlineHeals(OnlineExperimentalStartup& startup, const netprobe::ArenaExchangeStatus& arena) {
     if (!startup.bridge || !startup.bridge->MatchesArena(arena) || startup.generation != g->matchGeneration ||
-        (arena.snapshot.phase != netprobe::ArenaPhase::Active && arena.snapshot.phase != netprobe::ArenaPhase::Cleared))
+        (arena.snapshot.phase != netprobe::ArenaPhase::Active && arena.snapshot.phase != netprobe::ArenaPhase::Cleared)) {
+        NoteOnlineShopHealHeld(startup, "no arena of this online stage is playing (a load or a map change)");
         return true;
+    }
     if (!startup.heals.ObserveCombat(startup.epoch, arena.snapshot.earnedHealHp[startup.host ? 0 : 1])) return false;
-    if (!startup.heals.Pending()) return true;
+    if (!startup.heals.Pending()) {
+        NoteOnlineShopHealHeld(startup, nullptr);
+        return true;
+    }
     const auto owner = engine::LocalPlayer();
-    if (!owner || owner != startup.owner || g->matchGeneration != startup.generation ||
-        !g->match.inMatch || !IsOnlineMercenaries() || !arena.localReady || !arena.peerReady ||
-        engine::HumanPlayerSlot(owner) < 0 || ReadOr<int>(owner + re5::off::kPlayerControl, -1) != 0 ||
-        (ReadOr<std::uint32_t>(owner + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark)) return true;
+    const char* held = nullptr;
+    if (!owner || owner != startup.owner) held = "this PC's player is not the character the arena began with";
+    else if (g->matchGeneration != startup.generation || !g->match.inMatch || !IsOnlineMercenaries()) held = "not in the online match";
+    else if (!arena.localReady || !arena.peerReady) held = "the two PCs are not both ready";
+    else if (engine::HumanPlayerSlot(owner) < 0) held = "the player has no slot";
+    else if (ReadOr<int>(owner + re5::off::kPlayerControl, -1) != 0) held = "the player is not under this PC's control";
+    else if (ReadOr<std::uint32_t>(owner + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) held = "the player is dying or down";
+    if (held) {
+        NoteOnlineShopHealHeld(startup, held);
+        return true;
+    }
     const auto hp = engine::ReadHp(owner);
-    if (!hp) return true;
+    if (!hp) {
+        NoteOnlineShopHealHeld(startup, "the player's health could not be read");
+        return true;
+    }
     // The kills' heals seen while the owner stands at full go (OwnerHeals::LetGoCombatAtFull: now or never).
     if (const int gone = startup.heals.LetGoCombatAtFull(hp->hp, hp->max); gone > 0) {
         static int letGoGeneration = -1, letGoLines = 0, letGoTotal = 0;
@@ -916,13 +957,24 @@ bool ServiceOnlineHeals(OnlineExperimentalStartup& startup, const netprobe::Aren
             RM_LOGI("online: %d HP of kill heals let go at full health (%d this match): a kill's heal is now or never", gone, letGoTotal);
     }
     const auto target = startup.heals.Target(hp->hp, hp->max);
-    if (!target) return true;
-    if (engine::LocalPlayer() != owner || !engine::WriteHp(owner, *target)) return true;
+    if (!target) {
+        NoteOnlineShopHealHeld(startup, hp->hp <= 0 ? "the player has no health (down)"
+                                        : hp->hp >= hp->max ? "the player is at full health: it lands at the first hit"
+                                                            : "the player's health maximum is out of range");
+        return true;
+    }
+    if (engine::LocalPlayer() != owner || !engine::WriteHp(owner, *target)) {
+        NoteOnlineShopHealHeld(startup, "the health write did not take");
+        return true;
+    }
+    const auto bought = startup.heals.ShopHeals();
+    const int killHp = startup.heals.KillHp();
     // An uncertain readback after a successful write must never heal twice.
     startup.heals.Applied();
     const auto after = engine::ReadHp(owner);
     if (!after || after->hp != *target || after->max != hp->max) return false;
-    RM_LOGI("online: owner healed %d -> %d/%d", hp->hp, after->hp, after->max);
+    if (bought) RM_LOGI("online: owner healed %d -> %d/%d (%u shop heal(s), %d HP of kills)", hp->hp, after->hp, after->max, bought, killHp);
+    else RM_LOGI("online: owner healed %d -> %d/%d", hp->hp, after->hp, after->max);
     // G-Virus Surge's heals (the Sherry surge rework, 2026-12-27): green off the ring, as solo's (ApplyHeals).
     if (after->max > 0 && after->hp > hp->hp && SurgeHealing(owner, Now()))
         g_surgeHeals[startup.host ? 0 : 1].Add(static_cast<double>(after->hp - hp->hp) / after->max, Now());
@@ -1613,6 +1665,7 @@ void DriveOnlineStage(double now) {
         g_onlineStageRewardGrid.reset();
         g_onlineStageRewardGuard.reset();
         g_onlineStageCombat = {};
+        NoteOnlineShopHealsLost("the online stage ended");
         g_onlineStageStartup.reset();
         NoteOnlineNightmareTravel(-1, 0);  // the next session's first arena knows no travel (its loads: everything it could bring)
         g_onlineStageUiLost = false;
