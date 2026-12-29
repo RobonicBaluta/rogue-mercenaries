@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-29T00:47:25+01:00",
+ "updated": "2026-12-29T11:17:45+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -32352,7 +32352,7 @@
    "rank": 139,
    "stage": "testing",
    "created": "2026-12-27T14:32:56+01:00",
-   "updated": "2026-12-28T00:28:58+01:00",
+   "updated": "2026-12-29T11:17:45+01:00",
    "history": [
     {
      "at": "2026-12-27T14:32:56+01:00",
@@ -32446,9 +32446,15 @@
      "stage": "testing",
      "text": "In 0.4.0d",
      "version": "0.4.0d"
+    },
+    {
+     "at": "2026-12-29T11:17:45+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Check 6's Burst Lv 3 changed in 972388a2 (desk wesker-and-uroboros-wesker, the user's pick): the COUNTER is gone; at Lv 3 the burst now fires right after each of Midnight's own dodges (and the Successive Kick) when ready. Its Lv 2 part and the Dash checks are unchanged"
     }
    ],
-   "progress": "In 0.4.0d",
+   "progress": "Check 6's Burst Lv 3 changed in 972388a2 (desk wesker-and-uroboros-wesker, the user's pick): the COUNTER is gone; at Lv 3 the burst now fires right after each of Midnight's own dodges (and the Successive Kick) when ready. Its Lv 2 part and the Dash checks are unchanged",
    "workshop": {
     "url": "https://claude.ai/artifact/3spm3n6gZSiznHbz7zTK4R",
     "title": "Skills Upgrade"
@@ -33333,9 +33339,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 145,
-   "stage": "building",
+   "stage": "testing",
    "created": "2026-12-28T22:19:42+01:00",
-   "updated": "2026-12-29T00:47:25+01:00",
+   "updated": "2026-12-29T11:17:41+01:00",
    "history": [
     {
      "at": "2026-12-28T22:19:42+01:00",
@@ -33366,9 +33372,16 @@
      "by": "claude",
      "stage": "building",
      "text": "Built all nine picks: L3+R3 taunt only (all Weskers), every second taunt the dust, Uroboros' taunt the shield show (no left-arm model: the fallback), Midnight's own dodge with the boss's sidesteps, every third dodge the Successive Kick, Burst Lv 3 after each dodge, the whole shift on LB+RB, the boss's sounds, the form's glow and sparks, Brush It Off pose. Second read done and its findings fixed; landing through the gate next"
+    },
+    {
+     "at": "2026-12-29T11:17:41+01:00",
+     "by": "claude",
+     "stage": "testing",
+     "text": "Landed 972388a2, installed on this PC and desktop-rjc1qut (DLL 98976F320E1A0BC9 + characters.json, skills.json, crates.json, the three boss sounds in sounds\\cues); the Deck waits for Tailscale's sign-in. All nine picks built; the left-arm mass is the shield show (no left arm model exists)",
+     "commit": "972388a2"
     }
    ],
-   "progress": "Built all nine picks: L3+R3 taunt only (all Weskers), every second taunt the dust, Uroboros' taunt the shield show (no left-arm model: the fallback), Midnight's own dodge with the boss's sidesteps, every third dodge the Successive Kick, Burst Lv 3 after each dodge, the whole shift on LB+RB, the boss's sounds, the form's glow and sparks, Brush It Off pose. Second read done and its findings fixed; landing through the gate next",
+   "progress": "Landed 972388a2, installed on this PC and desktop-rjc1qut (DLL 98976F320E1A0BC9 + characters.json, skills.json, crates.json, the three boss sounds in sounds\\cues); the Deck waits for Tailscale's sign-in. All nine picks built; the left-arm mass is the shield show (no left arm model exists)",
    "workshop": {
     "url": "https://claude.ai/artifact/Cmu3oLq2cx1k5wZwELVkzG",
     "title": "Wesker and Uroboros Wesker"
@@ -33384,6 +33397,76 @@
     "Every other taunt brushes the dust off (Clean Dust); note: \"also as buyable taunt\"",
     "The boss's sounds on the dodge, shift and kicks; the core glows and sparks in the form",
     "No CREDITS line; the shield block and the boss's walk later; tentacle storm, coat skin, ledge leaps and the dodge for S.T.A.R.S./RE4: left out"
+   ],
+   "checks": [
+    {
+     "text": "Any Wesker (Midnight, default, S.T.A.R.S.), L3+R3 at any health: he taunts (his beckon); no speed dash, no health lost",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Every second taunt he brushes the dust off his shoulder instead of the beckon; both count as taunts (a taunt mission, Bonus Time)",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Midnight transformed (L3 at 30 virus), L3+R3: the boss's shield show, the mass wrapping him with its effect; he is back in control after it, never stuck",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Midnight: a gold pip at the lower right of his health ring, full when the dodge is ready; it refills over 6 s after a dodge",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A Majini's blow or a shot while ready: no damage, no flinch, DODGE on screen, he sidesteps with the boss's dodge away from whoever hit him (a back dodge from behind), with the boss's whoosh",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "A grab while ready: GRAB DODGED, the grabber thrown off, then the sidestep. A second hit during the dodge does nothing",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Not dodged: grenades and barrels, hits while he is down, dying, flinching or in his own melee blow",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Every third dodge: SUCCESSIVE KICK at whoever missed (else the nearest within 6 m), flooring them, never carrying him past them",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Burst at Lv 3 (its text: Fires after each dodge, when it's ready): it goes off right after a dodge and after the kick when ready",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "LB+RB (Midnight): the boss's whole shift: crouch, blur across, stop, the speed dash's effects and a whoosh; still through enemies; the 12 m knee lunge as before; Piers' dash unchanged",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Transformed: his core glows and the arm sparks every 1-3 s; both gone when he changes back",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "SHOP > LOOKS: Brush It Off for 7,500 Credits (7 poses); worn, he brushes the dust off at the stage clear",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online (both PCs on this build): the partner sees your dodge, kick and shift on your character with their sounds; the dust on the same taunt on both screens",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "972388a2"
    ]
   }
  ],
