@@ -1541,7 +1541,7 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
                      "free_shop_rerolls", "rarity_shift", "uncapped_upgrades", "starting_weapon",
                      "starting_weapon_rarity", "starting_weapon_level", "starting_items", "starting_supplies", "max_health_mult", "stack_max", "ammo_stack_mult", "extra_weapons",
                      "melee_damage", "melee_kill_stats", "melee_kill_caps", "melee_kill_gains_by_length", "heal_mult", "heal_buff_fraction", "heal_invulnerable_seconds",
-                     "supply_take_mult", "supply_rounds_mult",
+                     "dodge_seconds", "supply_take_mult", "supply_rounds_mult",
                      "heal_damage_bonus", "heal_damage_seconds", "drops_as", "chest_keys_exempt", "extra_chests", "special",
                      "special_2", "special_3", "special_4", "stack_mult", "never_offered", "drops_as_held_ammo", "pickup_as", "break_grabs",
                      "shop_weapon", "shop_weapon_price", "gun_elements", "arena_element", "refine_every_shop",
@@ -1648,6 +1648,7 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
     if (GetNumber(d, b, "heal_invulnerable_seconds", out.heal_invulnerable_seconds, false)) {
         CheckRange(d, "heal_invulnerable_seconds", out.heal_invulnerable_seconds, 0.0, 60.0);
     }
+    if (GetNumber(d, b, "dodge_seconds", out.dodge_seconds, false)) CheckRange(d, "dodge_seconds", out.dodge_seconds, 0.0, 60.0);
     if (GetNumber(d, b, "heal_damage_bonus", out.heal_damage_bonus, false)) CheckRange(d, "heal_damage_bonus", out.heal_damage_bonus, 0.0, 5.0);
     if (GetNumber(d, b, "heal_damage_seconds", out.heal_damage_seconds, false)) {
         CheckRange(d, "heal_damage_seconds", out.heal_damage_seconds, 0.0, 120.0);

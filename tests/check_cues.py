@@ -4,8 +4,8 @@ Without the game: re5_sound.py's bank reader on a bank built here (two waves, th
 version, header, size or a file cut short refused), its ADPCM decoder on bytes worked out by hand (the high nibble first,
 the step index held to 0..88, a made-up wave that saturates both ways decoding as vgmstream's), make_cues.py's cut and
 levelling, its refusals (a wave whose bytes differ, one past the bank's end, a stereo one, a bank missing), and its sounds
-named the same as the game's code asks for them (sound_mix.cpp CueId, sound_keys.inc's samples). With the game on this PC:
-each picked wave decodes to what vgmstream (r2023) made of it, and make_cues.py writes the six files the game reads.
+named the same as the game's code asks for them (sound_mix.cpp CueId, sound_keys.inc's samples, mod.cpp's boss Wesker's). With the game on this PC:
+each picked wave decodes to what vgmstream (r2023) made of it, and make_cues.py writes the nine files the game reads.
 
     python -I tests/check_cues.py          prints each check; exit 0 when all pass
 """
@@ -157,8 +157,12 @@ cue_fn = cpp[cpp.index("std::string_view CueId(Cue c)"):]
 cues = set(re.findall(r'case Cue::\w+: return "(\w+)";', cue_fn[:cue_fn.index("\n}")]))
 with open(os.path.join(ROOT, "adapters", "re5", "src", "sound_keys.inc"), encoding="utf-8") as f:
     samples = set(re.findall(r'"sounds/cues/(\w+)"', f.read()))
-check(len(cues) == 4 and len(samples) == 2, f"the code asks for 4 cues and 2 samples ({sorted(cues | samples)})")
-check(set(M.CUTS) == cues | samples, "make_cues.py makes exactly the sounds the code asks for")
+# The boss Wesker's on Midnight Wesker's moves (mod.cpp kWeskerDodgeSound and the others, desk wesker-and-uroboros-wesker).
+with open(os.path.join(ROOT, "adapters", "re5", "src", "mod.cpp"), encoding="utf-8") as f:
+    boss = set(re.findall(r'"sounds/cues/(\w+)"', f.read()))
+check(len(cues) == 4 and len(samples) == 2 and len(boss) == 3,
+      f"the code asks for 4 cues, 2 samples and 3 of the boss Wesker's ({sorted(cues | samples | boss)})")
+check(set(M.CUTS) == cues | samples | boss, "make_cues.py makes exactly the sounds the code asks for")
 
 # ---- make_cues.py refuses a game whose banks differ (a bank given to make() as read; one missing is read from TMP).
 FAKE, GOOD = "fake/bank.spc", bytes([0x12, 0x34] * 50)
@@ -185,6 +189,9 @@ VGMSTREAM = {  # id -> SHA-1 (first 16 hex) of vgmstream r2023's 16-bit PCM of t
     "skill_ready": "a83ab51deb78811d", "last_enemy": "cbd351f17d7b20db", "hourglass": "da43af310ccee389",
     "curse": "b61cd70304ee6714", "sample_effects": "3d521b2982d06ef1", "sample_ambience": "291a29e28777d6e8",
 }
+# The boss Wesker's three (2026-12-28): vgmstream was not run on them; these are re5_sound.decode's (0 samples off vgmstream on
+# the six above), kept so a change to the decoder or the bank shows.
+OWN_DECODE = {"wesker_dodge": "f97ea20a4e97e135", "wesker_shift": "4d9077dfb482a65e", "wesker_kick": "4fa74dbd2c88faca"}
 try:
     game = M.find_game(None)
 except SystemExit:
@@ -199,7 +206,10 @@ else:
             banks[bank] = R.read_bank(nat / bank)
         w = banks[bank][idx]
         pcm = struct.pack(f"<{w.samples}h", *R.decode(w.data, w.samples))
-        check(hashlib.sha1(pcm).hexdigest()[:16] == VGMSTREAM[cid], f"{cid}: {bank} sound {idx} decodes as vgmstream's")
+        if cid in VGMSTREAM:
+            check(hashlib.sha1(pcm).hexdigest()[:16] == VGMSTREAM[cid], f"{cid}: {bank} sound {idx} decodes as vgmstream's")
+        else:
+            check(hashlib.sha1(pcm).hexdigest()[:16] == OWN_DECODE[cid], f"{cid}: {bank} sound {idx} decodes as it did when picked")
     out = os.path.join(TMP, "cues")
     argv = sys.argv
     sys.argv = ["make_cues.py", out, "--game", str(game)]
@@ -218,7 +228,7 @@ else:
             n = f.getnframes()
             pcm = struct.unpack(f"<{n}h", f.readframes(n))
         peak = max(abs(v) for v in pcm) / 32768
-        check(fmt == (1, 2, 48000) and 0.25 <= n / 48000 <= 2.0, f"{cid}.wav: 16-bit mono 48 kHz, {n / 48000:.2f} s")
+        check(fmt == (1, 2, 48000) and 0.1 <= n / 48000 <= 2.0, f"{cid}.wav: 16-bit mono 48 kHz, {n / 48000:.2f} s")
         check(peak <= 10 ** (M.PEAK_DB / 20) + 1e-4 and peak > 0.05, f"{cid}.wav: peak {20 * math.log10(peak):.1f} dBFS")
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")

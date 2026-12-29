@@ -201,6 +201,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.playerMayAct = g_caps.playerDeathChecks && SignatureOk("player_may_act");
     g_caps.jillPrompts = SignatureOk("jill_grab_prompt") && SignatureOk("jill_call_prompt") && SignatureOk("clone_grab_prompt");
     g_caps.pickupPartner = g_caps.playerDeathChecks && SignatureOk("player_partner") && SignatureOk("pickup_partner_call");
+    g_caps.weskerTaunt = SignatureOk("wesker_dash_choice");
     g_caps.playerGameOver = g_caps.playerDeathChecks && SignatureOk("player_game_over");
     g_caps.wpSlotUiVisible = g_caps.playerDeathChecks && SignatureOk("wpslot_ui_visible");
     g_caps.gameoverScreen = g_caps.resultsScreen && SignatureOk("gameover_move") && SignatureOk("gameover_move_slot") &&

@@ -608,6 +608,19 @@ constexpr std::uintptr_t kFnPlayerPartner = 0x00B5BED0;
 // of its action flags or of +0x2D98 - before it looks at the inventory: a co-op survivor got the
 // game's red FULL with 7 of 9 cells free (2026-11-21). The call's own target is replaced.
 constexpr std::uintptr_t kPickupPartnerCall = 0x00B65CD7;
+// Wesker's L3+R3 (the Wesker and Uroboros Wesker workshop, 2026-12-28, static): the player's action choice from his inputs
+// (0x00B83C10, called by 17 of the player's actions' updates) starts the taunt (cPlAction_pl_act_provoke, id 0x2F, through
+// 0x00B5D9C0) on the taunt's input flag (+0x253 of its input block) first, then for a class whose id is 3 (pl03, every Wesker:
+// 0x00715B90) that may act (0x00B6A8F0: not at 1 health, not dying, not held) on the input flag +0x26B with more health than the
+// dash costs (the param table's +0x80, plus 2), cPlAction_pl_act_attack_knee_bazooka_first (id 0x47, through 0x00B5E4A0): his
+// health-costing speed dash (knee_bazooka_first/second/fail play his own 0x116/0x117/0x118 and his dash's effects pl0331..34).
+// The mod's L3+R3 for him: that call starts the taunt (0x00B5D9C0, the same arguments) and the health check is gone (its JLE
+// NOPed), so he taunts as anyone does, his own taunt 0x1BC playing (the provoke's start 0x00C8D8E0 plays 0x1BC for every class).
+constexpr std::uintptr_t kWeskerDashChoice = 0x00B83FD4;    // CMP EAX,3 after the class id: the signature's start
+constexpr std::uintptr_t kWeskerDashHpJump = 0x00B84006;    // JLE (7E 24) past the dash when his health is too low
+constexpr std::uintptr_t kWeskerDashCall = 0x00B8401B;      // CALL 0x00B5E4A0 (E8 80 A4 FD FF): the dash's start
+constexpr std::uintptr_t kFnStartProvokeFor = 0x00B5D9C0;   // cdecl (player, his pad, 0, 0, 0.0): ChangeAction(0x2F) on him
+constexpr std::uintptr_t kFnStartKneeBazookaFor = 0x00B5E4A0;  // the same for the dash (0x47)
 // uIdWpSlot00 (the inventory grid on screen; vtable 0x00FACED4, move 0x00A741B0): its player at
 // +0x2C and that player's partner at +0x30 (the move sets it right after this check). Its
 // visibility check (thiscall, bool; only the move calls it) says no with request word 0x8000 or
@@ -1856,6 +1869,8 @@ inline constexpr Signature kSignatures[] = {
     {"wpslot_ui_visible", addr::kFnWpSlotUiVisible, "A1 A4 40 23 01 F7 80 3C 04 01 00 00 80 00 00 53 56 8B F1 8B 5E 30 57 8B 7E 2C 74 06"},
     {"player_partner", addr::kFnPlayerPartner, "56 8B F1 8B 86 74 2A 00 00 85 C0 74 1A 8B 0D DC 27 1B 01 50 E8 87 A4 C8"},
     {"pickup_partner_call", 0x00B65CC2, "A1 A4 40 23 01 8B 88 2C 04 01 00 83 79 58 01 74 30 6A 01 8B CD E8 F4 61 FF FF"},
+    {"wesker_dash_choice", addr::kWeskerDashChoice,
+     "83 F8 03 75 53 8B CE E8 10 69 FE FF 84 C0 74 48 80 BF 6B 02 00 00 00 74 3F 8B 15 B4 27 1B 01 0F BF 82 80 00 00 00 0F BF 8E 64 13 00 00 83 C0 02 3B C8"},
     {"player_may_act", addr::kFnPlayerMayAct,
      "56 8B F1 66 83 BE 64 13 00 00 01 75 04 32 C0 5E C3 8B 06 8B 90 5C 01 00 00 FF D2 3C 01 74 EE 80 BE CC 1B 00 00 00 7F E5 A1 A4 40 23 01"},
     {"jill_grab_prompt", addr::kFnJillGrabPrompt,

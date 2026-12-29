@@ -1,4 +1,4 @@
-"""The mod's four cue sounds and the SOUND tab's two samples, cut from the player's own Resident Evil 5.
+"""The mod's four cue sounds, the SOUND tab's two samples and the boss Wesker's three, cut from the player's own Resident Evil 5.
 
 MOD SETTINGS' SOUND tab (desk add-options-for-sound-in-game-in-the-rog, 2026-12-22) gave the mod four cues, "your skill is
 ready, the arena's last enemy, a Bonus Time hourglass shows up, a curse lands on you", and a sample on each EFFECTS and
@@ -44,6 +44,16 @@ CUTS = {
                        "EFFECTS' sample: an M92F shot (its bank, sound 1)"),
     "sample_ambience": ("stage/s400/se/se_s400.spc", 2, "a1163c63d32e86e4", 3.0, 4.6, 0.25, 0.12,
                         "AMBIENCE's sample: 1.6 s of the Public Assembly's background loop (its bank, sound 2)"),
+    # The boss Wesker's own, on Midnight Wesker's moves (desk wesker-and-uroboros-wesker, 2026-12-28, the quick pick "the boss's
+    # sounds"; mod.cpp kWeskerDodgeSound and the others). Tied to his motions by the game's own data (em80.lmt's events ->
+    # se_em80.mse -> se_em80.srq's wave): 153 is the whoosh his dodge 0x15 plays, 70 the voice his kicks 0xC8..0xCA play; his
+    # shift's motions play no whoosh, so 157, a pass-by whoosh his dodge 0x19 plays.
+    "wesker_dodge": ("sound/se/em/se_em80.spc", 153, "cd3f18be564490a1", 0.0, None, 0.0, 0.0,
+                     "the boss Wesker's dodge whoosh (his bank, sound 153)"),
+    "wesker_shift": ("sound/se/em/se_em80.spc", 157, "e6d18c6173e732cf", 0.0, None, 0.0, 0.0,
+                     "a pass-by whoosh for his shift (his bank, sound 157)"),
+    "wesker_kick": ("sound/se/em/se_em80.spc", 70, "19a42a0fa0b33797", 0.0, None, 0.0, 0.0,
+                    "the boss Wesker's voice on his kicks (his bank, sound 70)"),
 }
 RMS_DB, PEAK_DB, FLOOR_DB = -18.0, -1.0, -50.0
 STEAM = [Path(r"G:\SteamLibrary"), Path(r"D:\Steam"), Path(r"C:\Program Files (x86)\Steam"), Path(r"D:\SteamLibrary"),

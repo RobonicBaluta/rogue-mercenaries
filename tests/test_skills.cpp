@@ -1116,6 +1116,25 @@ TEST_CASE("skills upgrade: the fight's helpers: a move by its trick, a guard, Di
         CHECK_FALSE(h.rc.Invulnerable(5.1));
         h.rc.GuardUntil(3.0);
         CHECK(h.rc.Invulnerable(4.9));
+        // A plain guard's hits still take their reaction; an unstoppable one's (Midnight Wesker's dodge) none, and grabs break.
+        IncomingContext hit;
+        hit.now = 4.0;
+        hit.amount = 50.0;
+        hit.hp = 500.0;
+        hit.hp_max = 1000.0;
+        IncomingResult plain = h.rc.ComputeIncoming(hit);
+        CHECK(plain.multiplier == 0.0);
+        CHECK_FALSE(plain.no_reaction);
+        CHECK_FALSE(h.rc.BreaksGrabs(4.0));
+        h.rc.GuardUntil(6.0, true);
+        hit.now = 5.5;
+        IncomingResult dodged = h.rc.ComputeIncoming(hit);
+        CHECK(dodged.multiplier == 0.0);
+        CHECK(dodged.no_reaction);
+        CHECK(h.rc.BreaksGrabs(5.5));
+        CHECK(h.rc.Unstoppable(5.9));
+        CHECK_FALSE(h.rc.Unstoppable(6.1));
+        CHECK_FALSE(h.rc.Invulnerable(6.1));
     }
     {
         json skill = Skill("assassin_mark", {{"kind", "style"}, {"kills", 1}, {"style", "headshot"}}, 0.5);

@@ -1795,6 +1795,12 @@ bool InstallCombatHooks() {
         RM_LOGI("may-take-item check: its partner lookup %s (a co-op fall keeps the other player's pickups)",
                 SetPickupPartnerPatch(true) ? "goes through the mod" : "left as it is (bytes not as expected)");
     }
+    if (ok && caps.weskerTaunt) {
+        RM_LOGI("wesker taunt: L3+R3 %s", SetWeskerTauntPatch(true) ? "is his taunt (the speed dash and its health cost are gone)"
+                                                                    : "left to the game's speed dash (bytes not as expected)");
+    } else if (ok) {
+        RM_LOGW("wesker taunt: the dash's choice is not the known code; L3+R3 stays the game's speed dash");
+    }
     if (ok && caps.playerGameOver) {
         Hook(re5::addr::kFnPlayerGameOver, reinterpret_cast<void*>(&PlayerGameOverDetour), reinterpret_cast<void**>(&g_origPlayerGameOver),
              "player's own game over (a co-op fall does not end the match for the other player)");
@@ -1952,6 +1958,39 @@ bool SetPickupPartnerPatch(bool on) {
     const unsigned char* want = on ? mod : game;
     if (BytesMatch(site, hex(want).c_str())) return true;
     return engine::WriteCode(site, hex(on ? game : mod).c_str(), want, 5);
+}
+
+// Wesker's L3+R3 (the Wesker and Uroboros Wesker workshop, 2026-12-28, the user: "I can't taunt with him, using R3 L3 I get his
+// running that consumes health"; their pick: "taunt only", for all three Weskers): the game's choice of his speed dash starts
+// the taunt instead, at any health (re5_layout.h kWeskerDashCall). Two writes: the dash's start call (E8 rel32) to the taunt's,
+// and the health check's JLE (7E 24) to two NOPs; off puts both back.
+bool SetWeskerTauntPatch(bool on) {
+    if (!engine::Caps().weskerTaunt) return false;
+    const auto callTo = [](std::uintptr_t target, unsigned char out[5]) {
+        const std::int32_t rel = static_cast<std::int32_t>(target - (re5::addr::kWeskerDashCall + 5));
+        out[0] = 0xE8;
+        std::memcpy(out + 1, &rel, sizeof(rel));
+    };
+    unsigned char dash[5], taunt[5];
+    callTo(re5::addr::kFnStartKneeBazookaFor, dash);
+    callTo(re5::addr::kFnStartProvokeFor, taunt);
+    const auto hex = [](const unsigned char* b, std::size_t n) {
+        std::string text;
+        char part[4];
+        for (std::size_t i = 0; i < n; ++i) {
+            std::snprintf(part, sizeof(part), i ? " %02X" : "%02X", b[i]);
+            text += part;
+        }
+        return text;
+    };
+    static const unsigned char kJle[2] = {0x7E, 0x24}, kNops[2] = {0x90, 0x90};
+    const unsigned char* wantCall = on ? taunt : dash;
+    const unsigned char* wantJump = on ? kNops : kJle;
+    const bool callOk = BytesMatch(re5::addr::kWeskerDashCall, hex(wantCall, 5).c_str()) ||
+                        engine::WriteCode(re5::addr::kWeskerDashCall, hex(on ? dash : taunt, 5).c_str(), wantCall, 5);
+    const bool jumpOk = callOk && (BytesMatch(re5::addr::kWeskerDashHpJump, hex(wantJump, 2).c_str()) ||
+                                   engine::WriteCode(re5::addr::kWeskerDashHpJump, hex(on ? kJle : kNops, 2).c_str(), wantJump, 2));
+    return callOk && jumpOk;
 }
 
 void SetCoopStanding(std::uintptr_t first, std::uintptr_t second) {

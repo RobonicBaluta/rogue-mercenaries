@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-28T22:35:27+01:00",
+ "updated": "2026-12-29T00:47:25+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -33333,9 +33333,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 145,
-   "stage": "workshop",
+   "stage": "building",
    "created": "2026-12-28T22:19:42+01:00",
-   "updated": "2026-12-28T22:35:27+01:00",
+   "updated": "2026-12-29T00:47:25+01:00",
    "history": [
     {
      "at": "2026-12-28T22:19:42+01:00",
@@ -33354,14 +33354,37 @@
      "by": "claude",
      "stage": "workshop",
      "text": "Six questions after reading the three Wesker mods (Nexus 1357 LIN, 1361 Uroboros, 86 pack): L3+R3 as a real taunt (tap taunts, hold = the speed dash without its health cost), the boss's own sidestep dodge (only at the burst's Lv 3, a dodge every 6 s, or every hit), LB+RB as the boss's whole shift or the mod's Tele-Dash, where the boss's kicks go, what the taunt does as Uroboros (the second arm), and whether Uroboros becomes a skin. Ten quick picks (dust taunt, boss sounds, core glow, CREDITS line, shield, tentacle storm, boss walk, coat skin, ladder leap, dodge for all Weskers). Clips of every"
+    },
+    {
+     "at": "2026-12-28T23:05:20+01:00",
+     "by": "claude",
+     "stage": "decided",
+     "text": "Answered: L3+R3 a taunt only, Midnight's own boss dodge with a kick every third, the whole shift on LB+RB, Uroboros' taunt grows the second arm"
+    },
+    {
+     "at": "2026-12-29T00:47:25+01:00",
+     "by": "claude",
+     "stage": "building",
+     "text": "Built all nine picks: L3+R3 taunt only (all Weskers), every second taunt the dust, Uroboros' taunt the shield show (no left-arm model: the fallback), Midnight's own dodge with the boss's sidesteps, every third dodge the Successive Kick, Burst Lv 3 after each dodge, the whole shift on LB+RB, the boss's sounds, the form's glow and sparks, Brush It Off pose. Second read done and its findings fixed; landing through the gate next"
     }
    ],
-   "progress": "Six questions after reading the three Wesker mods (Nexus 1357 LIN, 1361 Uroboros, 86 pack): L3+R3 as a real taunt (tap taunts, hold = the speed dash without its health cost), the boss's own sidestep dodge (only at the burst's Lv 3, a dodge every 6 s, or every hit), LB+RB as the boss's whole shift or the mod's Tele-Dash, where the boss's kicks go, what the taunt does as Uroboros (the second arm), and whether Uroboros becomes a skin. Ten quick picks (dust taunt, boss sounds, core glow, CREDITS line, shield, tentacle storm, boss walk, coat skin, ladder leap, dodge for all Weskers). Clips of every",
+   "progress": "Built all nine picks: L3+R3 taunt only (all Weskers), every second taunt the dust, Uroboros' taunt the shield show (no left-arm model: the fallback), Midnight's own dodge with the boss's sidesteps, every third dodge the Successive Kick, Burst Lv 3 after each dodge, the whole shift on LB+RB, the boss's sounds, the form's glow and sparks, Brush It Off pose. Second read done and its findings fixed; landing through the gate next",
    "workshop": {
     "url": "https://claude.ai/artifact/Cmu3oLq2cx1k5wZwELVkzG",
     "title": "Wesker and Uroboros Wesker"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "L3+R3 is Wesker's taunt and nothing else, for all three Weskers: the health-costing speed dash is gone (Midnight keeps LB+RB)",
+    "Midnight dodges by himself like the boss: the next blow, shot or grab, with the boss's sidestep away from it; again 6 s later; a pip on his health ring; at Lv 3 the burst fires after each dodge if it is ready (its new counter)",
+    "Every third dodge answers whoever missed with the boss's Successive Kick, flooring them (no button)",
+    "LB+RB plays the boss's whole shift (start cut short, across, stop) with his whoosh; still through enemies, still the 12 m knee lunge",
+    "Uroboros' taunt grows the mass on his left arm too until the form ends: lash, slam and arm dance strike with both, about a third further; counts as a taunt (the shield's show if the arm can't go on the left)",
+    "Uroboros stays Midnight's form at 30 virus (no skin of its own)",
+    "Every other taunt brushes the dust off (Clean Dust); note: \"also as buyable taunt\"",
+    "The boss's sounds on the dodge, shift and kicks; the core glows and sparks in the form",
+    "No CREDITS line; the shield block and the boss's walk later; tentacle storm, coat skin, ledge leaps and the dodge for S.T.A.R.S./RE4: left out"
+   ]
   }
  ],
  "workshops": [
@@ -33369,7 +33392,7 @@
    "url": "https://claude.ai/artifact/Cmu3oLq2cx1k5wZwELVkzG",
    "title": "Wesker and Uroboros Wesker",
    "date": "2026-12-28",
-   "state": "open",
+   "state": "answered",
    "about": "Six questions after reading the three Wesker mods (Nexus 1357 LIN, 1361 Uroboros, 86 pack): L3+R3 as a real taunt (tap taunts, hold = the speed dash without its health cost), the boss's own sidestep dodge (only at the burst's Lv 3, a dodge every 6 s, or every hit), LB+RB as the boss's whole shift or the mod's Tele-Dash, where the boss's kicks go, what the taunt does as Uroboros (the second arm), and whether Uroboros becomes a skin. Ten quick picks (dust taunt, boss sounds, core glow, CREDITS line, shield, tentacle storm, boss walk, coat skin, ladder leap, dodge for all Weskers). Clips of every move on his model; Midnight dies in 57 of 76 solo runs."
   },
   {

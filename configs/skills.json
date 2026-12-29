@@ -43,7 +43,7 @@
     "smg_slide": {"lv2": "Untouchable; floors whoever she hits", "lv3": "A third charge"},
     "smg_stream": {"lv2": "Costs a quarter of the spin, not half", "lv3": "Piercing: bullets go through", "faster": false},
     "dash@wesker": {"trick": "wesker_dash", "lv2": "Floors anyone he dashes through", "lv3": "Three dashes before its clock starts", "harder": false},
-    "burst": {"lv2": "Reaches 6 m and throws them", "lv3": "Counter: a hit while it's ready fires it"},
+    "burst": {"lv2": "Reaches 6 m and throws them", "lv3": "Fires after each dodge, when it's ready"},
     "dash@piers": {"trick": "piers_dash", "lv2": "Stuns anyone he dashes through", "lv3": "Each one dashed through fills Overcharge", "harder": false},
     "perfect_dodge": {"lv2": "The next 6 shots crit, not 3", "lv3": "Shatter: frozen ones break and hurt others", "harder": false}
   },

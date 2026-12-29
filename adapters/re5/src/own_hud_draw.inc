@@ -143,6 +143,7 @@ void DrawTab(const HudPen& p, float x, float top, float bottom, float width, flo
                     std::max(1.0f, p.S(1.2f)));
 }
 
+float DodgePipShare(std::uintptr_t unit, double now);  // Midnight Wesker's dodge, how ready (wesker_dodge.inc; -1 none)
 // `slid`: how far (1280x720 units) the ring is from its place as it slides in; the tag keeps to the screen's edge from its place.
 void DrawOwnRing(const HudCanvas& c, const hudlayout::Health& m, const cockpithud::Ring& r, const std::string& name, const std::string& named,
                  const OwnHudSeat& st, float alpha, float slid, double now) {
@@ -200,6 +201,22 @@ void DrawOwnRing(const HudCanvas& c, const hudlayout::Health& m, const cockpithu
             if (r.heatOn && !gauge.down) {
                 arc(0.0f, ownhud::kLap, 67.0f, 5.0f, IM_COL32(0, 0, 0, 120));
                 arc(0.0f, ownhud::Degrees(static_cast<float>(r.heat)), 67.0f, 5.0f, r.overheated ? kHudRed : kHudAccent);
+            }
+            // Midnight Wesker's dodge (the Wesker and Uroboros Wesker workshop, wesker_dodge.inc): a pip in the ring's gap, gold
+            // and full when ready, else a dark one filling round as it comes back.
+            if (const float dodge = DodgePipShare(r.unit, now); dodge >= 0.0f && !gauge.down) {
+                constexpr float kPipAt = 315.0f, kPip = 8.0f;
+                const float a = kPipAt * IM_PI / 180.0f;
+                const ImVec2 pip(mid.x + std::cos(a) * p.S(kR), mid.y + std::sin(a) * p.S(kR));
+                p.list->AddCircleFilled(pip, p.S(kPip + 2.0f), HudFade(IM_COL32(14, 8, 4, 230), p.alpha), 24);
+                if (dodge >= 1.0f) {
+                    p.list->AddCircleFilled(pip, p.S(kPip), HudFade(kHudGold, p.alpha), 24);
+                    p.list->AddCircle(pip, p.S(kPip), HudFade(IM_COL32(255, 246, 230, 200), p.alpha), 24, std::max(1.0f, p.S(1.2f)));
+                } else {
+                    p.list->AddCircle(pip, p.S(kPip - 1.5f), HudFade(IM_COL32(255, 255, 255, 40), p.alpha), 24, std::max(1.0f, p.S(2.0f)));
+                    p.list->PathArcTo(pip, p.S(kPip - 1.5f), -IM_PI * 0.5f, -IM_PI * 0.5f + 2.0f * IM_PI * dodge, 24);
+                    p.list->PathStroke(HudFade(kHudGold, p.alpha), 0, std::max(1.0f, p.S(3.0f)));
+                }
             }
         }
         const auto centred = [&](ImFont* font, float size, float y, ImU32 colour, const std::string& text) {

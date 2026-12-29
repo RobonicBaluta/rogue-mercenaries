@@ -464,8 +464,11 @@ BUILDS = {
     },
     'wesker_midnight': {
         'name': 'Uroboros Speed', 'icon': 'dash',
-        'summary': 'A level 2 H and K P8 and 50 rounds. Hold LB and press RB to dash, R3 to burst, L3 to transform. Health x0.7.',
+        'summary': 'A level 2 H and K P8. Hold LB, then RB dash, R3 burst, L3 transform. Dodges a blow every 6 s. Health x0.7.',
         'max_health_mult': 0.7,
+        # The boss Wesker's own dodge (the Wesker and Uroboros Wesker workshop, 2026-12-28, "a dodge of his own": "the next
+        # blow, shot or grab is dodged, and 6 s later he can dodge again"; every third answered with his Successive Kick).
+        'dodge_seconds': 6,
         'special': {'kind': 'dash', 'name': 'Dash', 'icon': 'dash', 'cooldown_seconds': 2, 'power': 5,
                     'duration_seconds': 0.5, 'text': 'Dashes through enemies, or lunges at the one ahead.'},
         'special_2': {'kind': 'burst', 'name': 'Burst', 'icon': 'shockwave', 'cooldown_seconds': 5, 'power': 350,

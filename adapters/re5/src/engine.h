@@ -93,6 +93,7 @@ struct Verified {
     bool jillPrompts = false;   // the boss Jill's and her clone's grab prompts (one that cannot be saved offers none)
     bool playerMayAct = false;  // M10: uPlayer's may-act check (a co-op fall keeps the other's inventory)
     bool pickupPartner = false;  // M10: the may-take-item check's partner (a co-op fall keeps the other's pickups)
+    bool weskerTaunt = false;    // Wesker's L3+R3: the game's choice of his health-costing dash (re5_layout.h kWeskerDashCall)
     bool playerGameOver = false;  // M10: uPlayer's own game over (a co-op fall does not set it)
     bool wpSlotUiVisible = false;  // M10: the inventory grid's visibility (a co-op fall keeps the other's)
     bool inventory = false;     // uPlayer inventory layout and add helpers

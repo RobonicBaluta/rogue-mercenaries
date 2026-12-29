@@ -418,10 +418,10 @@ TEST_CASE("a pose's archive: its list copied from the game's archive under the m
     CHECK_FALSE(BuildPoseArchive(without, pose).has_value());
     CHECK_FALSE(BuildPoseArchive(fx::Bytes{1, 2, 3}, pose).has_value());
 
-    // The shipped poses (checked offline on every playable model, 96 to 100% of their body joints): three taunts and two unused
+    // The shipped poses (checked offline on every playable model, 96 to 100% of their body joints): four taunts and two unused
     // motions of the players' own lists, a boss's two; each within the stage clear's five seconds.
     const Catalogue shipped = RealCatalogue();
-    REQUIRE(shipped.poses.size() == 6);
+    REQUIRE(shipped.poses.size() == 7);
     std::set<std::string> paths;
     for (const Pose& p : shipped.poses) {
         INFO(p.id);
@@ -432,6 +432,7 @@ TEST_CASE("a pose's archive: its list copied from the game's archive under the m
         CHECK(p.list.rfind("pawn\\", 0) == 0);
     }
     CHECK(shipped.FindPose("pose-wesker")->index == 0xBC);
+    CHECK(shipped.FindPose("pose-dust")->index == 0xBB);  // his Clean Dust (the Wesker and Uroboros Wesker workshop, 2026-12-28)
     CHECK(shipped.FindPose("pose-beckon")->archive == "uEm84");
 }
 

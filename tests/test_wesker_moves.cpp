@@ -94,6 +94,16 @@ TEST_CASE("his look: the borrowed moves by name, and what a new look asks of the
     CHECK(wk::MoveOf("uroboros_arm_dance") == wk::Move::ArmDance);
     CHECK(wk::MoveOf("uroboros_leap") == wk::Move::Leap);
     CHECK(static_cast<std::uint8_t>(wk::Move::Leap) <= wk::kLastMove);  // the character skills' chains come after it
+    // Midnight Wesker's own dodge and its kick (the Wesker and Uroboros Wesker workshop, 2026-12-28): the boss's moves on the
+    // copy too, from the boss Wesker's list; after every move an older build knew, so its numbers stay.
+    CHECK(wk::MoveOf("dodge_r") == wk::Move::DodgeRight);
+    CHECK(wk::MoveOf("dodge_lb") == wk::Move::DodgeLeftBack);
+    CHECK(wk::MoveOf("successive_kick") == wk::Move::SuccessiveKick);
+    CHECK(std::string(wk::BossListOwner(wk::Move::SuccessiveKick)) == "wesker");
+    CHECK(static_cast<std::uint8_t>(wk::Move::ArmSweep) == 27);
+    CHECK(static_cast<std::uint8_t>(wk::Move::DodgeRight) == 28);
+    CHECK(wk::kLastMove == static_cast<std::uint8_t>(wk::Move::SuccessiveKick));
+    CHECK(wk::Valid(wk::Look{wk::kFormWorn, wk::Move::SuccessiveKick, 3, 9}));
     CHECK(wk::Valid(wk::Look{wk::kFormAll, wk::Move::ArmDance, 3, 9}));
     CHECK(wk::Valid(wk::Look{wk::kFormAll, wk::Move::Leap, 3, 9}));
     CHECK(wk::Valid(wk::Look{wk::kFormAll, wk::Move::Eruption, 3, 9}));

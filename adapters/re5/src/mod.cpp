@@ -26850,13 +26850,16 @@ std::vector<std::pair<std::uintptr_t, float>> EnemiesAround(std::uintptr_t playe
 // started the way the game starts one. A Majini he hits takes the game's own reaction
 // (engine::StartAction).
 constexpr double kDashSeconds = 0.15;
+constexpr double kShiftStartLongest = 0.6;  // the shift's ride waits for its start's crouch this long at most (StepSpecial)
+constexpr double kDodgeRideSeconds = 0.22;  // Midnight's dodge: his ride aside (DriveWeskerDodge)
 constexpr double kLungeSeconds = 0.2;
 constexpr double kChargeSeconds = 0.35;  // Claire's ride (StartCharge)
 constexpr double kBurstSeconds = 0.3;
 // How long his moves play (measured in the mod's runs: the boss's dash-strike stop 1.5 s, the knee up to 1.6 s, the kick
 // 1.1 s): each recharge waits for its end (2026-11-30, the user: "weird cooldowns for skills taking into account the
-// animations").
-constexpr double kDashBusy = 1.5, kLungeBusy = 1.6, kBurstBusy = 1.1;
+// animations"). Wesker's whole shift (2026-12-28): its start 0.25 s and across 0.15 s before the stop's 1.45 (a dash without the
+// boss's motions, Piers's, as before).
+constexpr double kDashBusy = 1.5, kShiftBusy = 1.85, kLungeBusy = 1.6, kBurstBusy = 1.1;
 constexpr float kChestHeight = 110.0f;    // the wall check's height above his feet
 constexpr float kWallMargin = 60.0f;      // he stops this far before a wall
 constexpr float kMaxStep = 150.0f;        // a floor further above or below is not taken
@@ -35720,6 +35723,10 @@ struct BossStep {
     int fx2 = -1;                // ... and a second one
     float until = 1.0f;          // the share of the motion at which the step ends (the lash cut once the mass is back)
     bool armNml = false;         // Uroboros: `arm` is in the arm's own list em8c_nml (kUroArmNml), not em8c_atk (the leap's)
+    // The Wesker and Uroboros Wesker workshop (2026-12-28): an effect started on the player as it begins (the game's own, its
+    // list in memory with him), and a sound of the boss's (WeskerSound), on both PCs (BeginPartnerStep).
+    const char* effect = nullptr;
+    const char* sound = nullptr;
 };
 
 // ---- The character skills' chains (configs/skills.json; the Character Skills workshop, 2026-12-10) -----------------------
@@ -35890,8 +35897,43 @@ const TwinMove* TwinMoveOf(std::string_view kind) {
     return nullptr;
 }
 
+// Midnight Wesker's dodge and its answer (the Wesker and Uroboros Wesker workshop, DriveWeskerDodge): their boss moves' names.
+constexpr const char* kDodgeRight = "dodge_r";
+constexpr const char* kDodgeLeft = "dodge_l";
+constexpr const char* kDodgeRightBack = "dodge_rb";
+constexpr const char* kDodgeLeftBack = "dodge_lb";
+constexpr const char* kSuccessiveKick = "successive_kick";
+// The game's own speed dash's effects (its knee_bazooka actions start effect\efl\pl\pl03\pl0331..pl0334, uPl03Eff.arc, in
+// memory with any Wesker): on the shift's start, its blur across and its stop.
+constexpr const char* kShiftStartFx = "effect\\efl\\pl\\pl03\\pl0331";
+constexpr const char* kShiftAcrossFx = "effect\\efl\\pl\\pl03\\pl0332";
+constexpr const char* kShiftStopFx = "effect\\efl\\pl\\pl03\\pl0333";
+// The boss Wesker's own sounds on them (the workshop's quick pick "the boss's sounds"; scripts/cues/make_cues.py cuts them from
+// the player's se_em80.spc, tests/check_cues.py holds the two lists alike): the dodge's whoosh (the loud layer his dodge 0x15
+// plays), a pass-by whoosh for the shift (its own motions play none), the voice his kicks play.
+constexpr const char* kWeskerDodgeSound = "sounds/cues/wesker_dodge";
+constexpr const char* kWeskerShiftSound = "sounds/cues/wesker_shift";
+constexpr const char* kWeskerKickSound = "sounds/cues/wesker_kick";
+
 const std::vector<BossStep>* BossSteps(const std::string& move) {
-    static const std::vector<BossStep> dash = {{0x20, 1.5f}};
+    // The shift (the Wesker and Uroboros Wesker workshop, 2026-12-28, the user's pick "the boss's whole shift"): the boss's start
+    // cut short (0x1B, 84 frames, its root 0.3 m: the crouch before it, its first 35 percent at twice its rate), across (0x1C, 18
+    // frames, its blur: the mod's ride waits for it, StepSpecial, and lasts what it does, 0.15 s at 2.0), then the stop (0x20, as
+    // before). The speed dash's effects on each and his whoosh. Until then the stop alone played, as he arrived.
+    static const std::vector<BossStep> dash = {{0x1B, 2.0f, nullptr, -1, 0, 0.0f, -1, -1, 0.35f, false, kShiftStartFx, kWeskerShiftSound},
+                                               {0x1C, 2.0f, nullptr, -1, 0, 0.0f, -1, -1, 1.0f, false, kShiftAcrossFx},
+                                               {0x20, 1.5f, nullptr, -1, 0, 0.0f, -1, -1, 1.0f, false, kShiftStopFx}};
+    // Midnight Wesker's own dodge (the same workshop, "the actual evasion that the boss uses"): the boss's sidesteps (em80 list,
+    // research/motion-lists.md), by where the blow came from: in front, 0x13 to his right (70 frames) and 0x14 to his left (67);
+    // from behind, 0x15 to his right (67) and 0x16 to his left (59). Their roots move him 0.4 to 0.75 m; DriveWeskerDodge rides
+    // him aside meanwhile. His whoosh as it begins.
+    static const std::vector<BossStep> dodgeRight = {{0x13, 1.4f, nullptr, -1, 0, 0.0f, -1, -1, 0.9f, false, nullptr, kWeskerDodgeSound}};
+    static const std::vector<BossStep> dodgeLeft = {{0x14, 1.4f, nullptr, -1, 0, 0.0f, -1, -1, 0.9f, false, nullptr, kWeskerDodgeSound}};
+    static const std::vector<BossStep> dodgeRightBack = {{0x15, 1.4f, nullptr, -1, 0, 0.0f, -1, -1, 0.9f, false, nullptr, kWeskerDodgeSound}};
+    static const std::vector<BossStep> dodgeLeftBack = {{0x16, 1.4f, nullptr, -1, 0, 0.0f, -1, -1, 0.9f, false, nullptr, kWeskerDodgeSound}};
+    // ... and every third dodge his answer: the boss's Successive Kick (0x2C, 142 frames; its root carries him 4.2 m on, held
+    // short of the one he answers and of walls: StepKickLine), its blows landing 55 percent in (SuccessiveKickLands).
+    static const std::vector<BossStep> successiveKick = {{0x2C, 1.5f, nullptr, -1, 0, 0.55f, -1, -1, 1.0f, false, nullptr, kWeskerKickSound}};
     static const std::vector<BossStep> knee = {{0x24, 1.6f}};
     static const std::vector<BossStep> kick = {{0xC9, 1.6f}};
     // The transformation (the Uroboros Virus). Its second version (2026-11-24, the user: "I want him to transform into
@@ -35962,6 +36004,11 @@ const std::vector<BossStep>* BossSteps(const std::string& move) {
     if (move == "arm_sweep") return &krauserArm;
     if (const TwinMove* twin = TwinMoveOf(move)) return &twin->steps;  // Twin Fury's four
     if (move == "dash") return &dash;
+    if (move == kDodgeRight) return &dodgeRight;
+    if (move == kDodgeLeft) return &dodgeLeft;
+    if (move == kDodgeRightBack) return &dodgeRightBack;
+    if (move == kDodgeLeftBack) return &dodgeLeftBack;
+    if (move == kSuccessiveKick) return &successiveKick;
     if (move == "lunge") return &knee;
     if (move == "burst") return &kick;
     if (const SkillChain* chain = SkillChainOf(move)) return &chain->steps;  // the character skills' chains
@@ -36350,7 +36397,7 @@ void StartDashMove(double now, const rm::SkinSpecial& sp, std::uintptr_t local, 
     rm::RunController& run = SpecialsRun();
     const float dashDistance = static_cast<float>(sp.power > 0.0 ? sp.power : 5.0) * 100.0f;
     const DashPlan plan = PlanDash(local, dashDistance);
-    const double busy = plan.move == "lunge" ? kLungeBusy : kDashBusy;
+    const double busy = plan.move == "lunge" ? kLungeBusy : BossSourceFor(run.state().character_id) != nullptr ? kShiftBusy : kDashBusy;
     const rm::Status used = run.UseSpecial(now, plan.move == "lunge" ? kLungeCooldown : 1.0, slot, busy);
     if (!used.ok()) {
         DeniedNotice(now, Upper(plan.move), run.Special(now, slot));
@@ -36656,6 +36703,10 @@ struct UroborosForm {
     float strikeYaw = 0.0f;  // his facing when the strike began, held while it plays
     double strikeStart = 0.0;  // when the move began (the tornado's sweeps count from it)
     int sweeps = 0;            // the tornado's sweeps so far
+    // The core's glow and the arm's sparks (the Wesker and Uroboros Wesker workshop's quick pick, 2026-12-28): the boss's own
+    // em824b on him for as long as the form is worn (its id: stopped as it comes off), em8202 on the arm every 1 to 3 s.
+    std::uint32_t glow = 0;
+    double nextSpark = 0.0;
 };
 UroborosForm g_uro;
 // The partner's copy of him online (StepPartnerLook): its form, and the borrowed move played on it.
@@ -37036,6 +37087,10 @@ int BindArmList(UroborosForm& u, const char* path) {
 
 // Puts Uroboros Wesker on him once a transformation: his model becomes the boss's body, the boss's arm goes on his root
 // playing its wait, his guns go out of sight. False when it could not (logged; he stays himself).
+// The boss's own looks on the form (uEm82.arc, uEm8c.arc): the core's glow on his body, the sparks on the arm.
+constexpr const char* kUroGlowLook = "effect\\efl\\em\\em82\\em824b";
+constexpr int kUroSparkEffect = 0x02;  // em8202 (UroborosEffect), as the arm's own update starts it (0x00950290)
+
 bool WearUroboros(UroborosForm& u, std::uintptr_t player, double now) {
     if (u.tried) return u.worn;
     u.tried = true;
@@ -37082,6 +37137,11 @@ bool WearUroboros(UroborosForm& u, std::uintptr_t player, double now) {
         }
     }
     HideHeldGuns(u, player, now);
+    // The core's glow, as the boss's setup starts it on him (0x009237F0: em824b, joint -1, its handle kept), and the arm's first
+    // sparks a second on (StepUroborosArm).
+    u.glow = StartStoppableLook(kUroGlowLook, player);  // a look the mod can stop (ShedUroboros), else none
+    u.nextSpark = now + 1.0;
+    RM_LOGI("uroboros: the core's glow (%s) %s", kUroGlowLook, u.glow ? "on" : "NOT on (not in memory?)");
     RM_LOGI("uroboros: his body on (em8200): joints %d -> %d, materials %d -> %d, scale %.2f -> %.2f; %s; %zu guns out of sight", jointsBefore,
             ReadOr<std::int32_t>(player + re5::off::kModelJointCount, 0), materialsBefore, ReadOr<std::int32_t>(player + kUnitMaterialCount, 0),
             u.ownScale[0], ReadOr<float>(player + re5::off::kUnitScale, 0.0f), arm.c_str(), u.hidden.size());
@@ -37093,6 +37153,8 @@ bool WearUroboros(std::uintptr_t player, double now) { return WearUroboros(g_uro
 // away, his guns back, the references let go.
 void ShedUroboros(UroborosForm& u, std::uintptr_t player, const char* why) {
     if (u.worn) {
+        if (u.glow != 0 && player != 0 && player == u.player) engine::StopEffect(u.glow);
+        u.glow = 0;
         if (player != 0 && player == u.player) {
             const auto motionBefore = engine::ReadBodyMotion(player);
             const bool back = u.ownModel && engine::SetModel(player, u.ownModel);
@@ -37138,7 +37200,8 @@ void ShedUroboros(UroborosForm& u, std::uintptr_t player, const char* why) {
 }
 void ShedUroboros(std::uintptr_t player, const char* why) { ShedUroboros(g_uro, player, why); }
 
-// The arm's wait while no step of his plays one of its motions (started again as it ends), its first second logged.
+bool TauntShowsArm(std::uintptr_t unit);  // his taunt's show plays on the arm (wesker_taunts.inc, below)
+// The arm's wait while no step of his plays one of its motions (started again as it ends), its first second logged; its sparks.
 void StepUroborosArm(UroborosForm& u, double now, bool stepPlaysArm) {
     if (!u.arm || u.armNml < 0 || !engine::PropAttachedTo(u.arm, u.player)) return;
     const auto m = engine::ReadBodyMotion(u.arm);
@@ -37147,7 +37210,17 @@ void StepUroborosArm(UroborosForm& u, double now, bool stepPlaysArm) {
         RM_LOGI("uroboros: the arm after 1 s: motion %04X, frame %.0f of %.0f, joints %d", m ? m->id : 0xFFFF, m ? m->frame : 0.0f,
                 m ? m->frames : 0.0f, ReadOr<std::int32_t>(u.arm + re5::off::kModelJointCount, 0));
     }
-    if (stepPlaysArm) return;
+    if (u.worn && now >= u.nextSpark) {
+        // Every 1 to 3 s, as the boss's arm does (its timer: random % 3 + 1), each stopped 2 s on (FlashLook); its own few lines
+        // in the log.
+        char path[64];
+        std::snprintf(path, sizeof(path), "effect\\efl\\em\\em82\\em82%02x", kUroSparkEffect);
+        const std::string played = FlashLook(path, u.arm, now, 2.0);
+        static int logged = 0;
+        if (logged++ < 3) RM_LOGI("uroboros: the arm's sparks %s %s", path, played.empty() ? "NOT started (not in memory?)" : "started");
+        u.nextSpark = now + 1.0 + static_cast<double>(static_cast<unsigned>(now * 1000.0) % 3u);
+    }
+    if (stepPlaysArm || TauntShowsArm(u.player)) return;
     // The boss's ArmLoop, the mass raised and writhing (its wait with the arm out); the limp wait only without its list.
     const bool loop = u.armAtk >= 0;
     const int slot = loop ? u.armAtk : u.armNml;
@@ -37295,8 +37368,32 @@ void MutatedArmLands(std::uintptr_t local, double now) {
     MutatedArmStrike(local, g_mutatedArmPower > 0 ? g_mutatedArmPower : g_move.damage, now);
 }
 
+// A sound of the boss Wesker's (kWeskerDodgeSound and the others: a file under the mod's folder without its extension, .ogg
+// else .wav) at what EFFECTS gets now, as the SOUND tab's sample plays (sound_keys.inc SoundSample).
+void WeskerSound(const char* file) {
+    if (file == nullptr || *file == '\0') return;
+    const rm::soundmix::Levels& l = g->settings.sound;
+    const int option = engine::OptionsEffectsVolume();
+    const double gain = 0.85 * (option >= 0 ? option / 100.0 : 1.0) * rm::soundmix::GameScale(l.effects, l.master);
+    voiceout::PlaySample(file, gain);
+}
+
+// A step's own effect and sound (BossStep::effect, ::sound) on `unit` as it begins: this PC's player's or the partner's copy.
+constexpr double kStepLookSeconds = 1.5;
+void BossStepLook(std::uintptr_t unit, const BossStep& s) {
+    if (unit == 0) return;
+    if (s.effect != nullptr) {
+        // Stopped after kStepLookSeconds (as every look the mod starts: should one loop, it never stays on him).
+        const std::string played = FlashLook(s.effect, unit, Now(), kStepLookSeconds);
+        static int told = 0;
+        if (told++ < 8) RM_LOGI("special: the effect %s %s on %s", s.effect, played.empty() ? "NOT started (not in memory?)" : "started", engine::ClassName(unit).c_str());
+    }
+    WeskerSound(s.sound);
+}
+
 void SkillChainStepBegins(std::uintptr_t local);  // a character skill's blow begins (below)
 void BossStepBegins(std::uintptr_t local, const BossStep& s, double now) {
+    BossStepLook(local, s);
     if (local != 0) SkillChainStepBegins(local);
     if (local == 0 || local != g_uro.player) return;
     if (s.form > 0) WearUroboros(local, now);
@@ -37461,11 +37558,16 @@ void LeapLands(std::uintptr_t local, double now) {
 }
 
 bool SkillChainLands(std::uintptr_t local, double now);  // a character skill's blow (below)
+void SuccessiveKickLands(std::uintptr_t local, double now);  // Midnight Wesker's kick's blows (wesker_dodge.inc, below)
 void BossStepLands(std::uintptr_t local, const BossStep& s, double now) {
     (void)s;
     if (local != 0 && SkillChainLands(local, now)) return;
     if (local != 0 && g_boss.move == kMutatedArmMove) {
         MutatedArmLands(local, now);
+        return;
+    }
+    if (local != 0 && g_boss.move == kSuccessiveKick) {
+        SuccessiveKickLands(local, now);  // Midnight Wesker's answer to his third dodge (wesker_dodge.inc)
         return;
     }
     if (local == 0 || local != g_uro.player || g_uro.landing.empty()) return;
@@ -37956,6 +38058,7 @@ std::optional<PartnerHeard> PartnerLookHeard() {
 
 void BeginPartnerStep(PartnerLookState& p, double now) {
     const BossStep& s = p.steps[p.step];
+    BossStepLook(p.unit, s);  // the shift's effects, the dodge's and the kick's sounds, here too
     UroborosEffect(p.form, s.fx);
     UroborosEffect(p.form, s.fx2);
     const int armList = s.armNml ? p.form.armNml : p.form.armAtk;
@@ -38132,6 +38235,8 @@ void StepPartnerLook(double now) {
         StepUroborosArm(p.form, now, !p.move.empty() && p.step < p.steps.size() && p.steps[p.step].arm >= 0);
     }
 }
+
+#include "wesker_taunts.inc"  // Wesker's taunts: the dust brushed off, Uroboros' show (the Wesker and Uroboros Wesker workshop)
 
 // ---- The pose at the stage clear (clear_pose.h; roadmap a-pose-at-the-stage-clear, the user's Next Improvements answer
 // m-victory, 2026-12-10: "Your character plays their taunt (the game's own R3 + L3 motion) as the stage clear tally starts")
@@ -40196,7 +40301,17 @@ void StepSpecial(double now) {
         return;
     }
     if (g_move.kind == "dash") {
-        const double seconds = g_move.move == "lunge" ? kLungeSeconds : g_move.move == "charge" ? kChargeSeconds : kDashSeconds;
+        // The shift (the Wesker and Uroboros Wesker workshop): his ride across waits while its start plays (the boss's crouch),
+        // kShiftStartLongest at most.
+        if (g_move.move == "dash" && g_move.borrowed && g_boss.move == "dash" && g_boss.step == 0 && now - g_boss.start < kShiftStartLongest) {
+            g_move.start = now;
+            g_move.until = now + kDashSeconds;
+            return;
+        }
+        const double seconds = g_move.move == "lunge"    ? kLungeSeconds
+                               : g_move.move == "charge" ? kChargeSeconds
+                               : g_move.move == "dodge"  ? kDodgeRideSeconds
+                                                         : kDashSeconds;
         const float t = static_cast<float>(std::min(1.0, (now - g_move.start) / seconds));
         if (Horizontal(g_move.origin, g_move.end) > 1.0f) {
             float to[3];
@@ -40213,15 +40328,6 @@ void StepSpecial(double now) {
             AddShockwave(spot, 0.0, static_cast<int>(std::lround(g_move.damage * kChargeBlastShare)), kChargeBlastRadius, SpecialsRun().ActiveSeat(),
                          "the charge's shotgun blast", now);
             ShowSkillToPartner(skillcue::Kind::Blast, spot, 0.0f, 0.0, static_cast<int>(kChargeBlastRadius), g_move.level);
-        }
-        // Midnight Wesker's counter (his burst at Lv 3): the dodge over, the burst.
-        if (g_move.move == "counter") {
-            const int slot = g_move.slot;
-            EndSpecialMove("the counter's dodge is over");
-            rm::RunController& run = SpecialsRun();
-            const rm::SkinSpecial& sp = run.ActiveSpecial(now, slot);
-            if (sp.kind == "burst") StartBurst(now, sp, local, slot, "the counter");
-            return;
         }
         if (g_move.move == "lunge" && g_move.victim) {
             float at[3];
@@ -40886,82 +40992,7 @@ void DriveCues(double now) {
     before = remaining;
 }
 
-// Midnight Wesker's burst at Lv 3 (the Skills Upgrade workshop, 2026-12-27; the user's note: "need to make it dash or something
-// like the boss does"): a hit on him while it is ready does nothing (IncomingImpl, BurstCounters), and next tick he dodges away
-// from whoever hit him with the boss Wesker's dash and bursts where he lands (StepSpecial). Each seat's own.
-struct BurstCounter {
-    int generation = -1;
-    std::uintptr_t attacker = 0;
-    double at = -1.0;
-    int slot = -1;
-};
-std::array<BurstCounter, 4> g_burstCounters{};
-// IncomingImpl, the hit player's turn: whether this hit is countered (spent nothing yet: the burst is the counter's).
-bool BurstCounters(std::uintptr_t player, std::uintptr_t attacker, double now) {
-    if (!player || !attacker) return false;
-    if (OnlineArenaOwnsMatch() ? player != engine::LocalPlayer() : engine::HumanPlayerSlot(player) < 0) return false;
-    bool counters = false;
-    WithSpecialsRun([&] {
-        rm::RunController& run = SpecialsRun();
-        if (!run.HasActiveRun() || run.phase() != rm::Phase::ArenaActive) return;
-        const int slot = run.MoveSlotOf("burst");
-        if (slot < 0 || run.MoveLevel(slot) < 2) return;
-        BurstCounter& c = g_burstCounters[static_cast<std::size_t>(std::clamp(run.ActiveSeat(), 0, 3))];
-        if (c.generation == g->matchGeneration && now - c.at < 0.6) {
-            counters = true;  // the counter coming: the hits till it plays do nothing either
-            return;
-        }
-        if (!run.Special(now, slot).ready || MovePlaying() || g_busy.slot >= 0) return;
-        c = {g->matchGeneration, attacker, now, slot};
-        run.GuardUntil(now + 0.6);
-        counters = true;
-    });
-    if (counters) {
-        static int told = 0;
-        if (told++ < 20) RM_LOGI("special: the burst counters a hit by %s (Lv 3)", engine::ClassName(attacker).c_str());
-    }
-    return counters;
-}
-// DriveSpecial: a counter asked for starts (his dodge away, then the burst).
-void DriveBurstCounter(double now, rm::RunController& run, std::uintptr_t local) {
-    BurstCounter& c = g_burstCounters[static_cast<std::size_t>(std::clamp(run.ActiveSeat(), 0, 3))];
-    if (c.generation != g->matchGeneration || c.at < 0.0 || !local) return;
-    const BurstCounter counter = std::exchange(c, BurstCounter{c.generation, 0, -1.0, -1});
-    if (now - counter.at > 0.6 || run.ActiveSpecial(now, counter.slot).kind != "burst") return;
-    float at[3], from[3];
-    UnitPosition(local, at);
-    float ax = 0.0f, az = -1.0f;
-    PlayerFacing(local, ax, az);
-    ax = -ax;
-    az = -az;  // nobody to dodge from: backwards
-    if (const auto hp = engine::ReadHp(counter.attacker); hp && hp->hp > 0) {
-        UnitPosition(counter.attacker, from);
-        const float dx = at[0] - from[0], dz = at[2] - from[2], len = std::sqrt(dx * dx + dz * dz);
-        if (len > 1.0f) {
-            ax = dx / len;
-            az = dz / len;
-        }
-    }
-    std::string why;
-    float end[3];
-    const float reach = ClearDistance(at, ax, az, 300.0f, end, why);
-    EndSpecialMove("replaced: the counter");
-    g_move.kind = "dash";
-    g_move.move = "counter";
-    g_move.slot = counter.slot;
-    g_move.start = now;
-    g_move.until = now + kDashSeconds;
-    for (int k = 0; k < 3; ++k) {
-        g_move.origin[k] = at[k];
-        g_move.end[k] = end[k];
-    }
-    run.GuardUntil(now + kDashSeconds + 0.4);
-    g_move.borrowed = StartBossMove(local, "dash", now);
-    if (!g_move.borrowed) StartDodgeAnimation(local, end);
-    g->notice = "COUNTER";
-    g->noticeUntil = now + 1.0;
-    RM_LOGI("special: the counter: he dodges %.1f m (%s), then bursts", reach / 100.0f, why.c_str());
-}
+#include "wesker_dodge.inc"  // Midnight Wesker's own dodge, its kick and its burst (the Wesker and Uroboros Wesker workshop)
 
 void DriveSpecial(double now) {
     rm::RunController& run = SpecialsRun();
@@ -41101,7 +41132,7 @@ void DriveSpecial(double now) {
         blocked != kHitBlipClass && !twinHolds) {
         EndSpecialMove(("interrupted: " + blocked).c_str());
     }
-    if (arena) DriveBurstCounter(now, run, engine::LocalPlayer());
+    if (arena) DriveWeskerDodge(now, run, engine::LocalPlayer());  // Midnight Wesker's own dodge (wesker_dodge.inc)
     StepSpecial(now);
     StepSkillBlasts(now, run.ActiveSeat());
     PruneSkillMarks(now);
@@ -41705,6 +41736,11 @@ void HoldSpecialsThroughPause(double now, double seconds) {
         if (g_uro.revertAt > 0.0) p.Since(g_uro.revertAt);
         p.Since(g_uro.strikeUntil);
         p.Since(g_uro.strikeStart);
+    }
+    for (WeskerDodge& d : g_weskerDodges) {  // Midnight Wesker's dodge (wesker_dodge.inc): its recharge, its moment, its move
+        p.Ahead(d.readyAt);
+        if (d.askedAt >= 0.0) p.Since(d.askedAt);
+        if (d.phase != 0) p.Since(d.phaseAt);
     }
     if (g_uroStop.on) p.Since(g_uroStop.until);
     for (UroDelayedHit& d : g_uroDelayed) p.Since(d.at);
@@ -46395,12 +46431,21 @@ private:
         // Held in an enemy's grab: another's hit takes at most the held share of the maximum health (HeldHitOf).
         const HeldHit held = HeldHitOf(hit.player, hit.attacker);
         ctx.held = held.capped;
+        const bool invulnerable =
+            (g->settings.devInvulnerable || mapeditor::Invulnerable()) && (g_devMortalSeats & (1u << turn.seat())) == 0;
+        // Midnight Wesker's own dodge (the Wesker and Uroboros Wesker workshop, wesker_dodge.inc): a blow, shot or grab while it
+        // is ready does nothing, before the run counts it (no cheat death spent) and before anything else of it (an elite's burn,
+        // a vampire's heal); DriveWeskerDodge plays it.
+        if (hit.attacker != 0 && !invulnerable && WeskerDodges(hit.player, hit.attacker, ctx.blast, ctx.now)) {
+            IncomingDecision dodged;
+            dodged.multiplier = 0.0f;
+            dodged.noReaction = true;
+            return dodged;
+        }
         double onlineExplosion = 1.0;
         const std::optional<rm::IncomingResult> online = OnlineIncoming(ctx, onlineExplosion);  // M11b B3
         const auto result = online ? *online : g->run->ComputeIncoming(ctx);
         IncomingDecision decision;
-        const bool invulnerable =
-            (g->settings.devInvulnerable || mapeditor::Invulnerable()) && (g_devMortalSeats & (1u << turn.seat())) == 0;
         decision.multiplier = invulnerable
                                   ? 0.0f
                                   : result.multiplier * (OnlineArenaOwnsMatch() ? 1.0 : static_cast<double>(g->settings.devIncomingMultiplier));
@@ -46424,13 +46469,6 @@ private:
                 decision.multiplier = decision.multiplier * cut;
                 if (LevelLog("explosion_cut")) RM_LOGI("incoming: %s's hit %d x%.2f (the build's explosions)", by.c_str(), hit.damage, cut);
             }
-        }
-        // Midnight Wesker's burst at Lv 3 counters a hit while it is ready: it does nothing (DriveBurstCounter plays the counter).
-        if (hit.attacker != 0 && decision.multiplier > 0.0f && !ctx.blast && BurstCounters(hit.player, hit.attacker, ctx.now)) {
-            decision.multiplier = 0.0f;
-            decision.noReaction = true;
-            decision.preventDeath = false;
-            return decision;
         }
         if (hit.attacker != 0 && decision.multiplier > 0.0f) VampiricHit(hit.attacker, hit.damage * decision.multiplier);
         if (!held.hold.empty() && (g->run->HasActiveRun() || online)) {
@@ -46762,6 +46800,7 @@ private:
         { ProfileScope p("tick:DriveOnlineSpecials"); DriveOnlineSpecials(now); }  // M11b B6
         { ProfileScope p("tick:DriveOnlineTraits"); DriveOnlineTraits(now); }  // what online players' perks give them
         { ProfileScope p("tick:StepPartnerLook"); StepPartnerLook(now); }  // his Uroboros and moves on the copy (2026-11-30)
+        { ProfileScope p("tick:DriveWeskerTaunts"); DriveWeskerTaunts(now); }  // every Wesker's taunt here (wesker_taunts.inc)
         { ProfileScope p("tick:KeepBackGuns"); KeepBackGuns(); }  // the back gun's place after a borrowed motion
         { ProfileScope p("tick:DriveOnlineMenuLock"); DriveOnlineMenuLock(); }  // the player still under online Rogue screens
         OnlineBossProbeWatch(now);  // M11b B8 probe (developer): both machines log the probe's boss

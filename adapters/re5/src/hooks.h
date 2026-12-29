@@ -212,6 +212,8 @@ struct BesidePicture {
 void SetBesidePictures(std::vector<BesidePicture> pictures);
 /// M10: the may-take-item check's partner lookup through the mod (on) or the game's own (off).
 bool SetPickupPartnerPatch(bool on);
+/// Wesker's L3+R3 starts his taunt (on) or the game's health-costing dash (off): re5_layout.h kWeskerDashCall.
+bool SetWeskerTauntPatch(bool on);
 /// M10: the match's game task (aGame), or 0.
 std::uintptr_t GameTask();
 /// M10: aGame's "off" byte of a player (-1 without the task).

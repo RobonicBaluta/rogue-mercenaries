@@ -336,6 +336,9 @@ struct SkinBuild {
     /// the player invulnerable and stronger for a while.
     double heal_buff_fraction = 0.0;
     double heal_invulnerable_seconds = 0.0;
+    /// The boss Wesker's own dodge (Midnight Wesker; the Wesker and Uroboros Wesker workshop, 2026-12-28, "a dodge of his own"):
+    /// the next blow, shot or grab misses as he sidesteps it, then again this many seconds later (0 = none).
+    double dodge_seconds = 0.0;
     double heal_damage_bonus = 0.0;
     double heal_damage_seconds = 0.0;
     std::int64_t drops_as = -1;      // enemy drops and chest items become this game item (-1 = no)

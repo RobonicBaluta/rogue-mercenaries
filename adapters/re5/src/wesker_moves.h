@@ -92,8 +92,11 @@ enum class Move : std::uint8_t {
     ArmDance, Leap,  // the Uroboros Wesker Oomph workshop, 2026-12-10
     Haymaker, SweepFlip, CobraChain, MaxStraight, MaxStraightOwn, DiscoSpin,
     SmgSpin, DualSmg, SmgSlide, SmgStream, ArmSweep,  // Battle Suit Jill's Twin Fury and Krauser's Mutated Arm (2026-12-21)
+    // Midnight Wesker's own dodge (the boss's four sidesteps) and its answer, the boss's Successive Kick (the Wesker and Uroboros
+    // Wesker workshop, 2026-12-28).
+    DodgeRight, DodgeLeft, DodgeRightBack, DodgeLeftBack, SuccessiveKick,
 };
-constexpr std::uint8_t kLastMove = static_cast<std::uint8_t>(Move::ArmSweep);
+constexpr std::uint8_t kLastMove = static_cast<std::uint8_t>(Move::SuccessiveKick);
 struct Look {
     std::uint8_t form = 0;
     Move move = Move::None;
@@ -133,6 +136,11 @@ inline const char* BossMoveName(Move m) {
         case Move::SmgSlide: return "smg_slide";
         case Move::SmgStream: return "smg_stream";
         case Move::ArmSweep: return "arm_sweep";
+        case Move::DodgeRight: return "dodge_r";
+        case Move::DodgeLeft: return "dodge_l";
+        case Move::DodgeRightBack: return "dodge_rb";
+        case Move::DodgeLeftBack: return "dodge_lb";
+        case Move::SuccessiveKick: return "successive_kick";
         case Move::None: break;
     }
     return "";

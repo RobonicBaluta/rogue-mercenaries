@@ -6050,9 +6050,10 @@ int RunController::MoveEveryArenas(int slot) const {
     return every;
 }
 
-void RunController::GuardUntil(double until) {
+void RunController::GuardUntil(double until, bool unstoppable) {
     if (!run_.active || run_.phase != Phase::ArenaActive || !std::isfinite(until)) return;
     run_.invulnerable_until = std::max(run_.invulnerable_until, until);
+    if (unstoppable) run_.no_reaction_until = std::max(run_.no_reaction_until, until);
 }
 
 std::int64_t RunController::MovePays(double now, int slot, int floored) {

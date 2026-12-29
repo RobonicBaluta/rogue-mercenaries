@@ -950,8 +950,9 @@
           "build": {
             "name": "Uroboros Speed",
             "icon": "dash",
-            "summary": "A level 2 H and K P8 and 50 rounds. Hold LB and press RB to dash, R3 to burst, L3 to transform. Health x0.7.",
+            "summary": "A level 2 H and K P8. Hold LB, then RB dash, R3 burst, L3 transform. Dodges a blow every 6 s. Health x0.7.",
             "max_health_mult": 0.7,
+            "dodge_seconds": 6,
             "special": {
               "kind": "dash",
               "name": "Dash",

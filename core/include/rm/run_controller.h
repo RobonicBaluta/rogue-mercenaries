@@ -1286,7 +1286,8 @@ public:
     /// How many arenas apart the move on `slot` can be used (SkinSpecial::every_arenas; Josh's Backup every arena at Lv 3).
     [[nodiscard]] int MoveEveryArenas(int slot) const;
     /// The partner's skill keeps the active seat's player untouchable until `until` (Rebecca's Field Surgery at Lv 2).
-    void GuardUntil(double until);
+    /// `unstoppable`: the hits meanwhile take no reaction either, and grabs break (Midnight Wesker's dodge and its kick).
+    void GuardUntil(double until, bool unstoppable = false);
     /// Excella's Disco Spin at Lv 2: `floored` enemies its blow floored pay kSpinPaysEach Naira each (the team's, as a kill's);
     /// what it paid.
     std::int64_t MovePays(double now, int slot, int floored);
