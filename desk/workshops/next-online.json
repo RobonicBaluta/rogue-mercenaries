@@ -1,0 +1,253 @@
+{
+  "title": "What’s next for online?",
+  "intro": "Online already has solo’s shop, refines, bosses and achievements. What still feels different when you join a friend? Compare the remaining gaps, try a few co-op ideas and choose what goes first. The pictures are mockups with sample runs and prices.",
+  "hero": {
+    "image": "last-word.webp",
+    "title": "One pack, two reward pools",
+    "alt": "Both players have the M1911 Silenced pack. Chris can roll the gun as host. Sheva cannot roll it as a guest.",
+    "caption": "Swap who hosts and the M1911 Silenced follows the host. The difference comes down to who can tell when you fired the last round."
+  },
+  "questions": [
+    {
+      "id": "last-word",
+      "title": "Should guests get the full Last Word effect?",
+      "hint": "In solo, the last round kills an ordinary enemy and deals triple damage to a boss. Online, the host can check only their own magazine, and even their last round skips the boss bonus. Each player would still need the pack to roll this gun.",
+      "pick": "full",
+      "why": "Counting down to the last bullet is the whole trick. It should pay off just as well when you join a friend for a boss fight.",
+      "options": [
+        {
+          "id": "full",
+          "title": "Match solo for everyone",
+          "detail": "Give every eligible player both effects. Wait until a quick reload or a delayed shot can’t give the bonus twice or kill a boss outright."
+        },
+        {
+          "id": "regular",
+          "title": "Ordinary enemies first",
+          "detail": "Let guests earn the same instant kill as the host. Everyone gets the same gun sooner, but saving a last shot for the boss still does nothing extra."
+        },
+        {
+          "id": "hold",
+          "title": "Keep it host-only for now",
+          "detail": "Spend the next update on changes everyone will see. Guests with this pack still miss one possible reward."
+        }
+      ]
+    },
+    {
+      "id": "map-edits",
+      "title": "How much of your F8 map should friends play?",
+      "hint": "Today the host’s edited enemy spawns carry over. Solo also remembers player starts and objects you hid or restored. These sketches use the same yard. The orange marks are enemy spawns. If the PCs disagree, keep the original layout.",
+      "pick": "starts",
+      "why": "Putting both players at the entrance you designed changes the opening fight without risking different cover on each screen.",
+      "options": [
+        {
+          "id": "spawns",
+          "title": "Enemy spawns only",
+          "detail": "Keep today’s rule. Everyone knows where they’ll enter, even if the new wave was designed for a different starting point.",
+          "image": "map-spawns.webp",
+          "alt": "Yard plan with both players at the south entrance, two edited enemy spawns and a barrier in the centre."
+        },
+        {
+          "id": "starts",
+          "title": "Bring your starts too",
+          "detail": "Use the host’s two start points for a pair. Keep the original cover. Larger groups keep their usual starts until every player has a safe spot.",
+          "image": "map-starts.webp",
+          "alt": "The same yard with P1 and P2 moved to the west entrance. The centre barrier still blocks the direct path."
+        },
+        {
+          "id": "layout",
+          "title": "Match the whole layout",
+          "detail": "Include starts and scenery changes when everyone can load them. Friends can play your shortcut, but every changed path needs a check on each PC.",
+          "image": "map-layout.webp",
+          "alt": "Both players enter from the west and a dashed route runs straight through the removed barrier."
+        }
+      ]
+    },
+    {
+      "id": "run-card",
+      "title": "You open RUN in a fight. What should happen?",
+      "hint": "Solo stops the action while you read. Online, the enemies keep moving. Imagine checking your shotgun just as a Majini closes in.",
+      "pick": "glance",
+      "why": "A quick look answers the common question about your gun while leaving the fight visible and your partner free to move.",
+      "options": [
+        {
+          "id": "glance",
+          "title": "Hold for a quick look",
+          "detail": "Hold to see your weapon, skill and curse at the edge. Release to clear it. Open the full live menu for perks and other details.",
+          "image": "run-glance.webp",
+          "alt": "A narrow live strip at the bottom of the refinery view shows the M37, Scout’s Mark cooldown and the Marked curse."
+        },
+        {
+          "id": "vote",
+          "title": "Ask everyone to pause",
+          "detail": "Try a shared pause with unanimous consent and a countdown back in. Everyone has to wait. Keep play live unless enemies and timers can stop together on every PC.",
+          "image": "run-vote.webp",
+          "alt": "A pause request shows Sheva waiting on Chris. A live warning remains until both agree."
+        },
+        {
+          "id": "live",
+          "title": "Keep the full menu live",
+          "detail": "Go straight to the familiar list with a clear LIVE warning. No new controls, but you still need cover to read safely.",
+          "image": "run-live.webp",
+          "alt": "The full RUN list covers the left side with a prominent warning that the fight continues."
+        }
+      ]
+    },
+    {
+      "id": "duo-controls",
+      "title": "Which squad tools would you use with one friend?",
+      "hint": "Three and four players have extra controls for marking targets, calling for help and inspecting teammates. Pick what to bring to a pair first. The larger groups keep their existing controls.",
+      "pick": "calls",
+      "why": "A mark can tell a partner without voice chat exactly which enemy to finish for Tag Team.",
+      "options": [
+        {
+          "id": "calls",
+          "title": "Point and call for help",
+          "detail": "Use the squad shortcuts while fighting. Show one call at a time, with help taking priority. It costs a little space while you aim.",
+          "image": "duo-calls.webp",
+          "alt": "Sheva’s gold target marker appears on the refinery walkway. The footer shows Mark and Help."
+        },
+        {
+          "id": "inspect",
+          "title": "Inspect your partner",
+          "detail": "Switch players in RUN to see their guns and skill. Look back through results by arena. Nothing extra appears while aiming, but you have to open a menu.",
+          "image": "duo-inspect.webp",
+          "alt": "A partner tab shows Sheva’s weapon, skill and curse with a shortcut to switch players."
+        },
+        {
+          "id": "quiet",
+          "title": "Keep pairs simple",
+          "detail": "Leave these shortcuts for larger teams. A pair has fewer prompts to learn and still needs another way to call out a target.",
+          "image": "duo-quiet.webp",
+          "alt": "The same view with only the partner health strip and the arena count, leaving the walkway clear."
+        }
+      ]
+    },
+    {
+      "id": "shop-help",
+      "title": "You’re 600 Naira short of a refine. How do you ask?",
+      "hint": "You have 2,400 and the refine costs 3,000. GIVE already moves 1,000 at a time. Your wallet stays yours. Only the donor can approve a transfer, and a request expires if the offer changes.",
+      "pick": "pin",
+      "why": "Seeing the item and the shortfall gives your partner a reason to help without interrupting their own shopping.",
+      "options": [
+        {
+          "id": "pin",
+          "title": "Pin the offer",
+          "detail": "Put one quiet request beside GIVE. Your partner can send the usual 1,000. You get 400 extra and they might miss the pin.",
+          "image": "shop-pin.webp",
+          "alt": "A small request under the shop list says Sheva needs 600 for an M37 refine. Give sends 1,000."
+        },
+        {
+          "id": "exact",
+          "title": "Ask for exactly 600",
+          "detail": "Send one player a request showing their balance after the gift. They can accept or decline. They keep the extra 400, but the question interrupts their shop.",
+          "image": "shop-exact.webp",
+          "alt": "A gift prompt asks Chris to send 600 and shows his wallet changing from 4,200 to 3,600."
+        },
+        {
+          "id": "manual",
+          "title": "Stick with GIVE",
+          "detail": "Keep the shop free of requests. You have to explain what you need in chat or on the mic, and the gift is still 1,000.",
+          "image": "shop-manual.webp",
+          "alt": "The shop lists Give your partner for 1,000 with no incoming request or item preview."
+        }
+      ]
+    },
+    {
+      "id": "rejoin",
+      "title": "What do you need to see before pressing REJOIN?",
+      "hint": "A pair drops halfway through arena 3. In this example both PCs have a mid-fight save. You replay the arena together with saved health and ammo, and the Untouched bonus is off. These choices change the explanation only.",
+      "pick": "summary",
+      "why": "The surprise is fighting a fresh wave with a half-empty bag. One line about the restart and your saved supplies makes that clear before you commit.",
+      "options": [
+        {
+          "id": "summary",
+          "title": "Lead with what carries over",
+          "detail": "Show the restart, your saved health and ammo, and the lost bonus above REJOIN. You can decide quickly, but your partner’s details take another look.",
+          "image": "rejoin-summary.webp",
+          "alt": "Restart arena 3 above 62 percent health, 18 shells saved and Untouched off, with Rejoin below."
+        },
+        {
+          "id": "pair",
+          "title": "Compare both saves",
+          "detail": "Show both players and the point each saved from. A mismatch is easier to explain, at the cost of a busier screen while waiting for the other PC.",
+          "image": "rejoin-pair.webp",
+          "alt": "Chris and Sheva each have a separate row showing their arena 3 mid-fight save and health."
+        },
+        {
+          "id": "compact",
+          "title": "Keep REJOIN first",
+          "detail": "Show the host and arena immediately. Put the saved supplies and bonus rule behind Details. Fast for regulars, easy to miss the first time.",
+          "image": "rejoin-compact.webp",
+          "alt": "A large Rejoin Chris button with arena 3 above it and a smaller Details action below."
+        }
+      ]
+    },
+    {
+      "id": "team-perk",
+      "title": "Is it time to try a team perk?",
+      "hint": "Two ideas from MrPatriot’s Perk Ideas card were saved for later. Pick one for an unranked trial or leave both parked. In this trial, only the player holding the perk can trigger it.",
+      "pick": "rescue",
+      "why": "A partner getting back up at half health is easy to spot, and it helps most when the team has already run out of healing.",
+      "options": [
+        {
+          "id": "rescue",
+          "title": "Healthy Relationship",
+          "detail": "With no healing items, revive a partner by injection at 50% health. It can save a run, but it might reward players for emptying their bags."
+        },
+        {
+          "id": "combo",
+          "title": "Combo Master",
+          "detail": "Deal double damage on the melee follow-up to a teammate’s strike. It rewards timing, but a player with a poor connection may miss the window."
+        },
+        {
+          "id": "later",
+          "title": "Keep both for later",
+          "detail": "Keep builds and difficulty closer to solo. Players who coordinate still get no new perk for doing it."
+        }
+      ]
+    },
+    {
+      "id": "showdown",
+      "title": "Where does STYLE RUN for two fit now?",
+      "hint": "You already chose Showdown and put it later. The rules stand. You play the same stages with separate gauges, scores and ranks, a winner each stage and a separate board. This is only about timing.",
+      "pick": "later",
+      "why": "The regular run is where every pair encounters the shop, live menus and rejoining. Improving those first also gives Showdown a better starting point.",
+      "options": [
+        {
+          "id": "later",
+          "title": "Leave Showdown for later",
+          "detail": "Finish the regular co-op work you pick here first. STYLE RUN remains a solo activity in the meantime."
+        },
+        {
+          "id": "next",
+          "title": "Put Showdown second",
+          "detail": "Start it after the first priority below. Pairs get a new way to compete sooner, and the rest of the regular-run changes wait."
+        }
+      ]
+    },
+    {
+      "id": "priority",
+      "title": "What should go first?",
+      "hint": "Choose the first session you want to play. The other changes you picked stay queued. Anything you chose to keep as it is stays that way. Use the note for a different order or a specific moment you want fixed.",
+      "pick": "roles",
+      "why": "Switching who hosts makes it much easier to tell whether a difference follows the player or the seat. It also checks the recent online fixes before more changes land.",
+      "options": [
+        {
+          "id": "roles",
+          "title": "Play a Short run both ways",
+          "detail": "Repeat the same opening map with host and guest swapped. Compare rewards and wallets, rejoin once and reach the arena 4 boss. Fix differences found there first. New features wait."
+        },
+        {
+          "id": "solo",
+          "title": "Close the solo gaps",
+          "detail": "Start with your changes to Last Word, edited maps and RUN. Familiar solo builds and routes come first. New ways to help a partner wait."
+        },
+        {
+          "id": "team",
+          "title": "Make the pair work better",
+          "detail": "Start with your picks for duo controls, shop help, rejoining and the perk trial. You can coordinate sooner, but differences from solo remain longer."
+        }
+      ]
+    }
+  ]
+}

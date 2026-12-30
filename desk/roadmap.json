@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-30T23:30:33+01:00",
+ "updated": "2026-12-31T00:07:00+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -37837,9 +37837,54 @@
    "commits": [
     "220859c9"
    ]
+  },
+  {
+   "id": "next-online",
+   "title": "next online",
+   "ask": "what is next for the online experience to be like SP one, and how to make it better in general",
+   "source": "You, 2026-12-30",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 156,
+   "stage": "workshop",
+   "created": "2026-12-30T23:58:45+01:00",
+   "updated": "2026-12-31T00:07:00+01:00",
+   "history": [
+    {
+     "at": "2026-12-30T23:58:45+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-30T23:58:45+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Codex: make a workshop"
+    },
+    {
+     "at": "2026-12-31T00:07:00+01:00",
+     "by": "codex",
+     "stage": "workshop",
+     "text": "Choose what comes first for online co-op. Compare Last Word, edited maps and the live RUN menu with solo, then weigh duo controls, shop requests, rejoining, team perks and when to start Showdown."
+    }
+   ],
+   "progress": "Choose what comes first for online co-op. Compare Last Word, edited maps and the live RUN menu with solo, then weigh duo controls, shop requests, rejoining, team perks and when to start Showdown.",
+   "workshop": {
+    "url": "/workshops/next-online",
+    "title": "What’s next for online?"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "/workshops/next-online",
+   "title": "What’s next for online?",
+   "date": "2026-12-31",
+   "state": "open",
+   "about": "Choose what comes first for online co-op. Compare Last Word, edited maps and the live RUN menu with solo, then weigh duo controls, shop requests, rejoining, team perks and when to start Showdown."
+  },
   {
    "url": "/workshops/three-and-four-player-experience",
    "title": "Three and four players",
