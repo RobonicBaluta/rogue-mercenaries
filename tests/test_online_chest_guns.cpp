@@ -542,7 +542,7 @@ TEST_CASE("group chest claims identify the opener without sending their loot to 
     REQUIRE(observer.Accept(Wired(s)));
     s.revision++;
     s.opened = UINT64_C(0x8000000000000001);
-    s.claims = {1, 0, 0, 64};
+    s.claims = {0, 0, 0, 2};  // P2 missed both P4 opens between snapshots
     const auto other = Wired(s, 2);
     REQUIRE(observer.Accept(other));
     CHECK(other.claims == s.claims);
@@ -550,11 +550,8 @@ TEST_CASE("group chest claims identify the opener without sending their loot to 
     CHECK_FALSE(other.item);
     CHECK(other.outcome == chest::Outcome::None);
     s.revision++;
-    s.claims[2] = 64;
-    CHECK_FALSE(chest::Valid(s));
-    s.claims[2] = 65;
-    CHECK_FALSE(chest::Valid(s));
-    s.claims[2] = 2;
+    CHECK(observer.state->claims[3] == 2);
+    s.claims[2] = 1;
     CHECK_FALSE(chest::Valid(s));
     s.opened |= 2;
     REQUIRE(observer.Accept(Wired(s)));

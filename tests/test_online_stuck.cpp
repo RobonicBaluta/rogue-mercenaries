@@ -419,3 +419,23 @@ TEST_CASE("a stuck arena reload reaches every guest and waits for each reply to 
         }
     }
 }
+
+TEST_CASE("only a squad follows the host highlight and timeout when a second load fails", "[online-stuck][coop]") {
+    stuck::Message m;
+    m.sequence = 4;
+    m.fromHost = true;
+    m.note = {3, stuck::Act::Choosing, 103, -1, 200, false, Choice::Again, Choice::Another};
+    stuck::Packet packet;
+    REQUIRE(stuck::Encode(kHost, m, packet));
+    stuck::Message guest;
+    REQUIRE(stuck::Decode(kGuest, packet, guest));
+    CHECK(stuck::GuestLine(7.4, 3, guest.note) == "P1 is choosing. 8 s left.");
+    CHECK(stuck::GuestLine(7.4, 4, guest.note) == "P1 highlights retry. In 8 s - another arena.");
+    CHECK(stuck::HostCard("Furnace", "", false, Choice::Stop, 7.4, 4).rows.size() == 2);
+    m.note.timeout = Choice::Again;
+    CHECK_FALSE(stuck::Encode(kHost, m, packet));
+    m.note.timeout = Choice::Stop;
+    m.note.act = stuck::Act::Stop;
+    m.note.leftTenths = 0;
+    CHECK_FALSE(stuck::Encode(kHost, m, packet));
+}

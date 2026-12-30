@@ -2320,3 +2320,23 @@ TEST_CASE("the Quartermaster's live count, clear and wallet include all four bag
         CHECK(credit == cleared[seat]);
     }
 }
+
+TEST_CASE("group bounty stake matches each preview when the last guest closes the vote", "[online][coop][online-stop-fights]") {
+    const int players = GENERATE(3, 4);
+    OnlineStopRun run(OnlyStop("bounty"), {}, {"sheva", "sheva_bsaa"}, true, {}, players);
+    auto& host = *run.host;
+    for (int s = 0; s < players; ++s) REQUIRE(run.Do(s, CommandKind::VoteRoute, run.stopRoute).status.ok());
+    REQUIRE(host.phase() == Phase::Stop);
+    std::array<std::int64_t, 4> before{};
+    for (int s = 0; s < players; ++s) {
+        const auto view = rmre5::online_intermission::RunView(host, s, run.now);
+        REQUIRE(view);
+        REQUIRE(view->rows[0].enabled);
+        before[s] = host.SeatSupplies(s);
+        const auto price = 2000 / players + (s == 0 ? 2000 % players : 0);
+        CHECK(view->rows[0].detail == "Team 2000 / You " + std::to_string(price) + " Naira");
+    }
+    for (int s = 0; s < players; ++s) REQUIRE(run.Do(s, CommandKind::VoteStop, 0).status.ok());
+    for (int s = 0; s < players; ++s)
+        CHECK(before[s] - host.SeatSupplies(s) == 2000 / players + (s == 0 ? 2000 % players : 0));
+}

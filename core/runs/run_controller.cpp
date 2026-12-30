@@ -551,7 +551,7 @@ TxResult RunController::DebitTeam(const std::string& seat_tx, std::int64_t amoun
     const std::string tx = SeatTx(run_, seat_tx);
     for (int seat = 0; seat < seats; ++seat)
         if (WalletOf(seat).ledger.Contains(tx)) return TxResult::AlreadyApplied;
-    const auto share = TeamCostShares(run_, seats, amount);
+    const auto share = TeamCostShares(run_, seats, amount, reason == "stop");
     for (int seat = 0; seat < seats; ++seat) {
         if (const std::int64_t pays = share[static_cast<std::size_t>(seat)]; pays > 0) (void)DebitWallet(seat, tx, pays, reason);
     }

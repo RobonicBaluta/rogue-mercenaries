@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <optional>
 #include "online_inventory_codec.h"
 
@@ -35,7 +36,7 @@ struct State {
     std::uint16_t refinedItem = 0;  // the gun the chest refined a tier (its game item), 0 none
     std::uint8_t refinedTier = 0;   // ... the tier it reached plus one
     bool charm = false;             // a charm made it hold a gun (the Fidelity Card)
-    // Last opened site + 1 for each human. Public, unlike the delivery fields above.
+    // Monotonic count of opened sites per human. Public, unlike the delivery fields above.
     std::array<std::uint8_t, 4> claims{};
     bool operator==(const State&) const = default;
 };
@@ -59,14 +60,9 @@ constexpr Breaker BrokeBy(std::uintptr_t opener, std::uintptr_t owner, std::uint
 constexpr bool Gun(std::uint16_t item) { return (item >> 8) == 1 && !online_inventory::ShopConsumable(item); }
 
 inline bool Valid(const State& s) {
-    std::uint64_t seen = 0;
-    for (auto site : s.claims) {
-        if (!site) continue;
-        if (site > kMaxSites) return false;
-        const auto bit = std::uint64_t{1} << (site - 1);
-        if (!(s.opened & bit) || (seen & bit)) return false;
-        seen |= bit;
-    }
+    int claims = 0;
+    for (auto count : s.claims) claims += count;
+    if (claims && claims != std::popcount(s.opened)) return false;
     return s.epoch && s.revision && !(s.opened & ~s.sites) &&
            s.outcome <= Outcome::Finished && (s.acknowledged == 0) == (s.outcome == Outcome::None) &&
            (s.outcome == Outcome::Opened || (!s.item && !s.receipt && !s.supplies && !s.stored && !s.refinedItem && !s.charm)) &&
@@ -162,8 +158,7 @@ struct Exchange {
                 (s.opened & state->opened) != state->opened || s.acknowledged < state->acknowledged) return false;
             if (s.revision == state->revision) return s == *state;
             for (std::size_t i = 0; i < s.claims.size(); ++i) {
-                if (s.claims[i] == state->claims[i]) continue;
-                if (!s.claims[i] || (state->opened & (std::uint64_t{1} << (s.claims[i] - 1)))) return false;
+                if (s.claims[i] < state->claims[i]) return false;
             }
             if (s.acknowledged == state->acknowledged &&
                 (s.outcome != state->outcome || s.item != state->item || s.count != state->count ||

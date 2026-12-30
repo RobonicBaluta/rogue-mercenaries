@@ -1877,7 +1877,20 @@ void DriveOnlineStage(double now) {
     if (wave.isHost && !startup.bridge && OnlineTestStuckHolds()) return;
     if (!startup.bridge && !startup.epoch) {
         if (now - wave.armedAt > 120.0) { StopOnlineStage("Preparation timed out; enemy list or both players were not ready."); return; }
-        if (!ready || !exchange.localReady || !exchange.peerReady) return;
+        if (!ready || !exchange.localReady || !exchange.peerReady) {
+            if (wave.isHost && exchange.loadPeers > 1 && now - wave.armedAt >= 3.0) {
+                const int seat = ready && exchange.localReady ? exchange.loadingGuest : 0;
+                if (seat >= 0) {
+                    const auto line = "Waiting for P" + std::to_string(seat + 1) + " to finish loading.";
+                    if (wave.message != line) {
+                        wave.message = line;
+                        g->toasts.Push(line);
+                        RM_LOGI("online startup: %s", line.c_str());
+                    }
+                }
+            }
+            return;
+        }
         if (!wave.isHost && (!exchange.hasSnapshot || exchange.snapshotStale ||
                             exchange.snapshot.phase != netprobe::ArenaPhase::Preparing)) return;
         LARGE_INTEGER counter{};
@@ -1890,7 +1903,7 @@ void DriveOnlineStage(double now) {
             // Back before a "?" stop settled after the save (the won arena's reward, or that arena itself): the stop is played
             // again, with its Credits. Those on their way to the very arena that starts here stay.
             if (g_onlineStopCredits.arena != wave.arenaNumber) g_onlineStopCredits = {};
-            wave.message = "Preparing both players' inventories. Please wait.";
+            wave.message = netprobe::GroupSize() > 2 ? "Preparing team inventories." : "Preparing both players' inventories. Please wait.";
             RM_LOGI("online stage: preparing epoch=%llu", static_cast<unsigned long long>(startup.epoch));
         } else if (startup.epoch || startup.refused) {
             StopOnlineStage(startup.message.c_str());

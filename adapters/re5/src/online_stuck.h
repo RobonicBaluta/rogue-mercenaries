@@ -239,10 +239,12 @@ struct Card {
     std::vector<Row> rows;
 };
 /// `another`: the arena that would take its place ("": none can); `keeps`: the run goes on later from here.
-inline Card HostCard(const std::string& arena, const std::string& another, bool keeps, Choice unchosen, double left) {
+inline Card HostCard(const std::string& arena, const std::string& another, bool keeps, Choice unchosen, double left, int players = 2) {
     Card card;
     card.title = Upper(arena) + " WON'T START";
-    const std::string why = "It loaded twice and stayed stuck. Your partner sees that you\nare choosing.";
+    const std::string why = players == 4 ? "Your team can see the highlighted action. Only you can choose."
+        : players == 3 ? "Your team sees the time left. Only you can choose."
+        : "It loaded twice and stayed stuck. Your partner sees that you\nare choosing.";
     const auto add = [&](Choice choice, std::string label, const std::string& help) {
         Card::Row row{choice, std::move(label), {}, help + "\n" + why};
         if (choice == unchosen) row.detail = "IN " + std::to_string(Seconds(left));
@@ -250,7 +252,9 @@ inline Card HostCard(const std::string& arena, const std::string& another, bool 
     };
     if (!another.empty()) add(Choice::Another, "ANOTHER ARENA", "The run goes on in " + another + " instead.");
     add(Choice::Again, "TRY " + Upper(arena) + " AGAIN", "Loads the same arena once more.");
-    if (keeps) add(Choice::Stop, "STOP AND KEEP THE RUN", "Both of you go back to ONLINE CO-OP; CONTINUE ONLINE RUN\ngoes on from here.");
+    if (players > 2) add(Choice::Stop, keeps ? "STOP AND KEEP THE RUN" : "STOP",
+        keeps ? "Everyone returns to ONLINE CO-OP. Continue from this checkpoint." : "Everyone returns to ONLINE CO-OP.");
+    else if (keeps) add(Choice::Stop, "STOP AND KEEP THE RUN", "Both of you go back to ONLINE CO-OP; CONTINUE ONLINE RUN\ngoes on from here.");
     else add(Choice::Stop, "STOP", "Both of you go back to ONLINE CO-OP.");
     return card;
 }
@@ -274,8 +278,20 @@ struct Note {
     int stage = -1;            // Reload: the arena both load now
     std::uint16_t leftTenths = 0;  // Choosing: the host's time left
     bool committed = false;  // groups: all guests answered and any host save succeeded
+    Choice highlight = Choice::None;
+    Choice timeout = Choice::None;
     bool operator==(const Note&) const = default;
 };
+inline std::string GuestLine(double left, int players, const Note& note) {
+    if (players < 3) return GuestLine(left);
+    const auto seconds = std::to_string(Seconds(left)) + " s";
+    if (players == 3 || note.timeout == Choice::None) return "P1 is choosing. " + seconds + " left.";
+    const auto action = [](Choice c) {
+        return c == Choice::Another ? "another arena" : c == Choice::Again ? "retry" : c == Choice::Stop ? "stop" : "choosing";
+    };
+    const auto heading = note.highlight == Choice::None ? std::string("P1 is choosing") : std::string("P1 highlights ") + action(note.highlight);
+    return heading + ". In " + seconds + " - " + action(note.timeout) + ".";
+}
 /// Guest -> host: the note it answers and whether its game is ready to load.
 struct Answer {
     std::uint16_t serial = 0;
@@ -325,6 +341,10 @@ using online_inventory::Binding;
 inline bool Valid(const Note& n) {
     if (n.serial == 0 || n.act == Act::None || n.act > Act::Stop || !online_maps::Supported(n.stuck)) return false;
     if (n.committed && n.act != Act::Reload) return false;
+    if (n.highlight != Choice::None || n.timeout != Choice::None) {
+        if (n.act != Act::Choosing || n.highlight > Choice::Stop ||
+            (n.timeout != Choice::Stop && n.timeout != Choice::Another)) return false;
+    }
     if (n.act == Act::Reload ? !online_maps::Supported(n.stage) : n.stage != -1) return false;
     return n.act == Act::Choosing ? n.leftTenths <= static_cast<std::uint16_t>(kChooseSeconds * 10.0) : n.leftTenths == 0;
 }
@@ -335,7 +355,7 @@ inline bool Valid(const Message& m) {
 
 /// The wire: 15, the slot, protocol 24, 0, "RMQ1", the two challenges, the binding's number, the sequence; the direction (1 the
 /// host's, 2 the guest's), then the host's act, serial, the stuck arena, the one to load and the tenths left, or the guest's
-/// serial and whether it is ready. Byte 50 releases a group reload. Every other byte is 0 (Decode encodes again and compares).
+/// serial and whether it is ready. Byte 50 releases a group reload. Bytes 51 and 52 mirror a squad choice and timeout.
 inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     using namespace online_inventory;
     if (!online_inventory::Valid(b) || b.epoch != kBindingEpoch || !Valid(m)) return false;
@@ -355,6 +375,8 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
         Write32(p.data() + 44, static_cast<std::uint32_t>(online_maps::PartnerKey(m.note.stage)));
         Write16(p.data() + 48, m.note.leftTenths);
         p[50] = m.note.committed ? 1 : 0;
+        p[51] = static_cast<std::uint8_t>(m.note.highlight);
+        p[52] = static_cast<std::uint8_t>(m.note.timeout);
     } else {
         p[37] = m.answer.ready ? 1 : 2;
         Write16(p.data() + 38, m.answer.serial);
@@ -377,6 +399,8 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
         m.note.stage = online_maps::FromPartnerKey(static_cast<int>(Read32(p.data() + 44)));
         m.note.leftTenths = Read16(p.data() + 48);
         m.note.committed = p[50] == 1;
+        m.note.highlight = static_cast<Choice>(p[51]);
+        m.note.timeout = static_cast<Choice>(p[52]);
     } else {
         m.answer.ready = p[37] == 1;
         m.answer.serial = Read16(p.data() + 38);

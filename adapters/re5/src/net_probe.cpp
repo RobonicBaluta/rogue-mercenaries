@@ -2908,11 +2908,13 @@ ArenaExchangeStatus GetArenaExchangeStatus() {
     auto result = PeerArenaStatus();
     const auto group = CurrentGroup();
     result.loadPeers = group.Peers();
+    if (result.loadPeers > 1) result.CheckLoadingGuest(CurrentPeer(), result.peerReady);
     for (int p = 0; p < group.Peers(); ++p) {
         if (p == CurrentPeer()) continue;
         PeerScope select(p);
         const auto other = PeerArenaStatus();
         result.IncludeLoads(other, p);
+        result.CheckLoadingGuest(p, other.peerReady);
         result.armed &= other.armed;
         result.localReady &= other.localReady;
         result.peerReady &= other.peerReady;

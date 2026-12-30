@@ -16,6 +16,11 @@ public:
         picked_ = online_stuck::Choice::None;
     }
     bool Wanted() const { return wanted_; }
+    online_stuck::Choice Highlight() const {
+        std::lock_guard lock(mutex_);
+        const int row = matchui::OwnedCursor(this);
+        return row >= 0 && static_cast<std::size_t>(row) < card_.rows.size() ? card_.rows[row].choice : online_stuck::Choice::None;
+    }
     online_stuck::Choice Picked() const {
         std::lock_guard lock(mutex_);
         return picked_;

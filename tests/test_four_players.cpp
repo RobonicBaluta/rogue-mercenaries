@@ -518,3 +518,16 @@ TEST_CASE("group contract preview follows the charged shares with a short wallet
     CHECK(rmre5::online_intermission::StopChoiceDetail(c, true, false, shares[1]) ==
           "Team " + std::to_string(c.cost_naira) + " / You 50 Naira, No hits");
 }
+
+TEST_CASE("group startup reports one loading guest in seat order, even when P4 is polled first", "[online][coop]") {
+    rmre5::netprobe::ArenaExchangeStatus status;
+    status.CheckLoadingGuest(2, false);
+    status.CheckLoadingGuest(0, true);
+    CHECK(status.loadingGuest == 3);
+    status.CheckLoadingGuest(1, false);
+    CHECK(status.loadingGuest == 2);
+    status = {};
+    status.CheckLoadingGuest(0, true);
+    status.CheckLoadingGuest(1, true);
+    CHECK(status.loadingGuest == -1);
+}

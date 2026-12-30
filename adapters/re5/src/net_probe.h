@@ -123,6 +123,10 @@ struct ArenaExchangeStatus {
     using LoadSerials = std::array<std::uint32_t, online_roster::kMaxPeers>;
     LoadSerials loadSerials{};
     int loadPeers = 1;
+    int loadingGuest = -1;  // first unready guest, in run seat order
+    void CheckLoadingGuest(int peer, bool ready) {
+        if (!ready && (loadingGuest < 0 || peer + 1 < loadingGuest)) loadingGuest = peer + 1;
+    }
     bool FreshLoadsSince(const LoadSerials& before) const {
         if (!peerLoads) return false;
         for (int p = 0; p < loadPeers; ++p)

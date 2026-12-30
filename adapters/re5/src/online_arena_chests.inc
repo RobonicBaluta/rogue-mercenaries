@@ -210,7 +210,7 @@ struct OnlineArenaChests {
     void Opened(int players, int seat, unsigned site, std::uint16_t held, const Loot& loot) {
         if (loot.outcome != Outcome::Opened) return;
         if (players > 2) {
-            state.claims[seat] = static_cast<std::uint8_t>(site + 1);
+            ++state.claims[seat];
             ClaimNotice(seat);
         }
         const rm::WeaponBaseDef* gun = loot.gunTier ? online_chest::GunOf(*g->content, loot.item) : nullptr;
@@ -306,7 +306,7 @@ struct OnlineArenaChests {
             const int players = netprobe::GroupSize();
             if (players > 2) {
                 for (int seat = 0; seat < players && seat < 4; ++seat)
-                    if (received->claims[seat] && received->claims[seat] != state.claims[seat]) ClaimNotice(seat);
+                    for (int n = state.claims[seat]; n < received->claims[seat]; ++n) ClaimNotice(seat);
             }
             state = *received;
         }
