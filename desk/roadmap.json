@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-30T19:21:19+01:00",
+ "updated": "2026-12-30T19:37:41+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -37207,7 +37207,7 @@
    "rank": 30,
    "stage": "testing",
    "created": "2026-12-30T14:19:53+01:00",
-   "updated": "2026-12-30T19:21:19+01:00",
+   "updated": "2026-12-30T19:37:41+01:00",
    "history": [
     {
      "at": "2026-12-30T14:19:53+01:00",
@@ -37343,6 +37343,13 @@
      "stage": "testing",
      "text": "In 0.4.0i",
      "version": "0.4.0i"
+    },
+    {
+     "at": "2026-12-30T19:37:41+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "In 0.4.0j. Check that backup fights independently, deals damage and leaves after the arena. Repeat the three-player stability test.",
+     "version": "0.4.0j"
     }
    ],
    "progress": "In 0.4.0i",
@@ -37627,7 +37634,7 @@
     "9d6c196d50856c03e19e30518aab10ae0f12cc21",
     "f049632c"
    ],
-   "version": "0.4.0i"
+   "version": "0.4.0j"
   },
   {
    "id": "change-the-sound-for-skill-ready-to-the",
@@ -38667,6 +38674,42 @@
   }
  ],
  "packages": [
+  {
+   "version": "0.4.0j",
+   "since": "0.4.0i",
+   "base": "985304ee",
+   "head": "8720420b",
+   "buildCommit": "8720420b",
+   "asked": "2026-12-30T19:19:28+01:00",
+   "state": "packaged",
+   "items": {
+    "untested": [],
+    "shipped": [
+     "three-and-four-player-experience"
+    ],
+    "done": [],
+    "building": []
+   },
+   "bugs": [],
+   "skipped": [],
+   "files": [
+    "RogueMercenaries-0.4.0j-TesterBuild-installer.zip",
+    "RogueMercenaries-0.4.0j-TesterBuild-plugin.zip",
+    "RogueMercenaries-0.4.0j-TesterBuild-unlocked-installer.zip",
+    "RogueMercenaries-0.4.0j-TesterBuild-unlocked-plugin.zip",
+    "RogueMercenaries-0.4.0j-TesterBuild-unlocked.zip",
+    "RogueMercenaries-0.4.0j-TesterBuild.zip"
+   ],
+   "lists": {
+    "testers": "dist/RogueMercenaries-0.4.0j-tests.txt",
+    "dev": "dist/RogueMercenaries-0.4.0j-tests-dev.md"
+   },
+   "testers": "**Rogue Mercenaries 0.4.0j playtest**\n\nSelect 0.4.0j under Rogue Launcher > Versions > Tester Builds on every PC. Leave Test Build on.\n\n**Stability**\n- Play with three or four people through a fight, the shop and the next arena. If you have a gun finish, change it in the lobby and check that everyone loads in.\n- If someone drops out, tell us whether the game stays open and what each person sees.\n\n**Josh's Call for Backup**\n- Try two Joshes, including one in P3 or P4. Call once each. You should see one Sheva and one Jill on every screen. A third call should leave its charge intact.\n- Turn in place, run around a corner and stop. Check that the helpers move on their own. Let them fight while everyone holds fire and watch for enemy health dropping. Compare the host and guest views.\n- In a trio, Sheva uses RE5's free AI slot. The host controls Jill separately. In a group of four the host controls both helpers. Check damage and kills for the players who called them.\n- If you return to the same map for the next arena, check that the helpers from the first fight have gone.\n\nPlease mark Group Play #5 in Online Co-op > Tests. Report problems in #bug-reports with the map, group size, who hosted, your seat, and what happened. Thanks!\n",
+   "dev": "# 0.4.0j online stability and Josh\n\nUse the same 0.4.0j package on every machine. Record the DLL hash and keep host and guest logs together.\n\n1. Reproduce the 0.4.0i trio case with three Joshes. Repeat with four players and a pair. Follow TESTING.md and desk/workshops/three-and-four-player-experience-checks.md.\n2. On the host, verify a native partner in the vacant trio slot, control 1 on host and 2 on guests. For four humans expect two independent fighters. Confirm online backup log entries with falling enemy HP and caller credit. Pause behind solid cover and compare guest fire to host health changes.\n3. Try a guarded champion. A protected champion should leave its unprotected guards available to Jill. Repeat the same map after bringing a native partner. Both PCs should reload the stage and start without the previous backup. No player should lose a life or gear for this reload.\n4. Exercise guest departures during a busy fight. Watch for the session update guard and capture any crash dump, especially near 00417F11. A stopped exchange can still end a session.\n5. Change finishes before a load. Check for successful late opens of rmFinish_fwp01arctic.arc. Keep outfit and gun changes distinct in the report.\n\nAutomated tests do not establish multiplayer stability. The original host dump was missing from d2f39b38.\n",
+   "edited": true,
+   "note": "Online stability and Josh's Call for Backup. Ping Beta Tester once in #beta-builds.",
+   "packaged": "2026-12-30T19:37:41+01:00"
+  },
   {
    "version": "0.4.0i",
    "since": "0.4.0h",
