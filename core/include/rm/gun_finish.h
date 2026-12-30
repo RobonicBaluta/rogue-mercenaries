@@ -15,6 +15,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,6 +43,23 @@ struct Stop {
     std::uint32_t rgb = 0;         // 0xRRGGBB (sRGB, as season.json writes it)
 };
 
+// Workshop print in normalized weapon space. A drop carries one shared layer, never a copy per tile/frame.
+struct Design {
+    const char* id;
+    const char* gun;
+    float x, y, scale;
+    // 102 px item picture. The gun points up and left. Origin, muzzle vector, and up vector in pixels.
+    float cx, cy, dx, dy, ux, uy;
+    bool fixed = false;
+};
+const Design* DesignOf(std::string_view id);
+struct Ink {
+    std::vector<dxt::Rgba> pixels;
+    std::uint32_t stamp = 0;
+};
+using Layer = std::shared_ptr<const Ink>;
+Layer ReadInk(const Design& design, unsigned width, unsigned height, const Bytes& bgra);
+
 struct Paint {
     Pattern pattern = Pattern::Solid;
     float scale = 5.0f;            // the pattern's features across the texture (camo, veins)
@@ -51,6 +69,9 @@ struct Paint {
     // A crate's drop (rm/crates.h): how far the paint is worn off, 0 (mint) to 1 (battered): where a second noise (its own
     // seed's) is high the gun's own texture shows through. 0: none (a season finish).
     float wear = 0.0f;
+    const Design* design = nullptr;
+    Layer ink;
+    bool Fixed() const { return design && design->fixed; }
 };
 
 /// The pattern's seed for a finish id (FNV-1a).

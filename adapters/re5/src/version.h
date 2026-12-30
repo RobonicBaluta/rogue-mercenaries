@@ -2,7 +2,7 @@
 
 namespace rmre5 {
 
-inline constexpr const char kModVersion[] = "0.4.0g";
+inline constexpr const char kModVersion[] = "0.4.0h";
 inline constexpr const char kAdapterVersion[] = "re5-11465250-a1";
 
 }  // namespace rmre5

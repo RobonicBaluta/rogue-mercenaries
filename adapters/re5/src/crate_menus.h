@@ -47,6 +47,20 @@ inline constexpr std::uint32_t kCrateArgb = 0xFFE8C060u;  // the crate's own col
 inline constexpr int kCards = 40;                         // a lane's cards ...
 inline constexpr int kStop = 34;                          // ... and the one it lands on
 
+// Keep the full-colour case art independent of translated names and rarity tints.
+inline const nativemenu::Roulette::CrateArt& ArtFor(const rm::crates::Crate& crate) {
+    static const nativemenu::Roulette::CrateArt field{"field_case", "field_case_open"};
+    static const nativemenu::Roulette::CrateArt taunts{"taunt_case", "taunt_case_open"};
+    static const nativemenu::Roulette::CrateArt generic{};
+    return crate.id == "field" ? field : crate.id == "taunts" ? taunts : generic;
+}
+
+inline const std::string& ShopIcon(const rm::crates::Crate& crate) {
+    static const std::string box = "box";
+    const auto& art = ArtFor(crate);
+    return art.closed.empty() ? box : art.closed;
+}
+
 /// The part of `key` after `prefix` ("" when it doesn't start so).
 inline std::string After(const std::string& key, const char* prefix) {
     const std::string p(prefix);
@@ -89,6 +103,7 @@ inline std::string ChanceText(double percent) {
 inline std::vector<std::string> ContentLines(const rm::crates::Catalogue& cat, const rm::crates::Crate& crate,
                                              const seasonmenus::TextFn& plain = seasonmenus::Same) {
     std::array<std::vector<std::string>, rm::crates::kRarities> finishes;  // by rarity: "MOLTEN (M92F, L.HAWK)"
+    std::array<int, rm::crates::kRarities> pairs{};
     std::array<int, rm::crates::kRarities> looks{};
     std::array<int, rm::crates::kRarities> taunts{};
     std::map<std::string, std::vector<std::string>> guns;                   // finish -> its guns' names
@@ -105,6 +120,7 @@ inline std::vector<std::string> ContentLines(const rm::crates::Catalogue& cat, c
         }
         const rm::crates::Gun* gun = cat.FindGun(e.gun);
         if (gun == nullptr) continue;
+        ++pairs[r];
         if (guns.count(e.finish) == 0) order.push_back(e.finish);
         guns[e.finish].push_back(namelook::Caps(plain(gun->name)));
     }
@@ -129,7 +145,13 @@ inline std::vector<std::string> ContentLines(const rm::crates::Catalogue& cat, c
         for (const std::string& f : finishes[k]) parts += (parts.empty() ? "" : ", ") + f;
         if (looks[k] > 0) parts += (parts.empty() ? "" : ", ") + std::to_string(looks[k]) + (looks[k] == 1 ? " NAME LOOK" : " NAME LOOKS");
         if (taunts[k] > 0) parts += (parts.empty() ? "" : ", ") + std::to_string(taunts[k]) + (taunts[k] == 1 ? " TAUNT" : " TAUNTS");
-        out.push_back(RarityWord(static_cast<rm::Rarity>(r)) + " " + ChanceText(chances[k]) + "   " + parts);
+        const std::string label = RarityWord(static_cast<rm::Rarity>(r)) + " " + ChanceText(chances[k]);
+        if (r == static_cast<int>(rm::Rarity::Legendary) && pairs[k] && !looks[k] && !taunts[k]) {
+            char rate[32];
+            std::snprintf(rate, sizeof rate, "%.2f%% EACH", chances[k] / pairs[k]);
+            out.push_back(label + "   " + finishes[k].front() + "   " + rate);
+            for (std::size_t n = 1; n < finishes[k].size(); ++n) out.push_back(finishes[k][n] + "   " + rate);
+        } else out.push_back(label + "   " + parts);
     }
     return out;
 }
@@ -162,7 +184,7 @@ inline std::vector<shopshelf::Good> LooksGoods(const LooksInputs& in) {
         shopshelf::Good g;
         g.item.key = kCrateKey + crate.id;
         g.item.label = namelook::Caps(plain(crate.name));
-        g.item.icon = "box";
+        g.item.icon = ShopIcon(crate);
         g.item.color = kCrateArgb;
         g.tab = kLooksTab;
         g.kind = "CRATES";
@@ -222,7 +244,7 @@ inline std::vector<shopshelf::Good> LooksGoods(const LooksInputs& in) {
             if (free) help += in.free == 1 ? "\nYour free crate opens first." : "\nYour " + std::to_string(in.free) + " free crates open first.";
         }
         if (crate.OnlyNew()) help += "\nNever one you own: once you own them all, it opens no more. What it gives goes to the WARDROBE's TAUNTS.\nY: what's inside.";
-        else help += "\nWhat it gives goes to the WARDROBE, each finish with a pattern (1 to " + std::to_string(in.cat->patterns) + ") and a wear of its own.\nY: what's inside.";
+        else help += "\nWhat it gives goes to the WARDROBE, with wear and up to " + std::to_string(in.cat->patterns) + " patterns per finish.\nY: what's inside.";
         if (in.show) help += "\nTHE UNLOCKED PACKAGE: a crate opens to show its reel; nothing is kept.";
         else if (!free && !g.soon) help += shortBy(crate.price);
         g.item.help = std::move(help);
@@ -261,6 +283,14 @@ inline std::vector<shopshelf::Good> LooksGoods(const LooksInputs& in) {
         out.push_back(std::move(g));
     }
     return out;
+}
+
+inline std::string Grade(const rm::crates::Finish& f, int pattern, int wear) {
+    return std::string(rm::crates::WearLabel(wear)) + (f.paint.Fixed() ? " FIXED" : " " + rm::crates::PatternText(pattern));
+}
+
+inline std::string Placement(const rm::crates::Finish& f, int pattern, int count) {
+    return f.paint.Fixed() ? ", fixed eye" : ", pattern " + rm::crates::PatternText(pattern) + " of " + std::to_string(count);
 }
 
 // ---- the WARDROBE's crate finishes -----------------------------------------------------------------------------------------
@@ -309,9 +339,9 @@ inline std::vector<shopshelf::Good> DropGoods(const DropInputs& in) {
             g.owned = true;
             g.equipped = d->serial == worn;
             g.fresh = in.fresh.count(rm::crates::DropKey(d->serial)) > 0;
-            g.item.detail = g.equipped ? "WEARING" : rm::crates::WearLabel(d->wear) + std::string(" ") + rm::crates::PatternText(d->pattern);
+            g.item.detail = g.equipped ? "WEARING" : Grade(f, d->pattern, d->wear);
             nativemenu::ShopShelf::Square& sq = g.square;
-            sq.line = rm::crates::WearLabel(d->wear) + std::string(" ") + rm::crates::PatternText(d->pattern);
+            sq.line = Grade(f, d->pattern, d->wear);
             sq.rarity = RarityArgb(f.rarity) & 0xFFFFFFu;
             if (g.equipped) sq.chip = "WEARING";
             sq.action = g.equipped ? "Take off" : "Wear";
@@ -319,8 +349,7 @@ inline std::vector<shopshelf::Good> DropGoods(const DropInputs& in) {
             sq.who = RarityWord(f.rarity) + " gun finish" + (crate != nullptr ? ", from the " + plain(crate->name) : std::string());
             const std::int64_t scrap = rm::crates::ScrapValue(cat, *d);
             std::string help = (in.noteKey == g.item.key && !in.note.empty() ? in.note + "\n" : std::string()) + "GUN FINISH: your " + plain(gun.name) +
-                               " in " + plain(f.name) + ", pattern " + rm::crates::PatternText(d->pattern) + " of " + std::to_string(cat.patterns) + ", " +
-                               WearWords(d->wear) + ". No other is quite like it.";
+                               " in " + plain(f.name) + Placement(f, d->pattern, cat.patterns) + ", " + WearWords(d->wear) + ".";
             help += g.equipped ? "\nWearing it: A takes it off (the " + plain(gun.name) + "'s own look, or its season finish)."
                                : "\nA wears it on your " + plain(gun.name) + ", in place of the finish on it now.";
             help += "\nIn your runs from the next arena; your online partner sees it too.";
@@ -522,7 +551,7 @@ inline nativemenu::Roulette::Card CardOf(const rm::crates::Catalogue& cat, const
     card.namedGun = PictureKey(gun->id, f->id, pattern, wear);
     card.icon = "handgun";
     card.label = namelook::Caps(plain(f->name));
-    card.sub = pattern > 0 ? rm::crates::WearLabel(wear) + std::string(" ") + rm::crates::PatternText(pattern) : namelook::Caps(plain(gun->name));
+    card.sub = pattern > 0 ? Grade(*f, pattern, wear) : namelook::Caps(plain(gun->name));
     return card;
 }
 
@@ -558,6 +587,7 @@ inline nativemenu::Roulette Wheel(const rm::crates::Catalogue& cat, const rm::cr
     r.id = id;
     r.crate = namelook::Caps(plain(crate.name));
     r.crateArgb = kCrateArgb;
+    r.crateArt = ArtFor(crate);
     for (std::size_t k = 0; k < draws.size(); ++k) {
         std::vector<nativemenu::Roulette::Card> lane = Lane(cat, crate, draws[k], static_cast<std::uint64_t>(id) * 31u + k, plain);
         if (k == 0) {
@@ -621,9 +651,8 @@ inline std::vector<nativemenu::Item> OpenedItems(const OpenedInputs& in) {
             item.icon = "handgun";
             item.gameItem = gun->item;
             item.namedGun = PictureKey(gun->id, f->id, d.pattern, d.wear);
-            item.level = rm::crates::WearLabel(d.wear) + std::string(" ") + rm::crates::PatternText(d.pattern);
-            item.help = "GUN FINISH: your " + plain(gun->name) + " in " + plain(f->name) + ", pattern " + rm::crates::PatternText(d.pattern) + " of " +
-                        std::to_string(cat.patterns) + ", " + WearWords(d.wear) + ".";
+            item.level = Grade(*f, d.pattern, d.wear);
+            item.help = "GUN FINISH: your " + plain(gun->name) + " in " + plain(f->name) + Placement(*f, d.pattern, cat.patterns) + ", " + WearWords(d.wear) + ".";
             rm::CrateDrop drop;
             drop.crate = in.crate->id;
             item.help += in.show ? "\nShown only: the unlocked package keeps nothing."
@@ -636,7 +665,7 @@ inline std::vector<nativemenu::Item> OpenedItems(const OpenedInputs& in) {
     nativemenu::Item again;
     again.key = kAgainKey;
     again.label = "OPEN ANOTHER";
-    again.icon = "box";
+    again.icon = ShopIcon(*in.crate);
     again.detail = free ? std::string("FREE") : CreditsWords(price);
     again.locked = !in.show && !free && in.credits < price;
     again.help = free ? "Your next crate is free (" + std::to_string(in.free) + " left)." : "Another " + plain(in.crate->name) + " for " + rm::CreditsText(price) + ".";
@@ -645,7 +674,7 @@ inline std::vector<nativemenu::Item> OpenedItems(const OpenedInputs& in) {
     nativemenu::Item five;
     five.key = kFiveKey;
     five.label = "OPEN FIVE";
-    five.icon = "box";
+    five.icon = ShopIcon(*in.crate);
     const int freeFive = in.show ? 0 : std::min(in.free, 5);
     const std::int64_t fivePrice = price * (5 - freeFive);
     five.detail = fivePrice <= 0 || in.show ? std::string("FREE") : CreditsWords(fivePrice);

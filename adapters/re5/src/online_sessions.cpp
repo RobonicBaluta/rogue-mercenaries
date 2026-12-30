@@ -344,9 +344,11 @@ constexpr char kLobbyBossProbeKey[] = "RogueMercenariesBossProbe";
 std::atomic<int> g_hostBossProbe{-1};
 // A test build's TEST BUILD row ON (the user's T1 "beta", 2026-12-09): "1" in the host's lobby, for the guest's lobby card.
 constexpr char kLobbyTrialKey[] = "RogueMercenariesTrial";
+constexpr char kSavedSeatsKey[] = "RogueMercenariesSavedSeats";
 constexpr char kLobbyTestBuildKey[] = "RogueMercenariesTestBuild";
 std::atomic<bool> g_hostTestBuild{false};
 std::atomic<bool> g_trialHost{false};
+std::atomic<std::uint64_t> g_pendingSeatLobby{0};
 // A test build's START AT (2026-12-11): the arena the host's runs open at, published only past arena 1 ("4", "8" or "12").
 constexpr char kLobbyStartAtKey[] = "RogueMercenariesStartAt";
 std::atomic<int> g_hostStartAt{1};
@@ -373,6 +375,9 @@ int g_listedPublished = -1;  // what this lobby says now (1, 0; -1 not known)
 constexpr char kLobbyCountdownKey[] = "RogueMercenariesStartIn";
 std::atomic<int> g_hostCountdown{0};
 int g_countdownPublished = -1;
+constexpr char kTrialClosedKey[] = "RogueMercenariesTrialClosed";
+std::atomic<bool> g_trialClosed{false};
+bool g_trialClosedPublished = false;  // g_viewMutex
 // Remove the partner (q-remove): the removed player's Steam id; the guest whose id it is leaves the lobby.
 constexpr char kLobbyRemovedKey[] = "RogueMercenariesRemoved";
 std::atomic<std::uint64_t> g_partnerMember{0};  // the host's: its lobby's other member; the guest's: itself
@@ -568,6 +573,17 @@ std::string g_localWear;            // this player's pick (g_wearMutex)
 std::array<std::string, 4> g_partyWear;
 std::string g_partyPublished;
 constexpr char kPartyPickKey[] = "RogueMercenariesSeatPick";
+constexpr char kPartyReadyKey[] = "RogueMercenariesSeatReady";
+constexpr char kLobbyNameKey[] = "RogueMercenariesName";
+constexpr std::size_t kNameLimit = 400;  // 128 bytes of a name, each as %XX at most
+struct LobbyDisplay {
+    std::uint64_t lobby = 0;
+    int mine = -1;
+    int capacity = 2;
+    std::array<LobbySeat, 4> seats{};
+};
+LobbyDisplay g_display;  // g_wearMutex
+int g_readyPublished = -1;  // game thread, slot and ready bit
 std::string g_partnerWear;          // the other player's as last read (g_wearMutex)
 std::string g_localPerks;           // this player's perk ids (g_wearMutex)
 std::string g_partnerPerks;         // the other player's as last read (g_wearMutex)
@@ -695,6 +711,14 @@ std::string RunSettingsText() {
            (g_hostStartAtNightmare.load() ? "n" : "");
 }
 
+// A saved group's seats are reserved for its own players. Only a fresh trial is listed as open.
+bool PublishGroupSeats(SetLobbyDataFn set, std::uintptr_t matchmaking, std::uint64_t lobby) {
+    if (!g_trialHost.load()) return true;
+    if (!g_hostRejoin.load()) return set(matchmaking, lobby, kLobbyTrialKey, "4");
+    const int saved = SavedPartySize();
+    return saved <= 2 || set(matchmaking, lobby, kSavedSeatsKey, saved == 3 ? "3" : "4");
+}
+
 bool AdvertiseRogueLobby(std::uint64_t lobby) {
     // A rejoin's lobby publishes its run's own build value: other players' searches (the plain tag) never list it, its
     // partner's (SetRejoinSearch) lists nothing else.
@@ -711,6 +735,8 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
         g_listedPublished = rejoin ? 0 : 1;
         g_hostCountdown = 0;
         g_countdownPublished = 0;
+        g_trialClosed = false;
+        g_trialClosedPublished = false;
         g_removeWanted = 0;
         g_removedPublished = 0;
         g_runPublished = RunSettingsText();
@@ -751,8 +777,8 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
         if (set(matchmaking, lobby, kLobbyBossProbeKey, stage.c_str())) RM_LOGI("online lobby: the boss probe %s published for the guest", stage.c_str());
         else RM_LOGW("online lobby: the boss probe could not be published (%s)", stage.c_str());
     }
-    if (g_trialHost.load() && !g_hostRejoin.load() && !set(matchmaking, lobby, kLobbyTrialKey, "4"))
-        RM_LOGW("online trial: Steam could not list the extra seats");
+    g_pendingSeatLobby = PublishGroupSeats(set, matchmaking, lobby) ? 0 : lobby;
+    if (g_pendingSeatLobby.load()) RM_LOGW("online trial: Steam could not show the group size, retrying in the lobby");
     if (g_hostTestBuild.load()) {
         if (set(matchmaking, lobby, kLobbyTestBuildKey, "1")) RM_LOGI("test build: the lobby says bosses and champion fights (TEST BUILD ON) for the guest");
         else RM_LOGW("test build: the lobby's TEST BUILD could not be published");
@@ -806,7 +832,7 @@ std::string ReadLobbyDigits(std::uint64_t lobby, const char* key) {
 
 constexpr const char* kInviteValueKeys[] = {kLobbyMapKey, kLobbyArenasKey, kLobbyContinueKey, kLobbyContinueArenaKey, kLobbyContinueFightKey, kLobbyBossProbeKey,
                                             kLobbyAscensionKey, kLobbyTestBuildKey, kLobbyStartAtKey, kLobbyStartAtNightmareKey, kLobbyDailyKey,
-                                            kLobbyUnrankedKey, kLobbyBingoHostKey};
+                                            kLobbyUnrankedKey, kLobbyBingoHostKey, kLobbyTrialKey, kSavedSeatsKey, kTrialClosedKey};
 
 std::string ReadLobbyTag(std::uint64_t lobby) {
     const auto matchmaking = Matchmaking();
@@ -953,8 +979,14 @@ void __fastcall LobbyEnterDetour(std::uintptr_t transport, void*, const void* ev
         RM_LOGI("online invite: Steam lobby entry response=%d io_failure=%d", response, static_cast<int>(ioFailure));
     }
     // A Rogue guest's lobby, whichever way it came (an invitation, Quick Join, Browse Hosts): the picks cross through it.
-    if (entered && response == 1 && !ioFailure && autopilot::OnlineEntryRole() == 1 && g_joinedLobby.exchange(entered) != entered)
+    if (entered && response == 1 && !ioFailure && autopilot::OnlineEntryRole() == 1 && g_joinedLobby.exchange(entered) != entered) {
         RM_LOGI("online lobby: this guest is in the host's Steam lobby (the players' picks cross through it)");
+        // The first lobby frame can precede the next half-second member poll.
+        const int capacity = lobby_roster::Capacity(ReadLobbyDigits(entered, kLobbyTrialKey), ReadLobbyDigits(entered, kSavedSeatsKey));
+        std::lock_guard lock(g_wearMutex);
+        if (g_display.lobby != entered) g_display = {entered, -1, capacity, {}};
+        else if (capacity > 2) g_display.capacity = capacity;
+    }
     g_originalLobbyEnter(transport, event, ioFailure);
 }
 
@@ -1364,13 +1396,21 @@ InviteStatus PollInvite() {
     const bool nativeReady = NativeInviteReady(lobby);
     const std::string expected = DiscoveryTag();
     std::string advertised;
+    bool closed = false;
     {
         std::lock_guard lock(g_inviteMetadataMutex);
-        if (g_metadataLobby == lobby) advertised = g_inviteTag;
+        if (g_metadataLobby == lobby) {
+            advertised = g_inviteTag;
+            const auto it = g_inviteValues.find(kTrialClosedKey);
+            closed = it != g_inviteValues.end() && it->second == "1";
+        }
     }
     auto status = InviteStatus::Loading;
     if (nativeReady && !expected.empty() && !advertised.empty()) {
-        status = advertised == expected ? InviteStatus::Ready : InviteStatus::Incompatible;
+        // A Steam invite can predate the countdown or bypass the Rogue invite card.
+        // Prefer live data after a cancellation. RE5 may already have released it.
+        if (const auto value = ReadLobbyDigits(lobby, kTrialClosedKey); !value.empty()) closed = value == "1";
+        status = advertised != expected ? InviteStatus::Incompatible : closed ? InviteStatus::Unavailable : InviteStatus::Ready;
     } else if (elapsed >= 30000u) {
         status = InviteStatus::Unavailable;
     } else if (nativeReady && advertised.empty() && elapsed >= 1500u && !g_requestedInviteDataAgain.exchange(true)) {
@@ -1384,6 +1424,8 @@ InviteStatus PollInvite() {
     if (status != previous) {
         if (status == InviteStatus::Incompatible)
             RM_LOGW("online invite: incompatible lobby tag, host=%s, local=%s", advertised.c_str(), expected.c_str());
+        else if (status == InviteStatus::Unavailable && closed)
+            RM_LOGI("online invite: this trial is starting, extra seats closed");
         else if (status == InviteStatus::Unavailable)
             RM_LOGW("online invite: timed out (native record %s, Rogue metadata %s)",
                     nativeReady ? "ready" : "missing", advertised.empty() ? "missing" : "present");
@@ -1540,6 +1582,7 @@ void DriveOnlineView(std::uintptr_t matchmaking, std::uint64_t lobby, int role, 
     g_lobbyOwner = owner;
     if (const std::uint64_t person = role == 0 ? other : owner) g_partnerPerson = person;  // kept once they leave (the last partner)
     if (role == 0 && lobby == g_joinedLobby.load()) {
+        if (g_pendingSeatLobby.load() == lobby && PublishGroupSeats(setLobby, matchmaking, lobby)) g_pendingSeatLobby = 0;
         std::lock_guard view(g_viewMutex);
         // The run's settings, once each change (the lobby's strip; the guest's lobby reads them live).
         if (const std::string run = RunSettingsText(); run != g_runPublished) {
@@ -1556,11 +1599,15 @@ void DriveOnlineView(std::uintptr_t matchmaking, std::uint64_t lobby, int role, 
                 g_runPublished = run;
             }
         }
-        // FRIENDS ONLY: never a rejoin's lobby (listed to its partner's search alone already).
-        if (const int listed = g_lobbyListed.load() ? 1 : 0; g_hostRejoin.load() == 0 && g_listedPublished >= 0 && listed != g_listedPublished) {
+        // Suspend discovery during a trial start without changing the host's public/friends preference.
+        const bool closed = g_trialClosed.load();
+        if (closed != g_trialClosedPublished && setLobby(matchmaking, lobby, kTrialClosedKey, closed ? "1" : "0"))
+            g_trialClosedPublished = closed;
+        if (const int listed = g_lobbyListed.load() && !closed ? 1 : 0; g_hostRejoin.load() == 0 && g_listedPublished >= 0 && listed != g_listedPublished) {
             if (setLobby(matchmaking, lobby, kLobbyListedKey, listed ? "1" : "0")) {
                 g_listedPublished = listed;
-                RM_LOGI("online view: the lobby is %s", listed ? "PUBLIC again: listed for Quick Join and Browse Hosts" : "FRIENDS ONLY: out of every search, invites still come in");
+                RM_LOGI("online view: the lobby is %s", closed ? "starting: extra seats closed" :
+                        listed ? "PUBLIC again: listed for Quick Join and Browse Hosts" : "FRIENDS ONLY: out of every search, invites still come in");
             }
         }
         if (const int left = g_hostCountdown.load(); left != g_countdownPublished) {
@@ -1699,20 +1746,29 @@ void DriveOnlineView(std::uintptr_t matchmaking, std::uint64_t lobby, int role, 
 }
 
 void DriveWear(const std::string& localWear, const std::string& localPerks, bool active) {
+    const bool online = active && g_discoveryLayout.load();
+    const auto lobby = online ? CurrentLobby() : 0;
+    const bool inLobby = lobby && autopilot::RogueLobbyActive();
+    const int mine = inLobby ? autopilot::LobbyLocalSlot() : -1;
+    int capacity = 2;
     {
         std::lock_guard lock(g_wearMutex);
         g_localWear = localWear;
         g_localPerks = localPerks.size() <= kPerksLimit ? localPerks : std::string();
+        if (lobby && g_display.lobby == lobby) capacity = g_display.capacity;
+        if (!inLobby || g_display.lobby != lobby || g_display.mine != mine) {
+            g_display = {lobby, mine, capacity, {}};
+            g_readyPublished = -1;
+        }
     }
     if (!active) {  // the online menus are left, and that flow's lobby with them
         g_joinedLobby = 0;
         g_wearEntered = 0;
     }
-    if (!active || !g_discoveryLayout.load()) return;
+    if (!online) return;
     StartRelayNetwork();
     const std::string place = LocalPingText();
     const int role = autopilot::OnlineEntryRole();
-    const auto lobby = CurrentLobby();
     const auto matchmaking = lobby ? Matchmaking() : 0;
     const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
     if (!methods) return;
@@ -1767,6 +1823,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_wearEntered = lobby;
         g_wearPublished.clear();
         g_partyPublished.clear();
+        g_readyPublished = -1;
         g_perksPublished = "-";
         g_lookPublished = "-";
         g_cratePublished = "-";
@@ -1778,17 +1835,34 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_memberPingPublished = false;
         RM_LOGI("online lobby: this guest's pick, perks, look and place go again (Steam's lobby entry landed)");
     }
+    std::uint64_t owner = 0;
+    ownerOf(matchmaking, &owner, lobby);
     // Publish the slot with the pick. The order Steam enumerates members can differ
     // on every PC and must never select the wrong character's motion list.
-    if (lobby && autopilot::RogueLobbyActive()) {
-        const int mine = autopilot::LobbyLocalSlot();
+    if (inLobby) {
+        // Capacity is fixed for this Steam lobby. A guest may see the marker
+        // late, including through the invite snapshot, so wait for a positive read.
+        if (role == 0) capacity = TrialHost() ? (SavedPartySize() == 3 ? 3 : 4) : 2;
+        if (role == 1 && capacity == 2)
+            capacity = lobby_roster::Capacity(HostLobbyValue(kLobbyTrialKey), HostLobbyValue(kSavedSeatsKey));
+        const bool group = autopilot::LobbyGroup();
+        const bool display = group || capacity > 2;
+        lobby_roster::Sample sample;
         if (mine >= 0 && mine < 4) {
             const auto value = std::to_string(mine) + localWear;
             if (value != g_partyPublished) {
                 setMember(matchmaking, lobby, kPartyPickKey, value.c_str());
                 g_partyPublished = value;
             }
-            if (autopilot::LobbyGroup()) {
+            if (display) {
+                const bool ready = autopilot::RogueLobbyReady();
+                const int code = mine * 2 + (ready ? 1 : 0);
+                if (code != g_readyPublished) {
+                    const char text[] = {static_cast<char>('0' + mine), ready ? '1' : '0', 0};
+                    setMember(matchmaking, lobby, kPartyReadyKey, text);
+                    g_readyPublished = code;
+                }
+                sample.seats[mine] = {{}, localWear, -1, ready, true};
                 std::array<std::string, 4> picks{};
                 unsigned seen = 1u << mine;
                 const int count = std::clamp(memberCount(matchmaking, lobby), 0, 4);
@@ -1799,13 +1873,31 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
                     const auto pick = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, member, kPartyPickKey)), kWearLimit + 1);
                     if (pick.empty() || pick[0] < '0' || pick[0] > '3') continue;
                     const int slot = pick[0] - '0';
-                    picks[slot] = (seen & (1u << slot)) ? std::string() : pick.substr(1);
-                    seen |= 1u << slot;
+                    if (group) {
+                        picks[slot] = (seen & (1u << slot)) ? std::string() : pick.substr(1);
+                        seen |= 1u << slot;
+                    }
+                    // Read every field from this member. A pair's cached partner can
+                    // be a different person and must never fill a missing seat.
+                    if (!owner) continue;
+                    auto* seat = sample.Claim(slot, member == owner, mine, capacity > 2 ? capacity : 4);
+                    if (!seat) continue;
+                    const auto field = [&](const char* key, std::size_t limit) {
+                        return ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, member, key)), limit);
+                    };
+                    seat->wear = pick.substr(1);
+                    seat->name = field(kLobbyNameKey, kNameLimit);
+                    seat->ready = lobby_roster::Ready(field(kPartyReadyKey, 2), slot);
+                    seat->ping = EstimatePing(member == owner ? ReadLobbyText(lobby, kLobbyPingKey, kPingLimit) : field(kLobbyPingKey, kPingLimit));
                 }
-                std::lock_guard lock(g_wearMutex);
-                g_partyWear = std::move(picks);
+                if (group) {
+                    std::lock_guard lock(g_wearMutex);
+                    g_partyWear = std::move(picks);
+                }
             }
         }
+        std::lock_guard lock(g_wearMutex);
+        g_display = {lobby, mine, capacity, std::move(sample.seats)};
     }
     // This player's perks (q-perks; a host's in its listing too, f-perks), once each change.
     if (const std::string perks = localPerks.size() <= kPerksLimit ? localPerks : std::string(); perks != g_perksPublished) {
@@ -1846,8 +1938,6 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
 
     // The other player's: the host is the lobby's owner; a guest reads the host's listing (or the invite's copy of it), a host
     // the member that is not itself.
-    std::uint64_t owner = 0;
-    ownerOf(matchmaking, &owner, lobby);
     std::string partner;
     const char* source = "";
     if (role == 1) {
@@ -1958,7 +2048,13 @@ std::uint64_t InviteLobbyId() {
     return autopilot::OnlineEntryRole() == 0 && (rejoin == 0 || online_rejoin::IsAgainId(rejoin)) ? g_joinedLobby.load() : 0;
 }
 
-void SetHostCountdown(int seconds) { g_hostCountdown = std::clamp(seconds, 0, 9); }
+void SetHostCountdown(int seconds, bool starting) {
+    g_hostCountdown = std::clamp(seconds, 0, 9);
+    // Keep the trial closed through GO and the load. A cancelled countdown reopens it.
+    if (autopilot::RogueLobbyActive() && TrialHost()) g_trialClosed = starting;
+}
+
+bool TrialClosed() { return TrialHost() && g_trialClosed.load(); }
 
 int HostLobbyCountdown() {
     const auto left = Digits(HostLobbyValue(kLobbyCountdownKey), 1);
@@ -2182,6 +2278,19 @@ void ClearPrivateHostIntent() {
 void SetHostTestBuild(bool on) { g_hostTestBuild = on; }
 bool TrialHost() { return autopilot::OnlineEntryRole() == 0 && g_trialHost.load(); }
 
+int LobbyCapacity() {
+    if (TrialHost()) return SavedPartySize() == 3 ? 3 : 4;
+    std::lock_guard lock(g_wearMutex);
+    if (g_display.capacity > 2) return g_display.capacity;
+    return autopilot::LobbyGroup() ? 4 : 2;
+}
+
+std::array<LobbySeat, 4> LobbyRoster() {
+    std::lock_guard lock(g_wearMutex);
+    if (g_display.mine != autopilot::LobbyLocalSlot() || !autopilot::RogueLobbyActive()) return {};
+    return g_display.seats;
+}
+
 bool HostLobbyTestBuild() {
     const auto on = Digits(HostLobbyValue(kLobbyTestBuildKey), 1);
     return on && *on == 1;
@@ -2238,8 +2347,6 @@ void KeepRogueLobbiesHidden() {
 
 // ---- Each player's Steam name in the lobby's member data (test builds' logs, 2026-12-09) -----------------------------------
 namespace {
-constexpr char kLobbyNameKey[] = "RogueMercenariesName";
-constexpr std::size_t kNameLimit = 400;  // 128 bytes of a name, each as %XX at most
 std::mutex g_nameMutex;
 std::string g_partnerName;      // the other player's, encoded as published (g_nameMutex)
 std::uint64_t g_nameLobby = 0;  // the lobby this player's name was last published in
@@ -2252,6 +2359,11 @@ void DriveNames(const std::string& localName, bool active) {
     if (!active || !g_discoveryLayout.load() || localName.empty()) return;
     const int role = autopilot::OnlineEntryRole();
     const auto lobby = CurrentLobby();
+    {
+        std::lock_guard lock(g_wearMutex);
+        if (g_display.lobby == lobby && g_display.mine >= 0 && g_display.mine < 4 && g_display.seats[g_display.mine].present)
+            g_display.seats[g_display.mine].name = localName;
+    }
     const auto matchmaking = lobby ? Matchmaking() : 0;
     const auto methods = matchmaking ? ReadOr<std::uintptr_t>(matchmaking, 0) : 0;
     if (!methods) return;
@@ -2425,6 +2537,7 @@ InvitedLobby ReadInvitedLobby(std::uint64_t lobby) {
     out.listing = ListingOf(lobby, DiscoveryTag());
     if (memberCount) out.members = memberCount(matchmaking, lobby);
     out.trial = ReadLobbyDigits(lobby, kLobbyTrialKey) == "4";
+    out.starting = out.trial && ReadLobbyDigits(lobby, kTrialClosedKey) == "1";
     if (ownerOf) ownerOf(matchmaking, &out.owner, lobby);
     out.daily = !ReadLobbyDigits(lobby, kLobbyDailyKey).empty();
     return out;

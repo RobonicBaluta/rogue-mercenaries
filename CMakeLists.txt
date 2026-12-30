@@ -70,6 +70,7 @@ add_library(rm_core STATIC
     core/common/effects.cpp
     core/common/gun_models.cpp
     core/common/gun_finish.cpp
+    core/common/gun_print.cpp
     core/common/costume_looks.cpp
     core/common/chris_hook.cpp
     core/common/motion_edits.cpp
@@ -170,6 +171,10 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/rm_rule_hashes.inc"
 target_include_directories(rm_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(rm_core PRIVATE rm_json rm_qrcodegen)
 rm_project_warnings(rm_core)
+
+# Optional private review. Reads the owner's game files, never a package target.
+add_executable(rm_finish_proof EXCLUDE_FROM_ALL scripts/gun_pictures/proof.cpp)
+target_link_libraries(rm_finish_proof PRIVATE rm_core rm_json)
 
 # Rogue Launcher's signature check (rm/launcher_sign.h), apart from rm_core: the game's DLL has no use for it.
 add_library(rm_launcher_sign STATIC core/launcher/launcher_sign.cpp)
@@ -366,6 +371,7 @@ if(RM_BUILD_TESTS)
         tests/test_beside_base.cpp
         tests/test_gun_models.cpp
         tests/test_gun_finish.cpp
+        tests/test_finish_review.cpp
         tests/test_costume_looks.cpp
         tests/test_motion_edits.cpp
         tests/test_style.cpp

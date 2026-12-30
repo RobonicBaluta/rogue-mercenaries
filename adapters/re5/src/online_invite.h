@@ -132,11 +132,12 @@ struct Facts {
     int savedArena = 0;   // a saved run going on at this arena (0 a new run)
     bool daily = false;   // DAILY FOR TWO
     bool trial = false;
+    bool starting = false;
     int Capacity() const { return trial && !daily && !savedArena ? 4 : kSeats; }
     std::string character, skin;  // the host's pick, by name ("" not known)
 };
 
-enum class Can : std::uint8_t { Join, Full, OtherVersion, OtherFiles, NotRogue };
+enum class Can : std::uint8_t { Join, Full, OtherVersion, OtherFiles, NotRogue, Starting };
 
 // Whether JOIN is open. A lobby not read yet joins: the invite's own check (online_sessions::PollInvite) still stands.
 inline Can CanJoin(const Facts& f) {
@@ -145,6 +146,7 @@ inline Can CanJoin(const Facts& f) {
     if (f.otherVersion) return Can::OtherVersion;
     if (f.otherFiles) return Can::OtherFiles;
     if (f.members >= f.Capacity()) return Can::Full;
+    if (f.trial && f.starting) return Can::Starting;
     return Can::Join;
 }
 
@@ -152,6 +154,7 @@ inline const char* CanName(Can c) {
     switch (c) {
         case Can::Join: return "joinable";
         case Can::Full: return "full";
+        case Can::Starting: return "starting";
         case Can::OtherVersion: return "another version";
         case Can::OtherFiles: return "other files";
         case Can::NotRogue: return "not a Rogue lobby";
@@ -202,6 +205,7 @@ inline std::string CanLine(Can c, const std::string& version) {
     switch (c) {
         case Can::Join: return {};
         case Can::Full: return "Their lobby is full.";
+        case Can::Starting: return "Their run is starting. The open seats are closed.";
         case Can::OtherVersion:
             return version.empty() ? "They play another version: you both need the same one."
                                    : "They play version " + version + ": you both need the same version.";

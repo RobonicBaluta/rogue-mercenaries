@@ -160,6 +160,15 @@ std::optional<Catalogue> LoadCatalogue(std::string_view json_text, std::string* 
                     def.guns.push_back(g.get<std::string>());
                     if (!c.FindGun(def.guns.back())) return fail("finish " + def.id + " names a gun that isn't listed");
                 }
+            if (f.value("illustrated", false)) {
+                def.paint.design = gunfinish::DesignOf(def.id);
+                if (!def.paint.design || def.guns.size() != 1 || def.guns.front() != def.paint.design->gun)
+                    return fail("wrong gun or unknown print for " + def.id);
+                def.review = f.value("review", std::vector<int>{});
+                for (int n : def.review)
+                    if (n < 1 || n > (def.paint.Fixed() ? 1 : c.patterns) || std::count(def.review.begin(), def.review.end(), n) != 1)
+                        return fail("bad review pattern for " + def.id);
+            }
             c.finishes.push_back(std::move(def));
         }
         for (const json& it : j.at("looks")) {
@@ -396,7 +405,8 @@ Draw DrawOne(const Catalogue& cat, const Crate& crate, const StringSet& owned_lo
     }
     out.what = *pool[rng.Index(pool.size())];
     if (IsFinish(out.what)) {
-        out.pattern = static_cast<int>(rng.UniformInt(1, cat.patterns));
+        const Finish* f = cat.FindFinish(out.what.finish);
+        out.pattern = f && f->paint.Fixed() ? 1 : static_cast<int>(rng.UniformInt(1, cat.patterns));
         const std::array<double, kWears> wear{static_cast<double>(cat.wear[0]), static_cast<double>(cat.wear[1]), static_cast<double>(cat.wear[2])};
         const std::size_t w = rng.WeightedIndex(wear);
         out.wear = w < wear.size() ? static_cast<int>(w) : 0;
@@ -416,6 +426,11 @@ std::uint32_t DropSeed(std::string_view finish, int pattern) {
 
 gunfinish::Paint DropPaint(const Finish& finish, int pattern, int wear) {
     gunfinish::Paint p = finish.paint;
+    if (p.design) {
+        p.ink = finish.layers[static_cast<std::size_t>(std::clamp(wear, 0, kWears - 1))];
+        if (p.Fixed()) pattern = 1;
+        else if (pattern == 0) pattern = finish.review.empty() ? 1 : finish.review.front();  // reel
+    }
     p.seed = DropSeed(finish.id, pattern);
     p.wear = WearAmount(wear);
     return p;
@@ -534,12 +549,21 @@ bool ParseWornWire(std::string_view text, Worn* worn) {
     return true;
 }
 
+// Enforce the print registration on both sides. A saved roll can predate today's catalogue.
+static bool KnownDrop(const Catalogue& cat, const Worn::Drop& d) {
+    const Finish* f = cat.FindFinish(d.finish);
+    if (!cat.FindGun(d.gun) || !f) return false;
+    return !f->paint.design || (d.gun == f->paint.design->gun && d.pattern >= 1 && d.pattern <= (f->paint.Fixed() ? 1 : cat.patterns) &&
+                                d.wear >= 0 && d.wear < kWears);
+}
+
 Worn WornOf(const Catalogue& cat, const Profile& profile) {
     Worn out;
     for (const auto& [gun, serial] : profile.crates.worn) {
         const CrateDrop* d = FindDrop(profile, serial);
-        if (d == nullptr || d->gun != gun || cat.FindGun(d->gun) == nullptr || cat.FindFinish(d->finish) == nullptr) continue;
-        out.drops.push_back({d->gun, d->finish, d->pattern, d->wear});
+        if (d == nullptr || d->gun != gun) continue;
+        Worn::Drop drop{d->gun, d->finish, d->pattern, d->wear};
+        if (KnownDrop(cat, drop)) out.drops.push_back(std::move(drop));
     }
     out.pose = PoseWorn(cat, profile, false);
     out.taunts = WornTaunts(cat, profile, false);
@@ -549,7 +573,7 @@ Worn WornOf(const Catalogue& cat, const Profile& profile) {
 Worn Known(const Catalogue& cat, const Worn& worn) {
     Worn out;
     for (const Worn::Drop& d : worn.drops)
-        if (cat.FindGun(d.gun) != nullptr && cat.FindFinish(d.finish) != nullptr) out.drops.push_back(d);
+        if (KnownDrop(cat, d)) out.drops.push_back(d);
     if (cat.FindPose(worn.pose) != nullptr) out.pose = worn.pose;
     for (std::size_t i = 0; i < out.taunts.size(); ++i) {
         const std::string& t = worn.taunts[i];

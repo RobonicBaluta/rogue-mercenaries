@@ -613,6 +613,7 @@ std::string PutOnOutfit(rm::RunController& run, int n) {
     using rm::season::Kind;
     const wardrobe::Outfit o = WardrobeOutfits()[static_cast<std::size_t>(n)];
     if (!o.saved) return "EMPTY.";
+    g_crates.samples.on.clear();
     int queued = 0;
     g_season.queued.clear();  // an earlier outfit's pieces still waiting: this one's instead
     const bool inSeason = g_season.state && g_season.state->in_season && SeasonBlocked().empty() && o.season;
@@ -778,7 +779,7 @@ nativemenu::Decision WardrobeDecide(rm::RunController& run, int index) {
     if (key == seasonmenus::kNoBannerKey || key.rfind(wardrobe::kPieceKey, 0) == 0) return d;  // a note, a piece: A does nothing
     MarkWardrobeSeen(run, key);
     if (key.rfind(seasonmenus::kWearKey, 0) == 0) return SeasonDecide(key, seasonmenus::ItemOfKey(key));
-    if (key.rfind(cratemenus::kDropKey, 0) == 0 || key.rfind(cratemenus::kTauntKey, 0) == 0) {
+    if (key.starts_with(review::kPrefix) || key.rfind(cratemenus::kDropKey, 0) == 0 || key.rfind(cratemenus::kTauntKey, 0) == 0) {
         d = CrateShopDecide(run, key);
         d.focus = key;
         return d;

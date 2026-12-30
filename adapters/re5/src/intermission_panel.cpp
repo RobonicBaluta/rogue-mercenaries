@@ -233,7 +233,11 @@ struct Canvas {
     bool Icon(const std::string& name, float left, float top, float size, ImU32 tint) const {
         if (name.empty()) return false;
         auto* device = overlay::FrameDevice();
-        const auto tex = device ? icons::Texture(device, name) : 0;
+        auto tex = device ? icons::Texture(device, name) : 0;
+        if (!tex && device && name.ends_with("_case")) {
+            static const std::string box = "box";
+            tex = icons::Texture(device, box);  // older icon packs still have the shop's generic box
+        }
         if (!tex) return false;
         draw->AddImage(static_cast<ImTextureID>(tex), At(left, top), At(left + size, top + size), {0, 0}, {1, 1}, tint);
         return true;
@@ -1879,6 +1883,65 @@ float DrawPing(const Canvas& c, int ms, Rect r, float size) {
     return textW + 8.0f + barsW;
 }
 
+// Group lobbies keep every seat in native order. The gold border stays on this PC's seat
+// while the selection moves between the arena strip and the buttons.
+void DrawPartyCard(const Canvas& c, const View& v, const Layout& panel, const nativemenu::LobbyCard& card, Rect box) {
+    const bool compact = v.compact;
+    const float pad = compact ? 6.0f : 10.0f;
+    const float small = panel.detailSize * 0.72f;
+    const float nameSize = panel.titleSize * (compact ? 0.67f : 0.74f);
+    const Rect in{box.left + pad, box.top + pad, box.right - pad, box.bottom - pad};
+    c.Fill(box, card.empty ? kCell : kRow);
+    c.Frame(box, card.mine ? kGold : kRowLine, card.mine ? 3.0f : 1.5f);
+    const float head = in.top + small + 8.0f;
+    float right = in.right;
+    if (!card.empty && !card.state.empty()) {
+        right -= c.Width(card.state, small) + 18.0f;
+        Chip(c, card.state, right, in.top, small, card.ready ? kGreen : IM_COL32(255, 199, 77, 255));
+    }
+    c.Line(card.who, {in.left, in.top, right - 4.0f, head}, small, card.mine ? kGold : kMuted);
+    const float mid = (in.left + in.right) * 0.5f;
+    const float top = head + 4.0f;
+    const float side = compact ? std::min(in.Height() * 0.7f, in.bottom - top)
+                               : std::min(in.Width() * 0.78f, in.bottom - top - nameSize - 2.0f * small - 16.0f);
+    const float x = compact ? in.left : mid - side * 0.5f;
+    const Rect portrait{x, top, x + side, top + side};
+    c.Fill(portrait, kCell);
+    if (card.empty || !DrawBust(c, card.portrait, portrait)) DrawSilhouette(c, portrait, kRowLine);
+    c.Frame(portrait, kRowLine);
+    const float left = compact ? portrait.right + pad : in.left;
+    const float y = compact ? top : portrait.bottom + 3.0f;
+    const Rect name{left, y, in.right, y + nameSize + 4.0f};
+    if (card.empty) {
+        c.Title("OPEN SEAT", name, nameSize, kMuted);
+        float at = name.bottom + 1.0f;
+        for (const auto& action : card.actions) {
+            const float size = small + 4.0f;
+            if (at + size > in.bottom + 1.0f) break;
+            const float w = c.Button(v, action.button, left, at, size);
+            c.Line(action.label, {left + w + 6.0f, at, in.right, at + size}, small, action.dim ? kMuted : kGold);
+            at += size + 1.0f;
+        }
+        return;
+    }
+    const ImU32 ink = card.mine ? kGold : kPaper;
+    if (card.look && !card.look->Plain()) c.Named(card.name, card.look.get(), name, nameSize * 0.8f, ink, true, true);
+    else c.Title(card.name, name, nameSize, ink);
+    std::string pick = card.character;
+    if (!card.skin.empty()) pick += " · " + card.skin;
+    const Rect costume{left, name.bottom, in.right, name.bottom + small + 3.0f};
+    c.Line(pick, costume, small, kDust);
+    Rect foot{left, costume.bottom, in.right, in.bottom};
+    if (!card.mine) foot.right -= DrawPing(c, card.ping, foot, small) + 6.0f;
+    if (!card.missing.empty()) c.Line("MODEL MISSING", foot, small, kGold);
+    else if (!card.bingo.empty()) c.Line(card.bingo, foot, small, kMuted);
+    if (!card.seenAs.empty()) {
+        const Rect seen{portrait.left, portrait.bottom - small - 6.0f, portrait.right, portrait.bottom};
+        c.Fill(seen, IM_COL32(20, 13, 8, 215));
+        c.Centred(card.seenAs, seen, small, kPaper);
+    }
+}
+
 // A player's card in the face-off (L2, the user's answers 2026-12-10): the portrait big on the card's inner side, facing the
 // other card's, the Steam name as the big title in the strip under it (L1); beside it who and their state, the character and
 // skin, MODEL MISSING when this PC lacks the mod (L3, L4), the ping between the two, the perks and a line at the foot. An
@@ -2185,6 +2248,15 @@ void DrawLobbyCount(const Canvas& c, const Layout& panel, const View& v) {
     if (!n.line.empty()) {
         c.Centred(n.line, {0.0f, y, 1280.0f, y + lineSize + 6.0f}, lineSize, n.stopped ? kPaper : kMuted);
         y += lineSize + 18.0f;
+    } else if (v.lobby.cards.size() > 2 && !n.stopped) {
+        std::string names;
+        for (const auto& card : v.lobby.cards) {
+            if (card.empty) continue;
+            if (!names.empty()) names += "   +   ";
+            names += card.name;
+        }
+        c.Centred(names, {64.0f, y, 1216.0f, y + lineSize + 6.0f}, lineSize, kPaper);
+        y += lineSize + 18.0f;
     } else if (v.lobby.cards.size() == 2 && !n.stopped) {
         const auto name = [](const nativemenu::LobbyCard& card) {
             std::string out = card.name.empty() ? (card.mine ? std::string("YOU") : std::string("PARTNER")) : card.name;
@@ -2227,7 +2299,8 @@ void DrawLobbyCount(const Canvas& c, const Layout& panel, const View& v) {
 void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
     const auto actions = LobbyActions(v);
     const bool strip = !v.lobby.strip.empty();
-    const auto l = lobbylayout::Make(panel, static_cast<int>(actions.size()), v.compact, static_cast<int>(v.lobby.strip.size()));
+    const auto l = lobbylayout::Make(panel, static_cast<int>(actions.size()), v.compact,
+                                     static_cast<int>(v.lobby.strip.size()), static_cast<int>(v.lobby.cards.size()));
     const float pad = v.compact ? 8.0f : 18.0f;
     const float titleSize = panel.titleSize * (v.compact ? 0.62f : 0.78f), small = panel.detailSize * 0.72f;
     if (strip) {
@@ -2259,7 +2332,10 @@ void DrawLobby(const Canvas& c, const Layout& panel, const View& v) {
             x += Chip(c, chip, x, chipTop, small, kGold) + 8.0f;
         }
     }
-    for (std::size_t i = 0; i < 2 && i < v.lobby.cards.size(); ++i) DrawLobbyCard(c, v, panel, v.lobby.cards[i], l.cards[i], v.compact, i == 1);
+    for (std::size_t i = 0; i < std::min(l.cards.size(), v.lobby.cards.size()); ++i) {
+        if (v.lobby.cards.size() > 2) DrawPartyCard(c, v, panel, v.lobby.cards[i], l.cards[i]);
+        else DrawLobbyCard(c, v, panel, v.lobby.cards[i], l.cards[i], v.compact, i == 1);
+    }
     if (v.lobby.cards.size() == 2) {
         // The face-off's mark between the two portraits.
         const float size = panel.detailSize * 0.8f, mid = (l.cards[0].right + l.cards[1].left) * 0.5f;
@@ -4801,6 +4877,9 @@ void UpdateShopClock(const View& v, int seat, double now) {
     const RunSquare* run = selected ? RunSquareOf(v, *selected) : nullptr;  // the run's shop's (its price gone once bought)
     if (sq != nullptr || run != nullptr) {
         const std::string& price = sq != nullptr ? sq->price : run->price;
+        // Warm the other image when the cursor reaches a case, before its reel starts.
+        if (sq && selected->key != t.key && selected->icon.ends_with("_case"))
+            icons::Texture(overlay::FrameDevice(), selected->icon + "_open");
         if (selected->key == t.key && !t.price.empty() && price.empty()) {
             t.flipping = selected->key;
             t.stamp = run != nullptr ? std::string("BOUGHT") : sq->chip.empty() ? std::string("OWNED") : sq->chip;
@@ -6417,19 +6496,25 @@ float RouletteSeconds(const nativemenu::Roulette& r) {
 
 // One box: its tier's slab, a crate with its band, the tier's name under it. `won`: framed in gold and full; `dim`: one it
 // did not stop on.
-void DrawBoxTile(const Canvas& c, Rect t, std::uint32_t argb, const std::string& name, bool won, bool dim, float nameSize) {
+void DrawBoxTile(const Canvas& c, Rect t, std::uint32_t argb, const std::string& name, bool won, bool dim, float nameSize,
+                 const nativemenu::Roulette::CrateArt* art = nullptr) {
     const ImU32 tier = FromArgb(argb, kMuted);
     const float a = dim ? 0.32f : 1.0f;
     c.Slab(t, Fade(tier, won ? 0.55f : 0.22f * a), kTileSlant);
     c.SlabFrame(t, won ? kGold : Fade(tier, 0.9f * a), kTileSlant, won ? 3.0f : 1.5f);
     const float w = t.Width(), h = t.Height() - nameSize - 6.0f;
-    const float bw = w * 0.5f, bh = h * 0.42f;
-    const float bx = (t.left + t.right - bw) * 0.5f, by = t.top + (h - bh) * 0.5f + h * 0.06f;
-    const ImU32 crate = Fade(won ? kPaper : tier, a);
-    c.Fill({bx, by, bx + bw, by + bh}, Fade(kCell, 0.9f * a));
-    c.Frame({bx, by, bx + bw, by + bh}, crate, 2.0f);
-    c.Fill({bx - bw * 0.08f, by - bh * 0.2f, bx + bw * 1.08f, by + bh * 0.05f}, crate);  // its lid
-    c.Fill({(t.left + t.right) * 0.5f - bw * 0.09f, by - bh * 0.2f, (t.left + t.right) * 0.5f + bw * 0.09f, by + bh}, Fade(kGold, a));
+    // The closed case fills 66% of its PNG vertically, the open one 93%. Leave room above the caption.
+    const float size = std::min(w, h / (won ? 0.96f : 0.70f));
+    if (!art || size <= 0.0f || !c.Icon(art->Icon(won), t.left + (w - size) * 0.5f, t.top + (h - size) * 0.5f, size,
+                                       IM_COL32(255, 255, 255, 255))) {
+        const float bw = w * 0.5f, bh = h * 0.42f;
+        const float bx = (t.left + t.right - bw) * 0.5f, by = t.top + (h - bh) * 0.5f + h * 0.06f;
+        const ImU32 crate = Fade(won ? kPaper : tier, a);
+        c.Fill({bx, by, bx + bw, by + bh}, Fade(kCell, 0.9f * a));
+        c.Frame({bx, by, bx + bw, by + bh}, crate, 2.0f);
+        c.Fill({bx - bw * 0.08f, by - bh * 0.2f, bx + bw * 1.08f, by + bh * 0.05f}, crate);  // its lid
+        c.Fill({(t.left + t.right) * 0.5f - bw * 0.09f, by - bh * 0.2f, (t.left + t.right) * 0.5f + bw * 0.09f, by + bh}, Fade(kGold, a));
+    }
     c.Centred(name, {t.left + 4.0f, t.bottom - nameSize - 6.0f, t.right - 4.0f, t.bottom - 4.0f}, nameSize, won ? kGold : Fade(tier, a));
 }
 
@@ -6450,7 +6535,7 @@ void DrawRoulette(const Canvas& c, Rect band, const View& v, double now, double 
         const float last = kReelSeconds + kLaneStagger * static_cast<float>(lanes - 1);
         const float tileH = std::min(rank.Height(), rank.Width() * 1.15f);
         DrawBoxTile(c, {rank.left, (rank.top + rank.bottom - tileH) * 0.5f, rank.right - 6.0f, (rank.top + rank.bottom + tileH) * 0.5f},
-                    r.crateArgb != 0 ? r.crateArgb : 0xFFE8C060u, r.crate, t >= last, false, small * 0.8f);
+                    r.crateArgb != 0 ? r.crateArgb : 0xFFE8C060u, r.crate, t >= last, false, small * 0.8f, &r.crateArt);
         const Rect all{rank.right + 10.0f, band.top + 8.0f, band.right - kRowSlant - 6.0f, band.bottom - 8.0f};
         const float gapY = v.compact ? 3.0f : 6.0f;
         const float laneH = (all.Height() - gapY * static_cast<float>(lanes - 1)) / static_cast<float>(lanes);

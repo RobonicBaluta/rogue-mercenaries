@@ -749,14 +749,19 @@ def rocket():
 
 
 def box():
-    """The run's storage: a crate with its lid and slats."""
+    """Reinforced field case. Keep the two catches legible in the small hex badge."""
     s = Shape()
-    s.rect(14, 34, 86, 88, 3)                                                       # the body
-    s.rect(10, 22, 90, 36, 3)                                                       # the lid
-    s.line([(14, 52), (86, 52)], 2.6, cut=True)                                     # the slats
-    s.line([(14, 70), (86, 70)], 2.6, cut=True)
-    s.line([(10, 36), (90, 36)], 2.4, cut=True)
-    s.rect(42, 26, 58, 32, 1, cut=True)                                             # the lid's grip
+    s.poly([(4, 27), (28, 10), (35, 9), (93, 21), (97, 26), (97, 66), (94, 72),
+            (72, 89), (65, 90), (8, 77), (4, 72)])                                 # chamfered shell
+    s.line([(3, 28), (69, 42), (99, 22)], 4.6, cut=True)                            # lid
+    s.line([(69, 42), (69, 92)], 4.6, cut=True)
+    s.line([(3, 44), (69, 58), (99, 38)], 4.6, cut=True)                            # opening seam
+    for x, y in ((14, 46), (49, 53)):
+        s.poly([(x, y - 7), (x + 10, y - 5), (x + 10, y + 11), (x, y + 9)], cut=True)
+    s.line([(27, 68), (27, 62), (45, 66), (45, 72)], 5, cut=True)                   # recessed handle
+    s.line([(79, 64), (89, 57)], 5, cut=True)                                       # side grip
+    for x, y in ((22, 26), (56, 33)):
+        s.line([(x, y), (x + 14, y - 10)], 5, cut=True)                              # lid ribs
     return s
 
 

@@ -291,3 +291,65 @@ TEST_CASE("a gun in a finish: its own archive from the player's copy of the gun'
     CHECK(*keptNm == nm);
     CHECK(std::any_of(log.begin(), log.end(), [](const std::string& l) { return l.find("wp0200_BM painted") != std::string::npos; }));
 }
+
+TEST_CASE("an illustrated archive bakes the receiver across UVs and keeps a mip chain", "[gun-finish]") {
+    // One MOD 156 side, two triangles in a strip, all on the same colour map.
+    constexpr unsigned maps = 128, mat = maps+64, mesh = mat+160, vb = mesh+52, ib = vb+4*32;
+    const std::string path = "pawn\\wp\\wp19\\model\\wp1900";
+    const std::string name = path + "_BM";
+    Bytes model(ib+8,0);
+    std::memcpy(model.data(),"MOD\0",4);
+    model[4] = 156;
+    Put16(model,8,1); Put16(model,10,1);
+    Put32(model,24,128); Put32(model,32,1);
+    Put32(model,52,maps); Put32(model,56,mesh);
+    Put32(model,60,vb); Put32(model,68,ib);
+    Put32(model,112,0x3f800000); Put32(model,120,0x3f800000);
+    std::memcpy(model.data()+maps,name.data(),name.size());
+    Put32(model,mat+24,1);
+    model[mesh+5]=1;
+    model[mesh+8]=32;
+    Put16(model,mesh+12,4); Put32(model,mesh+32,4);
+    for (unsigned i=0; i<4; ++i) {
+        const unsigned p=vb+i*32;
+        Put16(model,p,(i&1)?0:32767);
+        Put16(model,p+4,(i&2)?0:32767);
+        model[p+17]=255;
+        Put16(model,p+24,(i&1)?0x3c00:0);
+        Put16(model,p+26,(i&2)?0x3c00:0);
+        Put16(model,ib+i*2,i);
+    }
+    const auto bm = Tex(true,32,32,3,Rgb565(220,220,220),Rgb565(40,40,40),0);
+    auto make = [&] {
+        return fx::WriteArchive({{name,gunmodel::kTypeTexture,bm},{path,gunmodel::kTypeModel,model}});
+    };
+    auto paint = Gold();
+    paint.design = gunfinish::DesignOf("specimen03");
+    REQUIRE(paint.design);
+    CHECK_FALSE(gunfinish::BuildFinishArchive(make(),path,"proof",paint,nullptr));
+    Bytes pixels(720*300*4);
+    for (int y=78; y<170; ++y) for (int x=231; x<323; ++x) {
+        const auto i = static_cast<std::size_t>((y*720+x)*4);
+        pixels[i+2]=240; pixels[i+3]=255;
+    }
+    paint.ink = gunfinish::ReadInk(*paint.design,720,300,pixels);
+    const auto built = gunfinish::BuildFinishArchive(make(),path,"proof",paint,nullptr);
+    REQUIRE(built);
+    const auto tex = fx::ReadArchiveEntry(built->archive,built->model_path+"_BM",gunmodel::kTypeTexture);
+    REQUIRE(tex);
+    REQUIRE(Get16(*tex,12)==64);
+    REQUIRE(Get16(*tex,14)==64);
+    REQUIRE((*tex)[8]==4);
+    const auto pixel = [&](unsigned mip, unsigned x, unsigned y) {
+        const unsigned offset = Get16(*tex,40+4*mip);
+        const unsigned start = offset + ((y/4)*(16>>mip) + x/4)*8;
+        REQUIRE(start+8<=tex->size());
+        return dxt::DecodeDxt1(tex->data()+start)[(y%4)*4+x%4];
+    };
+    CHECK(pixel(0,27,27).g<20);
+    CHECK(pixel(0,27,27).r>210);
+    CHECK(pixel(1,13,13).g<30);
+    CHECK(pixel(0,4,4).g>50);
+    Put32(model,mesh+32,0xffffffff);
+    CHECK_FALSE(gunfinish::BuildFinishArchive(make(),path,"proof",paint,nullptr));
+}

@@ -1,0 +1,80 @@
+#pragma once
+
+#include <array>
+#include <string>
+#include <string_view>
+
+#include "online_lobby_input.h"
+
+namespace rmre5::online_sessions {
+
+// Display data only. Native seat state and the lobby handshake still control the start.
+struct LobbySeat {
+    std::string name;  // encoded as PartnerName()
+    std::string wear;  // character/skin
+    int ping = -1;
+    bool ready = false;
+    bool present = false;
+};
+
+namespace lobby_roster {
+
+// The original trial key remains "4" for fresh trials. A saved group's rejoin
+// has a separate capacity so an invitation never treats it as an open trial.
+inline int Capacity(std::string_view trial, std::string_view saved) {
+    if (saved == "3") return 3;
+    return saved == "4" || trial == "4" ? 4 : 2;
+}
+
+// Steam enumeration order is unrelated to RE5 seat numbers. Rebuild on each
+// sample, suppressing ambiguous seats until the member claims agree again.
+struct Sample {
+    std::array<LobbySeat, 4> seats{};
+    unsigned seen = 0;
+
+    LobbySeat* Claim(int slot, bool owner, int mine, int capacity) {
+        if (slot < 0 || slot >= capacity || slot >= 4 || slot == mine || (slot == 0) != owner) return nullptr;
+        const unsigned bit = 1u << slot;
+        if (seen & bit) {
+            seats[slot] = {};
+            return nullptr;
+        }
+        seen |= bit;
+        seats[slot].present = true;
+        return &seats[slot];
+    }
+};
+
+// Include the seat in READY so a delayed update from a previous seat is ignored.
+inline bool Ready(std::string_view text, int slot) {
+    return text.size() == 2 && text[0] == '0' + slot && text[1] == '1';
+}
+
+struct Row {
+    int mine;
+    unsigned present;
+    unsigned ready;
+    int Players() const { return autopilot::entry::Party{present, 0}.Players(); }
+    bool Occupied(int slot) const { return (present & (1u << slot)) != 0; }
+    bool IsReady(int slot) const { return (ready & (1u << slot)) != 0; }
+};
+
+// Keep holes where RE5 has them. Steam member data may outlive a departing guest.
+// The native guest mask omits the host and may lag this PC's own choice.
+inline Row Describe(int capacity, bool host, int slot, bool localReady, autopilot::entry::Party native, int partner,
+                    const std::array<LobbySeat, 4>& members) {
+    const int mine = host ? 0 : (slot > 0 && slot < capacity ? slot : 1);
+    const unsigned self = 1u << mine;
+    unsigned present = (native.present | 1u | self) & ((1u << capacity) - 1u);
+    unsigned ready = native.ready & ~1u;
+    // The pair mirror can report P2 before its seat is copied into game work.
+    if (host && !native.Group() && partner >= 0 && !(present & 2u)) {
+        present |= 2u;
+        if (partner == 2) ready |= 2u;
+    }
+    if (!host && members[0].ready) ready |= 1u;
+    return {mine, present, (ready & present & ~self) | (localReady ? self : 0u)};
+}
+
+}  // namespace lobby_roster
+}  // namespace rmre5::online_sessions

@@ -2,6 +2,7 @@
 
 #include "../adapters/re5/src/online_lobby_gate.h"
 #include "../adapters/re5/src/online_lobby_input.h"
+#include "../adapters/re5/src/online_lobby_roster.h"
 #include "../adapters/re5/src/online_maps.h"
 
 using namespace rmre5::autopilot;
@@ -271,4 +272,58 @@ TEST_CASE("A group continuation takes exactly the saved player count", "[online]
     }
     CHECK(HostCapacity(2, true, false, true, true, 5) == 2);
     CHECK(HostCapacity(2, true, false, true, true) == 2);
+}
+
+TEST_CASE("A guest sees the trial capacity before anyone else joins", "[online][trial][lobby-roster]") {
+    using rmre5::online_sessions::lobby_roster::Capacity;
+    CHECK(Capacity("4", "") == 4);   // original 0.4.0g trial
+    CHECK(Capacity("", "3") == 3);   // a saved group's private rejoin
+    CHECK(Capacity("", "4") == 4);
+    CHECK(Capacity("4", "3") == 3);
+    CHECK(Capacity("", "") == 2);
+    CHECK(Capacity("1", "5") == 2);
+    CHECK(Capacity("04", "03") == 2);
+}
+
+TEST_CASE("Lobby cards follow their claimed native seats despite gaps and reversed Steam order", "[online][trial][lobby-roster]") {
+    using namespace rmre5::online_sessions;
+    lobby_roster::Sample sample;
+    // On P3, first see P4, then the host, with P2 absent.
+    auto* guest = sample.Claim(3, false, 2, 4);
+    REQUIRE(guest);
+    guest->name = "Guest%204";
+    guest->wear = "jill/bsaa";
+    guest->ping = 42;
+    guest->ready = lobby_roster::Ready("31", 3);
+    auto* host = sample.Claim(0, true, 2, 4);
+    REQUIRE(host);
+    host->name = "Host";
+    CHECK(sample.seats[0].name == "Host");
+    CHECK_FALSE(sample.seats[1].present);
+    CHECK_FALSE(sample.Claim(2, false, 2, 4));  // a claim cannot overwrite the local seat
+    CHECK_FALSE(sample.Claim(0, false, 2, 4));  // only the owner can claim the host seat
+    CHECK_FALSE(sample.Claim(1, true, 2, 4));
+    CHECK(sample.seats[3].name == "Guest%204");
+    CHECK(sample.seats[3].wear == "jill/bsaa");
+    CHECK(sample.seats[3].ping == 42);
+    CHECK(sample.seats[3].ready);
+    CHECK_FALSE(lobby_roster::Ready("31", 1));  // a late update from the previous seat
+    CHECK_FALSE(lobby_roster::Ready("30", 3));
+    CHECK_FALSE(lobby_roster::Ready("", 3));
+    CHECK_FALSE(lobby_roster::Ready("311", 3));
+
+    // A second claimant hides both people until a fresh sample resolves it.
+    CHECK_FALSE(sample.Claim(3, false, 2, 4));
+    CHECK_FALSE(sample.seats[3].present);
+    CHECK_FALSE(sample.seats[3].ready);
+    CHECK(sample.seats[3].name.empty());
+    CHECK(sample.seats[3].wear.empty());
+    CHECK(sample.seats[3].ping == -1);
+    sample = {};
+    CHECK_FALSE(sample.Claim(3, false, 0, 3));
+    CHECK_FALSE(sample.Claim(-1, false, 0, 4));
+    CHECK_FALSE(sample.Claim(4, false, 0, 4));
+    REQUIRE(sample.Claim(1, false, 0, 4));
+    CHECK_FALSE(sample.seats[3].present);
+    CHECK_FALSE(sample.seats[0].present);
 }

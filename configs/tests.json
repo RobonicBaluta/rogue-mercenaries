@@ -1,34 +1,34 @@
 {
-  "version": "0.4.0g",
-  "made": "2026-12-30T12:19:35+01:00",
+  "version": "0.4.0h",
+  "made": "2026-12-30T13:49:16+01:00",
   "checks": [
     {
       "id": "4-player-online-coop#1",
       "card": "4-player-online-coop",
       "label": "FOUR-PLAYER TRIAL #1",
-      "text": "Use 0.4.0g on every PC. With TEST BUILD on, choose ONLINE CO-OP > HOST and invite three friends with RB. Wait to press READY. Does the lobby reach 4/4?",
-      "since": "0.4.0g"
+      "text": "On 0.4.0h, leave TEST BUILD on and choose ONLINE CO-OP > HOST. Do you see four cards from the first invite, your own gold border and the right portraits, names, outfits and ping as friends join?",
+      "since": "0.4.0h"
     },
     {
       "id": "4-player-online-coop#2",
       "card": "4-player-online-coop",
       "label": "FOUR-PLAYER TRIAL #2",
-      "text": "Leave one guest choosing a character. The countdown should wait. Have the last guest press READY, take it back, then ready again. Do all four load the same arena with the right characters?",
-      "since": "0.4.0g"
+      "text": "With three players, have one guest wait before pressing READY. When the countdown starts, cancel it. Can the host invite a fourth player again? Does every card show the right READY state?",
+      "since": "0.4.0h"
     },
     {
       "id": "4-player-online-coop#3",
       "card": "4-player-online-coop",
       "label": "FOUR-PLAYER TRIAL #3",
-      "text": "Clear an arena with three or four players. Can everyone take a reward, shop with their own Naira, vote and reach the same next arena?",
-      "since": "0.4.0g"
+      "text": "Start with three players, then try four. Does everyone stay connected for a minute, clear the arena, choose a reward, shop, vote and reach the next arena?",
+      "since": "0.4.0h"
     },
     {
       "id": "4-player-online-coop#4",
       "card": "4-player-online-coop",
       "label": "FOUR-PLAYER TRIAL #4",
-      "text": "After a four-player lobby, start a fresh run with just one friend. Do both of you load in and reach the first reward?",
-      "since": "0.4.0g"
+      "text": "Let P3 leave with P4 still in the lobby. Does P4 stay on the fourth card? Start a fresh run with one friend and check that you both reach the first reward.",
+      "since": "0.4.0h"
     },
     {
       "id": "animation-improvements-that-really-shine#1",
@@ -1869,15 +1869,15 @@
       "id": "project-bingo-online#8",
       "card": "project-bingo-online",
       "label": "PROJECT BINGO ONLINE #8",
-      "text": "El Gigante: his banner and bar on both; each player climbs him once (one at a time); beat him after both climbed: GIANT SLAYERS pops on both PCs (title Giant Slayer)",
-      "since": "0.4.0b"
+      "text": "In a pair with Project Bingo V3, take turns climbing El Gigante. Can each player see their own Climb prompt? Does only the rider see Cut? After both climb and win, check GIANT SLAYERS.",
+      "since": "0.4.0h"
     },
     {
       "id": "taunts#1",
       "card": "taunts",
       "label": "TAUNTS #1",
-      "text": "In SHOP > LOOKS, open a Taunt Crate for 7,500 Credits. Each draw adds a new taunt. OPEN 5 disappears with fewer than five left.",
-      "since": "0.4.0f"
+      "text": "In SHOP > LOOKS, compare the Field and Taunt Crates. Do they have different pictures? When you open one, does the matching lid open and reveal the reward?",
+      "since": "0.4.0h"
     },
     {
       "id": "taunts#2",

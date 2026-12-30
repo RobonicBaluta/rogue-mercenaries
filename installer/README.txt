@@ -1888,6 +1888,16 @@ ONLINE LEADERBOARDS
       connects. Teammates see a lighter puff of dust.
     - New in 0.4.0g: Your stage-clear pose starts as the tally opens, including on split
       screen.
+    - New in 0.4.0h: The four-player lobby shows all four cards from the first invite.
+      Find your gold border, check outfits, ping and READY, and press X for perks.
+    - New in 0.4.0h: Fixed a connection problem that could leave three or four players
+      waiting after the arena loaded. Everyone in the group needs the same build.
+    - New in 0.4.0h: Open seats close when the countdown starts. Take back READY to
+      reopen them. If the second player leaves, the lobby tells you to fill P2.
+    - New in 0.4.0h: Against El Gigante online, each player sees when they can climb.
+      Only the rider sees the Cut prompt.
+    - New in 0.4.0h: Field and Taunt Crates have distinct artwork in the menus and
+      when you open them. The drops and odds stay the same.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

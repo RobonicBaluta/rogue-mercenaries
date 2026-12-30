@@ -82,6 +82,7 @@ onlineinvite::Facts InviteFacts() {
     f.version = l.listing.version;
     f.members = l.members;
     f.trial = l.trial;
+    f.starting = l.starting;
     f.stage = l.listing.stage;
     if (f.stage >= 0) f.arena = online_maps::Name(f.stage);
     f.arenas = l.listing.arenas;

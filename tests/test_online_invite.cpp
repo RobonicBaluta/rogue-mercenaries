@@ -177,6 +177,11 @@ TEST_CASE("A trial invitation stays open for the third and fourth player", "[onl
     f.members = 3;
     CHECK(oi::CanJoin(f) == oi::Can::Join);
     CHECK(oi::SeatsLine(f) == "3 OF 4 PLAYERS");
+    f.starting = true;
+    CHECK(oi::CanJoin(f) == oi::Can::Starting);
+    CHECK_FALSE(oi::GoesByItself(oi::How::Accepted, oi::CanJoin(f)));
+    f.starting = false;
+    CHECK(oi::CanJoin(f) == oi::Can::Join);
     f.members = 4;
     CHECK(oi::CanJoin(f) == oi::Can::Full);
     f.members = 2;

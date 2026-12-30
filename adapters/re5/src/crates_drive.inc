@@ -38,11 +38,26 @@ void LoadCrates(const Paths& paths) {
         RM_LOGW("crates: configs\\crates.json does not read (%s); no crates this time", error.c_str());
         return;
     }
+    // Local art only. A matching partner needs the print even when the developer shelf is hidden.
+    for (auto& f : cat->finishes) {
+        if (!f.paint.design || (f.review.empty() && !review::Released(*cat, f.id))) continue;
+        for (int i = 0; i < (f.paint.Fixed() ? rm::crates::kWears : 1); ++i) {
+            const auto stem = f.paint.Fixed() ? f.id + "-" + rm::crates::WearName(i) : f.id;
+            unsigned width = 0, height = 0;
+            rm::gunfinish::Bytes pixels;
+            if (icons::DecodePng(paths.configDir / L"finishes" / (stem + ".png"), width, height, pixels))
+                f.layers[static_cast<std::size_t>(i)] = rm::gunfinish::ReadInk(*f.paint.design, width, height, pixels);
+            if (!f.layers[static_cast<std::size_t>(i)]) RM_LOGW("finish: missing or invalid artwork %s", stem.c_str());
+        }
+        if (!f.paint.Fixed()) f.layers.fill(f.layers.front());
+    }
     g_crates.cat = std::move(cat);
     const rm::crates::Catalogue& c = *g_crates.cat;
     if (g_season.catalogue) rm::crates::AddTo(*g_season.catalogue, c);
     else RM_LOGI("crates: no season catalogue here: the crates' name looks don't show (their finishes and poses do)");
     std::map<std::string, gunlooks::FinishPicture> pictures;
+    g_crates.samples.Load(c, g->settings.developerMode);
+    for (const auto& [key, d] : g_crates.samples.choices) AddCratePicture(pictures, d.gun, d.finish, d.pattern, d.wear);
     for (const rm::crates::Crate& crate : c.crates) {
         for (const rm::crates::Entry& e : rm::crates::Contents(c, crate))
             if (!e.look) AddCratePicture(pictures, e.gun, e.finish, 0, 0);
@@ -122,7 +137,9 @@ std::vector<shopshelf::Good> CrateDropGoods(const rm::RunController& run) {
     in.armed = Now() - g_crates.scrapArmedAt <= 5.0 ? g_crates.scrapArmed : 0;
     in.fresh = g_season.wardrobeFresh;
     in.plain = Plain;
-    return cratemenus::DropGoods(in);
+    auto goods = cratemenus::DropGoods(in);
+    g_crates.samples.Append(*g_crates.cat, goods);
+    return goods;
 }
 
 // Opens `count` of the crate (a free crate first): what it drew on ScreenId::CrateOpen. False when it did not open (its note says
@@ -131,6 +148,12 @@ bool OpenCrateNow(rm::RunController& run, const std::string& crateId, int count)
     if (!g_crates.cat) return false;
     const rm::crates::Crate* crate = g_crates.cat->FindCrate(crateId);
     if (crate == nullptr) return false;
+    if (!review::Complete(*g_crates.cat, *crate)) {
+        g_crates.noteKey = cratemenus::kCrateKey + crateId;
+        g_crates.note = "MISSING FINISH ART. REPAIR THE INSTALL BEFORE OPENING.";
+        RM_LOGW("crates: %s not opened, artwork missing", crateId.c_str());
+        return false;
+    }
     const std::string now = SeasonNow();
     const rm::CratesRecord& rec = run.profile().crates;
     const std::uint64_t seed = rm::Fnv1a64(now + "/" + std::to_string(GetTickCount64()) + "/" + std::to_string(rec.next_serial) + "/" +
@@ -387,14 +410,33 @@ nativemenu::Decision CrateShopDecide(rm::RunController& run, const std::string& 
         say("YOURS: THE WARDROBE'S TAUNTS PUT IT IN YOUR SET.");
         return d;
     }
+    if (const auto it = g_crates.samples.choices.find(key); it != g_crates.samples.choices.end()) {
+        const auto& sample = it->second;
+        g_crates.samples.Toggle(sample);
+        RM_LOGI("finish review: %s %s #%d %s %s", sample.gun.c_str(), sample.finish.c_str(), sample.pattern,
+                rm::crates::WearName(sample.wear), g_crates.samples.on.count(sample.gun) ? "on" : "off");
+        d.outcome = Outcome::Refresh;
+        return d;
+    }
+    if (!key.starts_with(cratemenus::kDropKey)) {
+        d.outcome = Outcome::Denied;
+        return d;
+    }
     // A crate finish: worn on its gun (over the season's finish on it), or taken off.
     const std::int64_t serial = std::atoll(key.c_str() + std::string(cratemenus::kDropKey).size());
+    const rm::CrateDrop* selected = rm::crates::FindDrop(run.profile(), serial);
+    if (selected && g_crates.samples.on.count(selected->gun) && rm::crates::WornOn(run.profile(), selected->gun) == selected) {
+        g_crates.samples.on.erase(selected->gun);
+        d.outcome = Outcome::Refresh;
+        return d;
+    }
     const auto worn = run.WearCrateDrop(cat, serial);
     if (!worn.ok()) {
         d.outcome = Outcome::Denied;
         return d;
     }
     const rm::CrateDrop* drop = rm::crates::FindDrop(run.profile(), serial);
+    if (drop) g_crates.samples.on.erase(drop->gun);
     RM_LOGI("crates: drop %lld (%s) %s", static_cast<long long>(serial), drop != nullptr ? rm::crates::DropName(cat, *drop).c_str() : "?",
             *worn ? "worn" : "taken off");
     say(*worn ? "WEARING IT: IN YOUR RUNS FROM THE NEXT ARENA." : "TAKEN OFF.");

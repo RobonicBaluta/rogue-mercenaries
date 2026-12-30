@@ -129,6 +129,7 @@ std::string PaintKey(const rm::gunfinish::Paint& paint) {
     // A crate drop's wear (rm/crates.h): none for a season finish, so its stamp stays as it was (its archive kept).
     if (paint.wear > 0.0f) std::snprintf(head + std::strlen(head), sizeof head - std::strlen(head), " w%.3f", paint.wear);
     std::string key = head;
+    if (paint.ink) key += " print1/" + std::to_string(paint.ink->stamp);
     for (const rm::gunfinish::Stop& s : paint.ramp) {
         char stop[32];
         std::snprintf(stop, sizeof stop, ",%.3f:%06X", s.at, s.rgb);

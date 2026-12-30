@@ -139,6 +139,11 @@ struct Roulette {
     // first, each landing a beat after the one above.
     std::string crate;               // its name ("" a style stage's boxes)
     std::uint32_t crateArgb = 0;
+    struct CrateArt {
+        std::string closed, opened;
+        const std::string& Icon(bool landed) const { return landed ? opened : closed; }
+    };
+    CrateArt crateArt;               // empty for the original drawn box
     std::vector<std::vector<Card>> moreReels;
     std::vector<int> moreStops;
     int Lanes() const { return reel.empty() ? 1 : 1 + static_cast<int>(moreReels.size()); }

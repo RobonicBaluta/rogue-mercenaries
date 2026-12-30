@@ -11,6 +11,7 @@
 #include "../adapters/re5/src/intermission_layout.h"
 #include "../adapters/re5/src/lobby_layout.h"
 #include "../adapters/re5/src/online_lobby_browser.h"
+#include "../adapters/re5/src/online_lobby_roster.h"
 #include "../adapters/re5/src/online_lobby_run.h"
 #include "../adapters/re5/src/online_rejoin.h"
 
@@ -24,6 +25,73 @@ lr::Settings Run(int stage, int arenas, int ascension, bool unranked = false, in
 }
 
 }  // namespace
+
+TEST_CASE("An open trial keeps the four cards from the first invite and leaves holes in seat order", "[online][online_view]") {
+    using online_sessions::lobby_roster::Describe;
+    std::array<online_sessions::LobbySeat, 4> peers{};
+    const auto alone = Describe(4, true, -1, false, {}, -1, peers);
+    CHECK(alone.mine == 0);
+    CHECK(alone.Players() == 1);
+    CHECK(alone.present == 1u);
+    CHECK(alone.ready == 0u);
+    const auto pair = Describe(4, true, 0, true, {}, 2, peers);
+    CHECK(pair.Players() == 2);
+    CHECK(pair.ready == 3u);
+    // P3 left. Their cached Steam claim must not fill the hole or move P4.
+    peers[2].present = peers[2].ready = true;
+    const auto sparse = Describe(4, true, 0, true, {11, 10}, 2, peers);
+    CHECK(sparse.Players() == 3);
+    CHECK_FALSE(sparse.Occupied(2));
+    CHECK_FALSE(sparse.IsReady(2));
+    CHECK(sparse.IsReady(3));
+    const auto noSecond = Describe(4, true, 0, false, {5, 4}, 1, peers);
+    CHECK_FALSE(noSecond.Occupied(1));
+    CHECK(noSecond.IsReady(2));
+}
+
+TEST_CASE("Each guest sees their own seat and current READY independently of the host", "[online][online_view]") {
+    using online_sessions::lobby_roster::Describe;
+    std::array<online_sessions::LobbySeat, 4> members{};
+    members[0].present = members[0].ready = true;
+    for (int mine = 1; mine <= 3; ++mine) {
+        const auto row = Describe(4, false, mine, false, {15, 14}, 2, members);
+        CHECK(row.mine == mine);
+        CHECK(row.Players() == 4);
+        CHECK(row.IsReady(0));
+        CHECK_FALSE(row.IsReady(mine));
+        CHECK(row.ready == (15u ^ (1u << mine)));
+    }
+    members[0].ready = false;
+    const auto joining = Describe(4, false, 3, true, {3, 0}, 2, members);
+    CHECK(joining.present == 11u);
+    CHECK(joining.ready == 8u);
+    const auto trio = Describe(3, false, -1, false, {15, 14}, 2, members);
+    CHECK(trio.mine == 1);
+    CHECK(trio.Players() == 3);
+    CHECK(trio.ready == 4u);
+}
+
+TEST_CASE("Group cards share one row without moving the strip or action bar", "[online][online_view]") {
+    for (bool compact : {false, true}) for (int size = 0; size <= 2; ++size) {
+        const auto panel = intermissionlayout::Make(compact, size, false);
+        const auto pair = lobbylayout::Make(panel, 5, compact, 5);
+        for (int n : {2, 3, 4}) {
+            const auto layout = lobbylayout::Make(panel, 5, compact, 5, n);
+            CHECK(layout.cards[0].left == pair.cards[0].left);
+            CHECK(layout.cards[n - 1].right == pair.cards[1].right);
+            CHECK(layout.bar.top == pair.bar.top);
+            CHECK(layout.strip.bottom == pair.strip.bottom);
+            for (int i = 0; i < n; ++i) {
+                const auto& card = layout.cards[i];
+                CHECK(card.top > layout.stripLine.bottom);
+                CHECK(card.bottom < layout.bar.top);
+                CHECK(card.Width() == Catch::Approx(layout.cards[0].Width()).margin(0.001));
+                CHECK(card.Height() > 0);
+                if (i) CHECK(card.left > layout.cards[i - 1].right);
+            }
+        }
+    }
+}
 
 TEST_CASE("The guest's watch takes the first read as it is and a change only once it settles", "[online][online_view]") {
     lr::Watch w;

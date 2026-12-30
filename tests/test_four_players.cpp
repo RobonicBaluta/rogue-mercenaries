@@ -12,6 +12,7 @@
 #include "../adapters/re5/src/online_intermission_run.h"
 #include "../adapters/re5/src/online_stop_vote.h"
 #include "../adapters/re5/src/online_stage_results_bridge.h"
+#include "../adapters/re5/src/online_transport.h"
 #include "test_support.h"
 
 using namespace rm;
@@ -72,6 +73,52 @@ struct Group {
 };
 
 }  // namespace
+
+TEST_CASE("group transport finds the host from each guest's own connection table", "[online][coop][transport]") {
+    namespace transport = rmre5::online_transport;
+    // The three-player trial: host member 0, guests 1 and 2, each PC its own connection 0.
+    rmre5::online_roster::Group group{3, 0, {0, 1, 2, 255}, {0, 1, 2, -1}};
+    transport::Table host{0, {{{1, 0}, {1, 2}, {1, 1}}}};
+    CHECK(transport::Destination(group, 0, 0, host) == 2);
+    CHECK(transport::Destination(group, 1, 0, host) == 1);
+    group.localRunSeat = 1;
+    transport::Table first{0, {{{1, 1}, {1, 0}, {1, 2}}}};
+    CHECK(transport::Destination(group, 0, 1, first) == 1); // valid even when slot equals local member ID
+    group.localRunSeat = 2;
+    transport::Table second{0, {{{1, 2}, {1, 1}, {1, 0}}}};
+    CHECK(transport::Destination(group, 0, 2, second) == 2);
+    CHECK(rmre5::online_roster::PeerFor(group, 0) == 0); // received packets retain the host member ID
+}
+
+TEST_CASE("group transport refuses missing, duplicated or stale routes without broadcasting", "[online][coop][transport]") {
+    using rmre5::online_roster::kNowhere;
+    namespace transport = rmre5::online_transport;
+    rmre5::online_roster::Group group{4, 3, {7, 9, 2, 11}, {1, 0, 2, 3}};
+    transport::Table table;
+    table.local = 4;
+    table.slots[4] = {1, 11};
+    table.slots[15] = {1, 7};
+    table.slots[7] = {0, 7}; // stale member byte in an inactive slot
+    CHECK(transport::Destination(group, 0, 11, table) == 15);
+    CHECK(transport::Destination(group, 1, 11, table) == kNowhere);
+    CHECK(transport::Destination(group, 0, 7, table) == kNowhere);
+    CHECK(transport::Destination(group, 0, 2, table) == kNowhere);
+    table.slots[7].active = 1;
+    CHECK(transport::Destination(group, 0, 11, table) == kNowhere);
+    table.slots[7] = {1, 11};
+    CHECK(transport::Destination(group, 0, 11, table) == kNowhere);
+    table.slots[7] = {};
+    table.slots[15] = {};
+    CHECK(transport::Destination(group, 0, 11, table) == kNowhere);
+    table.slots[3] = {1, 7};
+    CHECK(transport::Destination(group, 0, 11, table) == 3);
+    table.local = 3;
+    CHECK(transport::Destination(group, 0, 11, table) == kNowhere);
+    table.local = 255;
+    CHECK(transport::Destination(group, 0, 11, table) == kNowhere);
+    CHECK(transport::Destination({}, 0, 11, {}) == -2); // pair and pre-match lobby
+    CHECK(transport::Destination({}, 1, 11, {}) == kNowhere);
+}
 
 TEST_CASE("four players: a group of three or four starts with a seat each, a fifth refused", "[online][online_run][coop]") {
     for (const int players : {3, 4}) {

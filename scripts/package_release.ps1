@@ -152,6 +152,10 @@ Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs') -Filter '*.json' -Fil
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs') }
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\icons') -Filter '*.png' -File |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\icons') }
+# Original, transparent artwork only. The game supplies its own gun models and textures.
+New-Item -ItemType Directory -Force -Path (Join-Path $modFiles 'configs\finishes') | Out-Null
+Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\finishes') -Filter '*.png' -File |
+    ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\finishes') }
 # The HUD's character names (hud_names.json and its tiles, scripts/hud_names.py).
 Get-ChildItem -LiteralPath (Join-Path $repoRoot 'configs\hud_names') -File | Where-Object { $_.Extension -in '.png', '.json' } |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $modFiles 'configs\hud_names') }

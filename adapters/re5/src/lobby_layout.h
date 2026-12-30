@@ -1,10 +1,11 @@
 // The Rogue lobby's screen (Lobby B, the canvas "Your picks, refined", 2026-11-29): the arena's banner across the top,
-// the two players' cards under it, the action bar along the foot (its buttons from the left, a note after them). The
+// a row of player cards under it, the action bar along the foot (its buttons from the left, a note after them). The
 // same boxes draw the lobby and take the mouse. With the run's strip (the Online view's pick "strip", 2026-12-24) the
 // banner is a title line, the strip's tiles under it (ARENA with its picture) and the line that explains them.
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <vector>
 
 #include "intermission_layout.h"
@@ -18,7 +19,7 @@ struct Layout {
     Rect strip;               // the run's tiles (none: empty)
     std::vector<Rect> tiles;  // left to right
     Rect stripLine;           // the line under them
-    Rect cards[2];
+    std::array<Rect, 4> cards{};
     Rect bar;
     std::vector<Rect> actions;  // left to right, one per action
     Rect note;                  // after the last action
@@ -28,7 +29,7 @@ struct Layout {
 // The strip's tiles' shares of its width: ARENA (its picture) the widest, ASCENSION (its debuffs' credits) next.
 inline float TileShare(int index) { return index == 0 ? 1.35f : index == 2 ? 1.15f : 1.0f; }
 
-inline Layout Make(const intermissionlayout::Layout& panel, int actions, bool compact, int tiles = 0) {
+inline Layout Make(const intermissionlayout::Layout& panel, int actions, bool compact, int tiles = 0, int cardCount = 2) {
     Layout l;
     const float left = panel.list.left, right = panel.help.right;
     const float top = panel.list.top, bottom = panel.footer.bottom;
@@ -55,9 +56,12 @@ inline Layout Make(const intermissionlayout::Layout& panel, int actions, bool co
     }
     l.bar = {left, bottom - (compact ? 30.0f : 44.0f), right, bottom};
     const float cardsTop = below + gap, cardsBottom = std::max(cardsTop, l.bar.top - gap);
-    const float mid = (left + right) * 0.5f;
-    l.cards[0] = {left, cardsTop, mid - gap * 0.5f, cardsBottom};
-    l.cards[1] = {mid + gap * 0.5f, cardsTop, right, cardsBottom};
+    cardCount = std::clamp(cardCount, 2, static_cast<int>(l.cards.size()));
+    const float step = (right - left + gap) / static_cast<float>(cardCount);
+    for (int i = 0; i < cardCount; ++i) {
+        const float x = left + step * static_cast<float>(i);
+        l.cards[i] = {x, cardsTop, i + 1 == cardCount ? right : x + step - gap, cardsBottom};
+    }
     const int n = std::max(0, actions);
     // The buttons share three quarters of the bar (each at most 200 wide); the note has the rest.
     const float most = compact ? 150.0f : 200.0f;

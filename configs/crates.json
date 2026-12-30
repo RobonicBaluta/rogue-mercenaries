@@ -1,5 +1,6 @@
 {
   "_comment": "The Credits crates (rm/crates.h; desk card shop, the Credits Shop and Crate workshop 2026-12-27, https://claude.ai/artifact/EhZnJ218uo6oJDpfo2M9Dh). Credits are this PC's: no server holds any of this. A crate gives looks only, in five rarities by 'odds'; a finish drop gets a pattern number (1..patterns) and a wear by 'wear'; a drop scraps for 'scrap' of its crate's price; a name look comes once. Finish ramps are sRGB, as season.json's (rm/gun_finish.h's paint); patterns solid, camo, veins, worn, stripes. Looks are plates, titles, badges and colours drawn as the season's are (ids cr-...). Poses are the taunts (the Taunts workshop, 2026-12-29, https://claude.ai/artifact/UBjBoKwmkJww11SqCJwSLK): a motion of a list (archive, list, index; start and seconds at 60 frames a second), worn in a set of four and played in a fight over the game's own taunt, or at the stage clear. One with a price is sold in the SHOP's LOOKS; one without comes only from a crate's taunts (the Taunt Crate: never one owned, at its rarity; a rarity with nothing left is skipped). sound/sound_at: its own sound (sounds\\taunts\\<sound>.wav), none for the game's own. A new season adds a crate here (its season and from); the old ones stay on sale.",
+  "_prints": "Review numbers are temporary developer Wardrobe samples. Only entries in each crate finishes list can drop. Specimen 03 has fixed placement.",
   "schema": 1,
   "patterns": 1000,
   "scrap": 0.25,
@@ -22,7 +23,15 @@
     { "id": "urban", "name": "Urban", "rarity": "uncommon", "pattern": "camo", "scale": 7, "ramp": [[0, "#adafb1"], [0.4, "#6f7376"], [0.58, "#ced0d1"], [0.74, "#45454b"]], "shine": 0.9, "menu": "#adafb1" },
     { "id": "bone", "name": "Bone", "rarity": "rare", "pattern": "solid", "ramp": [[0, "#6f6555"], [0.5, "#cec4ad"], [1, "#f6f1e5"]], "shine": 0.7, "menu": "#e6dcc6" },
     { "id": "heat", "name": "Kijuju Heat", "rarity": "epic", "pattern": "stripes", "scale": 14, "ramp": [[0, "#f9a638"], [0.5, "#271900"]], "shine": 1.0, "menu": "#f9a638" },
-    { "id": "molten", "name": "Molten", "rarity": "legendary", "pattern": "veins", "scale": 5, "ramp": [[0, "#19120d"], [0.44, "#301d12"], [0.5, "#ffb338"], [0.56, "#301d12"]], "shine": 1.2, "menu": "#ff8a20", "guns": ["m92f", "lhawk"] }
+    { "id": "molten", "name": "Molten", "rarity": "legendary", "pattern": "veins", "scale": 5, "ramp": [[0, "#19120d"], [0.44, "#301d12"], [0.5, "#ffb338"], [0.56, "#301d12"]], "shine": 1.2, "menu": "#ff8a20", "guns": ["m92f", "lhawk"] },
+    {"id":"specimen03","name":"Specimen 03","guns":["hydra"],"rarity":"legendary","pattern":"solid","scale":5,"shine":1.12,"menu":"#ff9b27","ramp":[[0,"#0b0716"],[0.29,"#201025"],[0.54,"#4a1b37"],[0.79,"#82354c"],[0.94,"#bf8e87"],[1,"#e6d3bc"]],"illustrated":true,"review":[1]},
+    {"id":"eclipse","name":"Black Eclipse","guns":["m29"],"rarity":"legendary","pattern":"solid","scale":5,"shine":1.42,"menu":"#da8950","ramp":[[0,"#100e14"],[0.38,"#1d2226"],[0.67,"#393943"],[0.81,"#b76238"],[0.94,"#efa971"],[1,"#ffe7be"]],"illustrated":true,"review":[660,110,190,191]},
+    {"id":"freight09","name":"Freight 09","guns":["ak74"],"rarity":"legendary","pattern":"stripes","scale":1.45,"shine":0.74,"menu":"#ed672a","ramp":[[0,"#293636"],[0.46,"#d95421"],[0.79,"#f2dfaf"],[0.86,"#182427"],[0.93,"#f2dfaf"]],"illustrated":true},
+    {"id":"meridian","name":"Lost Meridian","guns":["svd"],"rarity":"legendary","pattern":"veins","scale":1.85,"shine":0.87,"menu":"#81cceb","ramp":[[0,"#051d37"],[0.39,"#133058"],[0.48,"#245379"],[0.5,"#7ab3c2"],[0.52,"#244c70"],[0.65,"#142749"],[1,"#0a1429"]],"illustrated":true},
+    {"id":"ferry","name":"Last Ferry","guns":["m92f"],"rarity":"legendary","pattern":"solid","scale":5,"shine":1.15,"menu":"#ef735b","ramp":[[0,"#101932"],[0.35,"#18233b"],[0.64,"#37526a"],[0.74,"#d6c9a6"],[0.88,"#f9ebce"],[1,"#fff6dd"]],"illustrated":true},
+    {"id":"orchid","name":"Night Orchid","guns":["lhawk"],"rarity":"legendary","pattern":"veins","scale":2.35,"shine":1.23,"menu":"#e9b5fa","ramp":[[0,"#120e24"],[0.32,"#221536"],[0.47,"#452351"],[0.56,"#773665"],[0.59,"#be6897"],[0.63,"#3d1c55"],[1,"#140f27"]],"illustrated":true},
+    {"id":"floodmark","name":"High Water","guns":["m37"],"rarity":"legendary","pattern":"camo","scale":2.7,"shine":0.62,"menu":"#42c6a9","ramp":[[0,"#132928"],[0.31,"#205653"],[0.54,"#388a79"],[0.74,"#9fbea4"],[0.83,"#d8dcc2"]],"illustrated":true},
+    {"id":"pulsezero","name":"Pulse Zero","guns":["sig556"],"rarity":"legendary","pattern":"stripes","scale":2.1,"shine":1.08,"menu":"#d4f84a","ramp":[[0,"#202532"],[0.46,"#313c4c"],[0.84,"#141922"],[0.9,"#d4f84a"],[0.94,"#171c24"]],"illustrated":true}
   ],
   "looks": [
     { "id": "cr-plate-sand", "kind": "plate", "name": "Sand", "rarity": "common", "style": "gradient", "colors": ["#3a2c18", "#5c4626", "#3a2c18"], "line": "#d9b77a" },
@@ -44,7 +53,7 @@
     {
       "id": "field",
       "name": "Field Crate",
-      "about": "Gun finishes and name looks. Every finish that drops has its own pattern number and wear.",
+      "about": "Gun finishes and name looks. Finishes come in Mint, Field and Battered.",
       "price": 5000,
       "season": 0,
       "guns": ["m92f", "ak74", "lhawk", "m37", "hydra", "svd", "m29", "sig556"],

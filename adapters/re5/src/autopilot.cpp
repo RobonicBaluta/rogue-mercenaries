@@ -105,7 +105,7 @@ thread_local std::uintptr_t t_lobbyMenu = 0;  // the ready lobby's menu object w
 std::atomic<bool> g_rogueReady{false};
 std::atomic<bool> g_hostStartHeld{false};  // the host's partner has not said its Rogue hello (online_lobby_gate.h)
 std::atomic<int> g_lobbyPartner{-1};
-std::atomic<int> g_lobbyPlayers{1};
+std::atomic<entry::Party> g_lobbyParty{entry::Party{}};
 std::atomic<int> g_lobbySlot{-1};
 std::atomic<bool> g_lobbyGroup{false};
 std::array<std::atomic<int>, 4> g_partyCostume{{-1, -1, -1, -1}};
@@ -212,7 +212,7 @@ void SetEntryPhase(OnlineEntryPhase phase) {
         old == OnlineEntryPhase::Idle) {
         g_rogueReady = false;  // each lobby chooses again
         g_lobbyPartner = -1;
-        g_lobbyPlayers = 1;
+        g_lobbyParty = entry::Party{};
         g_lobbyGroup = false;
         if (phase == OnlineEntryPhase::Connecting || phase == OnlineEntryPhase::Failed) {
             for (auto& pick : g_partyCostume) pick = -1;
@@ -867,7 +867,7 @@ void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
             return;
         }
         if (!group && g_lobbyGroup.load()) engine::EndPartyMode();
-        if (party.Players() != g_lobbyPlayers.exchange(party.Players()) && OnlineEntryIsHost() && OnlineRematchStage() < 0)
+        if (party.Players() != g_lobbyParty.exchange(party).Players() && OnlineEntryIsHost() && OnlineRematchStage() < 0)
             g_hostStartHeld = true;
         g_lobbyGroup = group;
         const int mirror = online_costume::PartnerState(ReadOr<int>(self + 0x670, -1));
@@ -1581,11 +1581,13 @@ bool TakeBackRogueLobbyReady() {
     return true;
 }
 int RogueLobbyPartnerState() { return g_lobbyPartner.load(); }
-int LobbyPlayers() { return g_lobbyPlayers.load(); }
+entry::Party LobbyParty() { return g_lobbyParty.load(); }
+int LobbyPlayers() { return LobbyParty().Players(); }
 int LobbyLocalSlot() { return g_lobbySlot.load(); }
 bool LobbyGroup() { return g_lobbyGroup.load(); }
 bool LobbyCanInvite() {
-    return online_sessions::TrialHost() ? LobbyPlayers() < 4 : RogueLobbyPartnerState() < 0;
+    if (!online_sessions::TrialHost()) return RogueLobbyPartnerState() < 0;
+    return !online_sessions::TrialClosed() && LobbyPlayers() < online_sessions::LobbyCapacity();
 }
 int LobbyCostumeFor(int seat) { return seat >= 0 && seat < 4 ? g_partyCostume[seat].load() : -1; }
 void HoldHostStart(bool hold, const char* until) {

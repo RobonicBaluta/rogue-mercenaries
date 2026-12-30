@@ -233,7 +233,8 @@ inline std::vector<std::string> DoorKeys(const View& view) {
 inline std::string LobbyTileAt(const View& view, float x, float y, bool click) {
     if (view.lobby.cards.empty() || view.lobby.strip.empty()) return {};
     const auto layout = intermissionlayout::Make(view.compact, view.textSize, false);
-    const auto l = lobbylayout::Make(layout, static_cast<int>(LobbyActions(view).size()), view.compact, static_cast<int>(view.lobby.strip.size()));
+    const auto l = lobbylayout::Make(layout, static_cast<int>(LobbyActions(view).size()), view.compact,
+                                     static_cast<int>(view.lobby.strip.size()), static_cast<int>(view.lobby.cards.size()));
     const int open = view.lobby.dropTile;
     if (open >= 0 && open < static_cast<int>(view.lobby.strip.size())) {
         const auto d = lobbylayout::MakeDrop(l, open, static_cast<int>(view.lobby.strip[static_cast<std::size_t>(open)].choices.size()),
@@ -311,7 +312,8 @@ inline const ViewRow* MenuRowAt(const View& view, float x, float y) {
         // The Rogue lobby: its action bar's buttons are its rows (the strip's tiles are LobbyTileAt's).
         const auto actions = LobbyActions(view);
         const int at = lobbylayout::ActionAt(
-            lobbylayout::Make(layout, static_cast<int>(actions.size()), view.compact, static_cast<int>(view.lobby.strip.size())), x, y);
+            lobbylayout::Make(layout, static_cast<int>(actions.size()), view.compact, static_cast<int>(view.lobby.strip.size()),
+                              static_cast<int>(view.lobby.cards.size())), x, y);
         return at >= 0 ? actions[static_cast<std::size_t>(at)] : nullptr;
     }
     if (view.doors) {

@@ -68,6 +68,8 @@ struct Finish {
     std::uint32_t menu = 0;   // its colour in the menus (0xRRGGBB)
     Rarity rarity = Rarity::Common;
     std::vector<std::string> guns;
+    std::vector<int> review;  // sample patterns, separate from a crate's list of eligible drops
+    std::array<gunfinish::Layer, kWears> layers{};
 };
 
 /// A name look (a season item's kind and look: plate, title, badge or colour; hidden, season 0) and its rarity.

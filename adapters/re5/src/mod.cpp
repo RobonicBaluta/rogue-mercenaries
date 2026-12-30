@@ -209,6 +209,7 @@
 #include "rm/crates.h"
 #include "season_menus.h"
 #include "crate_menus.h"
+#include "finish_review.h"
 #include "wardrobe_menus.h"  // the WARDROBE's locker (wardrobe_drive.inc)
 #include "settings_tabs.h"
 #include "achievements_menus.h"
@@ -11647,9 +11648,14 @@ private:
                 screen.header = "ROGUE LOBBY";
                 screen.owner = "ONLINE CO-OP";
                 const std::optional<int> map = host ? std::optional<int>(autopilot::OnlineHostStage()) : online_sessions::HostLobbyStage();
-                const bool invite = host && online_sessions::InviteLobbyId() != 0 && autopilot::LobbyCanInvite() && !starting;
-                const bool trial = online_sessions::TrialHost() || autopilot::LobbyGroup();
-                if (trial) screen.header = "CO-OP TRIAL   " + std::to_string(autopilot::LobbyPlayers()) + "/4";
+                const int capacity = online_sessions::LobbyCapacity();
+                const bool trial = capacity > 2;
+                const auto nativeParty = autopilot::LobbyParty();
+                const auto peers = trial ? online_sessions::LobbyRoster() : std::array<online_sessions::LobbySeat, 4>{};
+                const auto seats = online_sessions::lobby_roster::Describe(capacity, host, autopilot::LobbyLocalSlot(),
+                                                                           ready, nativeParty, partner, peers);
+                const bool seatsOpen = host && !starting && autopilot::LobbyCanInvite() && (!trial || seats.Players() < capacity);
+                const bool invite = seatsOpen && online_sessions::InviteLobbyId() != 0;
                 // M11b B9: a saved run going on (its character and perks as they were) or a lobby that is not it.
                 const LobbyContinue going = OnlineLobbyContinue(run, host);
                 // The part this lobby goes on with (a guest's may be the one before its newest).
@@ -11670,12 +11676,24 @@ private:
                 if (map) lobby.stage = *map;
                 // N5 "press": a rejoin's lobby is listed to its partner's search alone (online_rejoin.inc).
                 const bool rejoinHost = host && online_sessions::HostRejoin() != 0;
-                if (host) lobby.chips.push_back(rejoinHost ? (g_rejoin.again ? "AGAIN TOGETHER   FOR YOUR PARTNER" : "REJOIN LOBBY   FOR YOUR PARTNER") :
+                if (host) lobby.chips.push_back(rejoinHost ? (trial ? "REJOIN LOBBY" : g_rejoin.again ? "AGAIN TOGETHER   FOR YOUR PARTNER" : "REJOIN LOBBY   FOR YOUR PARTNER") :
                                                 online_sessions::RoguePrivateLobbyId() != 0 ? "PRIVATE LOBBY   INVITE ONLY" :
                                                 !online_sessions::LobbyListed() ? "FRIENDS ONLY   INVITE WITH RB" : "PUBLIC LOBBY");
                 else if (g_rejoin.again && g_rejoin.inLobby) lobby.chips.push_back("AGAIN TOGETHER");
-                lobby.chips.push_back(host && partner < 0 ? "1 OF 2 PLAYERS" : "2 OF 2 PLAYERS");
+                if (trial) {
+                    lobby.chips.push_back(std::to_string(seats.Players()) + " OF " + std::to_string(capacity) + " PLAYERS");
+                    lobby.cards.resize(capacity);
+                    static unsigned lastRow = 0;
+                    const unsigned row = (capacity << 12) | (seats.mine << 8) | (seats.present << 4) | seats.ready;
+                    if (row != lastRow) {
+                        lastRow = row;
+                        RM_LOGI("online lobby: showing %d cards, local seat %d, occupied 0x%X, ready 0x%X",
+                                capacity, seats.mine, seats.present, seats.ready);
+                    }
+                } else lobby.chips.push_back(host && partner < 0 ? "1 OF 2 PLAYERS" : "2 OF 2 PLAYERS");
                 if (host) lobby.chips.push_back("YOU HOST");
+                else if (trial) lobby.chips.push_back("YOU GUEST");
+                if (trial) lobby.chips.push_back("CO-OP TRIAL");
                 if (part) lobby.chips.push_back("SAVED RUN   " + savemark::Label(part->Mark()));
                 if (dailyTwo) lobby.chips.push_back(online_daily::Chip(dailyDay));
                 // Project Bingo online (the user's "chips", 2026-12-25): PROJECT BINGO V3, or NOT THIS RUN when one PC lacks it.
@@ -11854,17 +11872,17 @@ private:
                     }
                     // The line under the strip is the driver's (the cursor's help and moves, DriveRogueLobby); the View button's
                     // prompt goes on it while the host may make its lobby FRIENDS ONLY, or public again.
-                    const bool canList = host && autopilot::LobbyCanInvite() && !rejoinHost && online_sessions::RoguePrivateLobbyId() == 0 && !starting;
+                    const bool canList = seatsOpen && !rejoinHost && online_sessions::RoguePrivateLobbyId() == 0;
                     if (canList) lobby.hints.push_back({"VIEW", online_sessions::LobbyListed() ? "FRIENDS ONLY" : "PUBLIC AGAIN"});
                 }
                 {
                     nativemenu::LobbyCard you;
-                    you.who = host ? "YOU   HOST" : "YOU";
+                    you.who = host ? "YOU   HOST" : trial ? "YOU   GUEST" : "YOU";
                     // L1 "the name is the title" (2026-12-10): the Steam name; one the menus' fonts can't draw is the seat's.
-                    you.name = online_lobby::ShowableName(SteamName(), host ? "HOST" : "PARTNER");
+                    you.name = online_lobby::ShowableName(SteamName(), host ? "HOST" : trial ? "YOU" : "PARTNER");
                     you.mine = true;
                     you.ready = ready;
-                    you.state = ready ? "READY" : "CHOOSING";
+                    you.state = ready ? "READY" : trial ? "PICKING" : "CHOOSING";
                     you.look = g_season.shown;  // the Season Shop's look with the achievements' over it (flex-lobby)
                     const auto characters = run.Characters();
                     if (g->selectedCharacter >= 0 && g->selectedCharacter < static_cast<int>(characters.size())) {
@@ -11873,11 +11891,13 @@ private:
                         you.character = Plain(c.name);
                         if (skin != nullptr && c.skins.size() > 1) you.skin = Plain(skin->name);
                         you.portrait = SelectedPortrait(run);
-                        for (rm::PerkCategory category : kSlotCategories) {
-                            const rm::PerkDef* perk = run.EquippedPerk(c.id, category);
-                            if (!perk) continue;
-                            const std::string rarity(rm::RarityName(perk->rarity));
-                            you.perks.push_back({Plain(perk->name), perk->icon, Upper(rarity), RarityColour(rarity)});
+                        if (!trial) {
+                            for (rm::PerkCategory category : kSlotCategories) {
+                                const rm::PerkDef* perk = run.EquippedPerk(c.id, category);
+                                if (!perk) continue;
+                                const std::string rarity(rm::RarityName(perk->rarity));
+                                you.perks.push_back({Plain(perk->name), perk->icon, Upper(rarity), RarityColour(rarity)});
+                            }
                         }
                     }
                     you.footnote = ready ? (starting || going == LobbyContinue::Continuing ? "Locked in: this is who you play this run."
@@ -11892,9 +11912,56 @@ private:
                                                "Today's co-op daily picks who you play and your perks. Y when you are set.";
                     }
                     you.bingo = OnlineBingoLine(true);  // "V3 READY", or what is missing
-                    lobby.cards.push_back(std::move(you));
+                    if (trial) lobby.cards[seats.mine] = std::move(you);
+                    else lobby.cards.push_back(std::move(you));
                 }
-                {
+                // A missing outfit uses this PC's actual fallback portrait in both layouts.
+                const auto showOutfit = [&](nativemenu::LobbyCard& card, const OnlinePick& pick, int costume, int slot) {
+                    card.portrait = costume;
+                    const auto* c = run.content().FindCharacter(pick.character);
+                    if (!c) return;
+                    card.character = Plain(c->name);
+                    const auto* skin = rm::FindSkin(*c, pick.skin);
+                    if (skin && c->skins.size() > 1) card.skin = Plain(skin->name);
+                    card.portrait = BoardPortrait(pick.character, pick.skin);
+                    if (card.portrait < 0) card.portrait = costume;
+                    if (const auto gap = skin ? MissingModelOf(*c, *skin) : std::nullopt) {
+                        card.portrait = gap->seenPortrait >= 0 ? gap->seenPortrait : costume;
+                        card.missing = gap->line;
+                        if (!gap->seenName.empty()) card.seenAs = "Shown as " + gap->seenName;
+                        static std::array<std::string, 4> loggedGap;
+                        if (loggedGap[slot] != gap->line) {
+                            loggedGap[slot] = gap->line;
+                            RM_LOGI("online lobby: MODEL MISSING on seat %d: %s (%s)", slot, gap->line.c_str(), card.seenAs.c_str());
+                        }
+                    }
+                };
+                if (trial) {
+                    bool firstOpen = true;
+                    for (int slot = 0; slot < capacity; ++slot) {
+                        if (slot == seats.mine) continue;
+                        auto& card = lobby.cards[slot];
+                        if (!seats.Occupied(slot)) {
+                            card.empty = true;
+                            card.who = "P" + std::to_string(slot + 1);
+                            if (seatsOpen) {
+                                if (firstOpen) SeatActions(card, invite);
+                                else if (invite) card.actions.push_back({"RB", "INVITE", {}, false});
+                                firstOpen = false;
+                            }
+                            continue;
+                        }
+                        const auto& peer = peers[slot];
+                        card.who = slot == 0 ? "HOST" : "GUEST";
+                        card.name = online_lobby::ShowableName(sendlogs::DecodeName(peer.name),
+                                                               slot == 0 ? "HOST" : "PLAYER " + std::to_string(slot + 1));
+                        card.ping = peer.ping;
+                        card.ready = seats.IsReady(slot);
+                        card.state = card.ready ? "READY" : "PICKING";
+                        const int costume = nativeParty.Group() ? autopilot::LobbyCostumeFor(slot) : autopilot::RogueLobbyPartnerCostume();
+                        showOutfit(card, PartnerPick(run.content(), peer.wear, costume), costume, slot);
+                    }
+                } else {
                     nativemenu::LobbyCard other;
                     other.who = host ? "PARTNER" : "HOST";
                     other.name = online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), host ? "PARTNER" : "HOST");
@@ -11908,28 +11975,7 @@ private:
                         // HUNK Mr. Death and Leon), else the costume's own character (online_character_pick.h PartnerPick): a
                         // slot is shared by mod skins (Chris's 0 is Leon's too), and the last match named a partner's Chris
                         // as Leon (2026-12-05).
-                        const OnlinePick pick = OnlinePartnerPick();
-                        card.portrait = costume;
-                        if (const rm::CharacterDef* c = run.content().FindCharacter(pick.character)) {
-                            card.character = Plain(c->name);
-                            const rm::SkinDef* skin = rm::FindSkin(*c, pick.skin);
-                            if (skin != nullptr && c->skins.size() > 1) card.skin = Plain(skin->name);
-                            card.portrait = BoardPortrait(pick.character, pick.skin);
-                            if (card.portrait < 0) card.portrait = costume;
-                            // L3 "fallback" (2026-12-10): a mod outfit this PC lacks shows the slot's own model; the portrait is
-                            // that one, MODEL MISSING says whose mod is missing (L4: only the player who lacks it is told).
-                            if (const auto gap = skin != nullptr ? MissingModelOf(*c, *skin) : std::nullopt) {
-                                card.portrait = gap->seenPortrait >= 0 ? gap->seenPortrait : costume;
-                                card.missing = gap->line;
-                                if (!gap->seenName.empty()) card.seenAs = "Shown as " + gap->seenName;
-                                static std::string loggedGap;
-                                if (loggedGap != gap->line) {
-                                    loggedGap = gap->line;
-                                    RM_LOGI("online lobby: MODEL MISSING on the partner's card: %s (%s)", gap->line.c_str(),
-                                            card.seenAs.c_str());
-                                }
-                            }
-                        }
+                        showOutfit(card, OnlinePartnerPick(), costume, host ? 1 : 0);
                         // Their perks (q-perks) and the ping between the two (q-ping), as their game published them.
                         card.perks = PerkCards(online_sessions::PartnerPerks());
                         card.ping = online_sessions::PartnerPing();
@@ -11990,25 +12036,19 @@ private:
                     if (!other.empty) other.bingo = OnlineBingoLine(false);
                     lobby.cards.push_back(std::move(other));
                 }
-                lobby.note = !ready ? "The arena starts when both are ready" : host && partner == 2 ? "Starting the arena" : "Waiting for your partner";
-                // STARTING IN 5 (q-countdown): the host's start waits 5 s once both are READY; the guest reads it from the lobby.
+                lobby.note = trial ? (!ready ? "Ready when everyone is set" : "Waiting for all players") :
+                             !ready ? "The arena starts when both are ready" : host && partner == 2 ? "Starting the arena" : "Waiting for your partner";
+                if (trial && nativeParty.Group() && !seats.Occupied(1)) lobby.note = "Fill P2 to start";
                 if (const int left = host ? lobbyrun::CountdownLeft(g_lobbyCountdownSince, Now()) : online_sessions::HostLobbyCountdown();
                     left > 0 && ready && (!host || partner == 2))
-                    lobby.note = "Both ready: STARTING IN " + std::to_string(left);
-                if (trial) {
-                    const int left = host ? lobbyrun::CountdownLeft(g_lobbyCountdownSince, Now()) : online_sessions::HostLobbyCountdown();
-                    lobby.note = std::to_string(autopilot::LobbyPlayers()) + "/4   ";
-                    if (ready && left > 0) lobby.note += "STARTING IN " + std::to_string(left);
-                    else if (ready) lobby.note += "Waiting for everyone to be ready on the same build";
-                    else lobby.note += "Invite friends before everyone presses READY";
-                }
+                    lobby.note = (trial ? "All ready: STARTING IN " : "Both ready: STARTING IN ") + std::to_string(left);
                 if (host && partner >= 0 && OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Refused)
-                    lobby.note = "Refused: your partner has no Rogue Mercenaries";
+                    lobby.note = trial ? "A player has no Rogue Mercenaries" : "Refused: your partner has no Rogue Mercenaries";
                 else if (host && ready && partner == 2 && OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Checking)
-                    lobby.note = "Checking your partner's Rogue Mercenaries";
+                    lobby.note = trial ? "Checking all players' mods" : "Checking your partner's Rogue Mercenaries";
                 else if (host && ready && partner == 2 && OnlineLobbySeatHold() != online_costume::Hold::None)
                     lobby.note = OnlineLobbySeatHold() == online_costume::Hold::Own ? "Putting your character on your seat"
-                                                                                  : "Waiting for your partner's character";
+                                 : trial ? "Waiting for character picks" : "Waiting for your partner's character";
                 if (dailyPlayed && !ready) lobby.note = online_daily::kPlayedNote;
                 if (host && !autopilot::entry::SavedPartyReady(online_sessions::SavedPartySize(), autopilot::LobbyPlayers()))
                     lobby.note = "Waiting for all " + std::to_string(online_sessions::SavedPartySize()) + " players from this run";
@@ -12090,7 +12130,8 @@ private:
                 // Unready (2026-11-30): pressed again until RE5 starts the arena, READY goes back (Decide).
                 const std::string readyLabel = !ready ? "READY" : starting || (host && partner == 2) ? "READY   STARTING"
                                                                                                    : "UNREADY   WAITING FOR PARTNER";
-                Item readyRow{readyLabel, !ready ? "Press when your character and perks are set.\nThe arena starts when both players are ready." :
+                Item readyRow{readyLabel, !ready && trial ? "Press when your character and perks are set.\nThe arena starts when everyone is ready." :
+                                          !ready ? "Press when your character and perks are set.\nThe arena starts when both players are ready." :
                                           starting ? "The arena is starting." :
                                                      "You are ready. Press again to unready and change\nyour character or perks.",
                               ready ? starting : going == LobbyContinue::Mismatch, 0, "crosshair"};
@@ -23775,7 +23816,10 @@ int OnlineLobbyRole() {
 // measured for the ping estimates (online_sessions::DriveWear), twice a second while the online menus run.
 void DriveOnlineWear(double now) {
     static double next = 0.0;
-    if (now < next) return;
+    static int lastSeat = -1;
+    const int lobbySeat = autopilot::RogueLobbyActive() ? autopilot::LobbyLocalSlot() : -1;
+    if (now < next && lobbySeat == lastSeat) return;
+    lastSeat = lobbySeat;
     next = now + 0.5;
     // Who is still in the Steam lobby while a match runs (desk online-3: a session closed and neither log said who left first).
     if (InRogueOnlineMatch()) {
@@ -23980,7 +24024,7 @@ void SeatActions(nativemenu::LobbyCard& seat, bool invite) {
     if (invite) {
         nativemenu::SeatAction rb;
         rb.button = "RB";
-        if (const std::string last = LastPartnerToInvite(); !last.empty()) {
+        if (const std::string last = autopilot::RogueLobbyPartnerState() < 0 ? LastPartnerToInvite() : std::string(); !last.empty()) {
             rb.label = "INVITE " + last;
             rb.detail = "In RE5 now: one press sends the invite";
         } else {
@@ -50084,12 +50128,16 @@ void StepLobbyCount(nativemenu::Screen& screen, bool shown, std::uintptr_t menu)
     }
     if (!shown || screen.lobby.cards.empty()) return;
     // What the host's start still waits on once the count is over (the lobby note's words); the guest sees LOADING.
+    const bool group = screen.lobby.cards.size() > 2;
     std::string wait;
     if (host && g_lobbyCount.phase == lc::Phase::Starting) {
-        if (OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Refused) wait = "Refused: your partner has no Rogue Mercenaries";
-        else if (OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Checking) wait = "Checking your partner's Rogue Mercenaries";
+        if (OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Refused)
+            wait = group ? "A player has no Rogue Mercenaries" : "Refused: your partner has no Rogue Mercenaries";
+        else if (OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Checking)
+            wait = group ? "Checking all players' mods" : "Checking your partner's Rogue Mercenaries";
         else if (OnlineLobbySeatHold() == online_costume::Hold::Own) wait = "Putting your character on your seat";
-        else if (OnlineLobbySeatHold() != online_costume::Hold::None) wait = "Waiting for your partner's character";
+        else if (OnlineLobbySeatHold() != online_costume::Hold::None)
+            wait = group ? "Waiting for character picks" : "Waiting for your partner's character";
     }
     const lc::Look look = lc::View(g_lobbyCount, f.now, f.seconds, g_lobbyCountPartner, wait);
     if (look.kind == lc::Phase::None) return;
@@ -50100,12 +50148,18 @@ void StepLobbyCount(nativemenu::Screen& screen, bool shown, std::uintptr_t menu)
     count.top = look.top;
     count.big = look.big;
     count.line = look.line;
+    if (group) {
+        if (count.go) count.top = "ALL READY";
+        if (count.stopped && g_lobbyCount.who != lc::Who::You)
+            count.line = g_lobbyCount.partnerLeft ? "A PLAYER LEFT" : "A PLAYER UNREADIED";
+    }
     count.age = look.age;
     count.left = look.left;
     count.hint = look.hint;
     // The corner keeps other messages; the count's own words are on the screen now.
     const std::string& note = screen.lobby.note;
-    if (note.rfind("Both ready: STARTING IN", 0) == 0 || note == "Starting the arena" || note == "Waiting for your partner" || note == wait)
+    if (note.rfind("Both ready: STARTING IN", 0) == 0 || note.rfind("All ready: STARTING IN", 0) == 0 ||
+        note == "Starting the arena" || note == "Waiting for your partner" || note == "Waiting for all players" || note == wait)
         screen.lobby.note.clear();
 }
 
@@ -50578,7 +50632,7 @@ void DriveRogueLobby(std::uintptr_t menu) {
         // The open list's scroll, as the lobby's view lays it out (DrawOnlineLobby: not compact, MENU TEXT's size): kept while its
         // cursor is among the rows shown, so the mouse's highlight never scrolls it under the pointer.
         const auto ll = lobbylayout::Make(intermissionlayout::Make(false, matchui::MenuTextSize(), false), static_cast<int>(bar.size()), false,
-                                          static_cast<int>(screen.lobby.strip.size()));
+                                          static_cast<int>(screen.lobby.strip.size()), static_cast<int>(screen.lobby.cards.size()));
         g_lobbyNav.dropFirst = lobbylayout::MakeDrop(ll, g_lobbyNav.tile,
                                                      static_cast<int>(screen.lobby.strip[static_cast<std::size_t>(g_lobbyNav.tile)].choices.size()),
                                                      g_lobbyNav.drop, false, g_lobbyNav.dropFirst)

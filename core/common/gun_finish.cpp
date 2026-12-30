@@ -1,5 +1,8 @@
 #include "rm/gun_finish.h"
 
+#include "gun_print.h"
+#include "arc_entries.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -291,11 +294,60 @@ Role RoleOf(std::string_view texture_path) {
     return Role::Other;
 }
 
-bool PaintTexture(Bytes& tex, Role role, const Paint& paint, std::string* why) {
+// The original maps have only 256 rows. Give illustrated DXT1 maps one finer level for
+// the iris fibres and the thin corona. Replicate each source index over a 2x2 square,
+// preserving the original endpoints and transparent codes before applying the artwork.
+static void ExtendColourMap(Bytes& texture, const TexInfo& t) {
+    if (!t.dxt1 || t.width > 512 || t.height > 512 || t.width % 4 || t.height % 4 || t.levels.size() >= 16) return;
+    const unsigned w = 2 * t.width, h = 2 * t.height;
+    const auto offset = static_cast<unsigned>(t.levels.front()) + 4;
+    const unsigned extra = w * h / 2;
+    Bytes finer(texture.size() + extra + 4);
+    std::copy_n(texture.begin(), t.levels.front(), finer.begin());
+    std::copy(texture.begin() + t.levels.front(), texture.end(), finer.begin() + offset + extra);
+    const auto put = [&](std::size_t p, unsigned value, int bytes) {
+        for (int i = 0; i < bytes; ++i) finer[p + i] = static_cast<std::uint8_t>(value >> (i*8));
+    };
+    ++finer[8];
+    put(12, w, 2);
+    put(14, h, 2);
+    put(kTexMipTable, offset, 4);
+    for (std::size_t i = 0; i < t.levels.size(); ++i)
+        put(kTexMipTable + (i+1)*4, static_cast<unsigned>(t.levels[i]) + extra + 4, 4);
+    for (unsigned y = 0; y < h/4; ++y) for (unsigned x = 0; x < w/4; ++x) {
+        const auto src = t.levels.front() + ((y/2)*(w/8) + x/2)*8;
+        const auto dst = offset + (y*(w/4)+x)*8;
+        std::copy_n(texture.begin()+src, 4, finer.begin()+dst);
+        const auto indices = U32(texture.data()+src+4);
+        unsigned repeated = 0;
+        for (unsigned k = 0; k < 16; ++k) {
+            const unsigned index = ((y%2)*2 + k/8)*4 + (x%2)*2 + (k%4)/2;
+            repeated |= ((indices >> (2*index)) & 3u) << (2*k);
+        }
+        put(dst+4, repeated, 4);
+    }
+    texture.swap(finer);
+}
+
+static bool PaintMap(Bytes& tex, Role role, const Paint& paint, std::string* why, const PrintMesh* mesh, std::string_view path) {
     if (role == Role::Other) return true;
     TexInfo info;
     if (!ReadTex(tex, &info, why)) return false;
+    if (mesh && role == Role::Colour) {
+        ExtendColourMap(tex, info);
+        if (!ReadTex(tex, &info, why)) return false;
+    }
     const std::size_t colourAt = info.dxt1 ? 0 : 8;
+    const Print print(paint);
+    std::vector<Surface> surface;
+    if (mesh && role == Role::Colour) {
+        surface = mesh->Project(path, info.width, info.height);
+        if (surface.empty()) {
+            if (why) *why = "no matching print surface";
+            return false;
+        }
+    }
+    std::vector<dxt::Rgba> previous, current;
     // The colour map's levels from its largest level's texels (the smaller ones are its averages).
     Levels levels;
     if (role == Role::Colour) {
@@ -311,6 +363,7 @@ bool PaintTexture(Bytes& tex, Role role, const Paint& paint, std::string* why) {
     for (std::size_t m = 0; m < info.levels.size(); ++m) {
         const unsigned w = std::max(1u, info.width >> m), h = std::max(1u, info.height >> m);
         const std::size_t bw = std::max(1u, (w + 3u) / 4u), bh = std::max(1u, (h + 3u) / 4u);
+        if (!surface.empty()) current.resize(w*h);
         for (std::size_t by = 0; by < bh; ++by) {
             for (std::size_t bx = 0; bx < bw; ++bx) {
                 std::uint8_t* block = tex.data() + info.levels[m] + (by * bw + bx) * info.blockBytes;
@@ -322,6 +375,36 @@ bool PaintTexture(Bytes& tex, Role role, const Paint& paint, std::string* why) {
                 }
                 const float cu = (static_cast<float>(bx) * 4.0f + 2.0f) / static_cast<float>(w);
                 const float cv = (static_cast<float>(by) * 4.0f + 2.0f) / static_cast<float>(h);
+                if (!surface.empty()) {
+                    auto blockPixels = DecodeBlock(block, info.dxt1);
+                    bool transparent = false;
+                    for (unsigned i = 0; i < 16; ++i) {
+                        auto& pixel = blockPixels[i];
+                        transparent |= info.dxt1 && pixel.a == 0;
+                        const unsigned x = std::min(w-1, static_cast<unsigned>(bx*4) + i%4);
+                        const unsigned y = std::min(h-1, static_cast<unsigned>(by*4) + i/4);
+                        if (!m) {
+                            const float u = (x + .5f) / w, v = (y + .5f) / h;
+                            const auto base = PaintTexel(paint, pixel, levels, u, v);
+                            pixel = print.Apply(paint, surface[y*w+x], base, DetailOf(pixel, levels), WearAt(paint, u, v));
+                        } else {
+                            // Downsample the actual print. Sampling the roll afresh would move thin lines at a distance.
+                            const unsigned pw = std::max(1u, info.width >> (m-1)), ph = std::max(1u, info.height >> (m-1));
+                            unsigned red = 0, green = 0, blue = 0;
+                            for (unsigned j = 0; j < 4; ++j) {
+                                const auto& c = previous[std::min(ph-1, 2*y+j/2)*pw + std::min(pw-1, 2*x+j%2)];
+                                red += c.r; green += c.g; blue += c.b;
+                            }
+                            pixel = {static_cast<std::uint8_t>(red/4), static_cast<std::uint8_t>(green/4), static_cast<std::uint8_t>(blue/4), pixel.a};
+                        }
+                        current[y*w+x] = pixel;
+                    }
+                    if (!transparent) {
+                        const auto encoded = dxt::EncodeColour(blockPixels);
+                        std::copy(encoded.begin(), encoded.end(), colour);
+                        continue;
+                    }
+                }
                 if ((paint.pattern == Pattern::Solid && paint.wear <= 0.0f) || !dxt::FourColours(colour, info.dxt1)) {
                     // The block's two colours painted: its texels follow them as they were (a solid finish depends on the
                     // brightness alone; a DXT1 block with transparent texels keeps its kind so).
@@ -339,19 +422,26 @@ bool PaintTexture(Bytes& tex, Role role, const Paint& paint, std::string* why) {
                 std::copy(encoded.begin(), encoded.end(), colour);
             }
         }
+        if (!surface.empty()) previous.swap(current);
     }
     return true;
+}
+
+bool PaintTexture(Bytes& tex, Role role, const Paint& paint, std::string* why) {
+    return PaintMap(tex, role, paint, why, nullptr, {});
 }
 
 void PaintPicture(std::vector<dxt::Rgba>& pixels, int width, int height, const Paint& paint) {
     if (width <= 0 || height <= 0 || pixels.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) return;
     const Levels levels = LevelsOf(pixels);
+    const Print print(paint);
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
             dxt::Rgba& p = pixels[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)];
             if (p.a == 0) continue;
-            p = PaintTexel(paint, p, levels, (static_cast<float>(x) + 0.5f) / static_cast<float>(width),
-                           (static_cast<float>(y) + 0.5f) / static_cast<float>(height));
+            const float u = (x + .5f) / width, v = (y + .5f) / height;
+            const auto base = PaintTexel(paint, p, levels, u, v);
+            p = paint.design && paint.ink ? print.Apply(paint, print.Tile(*paint.design, u, v), base, DetailOf(p, levels), WearAt(paint, u, v)) : base;
         }
     }
 }
@@ -372,15 +462,32 @@ std::string GameArchiveName(std::string_view model) {
 
 std::optional<gunmodel::BesideArchive> BuildFinishArchive(const Bytes& game_archive, std::string_view base_model_path, std::string_view id,
                                                           const Paint& paint, std::vector<std::string>* log) {
-    const auto edit = [&paint](std::string_view path, Bytes& texture) -> std::string {
+    PrintMesh mesh;
+    if (paint.design) {
+        const auto table = arc::Table(game_archive);
+        const auto* entry = arc::Find(table, base_model_path, gunmodel::kTypeModel);
+        const auto model = entry ? arc::Data(game_archive, *entry) : std::nullopt;
+        if (!paint.ink || !model || !mesh.Read(*model)) {
+            if (log) log->push_back("missing artwork or unsupported weapon mesh");
+            return std::nullopt;
+        }
+    }
+    bool printed = false, failed = false;
+    const auto edit = [&](std::string_view path, Bytes& texture) -> std::string {
         const Role role = RoleOf(path);
         if (role == Role::Other) return {};
         const std::string leaf(path.substr(path.find_last_of("\\/") == std::string_view::npos ? 0 : path.find_last_of("\\/") + 1));
         std::string why;
-        if (!PaintTexture(texture, role, paint, &why)) return leaf + " left as it is (" + why + ")";
+        if (!PaintMap(texture, role, paint, &why, paint.design ? &mesh : nullptr, path)) {
+            if (paint.design && role == Role::Colour) failed = true;
+            return leaf + " left as it is (" + why + ")";
+        }
+        printed |= role == Role::Colour;
         return leaf + (role == Role::Colour ? " painted" : " shine x" + std::to_string(paint.shine).substr(0, 4));
     };
-    return gunmodel::BuildBesideArchive(game_archive, base_model_path, id, log, edit);
+    auto built = gunmodel::BuildBesideArchive(game_archive, base_model_path, id, log, edit);
+    if (paint.design && (!printed || failed)) return std::nullopt;
+    return built;
 }
 
 }  // namespace rm::gunfinish

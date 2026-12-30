@@ -104,7 +104,7 @@ void DriveOnlineLobbyGate(double now) {
             g_lobbyCountdownSince = now;
             RM_LOGI("online view: both READY: STARTING IN %d", static_cast<int>(lobbyrun::kCountdownSeconds));
         }
-        online_sessions::SetHostCountdown(bothReady ? lobbyrun::CountdownLeft(g_lobbyCountdownSince, now) : 0);
+        online_sessions::SetHostCountdown(bothReady ? lobbyrun::CountdownLeft(g_lobbyCountdownSince, now) : 0, bothReady);
         counting = bothReady && lobbyrun::CountdownHolds(g_lobbyCountdownSince, now);
     }
     const auto holdStart = [&](bool gate) {

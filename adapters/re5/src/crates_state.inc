@@ -5,6 +5,7 @@
 // on the same gun: SeasonFinishesWorn) and the stage clear pose. The menus, the opening and the wire are in crates_drive.inc.
 struct CrateClient {
     std::optional<rm::crates::Catalogue> cat;
+    review::Samples samples;
     // The online partner's, as the lobby's RogueMercenariesCrate says (rm::crates::WornWire), this catalogue's.
     std::string partnerWire = "-";
     rm::crates::Worn partner;
@@ -41,6 +42,7 @@ rm::crates::Worn CrateWorn(bool partner) {
     if (!g || !g->run) return {};
     const rm::Profile& profile = g->run->profile();
     rm::crates::Worn w = rm::crates::WornOf(*g_crates.cat, profile);
+    g_crates.samples.Apply(w);
     w.taunts = rm::crates::WornTaunts(*g_crates.cat, profile, CratesEverything());
     std::uint64_t seed = 0x7A0A75ull ^ static_cast<std::uint64_t>(g->matchGeneration) * 0x9E3779B97F4A7C15ull;  // online: each match its own
     if (g->run->HasActiveRun()) seed ^= g->run->state().seed * 31ull + static_cast<std::uint64_t>(g->run->state().arena_index);
@@ -56,6 +58,8 @@ std::vector<FinishWorn> CrateFinishesWorn(bool partner) {
         const rm::crates::Gun* gun = g_crates.cat->FindGun(d.gun);
         const rm::crates::Finish* f = g_crates.cat->FindFinish(d.finish);
         if (gun == nullptr || f == nullptr) continue;
+        if (f->paint.design && (d.gun != f->paint.design->gun || d.wear < 0 || d.wear >= rm::crates::kWears ||
+                                !f->layers[static_cast<std::size_t>(d.wear)])) continue;
         out.push_back(FinishWorn{gun->id, gun->model, gun->item, cratemenus::PictureKey(gun->id, f->id, d.pattern, d.wear),
                                  rm::crates::DropFinishKey(f->id, d.pattern, d.wear), rm::crates::DropPaint(*f, d.pattern, d.wear)});
     }
@@ -66,13 +70,15 @@ std::vector<FinishWorn> CrateFinishesWorn(bool partner) {
 bool CrateDropOnGun(std::uint32_t gameItem) {
     if (!g_crates.cat || !g || !g->run) return false;
     const rm::crates::Gun* gun = g_crates.cat->GunOfItem(gameItem);
-    return gun != nullptr && rm::crates::WornOn(g->run->profile(), gun->id) != nullptr;
+    return gun && (g_crates.samples.on.count(gun->id) || rm::crates::WornOn(g->run->profile(), gun->id));
 }
 
 // A season finish put on this gun: the crate finish on it comes off (one finish a gun). True when one did.
 bool TakeCrateDropOff(std::uint32_t gameItem) {
     if (!CrateDropOnGun(gameItem)) return false;
     const rm::crates::Gun* gun = g_crates.cat->GunOfItem(gameItem);
+    g_crates.samples.on.erase(gun->id);
+    if (!rm::crates::WornOn(g->run->profile(), gun->id)) return true;
     g->run->TakeOffCrateGun(gun->id);
     RM_LOGI("crates: the crate finish on the %s comes off (a season finish put on it)", gun->id.c_str());
     return true;

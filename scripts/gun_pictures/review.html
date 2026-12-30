@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legends of the Field · Material review</title>
+<style>
+@font-face{font-family:Anton;src:url(../../configs/fonts/Anton-Regular.ttf)}@font-face{font-family:Barlow;src:url(../../configs/fonts/BarlowCondensed-SemiBold.ttf)}
+*{box-sizing:border-box}body{margin:0;color:#efe9d8;background:#131512;font:18px/1.35 Barlow,sans-serif;--gold:#ffbd57;--soft:#bebba9;--rule:#45443b}
+main,header{width:min(1480px,94%);margin:auto}header{padding-top:24px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--rule);padding-bottom:12px}
+b,small,h3,.category{font:bold 12px/1.4 Consolas,monospace;text-transform:uppercase;letter-spacing:.11em;color:var(--gold)}
+h1,h2{font:normal clamp(38px,5vw,73px)/1.15 Anton,sans-serif;text-transform:uppercase;margin:0}h1 em{color:var(--gold);font-style:normal}p{margin:0;color:var(--soft)}.hero{display:flex;justify-content:space-between;align-items:end;gap:18px;padding:24px 0}.hero p{max-width:480px}
+nav{display:flex;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:0;gap:0}
+button{color:inherit;cursor:pointer;background:none;font:inherit;border:0;text-align:left}nav button{flex:1;padding:13px;border-right:1px solid var(--rule)}nav button:first-child{border-left:1px solid var(--rule)}button span{display:block;color:var(--soft);font-size:15px}
+button[aria-pressed=true]{background:var(--gold);color:#171410}button[aria-pressed=true] span{color:#443121}button:hover{background-color:#f1d49e17}button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+h2{font-size:30px}.info{display:flex;align-items:center;gap:22px;margin:25px 0 16px}.info p{color:#ede8d9}.info small{margin-left:auto;color:#b1cc9a;white-space:nowrap}
+.grid{display:grid;grid-template-columns:110px 106px repeat(3,minmax(0,1fr));align-items:center;gap:10px}
+.labels{border-block:1px solid var(--rule);padding:7px 0}.labels b{color:#bdb9a6}
+.row{border-bottom:1px solid var(--rule);padding:8px 0}.row h3{margin:0;color:#d4c6a9}.row strong{display:block;color:#ede8d9;font-size:23px}
+figure{margin:0;min-width:0}figure button{display:block;padding:0;width:100%;background:radial-gradient(ellipse at 42% 42%,#46483f,#262722 75%);cursor:zoom-in}
+img{display:block;width:100%;height:auto}.tile{width:102px;height:102px}figcaption{display:none}.notes{display:grid;grid-template-columns:1fr 1fr;gap:28px;padding-block:24px 48px}.notes b{display:block;margin-bottom:8px}
+dialog{background:#292c27;border:1px solid var(--rule);padding:12px;color:#eee;width:min(1240px,96%)}dialog::backdrop{background:#000c}dialog button{float:right;padding:8px;color:var(--gold)}dialog img{max-height:80vh;object-fit:contain}
+@media(max-width:900px){.hero,.info{display:block}.info p,.hero p{margin:10px 0}.labels{display:none}.row{grid-template-columns:1fr 1fr;gap:10px}.row figure:nth-child(3){grid-column:span 2}.row .tile{margin-left:auto}figcaption{display:block;color:var(--soft);font-size:14px}.tile+figcaption{text-align:right}nav{display:grid;grid-template-columns:repeat(2,1fr)}nav button{border-bottom:1px solid var(--rule)}nav button:first-child{grid-column:span 2}.notes{grid-template-columns:1fr}header small{font-size:10px}}
+</style></head>
+<body><header><b>ROGUE MERCENARIES &nbsp; / &nbsp; FIELD CRATE</b><small>Private review &nbsp; 01</small></header>
+<main><div class="hero"><h1>Legends <em>of the Field</em></h1><p>Offline renders of the compressed game materials. The reverse view uses a second build from the decoded co-op message. Arena lighting and live co-op still need a playtest.</p></div>
+<nav aria-label="Review samples"></nav>
+<section aria-live="polite"><div class="info"><h2></h2><p></p><small>3 / 3 archives match</small></div></section>
+<div class="grid labels"><b>Wear</b><b>102 px</b><b>Owner</b><b>Close-up</b><b>Peer render · reverse</b></div>
+<div id="samples"></div>
+<div class="notes"><p><b>In the game</b>Open Wardrobe → Guns and choose the Hydra or M29. Select a SAMPLE with A before the next arena. Press A again to restore your saved finish. Try the same gun under direct light and in shade.</p>
+<p><b>Live review still open</b>Use the same build on both PCs. Compare the gun in hand on each screen and inspect the other side. The Field Crate still awards Molten at 0.50% per pistol. The proposed four pairs would each roll at 0.25%.</p></div>
+</main><dialog><button onclick="this.parentNode.close()">Close ×</button><p></p><img alt=""></dialog>
+<script>
+const rolls=/*ROLLS*/[];
+const data=[
+ ['specimen03-1','Specimen 03','Hydra · fixed','The iris stays on the receiver. Follow the cuts through the tendons toward the steel edges.'],
+ ['eclipse-660','Black Eclipse','M29 · #660','Cylinder alignment. The black disc covers the drum and the gold rim follows the frame.'],
+ ['eclipse-110','Black Eclipse','M29 · #110','Near miss. The dark disc moves forward and the corona clips the rear of the cylinder.'],
+ ['eclipse-190','Black Eclipse','M29 · #190','The corona slips under the hammer. Follow the moons along the barrel.'],
+ ['eclipse-191','Black Eclipse','M29 · #191','The disc crosses the front of the cylinder and cuts into the barrel.']].filter(([key])=>rolls.includes(key));
+const images=/*IMAGES*/{};
+const nav=document.querySelector('nav'),samples=document.querySelector('#samples'),modal=document.querySelector('dialog');
+function pick(i){
+ const [id,title,gun,description]=data[i];
+ document.querySelector('h2').textContent=title+' / '+gun;
+ document.querySelector('.info p').textContent=description;
+ Array.from(nav.children,(b,k)=>b.setAttribute('aria-pressed',String(k===i)));
+ samples.replaceChildren();
+ ['Mint','Field','Battered'].forEach((wear,k)=>{
+   const row=document.createElement('div');row.className='grid row';
+   row.innerHTML='<div><h3>0'+(k+1)+'</h3><strong>'+wear+'</strong></div>';
+   for(const [suffix,caption] of [['tile','102 px tile'],['side','Owner'],['close','Close-up'],['back','Peer render · reverse']]){
+     const fig=document.createElement('figure'),img=new Image(),button=document.createElement('button'),label=document.createElement('figcaption');
+     label.textContent=caption;const file=id+'-'+k+'-'+suffix+'.png';img.src=images[file]||file;img.alt=title+' / '+gun+' / '+wear+' / '+caption;
+     if(suffix==='tile') button.className='tile';
+     button.append(img);fig.append(button,label);row.append(fig);
+     button.onclick=()=>{modal.querySelector('img').src=img.src;modal.querySelector('p').textContent=img.alt;modal.showModal()};
+   }
+   samples.append(row);
+ });
+}
+data.forEach(([,title,gun],i)=>{const b=document.createElement('button');b.innerHTML=title+'<span>'+gun+'</span>';b.onclick=()=>pick(i);nav.append(b)});
+if(data.length)pick(0);
+</script></body></html>

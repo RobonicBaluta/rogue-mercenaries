@@ -24,6 +24,7 @@
 #include "online_handshake_codec.h"
 #include "online_intermission_codec.h"
 #include "online_lobby_gate.h"
+#include "online_transport.h"
 #include "re5_layout.h"
 #include "steam_word.h"
 
@@ -345,16 +346,29 @@ std::optional<online_roster::Group> ReadGroup(const LiveSession& live, bool lobb
                                 ReadOr<std::int32_t>(gw + re5::off::kGameOwnSlot, -1));
 }
 
-// RE5's queue of messages for the partner (online_wire_limit.h): the fullest of its members' (0x2170 apart in NetworkSession:
+// The game's directed sender (0x00417150) translates a manager member to a session slot via
+// manager vtable +0x1A8 (0x00412B80). Resolve against the live table so a rejoin cannot leave
+// a stale route. The session's own slot is the one RE5 excludes for -2 at 0x0041B093.
+int TransportDestination(const LiveSession& live, const online_roster::Group& group, int peer) {
+    online_transport::Table table;
+    if (!group.Pair()) {
+        if (!SafeRead(live.session + 0x50895, table.local)) return online_roster::kNowhere;
+        for (std::size_t i = 0; i < table.slots.size(); ++i)
+            if (!SafeRead(live.manager + 0xAD10 + i * 0x848, table.slots[i])) return online_roster::kNowhere;
+    }
+    return online_transport::Destination(group, peer, live.localMember, table);
+}
+
+// RE5's queue of messages for the partner (online_wire_limit.h): the fullest of its slots' (0x2170 apart in NetworkSession:
 // the connection +0x508C4, the queue's size +0x50924, its bytes in use +0x50928).
 struct SendQueue {
     std::uint32_t used = 0, capacity = 0;
 };
 SendQueue ReadSendQueue(std::uintptr_t session, int destination) {
     SendQueue fullest;
-    for (std::uintptr_t member = 0; session && member < 16; ++member) {
-        if (destination >= 0 && member != static_cast<std::uintptr_t>(destination)) continue;
-        const std::uintptr_t at = session + member * 0x2170;
+    for (std::uintptr_t slot = 0; session && slot < 16; ++slot) {
+        if (destination >= 0 && slot != static_cast<std::uintptr_t>(destination)) continue;
+        const std::uintptr_t at = session + slot * 0x2170;
         std::uint32_t connection = 0, capacity = 0, used = 0;
         if (!SafeRead(at + 0x508C4, connection) || !connection || !SafeRead(at + 0x50924, capacity) ||
             !SafeRead(at + 0x50928, used) || capacity != 0x2000 || used > capacity) continue;
@@ -363,7 +377,7 @@ SendQueue ReadSendQueue(std::uintptr_t session, int destination) {
     return fullest;
 }
 
-// Messages go to the peer member for a group, or to -2 for a pair (vtable +0x4C), on the game thread. The size is
+// Messages go to the peer's session slot for a group, or to -2 for a pair (vtable +0x4C), on the game thread. The size is
 // checked when the mod is built: a bigger one would stop RE5's queue for good. A queue near its end takes no more of ours
 // (false): RE5 drops the partner when it is full. Its sender says it again; one said once is Say::Last and has room of its own.
 
@@ -444,8 +458,8 @@ SendTally g_sendTally;
 bool SendToPartnerRaw(const LiveSession& live, const std::uint8_t* bytes, std::size_t size, std::size_t count, online_wire::Say say) {
     static DWORD saidAt = 0;
     static unsigned heldBack = 0;
-    const int destination = online_roster::Destination(CurrentGroup(), CurrentPeer());
-    if (destination == online_roster::kNowhere || destination == live.localMember) return false;
+    const int destination = TransportDestination(live, CurrentGroup(), CurrentPeer());
+    if (destination == online_roster::kNowhere) return false;
     const SendQueue queue = ReadSendQueue(live.session, destination);
     const DWORD now = std::max<DWORD>(GetTickCount(), 1);
     if (queue.capacity) {
@@ -1611,7 +1625,15 @@ bool SendHandshake() {
             if (!group) return false; // retry until the native member list is complete
             g_group = *group;
             g_groupSize = group->players;
-            RM_LOGI("online group: %s", online_roster::Describe(*group).c_str());
+            auto description = online_roster::Describe(*group);
+            if (!group->Pair()) {
+                for (int p = 0; p < group->Peers(); ++p) {
+                    const int slot = TransportDestination(live, *group, p);
+                    description += ", member " + std::to_string(online_roster::Destination(*group, p)) + " via " +
+                        (slot == online_roster::kNowhere ? "unresolved route" : "transport slot " + std::to_string(slot));
+                }
+            }
+            RM_LOGI("online group: %s", description.c_str());
         }
     }
     const auto group = CurrentGroup();
@@ -1959,7 +1981,9 @@ static bool SendPeerDronePose(const dronefly::Pose& pose) {
     // Fewer as RE5's queue to the partner fills, none past 1 KB (dronefly::PoseGoes: they are a look, many a second).
     auto& timers = Link().poseTimers;
     const DWORD tick = GetTickCount();
-    if (const SendQueue queue = ReadSendQueue(live.session, online_roster::Destination(CurrentGroup(), CurrentPeer()));
+    const int destination = TransportDestination(live, CurrentGroup(), CurrentPeer());
+    if (destination == online_roster::kNowhere) return false;
+    if (const SendQueue queue = ReadSendQueue(live.session, destination);
         queue.capacity && !timers.Due(pose.relayedSeat, queue.used, tick)) return false;
     dronefly::Packet packet{};
     {

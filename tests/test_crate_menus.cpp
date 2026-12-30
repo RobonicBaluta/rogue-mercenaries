@@ -62,6 +62,7 @@ TEST_CASE("crate menus: the LOOKS tab's crate: its price, its odds, what's insid
     const shopshelf::Good* crate = Find(goods, "crate/field");
     REQUIRE(crate != nullptr);
     CHECK(crate->tab == "LOOKS");
+    CHECK(crate->item.icon == "field_case");
     CHECK(crate->kind == "CRATES");
     CHECK(crate->price == 5000);
     CHECK_FALSE(crate->counted);  // bought again and again: not in the tab's count
@@ -128,6 +129,7 @@ TEST_CASE("crate menus: the LOOKS tab's taunts: the seven for sale bought, then 
         for (const rm::crates::Pose& p : cat.poses) CHECK((Find(goods, cratemenus::kPoseKey + p.id) != nullptr) == p.Sold());  // the crate's: not sold
         const shopshelf::Good* crate = Find(goods, "crate/taunts");
         REQUIRE(crate != nullptr);
+        CHECK(crate->item.icon == "taunt_case");
         CHECK(crate->square.who.find("20 taunts, 20 still to find") != std::string::npos);
         CHECK(crate->square.action == "Open");
         CHECK(crate->square.x == "Open 5");
@@ -319,6 +321,40 @@ TEST_CASE("crate menus: the reel lands on what was drawn, a lane a crate, the sa
             CHECK(card.namedGun == cratemenus::PictureKey(d.what.gun, d.what.finish, d.pattern, d.wear));
         }
     }
+}
+
+TEST_CASE("crate menus: one and five show the closed case until the last landing, then offer a fresh case", "[crates][crate-menus]") {
+    const Catalogue cat = Shipped();
+    rm::Rng rng(77);
+    for (const std::string id : {"field", "taunts"}) {
+        const auto* crate = cat.FindCrate(id);
+        REQUIRE(crate != nullptr);
+        const std::string closed = id == "field" ? "field_case" : "taunt_case";
+        for (const int count : {1, 5}) {
+            CAPTURE(id, count);
+            cratemenus::OpenedInputs in;
+            in.cat = &cat;
+            in.crate = crate;
+            for (int i = 0; i < count; ++i) in.draws.push_back(rm::crates::DrawOne(cat, *crate, {}, rng));
+            const auto wheel = cratemenus::Wheel(cat, *crate, in.draws, 41u);
+            REQUIRE(wheel.Lanes() == count);
+            CHECK(wheel.crateArt.Icon(false) == closed);
+            CHECK(wheel.crateArt.Icon(true) == closed + "_open");
+            const auto rows = cratemenus::OpenedItems(in);
+            REQUIRE(rows.size() == in.draws.size() + 3);
+            const auto again = rows.size() - 3;
+            CHECK(rows[again].key == cratemenus::kAgainKey);
+            CHECK(rows[again].icon == closed);
+            CHECK(rows[again + 1].key == cratemenus::kFiveKey);
+            CHECK(rows[again + 1].icon == closed);
+        }
+    }
+    rm::crates::Crate other;
+    other.id = "future";
+    CHECK(cratemenus::ShopIcon(other) == "box");
+    CHECK(cratemenus::ArtFor(other).Icon(false).empty());
+    CHECK(cratemenus::ArtFor(other).Icon(true).empty());
+    CHECK(nativemenu::Roulette{}.crateArt.closed.empty());
 }
 
 TEST_CASE("crate menus: the opening's rows: what it gave, OPEN ANOTHER, OPEN FIVE, BACK", "[crates][crate-menus]") {
