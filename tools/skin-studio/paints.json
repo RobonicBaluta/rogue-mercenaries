@@ -1,0 +1,10 @@
+[
+  {"id":"specimen03","name":"Specimen 03","guns":["hydra"],"rarity":"legendary","pattern":"solid","scale":5,"shine":1.12,"menu":"#ff9b27","ramp":[[0,"#0b0716"],[0.29,"#201025"],[0.54,"#4a1b37"],[0.79,"#82354c"],[0.94,"#bf8e87"],[1,"#e6d3bc"]]},
+  {"id":"eclipse","name":"Black Eclipse","guns":["m29"],"rarity":"legendary","pattern":"solid","scale":5,"shine":1.42,"menu":"#da8950","ramp":[[0,"#100e14"],[0.38,"#1d2226"],[0.67,"#393943"],[0.81,"#b76238"],[0.94,"#efa971"],[1,"#ffe7be"]]},
+  {"id":"freight09","name":"Freight 09","guns":["ak74"],"rarity":"legendary","pattern":"stripes","scale":1.45,"shine":0.74,"menu":"#ed672a","ramp":[[0,"#293636"],[0.46,"#d95421"],[0.79,"#f2dfaf"],[0.86,"#182427"],[0.93,"#f2dfaf"]]},
+  {"id":"meridian","name":"Lost Meridian","guns":["svd"],"rarity":"legendary","pattern":"veins","scale":1.85,"shine":0.87,"menu":"#81cceb","ramp":[[0,"#051d37"],[0.39,"#133058"],[0.48,"#245379"],[0.5,"#7ab3c2"],[0.52,"#244c70"],[0.65,"#142749"],[1,"#0a1429"]]},
+  {"id":"ferry","name":"Last Ferry","guns":["m92f"],"rarity":"legendary","pattern":"solid","scale":5,"shine":1.15,"menu":"#ef735b","ramp":[[0,"#101932"],[0.35,"#18233b"],[0.64,"#37526a"],[0.74,"#d6c9a6"],[0.88,"#f9ebce"],[1,"#fff6dd"]]},
+  {"id":"orchid","name":"Night Orchid","guns":["lhawk"],"rarity":"legendary","pattern":"veins","scale":2.35,"shine":1.23,"menu":"#e9b5fa","ramp":[[0,"#120e24"],[0.32,"#221536"],[0.47,"#452351"],[0.56,"#773665"],[0.59,"#be6897"],[0.63,"#3d1c55"],[1,"#140f27"]]},
+  {"id":"floodmark","name":"High Water","guns":["m37"],"rarity":"legendary","pattern":"camo","scale":2.7,"shine":0.62,"menu":"#42c6a9","ramp":[[0,"#132928"],[0.31,"#205653"],[0.54,"#388a79"],[0.74,"#9fbea4"],[0.83,"#d8dcc2"]]},
+  {"id":"pulsezero","name":"Pulse Zero","guns":["sig556"],"rarity":"legendary","pattern":"stripes","scale":2.1,"shine":1.08,"menu":"#d4f84a","ramp":[[0,"#202532"],[0.46,"#313c4c"],[0.84,"#141922"],[0.9,"#d4f84a"],[0.94,"#171c24"]]}
+]

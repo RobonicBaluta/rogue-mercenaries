@@ -1,0 +1,327 @@
+{
+  "title": "Legends of the Field",
+  "intro": "Inspect all eight Field Crate guns in 3D. Turn each gun, try the numbered patterns and save a favourite in your notes. Pick the finishes you want to take into the game for testing.",
+  "studio": true,
+  "hero": {
+    "skin": "specimen03",
+    "caption": "Hydra  /  Specimen 03 on the original uWp19 model. Drag to turn it. The finishes and lighting are workshop previews."
+  },
+  "questions": [
+    {
+      "id": "specimen03",
+      "title": "Hydra  /  Specimen 03",
+      "hint": "One amber eye pushes through the receiver. Tendons split around the three barrels and twist down the grip. Try Inspect 2× and Battered to see how much of the pupil survives.",
+      "skin": "specimen03",
+      "pick": "signature",
+      "why": "The receiver is just tall enough for the iris. Locking the print here keeps it clear of the hinge, even with heavy wear.",
+      "options": [
+        {
+          "id": "signature",
+          "title": "Keep the eye fixed",
+          "detail": "Pin the iris to the receiver. Let wear cut the tendons and expose steel at the edges."
+        },
+        {
+          "id": "curated",
+          "title": "Push the mutation further",
+          "detail": "Keep the same position, then give the iris a raised, wet surface and a recessed lid in the game material."
+        },
+        {
+          "id": "paint",
+          "title": "Bruised lacquer",
+          "detail": "Keep only the plum, red and bone base coat."
+        },
+        {
+          "id": "pass",
+          "title": "Leave it out",
+          "detail": "Skip Specimen 03. Suggest a different design below."
+        }
+      ]
+    },
+    {
+      "id": "eclipse",
+      "title": "M29  /  Black Eclipse",
+      "hint": "Watch the eclipse move along the frame. On #660 the cylinder disappears into the black sun. On #190 the corona slips behind the hammer and the moon phases run along the barrel.",
+      "skin": "eclipse",
+      "pick": "signature",
+      "why": "A cylinder centred inside the corona is worth looking for. Off-centre rolls still get a line of moons in copper.",
+      "options": [
+        {
+          "id": "signature",
+          "title": "Roll the whole sky",
+          "detail": "Let the sun travel. Keep the eclipse over the cylinder as a special alignment."
+        },
+        {
+          "id": "curated",
+          "title": "Keep the halo close",
+          "detail": "Narrow the range of positions so part of the gold ring always touches the cylinder."
+        },
+        {
+          "id": "paint",
+          "title": "Burnished copper",
+          "detail": "Keep the copper confined to bright ridges with charcoal across the flats. Let wear soften the whole finish."
+        },
+        {
+          "id": "pass",
+          "title": "Leave it out",
+          "detail": "Skip Black Eclipse. Use the note below for a different direction or a reference."
+        }
+      ]
+    },
+    {
+      "id": "freight09",
+      "title": "AK-74  /  Freight 09",
+      "hint": "A freight-yard hyena made of warning stripes bites across the rifle. On #270 its lower jaw drops down the magazine. On #593 the snout shifts back and the 09 moves up front.",
+      "skin": "freight09",
+      "pick": "signature",
+      "why": "The magazine gives the jaw a silhouette that disappears on other rolls. The arrows still carry the orange and bone palette along the stock.",
+      "options": [
+        {
+          "id": "signature",
+          "title": "Let the hyena roam",
+          "detail": "Roll the face, fangs and freight markings together across the metal and stock."
+        },
+        {
+          "id": "curated",
+          "title": "Favour the open jaw",
+          "detail": "Limit the print travel so the mouth always meets the top of the magazine."
+        },
+        {
+          "id": "paint",
+          "title": "Railway bands",
+          "detail": "Keep the broad bands alone. At Battered wear it should look like paint rubbed off a shipping container."
+        },
+        {
+          "id": "pass",
+          "title": "Leave it out",
+          "detail": "Skip Freight 09. Use the note below for a different direction or a reference."
+        }
+      ]
+    },
+    {
+      "id": "meridian",
+      "title": "Dragunov  /  Lost Meridian",
+      "hint": "An old sea chart comes alive. Two amber eyes look out below the scope on #676. On #135 the compass takes their place and a tentacle runs almost the length of the handguard.",
+      "skin": "meridian",
+      "pick": "signature",
+      "why": "The long rifle has enough room for two discoveries. The compass and the creature can each be the main event.",
+      "options": [
+        {
+          "id": "signature",
+          "title": "Roll the chart",
+          "detail": "Let some patterns favour the compass and others the creature. Keep the dotted route between them."
+        },
+        {
+          "id": "curated",
+          "title": "Keep both eyes visible",
+          "detail": "Narrow the crop around the creature. Allow the compass to break across the stock or receiver."
+        },
+        {
+          "id": "paint",
+          "title": "Deep-water chart",
+          "detail": "Use fine blue contours over ink-blue steel everywhere. The random pattern becomes a different stretch of coast."
+        },
+        {
+          "id": "pass",
+          "title": "Leave it out",
+          "detail": "Skip Lost Meridian. Use the note below for a different direction or a reference."
+        }
+      ]
+    },
+    {
+      "id": "ferry",
+      "title": "M92F  /  Last Ferry",
+      "hint": "A night ferry crosses a vermilion sun between two breaking waves. Compare #517 at the rear of the slide with #422 near the muzzle. Check the reverse for the curl of the foam.",
+      "skin": "ferry",
+      "pick": "signature",
+      "why": "The boat is tiny, but the red disc and the two crests read together even at inventory size.",
+      "options": [
+        {
+          "id": "signature",
+          "title": "Let the ferry cross",
+          "detail": "Move the whole woodblock print along the slide. The location of the boat determines where the wave breaks across the grip."
+        },
+        {
+          "id": "curated",
+          "title": "Keep the cabin intact",
+          "detail": "Restrict the travel and tilt to keep the roof away from the open slide."
+        },
+        {
+          "id": "paint",
+          "title": "Porcelain and navy",
+          "detail": "Use the lightest surfaces for ivory and keep deep shadows navy. No fixed placements are needed."
+        },
+        {
+          "id": "pass",
+          "title": "Leave it out",
+          "detail": "Skip Last Ferry. Use the note below for a different direction or a reference."
+        }
+      ]
+    },
+    {
+      "id": "orchid",
+      "title": "L.Hawk  /  Night Orchid",
+      "hint": "Ivory petals surround a second mouth. Look for its little heart-shaped tongue. On #100 the flower opens above the trigger. On #646 a smaller bloom appears near the hammer.",
+      "skin": "orchid",
+      "pick": "signature",
+      "why": "The second flower makes a good pattern find. A field of dark leaves gives the pale teeth a clear outline.",
+      "options": [
+        {
+          "id": "signature",
+          "title": "Roll the flowering vine",
+          "detail": "Let the main bloom move and give a few positions room for two complete mouths."
+        },
+        {
+          "id": "curated",
+          "title": "Prioritise one flower",
+          "detail": "Limit the travel to keep the largest mouth fully visible. Let the smaller blossoms crop against the frame."
+        },
+        {
+          "id": "paint",
+          "title": "Mulberry silk",
+          "detail": "Use soft violet folds punctuated with pink. Keep it dark enough that the bright edges carry the silhouette."
+        },
+        {
+          "id": "pass",
+          "title": "Leave it out",
+          "detail": "Skip Night Orchid. Use the note below for a different direction or a reference."
+        }
+      ]
+    },
+    {
+      "id": "floodmark",
+      "title": "Ithaca M37  /  High Water",
+      "hint": "The waterline hides a crocodile among white lilies. On #239 the eye sits just above the trigger. On #655 it swims onto the pump. Compare #22, where the edge cuts through the eye.",
+      "skin": "floodmark",
+      "pick": "signature",
+      "why": "A bright slit between the reeds makes a strong find. Even a partly hidden animal leaves a band of scales and lilies.",
+      "options": [
+        {
+          "id": "signature",
+          "title": "Let it submerge",
+          "detail": "Keep the complete range from a fully exposed eye to a few scales just above the waterline."
+        },
+        {
+          "id": "curated",
+          "title": "Keep an eye above water",
+          "detail": "Exclude placements that cut the pupil in half. Vary where the eye appears along the gun."
+        },
+        {
+          "id": "paint",
+          "title": "River patina",
+          "detail": "Use big islands of oxidised green and chalk. Let the original metal emerge as a second material when worn."
+        },
+        {
+          "id": "pass",
+          "title": "Leave it out",
+          "detail": "Skip High Water. Use the note below for a different direction or a reference."
+        }
+      ]
+    },
+    {
+      "id": "pulsezero",
+      "title": "SIG 556  /  Pulse Zero",
+      "hint": "A painted ECG cuts across an X-ray of a rib cage. On #841 the red heart sits over the trigger. On #346 it slides onto the handguard, leaving the bones behind on the receiver.",
+      "skin": "pulsezero",
+      "pick": "signature",
+      "why": "The acid line ties the parts together across gaps in the rifle. A red heart under the tallest spike gives the pattern a clear focal point.",
+      "options": [
+        {
+          "id": "signature",
+          "title": "Roll the X-ray",
+          "detail": "Move the ribs, heart and trace as one print. Keep the pulse static and independent of player health."
+        },
+        {
+          "id": "curated",
+          "title": "Keep the heart central",
+          "detail": "Confine the heart to the receiver and magazine. Vary its height and the angle of the trace."
+        },
+        {
+          "id": "paint",
+          "title": "Signal bands",
+          "detail": "Keep the narrow acid-yellow bands and dark slate body. The graphic becomes simpler and the pattern number does more work."
+        },
+        {
+          "id": "pass",
+          "title": "Leave it out",
+          "detail": "Skip Pulse Zero. Use the note below for a different direction or a reference."
+        }
+      ]
+    },
+    {
+      "id": "release",
+      "title": "Which designs should reach the case first?",
+      "hint": "These models show the proposed art on the original meshes. The selected designs still need in-game materials and a review under actual stage lighting.",
+      "pick": "pair",
+      "why": "The Hydra and M29 have no Legendary today. This pair tests a fixed illustration and a numbered pattern side by side.",
+      "options": [
+        {
+          "id": "pair",
+          "title": "Two signature drops",
+          "detail": "Start with Specimen 03 and Black Eclipse if approved. If either is out, use the next favourite from your notes."
+        },
+        {
+          "id": "current",
+          "title": "Paint first",
+          "detail": "Start with the picks you approved as base paint. Save the illustrated editions for a later pass."
+        },
+        {
+          "id": "all",
+          "title": "A full collection",
+          "detail": "Wait and release every approved design together. A wider selection takes longer to fit and review."
+        }
+      ]
+    },
+    {
+      "id": "case",
+      "showCase": true,
+      "title": "How should they share the Legendary roll?",
+      "hint": "The 5,000-Credit Field Crate rolls Legendary 1% of the time. Today Molten splits that roll across two pistols. Each eligible gun and finish counts once.",
+      "pick": "field",
+      "why": "One case keeps the collection together and leaves the total odds alone. Show the exact per-gun chance so a player knows what changed.",
+      "options": [
+        {
+          "id": "field",
+          "title": "Add to the Field Crate",
+          "detail": "With two additions, each of the four pairs has a 0.25% chance per opening. With all eight additions, each of ten pairs has 0.10%."
+        },
+        {
+          "id": "split",
+          "title": "A second permanent case",
+          "detail": "Keep both Molten drops at 0.50% each in the original. Give the new case its own 1% Legendary pool and choose its lower tiers separately."
+        },
+        {
+          "id": "preview",
+          "title": "Keep them in preview",
+          "detail": "Settle the pool after seeing the final in-game samples. Leave the live catalogue alone."
+        }
+      ]
+    },
+    {
+      "id": "approval",
+      "title": "What do you want to see before a skin goes in?",
+      "hint": "Check both sides of each gun, the inventory tile and both co-op screens. The same number should put the artwork in exactly the same place for both players. Specimen 03 should only change with wear.",
+      "pick": "proof",
+      "why": "The same finish can look completely different in the Wardrobe and under a harsh arena light. Check both before promising a drop.",
+      "options": [
+        {
+          "id": "proof",
+          "title": "Show me the final cut",
+          "detail": "Show the 102 px tile, close-up and in-run views at Mint, Field and Battered. Include my noted rolls, a near miss and a second client’s view."
+        },
+        {
+          "id": "vote",
+          "title": "Invite a community vote",
+          "detail": "After your private review, prepare a shortlist for a separate community poll. Give the artist credit next to the pictures."
+        },
+        {
+          "id": "private",
+          "title": "Keep it a surprise",
+          "detail": "Keep review internal. Present the strongest pattern and the hardest-to-read example side by side for a final yes or no."
+        }
+      ]
+    }
+  ],
+  "retired": [
+    "gorgon"
+  ]
+}

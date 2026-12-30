@@ -1,0 +1,191 @@
+{
+  "title": "Make every move shine",
+  "intro": "Watch the original moves, pick a favourite and decide how the next punch, kick and victory pose should feel.",
+  "hero": {
+    "clip": "wesker-pl03action-16-17-18",
+    "title": "Wesker / Dash",
+    "caption": "Watch the last step. That low, wide stance sells the speed of the whole dash."
+  },
+  "questions": [
+    {
+      "id": "priority",
+      "title": "What should we tackle first?",
+      "hint": "This sets the order. The rest of your picks shape the plan for combat, stage clears and previews.",
+      "pick": "signature",
+      "why": "One familiar strike gives us a clear before and after that you can feel in every fight.",
+      "options": [
+        {
+          "id": "signature",
+          "title": "One signature move",
+          "detail": "Polish the wind-up, hit and return to guard on one favourite. The rest of the cast waits."
+        },
+        {
+          "id": "victory",
+          "title": "The last kill",
+          "detail": "Blend the final movement into your equipped victory pose. Every clear gets a little more character."
+        },
+        {
+          "id": "preview",
+          "title": "A better preview room",
+          "detail": "Compare two takes on the same model and scrub through contact. The first change lands in the Desk."
+        }
+      ]
+    },
+    {
+      "id": "move",
+      "title": "Which strike gets the first close-up?",
+      "hint": "Play each original clip. The notes describe edits we could try when combat work starts.",
+      "pick": "hook",
+      "why": "Chris throws his whole body into the hook. A firmer front foot could make that weight land.",
+      "options": [
+        {
+          "id": "hook",
+          "title": "Chris / Hook",
+          "detail": "Plant the boot, turn the hips and let the shoulder carry the fist through. Big weight in a short swing.",
+          "clip": "chris-pl00action-0a"
+        },
+        {
+          "id": "kick",
+          "title": "Jill / High kick",
+          "detail": "Keep the knee tucked a beat longer, then snap the boot out. The target gets a shorter warning.",
+          "clip": "jill-pl02action-0a"
+        },
+        {
+          "id": "fang",
+          "title": "Wesker / Panther Fang",
+          "detail": "Keep the shoulders still until the hand cuts across. A quieter wind-up makes the sudden reach stand out.",
+          "clip": "wesker-pl03action-0a"
+        },
+        {
+          "id": "turn",
+          "title": "Sheva / Airborne turn",
+          "detail": "Stretch the silhouette at the top and soften the landing through the knees. Give the arc room to read.",
+          "clip": "sheva-pl01action-0a"
+        }
+      ]
+    },
+    {
+      "id": "rhythm",
+      "title": "Where should the weight sit?",
+      "hint": "Each bar sketches a different rhythm over the same length of time. The middle section shows the strongest pose. Damage timing stays fixed.",
+      "pick": "heavy",
+      "why": "A brief, clear pose at full extension lets you see the hit even in a crowd.",
+      "sheet": "chris-pl00action-0a",
+      "options": [
+        {
+          "id": "sharp",
+          "title": "Fast and sharp",
+          "detail": "A small tell, a quick strike and plenty of time to settle back into guard.",
+          "beat": [24, 10, 66]
+        },
+        {
+          "id": "heavy",
+          "title": "Heavy contact",
+          "detail": "Coil up, drive through and linger on the strongest pose. Less time for the return.",
+          "beat": [32, 23, 45]
+        },
+        {
+          "id": "flourish",
+          "title": "Full flourish",
+          "detail": "Draw a wide arc before the strike and whip back into stance. Easy to spot from across the arena.",
+          "beat": [45, 14, 41]
+        }
+      ]
+    },
+    {
+      "id": "impact",
+      "title": "How loud should a clean hit feel?",
+      "hint": "Imagine landing the same strike five times in a tight alley. A miss gets only the sound of the swing.",
+      "pick": "accent",
+      "why": "A single puff at the point of contact helps you see who took the hit while keeping the next attacker visible.",
+      "sheet": "jill-pl02action-0a",
+      "options": [
+        {
+          "id": "dry",
+          "title": "Just the thud",
+          "detail": "A dry crack lands with the blow. The body does all the visual work."
+        },
+        {
+          "id": "accent",
+          "title": "A burst of dust",
+          "detail": "Pair a low thump with a tiny burst where the strike lands. Keep the camera steady."
+        },
+        {
+          "id": "finisher",
+          "title": "Save it for the kill",
+          "detail": "Keep ordinary hits quiet. A finishing blow earns a deeper impact and a short camera kick for the attacker."
+        }
+      ]
+    },
+    {
+      "id": "clear",
+      "title": "How should an arena end?",
+      "hint": "The last enemy falls while you’re still moving. Pick the handoff to the score screen.",
+      "pick": "signature",
+      "why": "One recognisable gesture gives the outfit a moment without making the team wait through a long taunt.",
+      "sheet": "wesker-pl03action-16-17-18",
+      "options": [
+        {
+          "id": "instant",
+          "title": "Straight to the score",
+          "detail": "Let the final move finish under the tally. Skip the victory pose for the quickest transition."
+        },
+        {
+          "id": "signature",
+          "title": "One clean gesture",
+          "detail": "Settle the feet, play the highlight of your equipped pose and bring up the tally on that pose."
+        },
+        {
+          "id": "whole",
+          "title": "Let the taunt play",
+          "detail": "Give the equipped pose the full time available before the tally. Longer poses can still hit the time limit."
+        }
+      ]
+    },
+    {
+      "id": "coop",
+      "title": "What should teammates see?",
+      "hint": "Picture four players striking at once. Keep the existing rules for which hits count and let each player control their own camera.",
+      "pick": "local",
+      "why": "Each machine can add polish with the information it already has, even on a busy connection.",
+      "sheet": "josh-pl00action-0a",
+      "options": [
+        {
+          "id": "local",
+          "title": "Full detail for your own hits",
+          "detail": "Keep teammate strikes easy to read with simpler effects. Your screen stays clear when everyone piles in."
+        },
+        {
+          "id": "shared",
+          "title": "Share the big moments",
+          "detail": "Try matching the finishing hit and victory gesture across screens. Keep it only if slower connections stay smooth."
+        }
+      ]
+    },
+    {
+      "id": "review",
+      "title": "What would convince you to keep a change?",
+      "hint": "Choose the first comparison you want to see when a new take is ready.",
+      "pick": "duel",
+      "why": "Watch at full speed for feel, then pause both takes on the same frame to check hands and feet.",
+      "sheet": "sheva-pl01action-0a",
+      "options": [
+        {
+          "id": "duel",
+          "title": "Two takes side by side",
+          "detail": "Play the original and the edit together on your outfit with a shared timeline. Best for spotting small changes."
+        },
+        {
+          "id": "frames",
+          "title": "Six key frames",
+          "detail": "Mark the foot plant, contact and recovery on stills like these. Quick to compare on a phone, harder to judge speed."
+        },
+        {
+          "id": "arena",
+          "title": "A crowded fight",
+          "detail": "Show the move in a real encounter from both players’ viewpoints. Takes longer to capture, but shows what survives the chaos."
+        }
+      ]
+    }
+  ]
+}

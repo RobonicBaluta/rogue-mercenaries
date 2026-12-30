@@ -1,8 +1,8 @@
 """Rogue Desk (tools/bugdesk): the Discord server's #bug-reports forum on a local page, each report's progress with
-Claude, and the steps after a fix (package it, tell the reporter in the thread with the build attached, or mark it
+Claude Code or Codex, and the steps after a fix (package it, tell the reporter in the thread with the build attached, or mark it
 fixed or close it by hand). The Roadmap board (desk/roadmap.json, in git) takes each ask through the user's process:
 asked -> workshop (a page of questions) -> decided -> building -> to test -> done, with buttons that hand each step to
-Claude and Claude's `work` reports moving the cards. Its other views read desk/: Status (roadmap.md), Guides
+the selected provider and its `work` reports moving the cards. Its other views read desk/: Status (roadmap.md), Guides
 (guides/*.md) and Walkthroughs (walkthroughs/*.md, one step at a time; ticked boxes are kept in checks.local.json here).
 The bell in the header lists what changed since the user last looked (both histories, Discord's new posts and replies);
 its read marks stay in the browser. The Albums view makes albums and adds songs (dropped on the page from either PC, each
@@ -50,7 +50,7 @@ Discord claim (Unclaim). It reads them at most every 20 seconds (the top earners
                                          song: its file in core/music/, its id, its converted file and the names inside
                                          it (a rename on the Albums page does it for that song)
 
-A report goes: new -> sent (Send to Claude) -> working -> fixed ("may be fixed now") or stuck -> packaging (the board's
+A report goes: new -> sent (Send to the selected provider) -> working -> fixed ("may be fixed now") or stuck -> packaging (the board's
 Package view) -> packaged -> told (posted in its thread, Fixed tag, the build attached). Claude moves it with `status` and
 `packaged` from the tab it works in; the page shows every step as it happens. The state is bugdesk-state.json here.
 
@@ -59,8 +59,8 @@ Discord is read through its REST API with the bot's token; the only writes are t
 from the bot's folder beside this repo (../re5modbot, or RM_BOT_DIR): re5_bot_token.txt and re5-mod-server/state.json.
 The token stays in this process, and so does the tester logs' key: the page gets no secrets. It listens on 127.0.0.1
 only and answers to its own names; `tailscale serve --bg --http 8765 http://127.0.0.1:8765` brings it to the user's
-other PCs on the tailnet. Every Send starts Claude Code here and shows it on the Chats tab (chats.py): no VS Code tab to
-press Enter in. The Package view's Your PCs and Deck shows each device's game and puts dist/'s zips on it: this PC, the
+other PCs on the tailnet. Every Send starts the selected Claude Code or Codex provider here and shows it on the Chats tab
+(chats.py): no VS Code tab to press Enter in. The Package view's Your PCs and Deck shows each device's game and puts dist/'s zips on it: this PC, the
 other PCs through their Rogue PC Agent, the Deck over Tailscale SSH (pcs.py, tools/pcagent).
 
 RAR and 7z logs are unpacked by build/x64/Release/rm_unpack.exe, the mod's own readers (tools/rm_unpack.cpp).
@@ -94,11 +94,12 @@ from pathlib import Path
 HERE = Path(os.path.abspath(__file__)).parent  # not resolve(): it turns G: (a subst drive) into D:\Proyectos
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
-from chats import DEFAULT_MODE as CHAT_DEFAULT_MODE, MODES as CHAT_MODES, ChatError, Chats  # noqa: E402  (the page's Claude chats, beside this file)
+from chats import DEFAULT_MODE as CHAT_DEFAULT_MODE, MODES as CHAT_MODES, PROVIDERS as CHAT_PROVIDERS, ChatError, Chats, agent_name  # noqa: E402
 import pcs  # noqa: E402  (Your PCs and Deck: installs on this PC, the other PCs' Rogue PC Agent and the Deck)
 import launcher_desk  # noqa: E402  (Rogue Launcher: its server's lists, a package sent to the testers or everyone, their launchers)
 import boards  # noqa: E402  (the Boards tab: the leaderboards, the suspicious runs and their sums, the players)
 import voices_desk  # noqa: E402  (the Roadmap's Voices view: the Merchant's and announcer's packs, a line's options in many voices)
+import skin_studio  # noqa: E402
 
 
 def main_checkout(repo: Path) -> Path:
@@ -262,11 +263,19 @@ CHATS = None  # the page's Claude chats (chats.Chats), made by serve(); the term
 
 
 def hand_to_claude(prompt: str, title: str, ref: dict | None) -> dict:
-    """A Send button: Claude runs here and the page shows the chat (no VS Code tab to press Enter in). Without the
-    claude command on this PC it falls back to the VS Code tab with the prompt typed in."""
-    if CHATS is not None and CHATS.available():
-        chat = CHATS.hand_over(prompt, title, ref)
-        return {"prompt": prompt, "opened": True, "chat": chat.id}
+    """A Send button starts or resumes the selected provider on this PC and opens its desk chat."""
+    # Pin a card's requested provider for this send. The persistent reference stays provider-independent.
+    ref = dict(ref) if ref else None
+    provider = ref.pop("provider", None) if ref else None
+    if CHATS is not None:
+        provider = provider or CHATS.default_provider
+        if CHATS.available(provider):
+            chat = CHATS.hand_over(prompt, title, ref, provider)
+            return {"prompt": prompt, "opened": True, "chat": chat.id, "provider": provider}
+        if provider != "claude" or CHATS.available("codex"):
+            raise DeskError(f"{CHAT_PROVIDERS.get(provider, 'That agent')} is unavailable. Check New sends.")
+    if provider == "codex":
+        raise DeskError("Codex is unavailable. Check New sends.")
     return {"prompt": prompt, "opened": open_vscode_url(claude_link(prompt)), "chat": None}
 
 
@@ -702,8 +711,8 @@ def moves_view() -> dict:
 
 
 def move_file(name: str) -> tuple[Path, str]:
-    """A clip's video or poster by its name; anything else is refused."""
-    m = re.fullmatch(r"([a-z0-9][a-z0-9-]{0,80})\.(mp4|jpg)", name or "")
+    """A clip's video, poster or contact sheet by its name."""
+    m = re.fullmatch(r"([a-z0-9][a-z0-9-]{0,80})\.(mp4|jpg|sheet\.jpg)", name or "")
     path = MOVES / name if m else None
     if path is None or not path.is_file():
         raise DeskError(f"{name!r} is not a clip in build/moves")
@@ -1101,8 +1110,8 @@ class Desk:
 
 # ---------------------------------------------------------------------------------------------------------------- Claude's side
 
-def claude_status(pid: str, status: str, text: str, test: str, tell: str, commit: str) -> str:
-    """No Discord here: Claude's updates only touch the local state, so they work offline and fast."""
+def claude_status(pid: str, status: str, text: str, test: str, tell: str, commit: str, by: str = "") -> str:
+    """No Discord here: the active agent's updates only touch the local state, so they work offline and fast."""
     if not SNOWFLAKE.match(pid):
         raise DeskError("bad post id")
     if status not in ("working", "fixed", "stuck"):
@@ -1116,13 +1125,13 @@ def claude_status(pid: str, status: str, text: str, test: str, tell: str, commit
         if status == "fixed":
             r["fix"] = {"summary": text, "test": test, "tell": tell, "commit": commit or git_head(), "at": now_iso()}
             extra = {"test": test, "tell": tell, "commit": r["fix"]["commit"]}
-        step(r, status, "claude", text, **extra)
+        step(r, status, by or agent_name(), text, **extra)
         return r
     change_state(mark)
     return f"bug desk: {pid} is {status}"
 
 
-def claude_packaged(version: str, ids: list[str]) -> str:
+def claude_packaged(version: str, ids: list[str], by: str | None = None) -> str:
     """The version's zips are in dist/: its bug reports turn "packaged", and so does its package on the board (with the
     test lists as they are in dist/ now, Claude's edits included)."""
     if not VERSION_ARG.match(version):
@@ -1136,7 +1145,7 @@ def claude_packaged(version: str, ids: list[str]) -> str:
         for pid in ids:
             r = record(state, pid)
             r["package"] = {"version": version, "files": files, "at": now_iso()}
-            step(r, "packaged", "claude", f"In {version}", version=version)
+            step(r, "packaged", by or agent_name(), f"In {version}", version=version)
     if ids:
         change_state(mark)
     board = rm_package_packaged(version, files)
@@ -1227,6 +1236,130 @@ def rm_new_id(doc: dict, title: str) -> str:
     return cand
 
 
+WORKSHOP_PATH = re.compile(r"/workshops/([a-z0-9][a-z0-9-]{0,59})")
+WORKSHOP_IMAGE = re.compile(r"[a-z0-9][a-z0-9_-]{0,80}\.(png|jpg|webp)")
+WORKSHOP_ANSWERS = CHATS_DIR / "workshops"
+
+
+def workshop_spec(item_id: str) -> dict:
+    """Local workshops are data for a common Desk page. Never serve arbitrary HTML from a card."""
+    if not ITEM_ID.fullmatch(item_id):
+        raise DeskError("Invalid workshop ID")
+    path = DOCS / "workshops" / f"{item_id}.json"
+
+    def keyed(rows):
+        ids = [row["id"] for row in rows]
+        if not ids or any(not ITEM_ID.fullmatch(key) for key in ids) or len(set(ids)) != len(ids):
+            raise ValueError("use unique question and option IDs")
+        if any(not isinstance(row["title"], str) or not row["title"].strip() for row in rows):
+            raise ValueError("give each question and option a title")
+        return ids
+
+    try:
+        spec = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not spec["title"].strip():
+            raise ValueError("give the workshop a title")
+        keyed(spec["questions"])
+        media = [spec.get("hero") or {}]
+        for q in spec["questions"]:
+            opts = keyed(q["options"])
+            if q["pick"] not in opts or not q["why"].strip():
+                raise ValueError("mark a recommended option and explain why")
+            media.extend([q, *q["options"]])
+        for row in media:
+            for key, pattern in (("clip", MOVE_TAG), ("sheet", MOVE_TAG), ("image", WORKSHOP_IMAGE)):
+                if key in row and not pattern.fullmatch(row[key]):
+                    raise ValueError(f"invalid {key} name")
+        return spec
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+        raise DeskError(f"Cannot read desk/workshops/{item_id}.json ({e})") from None
+
+
+def validate_workshop_url(url: str, item_id: str) -> None:
+    if url == f"/workshops/{item_id}":
+        workshop_spec(item_id)
+    elif not HTTPS.fullmatch(url):
+        raise DeskError(f"Use an https:// link or /workshops/{item_id}")
+
+
+def workshop_answers(item_id: str, spec: dict, update: dict | None = None) -> dict:
+    """One private draft per card across browsers. A stale page must not overwrite another device's edits."""
+    path = WORKSHOP_ANSWERS / f"{item_id}.json"
+    if update is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    with state_lock(path.with_suffix(".lock")) if update is not None else contextlib.nullcontext():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            data = {"revision": 0, "answers": {}, "ideas": ""}
+        except (OSError, ValueError) as e:
+            raise DeskError(f"Cannot read the saved answers ({e})") from None
+        # A replaced concept gets a fresh question ID. Keep the old vote in the
+        # private draft, outside the active questions, progress and handoff.
+        saved = data.get("answers", {})
+        retired = {k: saved[k] for k in spec.get("retired", []) if isinstance(saved, dict) and k in saved}
+        if update is not None:
+            if update.get("revision") != data["revision"]:
+                raise DeskError("Your answers changed in another tab. Copy your picks and reload to see the latest version.")
+            data = {**update, "revision": data["revision"] + 1}
+        answers, ideas = data.get("answers"), data.get("ideas")
+        options = {q["id"]: {o["id"] for o in q["options"]} for q in spec["questions"]}
+        if not isinstance(answers, dict) or not isinstance(ideas, str) or len(ideas) > 4000:
+            raise DeskError("Invalid workshop answers or too much text in ideas")
+        clean = {}
+        for key, answer in answers.items():
+            if key in retired:
+                if update is not None:
+                    raise DeskError("This workshop has new questions. Copy your notes and reload before saving.")
+                continue
+            if key not in options or not isinstance(answer, dict):
+                raise DeskError("Unknown workshop question")
+            choice, note = answer.get("choice", ""), answer.get("note", "")
+            if not isinstance(choice, str) or (choice and choice not in options[key]):
+                raise DeskError("Unknown answer for this workshop")
+            if not isinstance(note, str) or len(note) > 1500:
+                raise DeskError("Keep each note within 1,500 characters")
+            clean[key] = {"choice": choice, "note": note}
+        result = {"revision": data["revision"], "answers": clean, "ideas": ideas}
+        if update is not None:
+            tmp = path.with_suffix(".tmp")
+            stored = {**result, "answers": {**retired, **clean}}
+            tmp.write_text(json.dumps(stored, indent=1), encoding="utf-8")
+            tmp.replace(path)
+        return result
+
+
+def workshop_view(item_id: str, update: dict | None = None) -> dict:
+    it = rm_find(load_roadmap(), item_id)
+    if (it.get("workshop") or {}).get("url") != f"/workshops/{item_id}":
+        raise DeskError("This workshop is no longer linked to the card. Open the card for the latest page.")
+    spec = workshop_spec(item_id)
+    draft = workshop_answers(item_id, spec, update)
+    if update is not None:
+        return {"revision": draft["revision"]}
+    return {**draft, "spec": spec, "stage": it["stage"], "provider": CHATS.default_provider,
+            "providers": {p: CHAT_PROVIDERS[p] for p, found in CHATS.available().items() if found}}
+
+
+def workshop_summary(item_id: str, *, complete: bool = False, revision: int | None = None) -> str:
+    spec = workshop_spec(item_id)
+    draft = workshop_answers(item_id, spec)
+    if revision is not None and revision != draft["revision"]:
+        raise DeskError("The answers changed. Reload the workshop to review them before sending.")
+    lines = []
+    for q in spec["questions"]:
+        a = draft["answers"].get(q["id"], {})
+        pick = next((o for o in q["options"] if o["id"] == a.get("choice")), None)
+        if complete and not pick:
+            raise DeskError(f"Finish the workshop first. Still open: {q['title']}")
+        lines.append(q["title"] + (" " + pick["title"] + ". " + pick.get("detail", "") if pick else " (unanswered)"))
+        if a.get("note"):
+            lines.append("  My note: " + a["note"])
+    if draft["ideas"]:
+        lines.append("My other ideas: " + draft["ideas"])
+    return "\n".join(lines)
+
+
 def rm_workshop(doc: dict, url: str, title: str = "", about: str = "", state: str = "") -> dict:
     """The gallery's entry for a workshop page (added the first time a page is put on an item)."""
     for w in doc["workshops"]:
@@ -1280,31 +1413,52 @@ def rm_ask(title: str, ask: str, area: str, priority: str, source: str = "", by:
     return change_roadmap(make)
 
 
-def rm_prompt(it: dict, what: str, note: str) -> str:
-    """The prompt a Send button types into a new Claude tab. The item itself is read with `roadmap ID`."""
+def rm_prompt(it: dict, what: str, note: str, provider: str = "claude", revision: int | None = None) -> str:
+    """The prompt a Send button starts in the selected provider's chat. The item is read with `roadmap ID`."""
     t, i = one_line(it.get("title", ""), 90).replace('"', "'"), it["id"]
     read = f"Read it first: {CLI} roadmap {i}"
     if it.get("suggestions"):  # made from players' suggestions: their threads say what they meant
         read += (f" (it came from players' suggestions on the desk's Suggestions tab; {CLI} suggestion ID prints one's thread: "
                  f"{', '.join(it['suggestions'][:6])})")
-    report = (f"Report on the desk as you go: {CLI} work {i} building \"what you are on\"; if you need me, {CLI} work {i} stuck "
+    report = (f"Before editing, inspect git status and git worktree list; if this card already has a worktree, resume that worktree and keep edits out of the main checkout. "
+              f"Report on the desk as you go, as the active provider: {CLI} work {i} building \"what you are on\"; if you need me, {CLI} work {i} stuck "
               f"\"the question\"; once it is built, tested and installed, {CLI} work {i} testing \"what changed\" --test \"one thing "
               f"for me to try\" (one --test for each) --commit <hash>.")
     skill = ".claude/skills/re5-workshop/SKILL.md"
-    note = one_line(note, 800)
+    if provider == "codex":
+        read += (". Use the card's history, decisions, checks, links and existing worktree as the handoff. "
+                 "Check git worktree list and git status before editing. Preserve unfinished work and other edits")
+    note = note.strip()
     mine = f" My note: {note}" if note else ""
+    url = (it.get("workshop") or {}).get("url", "")
+    local = url == f"/workshops/{i}"
     if what == "workshop":
+        if provider == "codex" or local:
+            return (f'Roadmap item "{t}" (desk id {i}). {read}. Make a workshop as described in {skill}. '
+                    f'Create the interactive local questionnaire in the main checkout at desk/workshops/{i}.json. '
+                    'Use pictures or mockups for visual choices, clear trade-offs, and a reason for each recommendation. '
+                    'Preserve existing answers and IDs when revising. Link it to the card and the gallery with '
+                    f'{CLI} work {i} workshop "what the page asks" --workshop /workshops/{i} --title "the page title". '
+                    f'Give me the link and wait for my answers before building.{mine}')
         return (f'Roadmap item "{t}" (desk id {i}). {read}. Make a workshop for it as {skill} says: an HTML artifact page '
                 f"published with the Artifact tool, like the earlier workshops (never a Claude Doc), with every "
                 f"question this needs from me, options with pictures or mockups where a look is involved, your pick marked, a note on "
                 f"each, my answers kept in its store. Then put it on the desk: {CLI} work {i} workshop \"what the page asks\" "
                 f'--workshop <its URL> --title "<the page title>". Build nothing until I answer.{mine}')
     if what in ("answered", "decide"):
-        url = (it.get("workshop") or {}).get("url") or "(no page on the desk: ask me where I answered)"
+        if local:
+            answers = workshop_summary(i, complete=True, revision=revision)
+            source = (f"Read desk/workshops/{i}.json for the design and option descriptions. "
+                      f"Use the submitted answers below. My notes take precedence over picks.\n{answers}\n")
+        elif provider == "codex":
+            source = ("Use the answers I pasted or the workshop's saved answers if accessible. If answers are missing, "
+                      "ask me for the copied answers on the card and stop. Never infer my picks from recommendations.")
+        else:
+            source = f"Read every answer in the page's store and its comments ({skill} says how)."
         then = (f" Then build it as the skill says. {report}" if what == "answered"
                 else " Build nothing yet: I will send it to build from the desk.")
-        return (f'I answered the workshop for the roadmap item "{t}" (desk id {i}): {url} . {read}, then every answer in the '
-                f"page's store and its comments ({skill} says how). Record what I decided: {CLI} work {i} decided \"one line\" "
+        return (f'I answered the workshop for the roadmap item "{t}" (desk id {i}): {url} . {read}. {source} '
+                f"Record what I decided: {CLI} work {i} decided \"one line\" "
                 f'--decision "..." (one --decision for each).{then}{mine}')
     if what == "build":
         return (f'Build the roadmap item "{t}" (desk id {i}). {read}: the ask, what was decided and the workshop page if there '
@@ -1315,27 +1469,64 @@ def rm_prompt(it: dict, what: str, note: str) -> str:
     if what == "reply":
         return (f'About the roadmap item "{t}" (desk id {i}), you asked me: "{one_line(it.get("waiting", ""), 400)}". '
                 f"My answer: {note}. {read}, then carry on. {report}")
-    return f'Back to the roadmap item "{t}" (desk id {i}).{mine} {read}. {report}'
+    guidance = {
+        "asked": "Continue planning. Wait for my go-ahead before building.",
+        "workshop": f"Continue the questionnaire as described in {skill}. Keep existing answers. Wait for submission before building.",
+        "testing": "Review the outstanding checks and my feedback. Keep the card in To test until I report a problem or confirm.",
+        "done": "Leave this completed card closed unless I ask to reopen it.",
+        "dropped": "Leave the card closed unless I ask to reopen it.",
+    }.get(it.get("stage"), report)
+    return f'Back to the roadmap item "{t}" (desk id {i}). {read}. {guidance}{mine}'
 
 
-def rm_send(item_id: str, what: str, note: str) -> dict:
+_sending_cards: set[str] = set()
+_sending_lock = threading.Lock()
+
+
+def rm_send(item_id: str, what: str, note: str, provider: str | None = None, revision: int | None = None) -> dict:
     if what not in SENDS:
         raise DeskError("unknown send")
     note = (note or "").strip()
     if what == "reply" and not note:
         raise DeskError("write your answer first")
+    if provider is None:
+        provider = CHATS.default_provider if CHATS is not None else "claude"
+    if not isinstance(provider, str) or provider not in CHAT_PROVIDERS:
+        raise DeskError("Choose Codex or Claude Code")
+    who = CHAT_PROVIDERS[provider]
+    ref = {"kind": "item", "id": item_id}
+    with _sending_lock:
+        if item_id in _sending_cards:
+            raise DeskError("This card is already being sent")
+        _sending_cards.add(item_id)
+    try:
+        if CHATS is not None:
+            for chat in CHATS.list():
+                if chat.get("ref") == ref and chat["status"] in ("running", "asking"):
+                    agent = CHAT_PROVIDERS.get(chat.get("provider", "claude"), "Another agent")
+                    raise DeskError(f"{agent} is working on this card. Wait for it to finish or stop it in Chats first.")
+        card = rm_find(load_roadmap(), item_id)
+        if revision is not None and (card.get("workshop") or {}).get("url") != f"/workshops/{item_id}":
+            raise DeskError("The workshop changed. Open the latest page from the card.")
+        prompt = rm_prompt(card, what, note, provider, revision)
+        title = f"Card: {one_line(card.get('title', item_id), 90)}"
+        result = hand_to_claude(prompt, title, {**ref, "provider": provider})
 
-    def go(doc):
-        it = rm_find(doc, item_id)
-        prompt = rm_prompt(it, what, note)
-        it["sent"] = {"what": what, "at": now_iso()}
-        if what == "reply":
-            it["waiting"] = ""
-        stage = "building" if what in ("build", "fix") else None
-        rm_step(it, "you", SEND_LABEL[what] + (f": {one_line(note, 400)}" if note else ""), stage)
-        return prompt, it.get("title", item_id)
-    prompt, title = change_roadmap(go)
-    return hand_to_claude(prompt, f"Card: {one_line(title, 90)}", {"kind": "item", "id": item_id})
+        def mark(doc):
+            it = rm_find(doc, item_id)
+            if it.get("history") != card.get("history"):  # a progress report already arrived
+                return
+            it["sent"] = {"what": what, "at": now_iso(), "provider": provider}
+            if what == "reply":
+                it["waiting"] = ""
+            stage = "building" if what in ("build", "fix") else None
+            rm_step(it, "you", SEND_LABEL[what].replace("Claude", who) + (f": {one_line(note, 400)}" if note else ""), stage)
+        if result.get("opened"):
+            change_roadmap(mark)
+        return result
+    finally:
+        with _sending_lock:
+            _sending_cards.discard(item_id)
 
 
 def rm_edit(item_id: str, body: dict) -> dict:
@@ -1367,8 +1558,7 @@ def rm_edit(item_id: str, body: dict) -> dict:
         if "workshop_url" in body:
             url = str(body["workshop_url"]).strip()
             if url:
-                if not HTTPS.match(url):
-                    raise DeskError("a workshop is an https:// link")
+                validate_workshop_url(url, item_id)
                 w = rm_workshop(doc, url, str(body.get("workshop_title", "")))
                 it["workshop"] = {"url": url, "title": w["title"]}
                 said.append(f"workshop {w['title']}")
@@ -1470,12 +1660,12 @@ def rm_set_workshop(url: str, state: str) -> dict:
 
 
 def claude_work(item_id: str, stage: str, text: str, workshop: str = "", title: str = "", decisions: list[str] = (),
-                tests: list[str] = (), commit: str = "", version: str = "", links: list[str] = ()) -> str:
-    """Claude's side, from the tab it works in: where an item is now. `stuck` asks the user; `note` keeps the stage."""
+                tests: list[str] = (), commit: str = "", version: str = "", links: list[str] = (), by: str = "") -> str:
+    """The active agent's side: where an item is now. `stuck` asks the user; `note` keeps the stage."""
     if stage not in STAGES + ("stuck", "note"):
         raise DeskError(f"the stage is one of {', '.join(STAGES)}, stuck or note")
-    if workshop and not HTTPS.match(workshop):
-        raise DeskError("--workshop takes the page's https:// link")
+    if workshop:
+        validate_workshop_url(workshop, item_id)
     bad = [x for x in links if not LINK.match(x)]
     if bad:
         raise DeskError(f"--link takes https://..., repo:path or #page, not {bad[0]}")
@@ -1485,7 +1675,7 @@ def claude_work(item_id: str, stage: str, text: str, workshop: str = "", title: 
         it.pop("sent", None)  # Claude has it
         if stage == "stuck":
             it["waiting"] = one_line(text, 600)
-            rm_step(it, "claude", "Needs you: " + text)
+            rm_step(it, by or agent_name(), "Needs you: " + text)
             return it
         if text:
             it["progress"] = one_line(text, 600)
@@ -1515,7 +1705,7 @@ def claude_work(item_id: str, stage: str, text: str, workshop: str = "", title: 
         new_stage = None if stage == "note" else stage
         if new_stage:
             it["waiting"] = ""  # moving on: what it waited for is settled
-        rm_step(it, "claude", text or STAGE_LABEL.get(stage, stage), new_stage, commit=commit, version=version)
+        rm_step(it, by or agent_name(), text or STAGE_LABEL.get(stage, stage), new_stage, commit=commit, version=version)
         if new_stage in ("done", "dropped") and it.get("workshop"):
             rm_mark_built(doc, it["workshop"]["url"])
         return it
@@ -1529,12 +1719,14 @@ def cli_roadmap(item_id: str = "") -> None:
         it = rm_find(doc, item_id)
         print(f"{it['title']}  [{it['id']}]")
         print(f"stage {STAGE_LABEL.get(it.get('stage'), it.get('stage'))}, priority {it.get('priority')} #{it.get('rank')}, area {it.get('area')}")
-        for key, label in (("ask", "Ask"), ("source", "From"), ("progress", "Claude's last word"), ("waiting", "Waits on the user"),
+        for key, label in (("ask", "Ask"), ("source", "From"), ("progress", "Latest update"), ("waiting", "Waits on the user"),
                            ("version", "In version")):
             if it.get(key):
                 print(f"\n{label}:\n  " + str(it[key]).replace("\n", "\n  "))
         if it.get("workshop"):
             print(f"\nWorkshop: {it['workshop'].get('title')} {it['workshop']['url']}")
+            if it["workshop"]["url"] == f"/workshops/{item_id}":
+                print("\nLocal workshop answers (draft until submitted):\n" + workshop_summary(item_id))
         if it.get("decisions"):
             print("\nDecided:\n" + "\n".join(f"  - {d}" for d in it["decisions"]))
         if it.get("checks"):
@@ -1597,18 +1789,35 @@ def iso_ts(s: str | None) -> float:
         return 0.0
 
 
-def since_last_version() -> dict:
-    """The code since the last version: the commit that last set kModVersion, the commits after it and the files not
-    committed. Kept for a few seconds: the page asks again each time the board changes."""
+def since_last_version(doc: dict | None = None) -> dict:
+    """Compare with what actually shipped. Older records can predate the version bump."""
+    if doc is None:
+        doc = load_roadmap()
+    packages = [p for p in doc.get("packages", []) if p.get("state") == "packaged"]
+    markers = [(p.get("version"), p.get("head"), p.get("packaged")) for p in packages]
     head = git("rev-parse", "--short", "HEAD").strip()
     with _git_lock:
-        if _git_cache.get("head") == head and time.time() - _git_cache.get("at", 0) < 15:
+        if (_git_cache.get("head") == head and _git_cache.get("markers") == markers
+                and time.time() - _git_cache.get("at", 0) < 15):
             return _git_cache["value"]
     line = git("log", "-1", "--format=%H%x09%h%x09%cI%x09%s", "-G", "kModVersion", "--", VERSION_FILE).strip()
     if line.count("\t") < 3:
         raise DeskError(f"no commit in git sets kModVersion in {VERSION_FILE}")
     full, short, at, subject = line.split("\t", 3)
     m = re.search(r'kModVersion\[\]\s*=\s*"([^"]+)"', git("show", f"{full}:{VERSION_FILE}"))
+    version = m.group(1) if m else "?"
+    package = next((p for p in packages if p.get("version") == version), {})
+    marker = str(package.get("head") or "")
+    if re.fullmatch(r"[a-fA-F0-9]{7,40}", marker) and not full.startswith(marker.lower()):
+        # A stale branch, ambiguous abbreviation or older snapshot must never hide work.
+        try:
+            target = git("rev-parse", "--verify", marker + "^{commit}").strip()
+            git("merge-base", "--is-ancestor", full, target)
+            git("merge-base", "--is-ancestor", target, "HEAD")
+            line = git("log", "-1", "--format=%H%x09%h%x09%cI%x09%s", target).strip()
+            full, short, at, subject = line.split("\t", 3)
+        except DeskError:
+            pass
     commits = []
     for ln in git("log", "--format=%H%x09%h%x09%cI%x09%s", f"{full}..HEAD").splitlines():
         if ln.count("\t") >= 3:
@@ -1618,17 +1827,19 @@ def since_last_version() -> dict:
     for ln in git("status", "--porcelain").splitlines():
         if len(ln) > 3:
             (new if ln.startswith("??") else changed).append(ln[3:].strip().strip('"'))
-    value = {"base": {"version": m.group(1) if m else "?", "commit": short, "at": at, "subject": subject},
+    value = {"base": {"version": version, "commit": short, "at": at, "subject": subject},
+             "packaged": package.get("packaged") if full.startswith(marker.lower()) and marker else None,
              "head": head, "commits": commits, "changed": changed, "new": new}
     with _git_lock:
-        _git_cache.update(head=head, at=time.time(), value=value)
+        _git_cache.update(head=head, markers=markers, at=time.time(), value=value)
     return value
 
 
 def moved_after(it: dict, ts: float) -> bool:
-    """A card without commits is new when it reached To test or Done after the version: not the step that put it on
-    the board (the board's first cards all carry that day's date)."""
-    return any(h.get("stage") in ("testing", "done") and iso_ts(h.get("at")) > ts for h in (it.get("history") or [])[1:])
+    """Only entering To test or Done counts. Notes and version stamps repeat the current stage."""
+    history = it.get("history") or []
+    return any(h.get("stage") in ("testing", "done") and h["stage"] != prev.get("stage")
+               and iso_ts(h.get("at")) > ts for prev, h in zip(history, history[1:]))
 
 
 def tester_text(text: str) -> str:
@@ -1651,15 +1862,15 @@ def tester_text(text: str) -> str:
 def package_plan(skip=(), titles: dict | None = None, version: str = "") -> dict:
     """What the next package holds: the cards and fixed reports since the last version, in PACKAGE_GROUPS, the commits
     (each with the cards it is on), what is not committed, and both test lists for what is ticked (all but skip)."""
-    g = since_last_version()
-    base_ts = iso_ts(g["base"]["at"])
+    doc = load_roadmap()
+    g = since_last_version(doc)
+    base_ts = max(iso_ts(g["base"]["at"]), iso_ts(g.get("packaged")))
     titles = titles or {}
 
     def since(c: str) -> str | None:
         c = (c or "").strip().lower()
         return next((x["hash"] for x in g["commits"] if x["full"].startswith(c)), None) if len(c) >= 4 else None
 
-    doc = load_roadmap()
     groups: dict[str, list] = {k: [] for k, _ in PACKAGE_GROUPS}
     on: dict[str, list] = {}
     for it in sorted(doc["items"], key=lambda i: i.get("updated") or "", reverse=True):
@@ -1669,7 +1880,7 @@ def package_plan(skip=(), titles: dict | None = None, version: str = "") -> dict
         new = list(dict.fromkeys(h for h in map(since, it.get("commits") or []) if h))
         for h in new:
             on.setdefault(h, []).append(it["id"])
-        fresh = bool(new) or (not it.get("commits") and moved_after(it, base_ts))
+        fresh = bool(new) or moved_after(it, base_ts)
         ref = {"id": it["id"], "title": it.get("title", ""), "area": it.get("area", ""), "since": new,
                "version": it.get("version") or ""}
         if stage == "testing":
@@ -1817,12 +2028,17 @@ def package_test_files(version: str) -> dict[str, Path]:
     return {"testers": DIST / f"RogueMercenaries-{version}-tests.txt", "dev": DIST / f"RogueMercenaries-{version}-tests-dev.md"}
 
 
-def package_ask(version: str, skip: list[str], testers: str, note: str, titles: dict) -> dict:
-    """Ask Claude to package: the lists go to dist/, the package onto the board (asked), its fixed reports to
-    "packaging", and a Claude tab opens with the prompt typed in."""
+def package_ask(version: str, skip: list[str], testers: str, note: str, titles: dict, provider: str | None = None) -> dict:
+    """Write the lists, record the request on the board and open the selected agent's chat."""
     version = (version or "").strip()
     if not VERSION_ARG.match(version):
         raise DeskError("the version looks like 0.3.6d")
+    if provider is None:
+        provider = CHATS.default_provider if CHATS is not None else "claude"
+    if not isinstance(provider, str) or provider not in CHAT_PROVIDERS:
+        raise DeskError("Choose Codex or Claude Code")
+    if provider == "codex" and (CHATS is None or not CHATS.available(provider)):
+        raise DeskError("Codex is unavailable. Check New sends.")
     plan = package_plan(skip, titles, version)
     base = plan["base"]
     if version == base["version"]:
@@ -1834,8 +2050,10 @@ def package_ask(version: str, skip: list[str], testers: str, note: str, titles: 
         raise DeskError(f"nothing since {base['version']} to package")
     lists = dict(plan["lists"])
     testers = (testers or "").replace("\r", "").strip()
+    if len(testers) > 30000:
+        raise DeskError("Shorten the edited list to 30,000 characters or use the generated list.")
     if testers:
-        lists["testers"] = testers[:30000] + "\n"
+        lists["testers"] = testers + "\n"
     files = package_test_files(version)
     DIST.mkdir(parents=True, exist_ok=True)
     for key, path in files.items():
@@ -1889,9 +2107,9 @@ def package_ask(version: str, skip: list[str], testers: str, note: str, titles: 
         def mark(st):
             for b in p["bugs"]:
                 if (st.get(b["id"]) or {}).get("status") in ("fixed", "packaging"):
-                    step(record(st, b["id"]), "packaging", "you", f"Asked Claude to package {version}", version=version)
+                    step(record(st, b["id"]), "packaging", "you", f"Asked {CHAT_PROVIDERS[provider]} to package {version}", version=version)
         change_state(mark)
-    return {**hand_to_claude(prompt, f"Package {version}", {"kind": "package", "id": version}), "files": list(rel.values())}
+    return {**hand_to_claude(prompt, f"Package {version}", {"kind": "package", "id": version, "provider": provider}), "files": list(rel.values())}
 
 
 def package_forget(version: str) -> dict:
@@ -5498,6 +5716,46 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                        "script-src 'self' 'unsafe-inline'; connect-src 'self'")
                 page = (HERE / "index.html").read_bytes()  # each time: an edited page shows on reload
                 self.reply(200, page, "text/html; charset=utf-8", {"Content-Security-Policy": csp})
+            elif WORKSHOP_PATH.fullmatch(url.path):
+                csp = ("default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; "
+                       "object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+                self.reply(200, (HERE / "workshop.html").read_bytes(), "text/html; charset=utf-8",
+                           {"Content-Security-Policy": csp})
+            elif url.path == "/workshop.js":
+                self.reply(200, (HERE / "workshop.js").read_bytes(), "text/javascript; charset=utf-8")
+            elif url.path == "/skin-studio":
+                self.reply(200, skin_studio.studio(), "text/html; charset=utf-8",
+                           {"Content-Security-Policy": "frame-ancestors 'none'"})
+            elif url.path == "/skin-studio/kit.zip":
+                self.reply(200, skin_studio.kit(), "application/zip",
+                           {"Content-Disposition": f'attachment; filename="{skin_studio.KIT_NAME}"'})
+            elif url.path == "/skin-studio/preview.js":
+                self.reply(200, skin_studio.preview(), "text/javascript; charset=utf-8")
+            elif m := re.fullmatch(r"/skin-studio/((?:field|taunt)-case(?:-open)?)\.png", url.path):
+                icon = REPO / "configs" / "icons" / (m[1].replace("-", "_") + ".png")
+                if not icon.is_file():
+                    return self.reply(404, b"Missing case icon", "text/plain")
+                self.send_file(icon, "image/png")
+            elif m := re.fullmatch(r"/skin-studio/models/(m92f|ak74|lhawk|m37|hydra|svd|m29|sig556)(\.json|-[0-9]+\.png)", url.path):
+                # The private viewer uses only the visible mesh and diffuse maps exported on the Desk PC.
+                # Do not expose archive files or include any of these in the community download.
+                folder = REPO / "build" / "skin-models"
+                path = folder / (m[1] + m[2])
+                if not path.is_file() or path.resolve().parent != folder.resolve():
+                    return self.reply(404, b"Model cache missing", "text/plain")
+                self.send_file(path, "application/json" if m[2] == ".json" else "image/png",
+                               {"Cross-Origin-Resource-Policy": "same-origin"})
+            elif m := re.fullmatch(r"/workshops/fonts/(Anton-Regular|BarlowCondensed-SemiBold)\.ttf", url.path):
+                self.send_file(REPO / "configs" / "fonts" / f"{m[1]}.ttf", "font/ttf")
+            elif m := WORKSHOP_PATH.fullmatch(url.path.removeprefix("/api")):
+                self.run(lambda: workshop_view(m.group(1)))
+            elif m := re.fullmatch(r"/api/workshops/([a-z0-9][a-z0-9-]{0,59})/images/([^/]+)", url.path):
+                item_id, name = m.groups()
+                path = DOCS / "workshops" / item_id / name
+                image_type = WORKSHOP_IMAGE.fullmatch(name)
+                if not image_type or not path.is_file() or path.resolve().parent != (DOCS / "workshops").resolve() / item_id:
+                    return self.reply(404, b"Image not found", "text/plain")
+                self.send_file(path, "image/" + {"jpg": "jpeg"}.get(image_type[1], image_type[1]))
             elif url.path == "/pcs.js":  # the page's Install on your PCs (pcs.py's side)
                 self.reply(200, (HERE / "pcs.js").read_bytes(), "text/javascript; charset=utf-8")
             elif url.path == "/api/pcs":
@@ -5582,7 +5840,9 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                     return self.reply(404, str(e).encode("utf-8"), "text/plain; charset=utf-8")
                 self.send_file(path, ctype, {"Content-Disposition": f'attachment; filename="{path.name}"'})
             elif url.path == "/api/chats":
-                self.run(lambda: {"chats": CHATS.list(), "available": CHATS.available(), "modes": CHAT_MODES,
+                self.run(lambda: {"chats": CHATS.list(), "available": any(CHATS.available().values()),
+                                   "providers": CHATS.available(), "provider_names": CHAT_PROVIDERS,
+                                   "default_provider": CHATS.default_provider, "modes": CHAT_MODES,
                                    "default_mode": CHAT_DEFAULT_MODE})
             elif m := re.fullmatch(r"/api/chat/([0-9a-z\-]{6,90})", url.path):
                 after = (q.get("after") or ["0"])[0]
@@ -5604,6 +5864,8 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.reply(403, b"forbidden", "text/plain")
             url = urllib.parse.urlparse(self.path)
             path = url.path
+            if m := WORKSHOP_PATH.fullmatch(path.removeprefix("/api")):
+                return self.run(lambda: workshop_view(m.group(1), self.body()))
             if path == "/api/albums/upload":  # the file itself is the body (not JSON): a song, a picture or a .zip
                 return self.run(lambda: album_upload(self.rfile, self.headers, urllib.parse.parse_qs(url.query)))
             album_actions = {"/api/albums/new": new_album, "/api/albums/order": set_order, "/api/albums/remove": remove_music,
@@ -5613,7 +5875,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(lambda: album_actions[path](self.body()))
             if path == "/api/roadmap/package":
                 return self.run(lambda: (lambda b: package_ask(str(b.get("version", "")), [str(i) for i in b.get("skip", [])][:400],
-                                                               str(b.get("testers") or ""), str(b.get("note") or ""), desk.titles()))(self.body()))
+                                                               str(b.get("testers") or ""), str(b.get("note") or ""), desk.titles(), b.get("provider")))(self.body()))
             if path == "/api/roadmap/package-forget":
                 return self.run(lambda: package_forget(str(self.body().get("version", ""))))
             if path == "/api/moves/remove":
@@ -5661,6 +5923,9 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 return self.run(lambda: self.roadmap(path[len("/api/roadmap/"):], self.body()))
             if path == "/api/chat/new":
                 return self.run(lambda: self.chat_new(self.body()))
+            if path == "/api/chat/provider":
+                return self.run(lambda: (lambda b: (CHATS.set_provider(str(b.get("provider") or "")),
+                                                      {"provider": CHATS.default_provider})[1])(self.body()))
             if m := re.fullmatch(r"/api/chat/([0-9a-z\-]{6,90})/(send|answer|mode|stop|end)", path):
                 return self.run(lambda: self.chat(m.group(1), m.group(2), self.body()))
             if path == "/api/ideas/add":
@@ -5692,10 +5957,11 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
         def chat_new(b: dict):
             text = str(b.get("text") or "").strip()
             if not text:
-                raise ChatError("write what Claude should do first")
-            chat = CHATS.new(str(b.get("title") or "").strip() or one_line(text, 60), None, str(b.get("mode") or CHAT_DEFAULT_MODE))
+                raise ChatError("write what the agent should do first")
+            chat = CHATS.new(str(b.get("title") or "").strip() or one_line(text, 60), None,
+                             str(b.get("mode") or CHAT_DEFAULT_MODE), str(b.get("provider") or CHATS.default_provider))
             chat.send(text)
-            return {"chat": chat.id}
+            return {"chat": chat.id, "provider": chat.meta.get("provider", "claude")}
 
         @staticmethod
         def idea(iid: str, action: str, b: dict):
@@ -5740,7 +6006,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
                 it = rm_ask(str(b.get("title", "")), str(b.get("ask", "")), str(b.get("area", "")), str(b.get("priority", "")))
                 out = {"item": it}
                 if b.get("send") in ("workshop", "build"):
-                    out.update(rm_send(it["id"], b["send"], str(b.get("note", ""))))
+                    out.update(rm_send(it["id"], b["send"], str(b.get("note", "")), b.get("provider")))
                 return out
             if action == "order":
                 return rm_order(str(b.get("priority", "")), [str(i) for i in b.get("ids", [])][:400])
@@ -5757,7 +6023,7 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
             if verb == "check":
                 return rm_check(item_id, int(b.get("index", -1)), str(b.get("result", "")), str(b.get("note", "")))
             if verb == "send":
-                return rm_send(item_id, str(b.get("what", "")), str(b.get("note", "")))
+                return rm_send(item_id, str(b.get("what", "")), str(b.get("note", "")), b.get("provider"), b.get("revision"))
             return rm_delete(item_id)
 
     server = None
@@ -5774,12 +6040,25 @@ def serve(desk: Desk, port: int, open_browser: bool) -> None:
     allowed_hosts.update({f"127.0.0.1:{real}", f"localhost:{real}"})
     tailnet = tailnet_names()
     allowed_hosts.update(f"{n}:{real}" for n in tailnet)
+    # A previous Desk bookmark can use another loopback port without a second chat manager or job queue.
+    alias_file = CHATS_DIR / "alias-port.txt"
+    if real == port and alias_file.is_file():
+        try:
+            alias = int(alias_file.read_text(encoding="utf-8-sig").strip())
+            if not 1024 <= alias <= 65535 or alias == real:
+                raise ValueError("choose a different port between 1024 and 65535")
+            mirror = ThreadingHTTPServer(("127.0.0.1", alias), Handler)
+            allowed_hosts.update(f"{n}:{alias}" for n in ["127.0.0.1", "localhost", *tailnet])
+            threading.Thread(target=mirror.serve_forever, daemon=True, name="desk-alias").start()
+        except (ValueError, OSError) as exc:
+            print(f"Desk alias unavailable ({exc})", flush=True)
     address = f"http://127.0.0.1:{real}/"
     print(f"Bug desk on {address}  (Ctrl+C stops it)", flush=True)
     if tailnet:
         print(f"  from the tailnet (with tailscale serve --bg --http {real} http://127.0.0.1:{real}): "
               f"http://{next((n for n in tailnet if '.' not in n and not n.startswith('[')), tailnet[0])}:{real}/", flush=True)
-    print(f"  chats: {'claude found' if CHATS.available() else 'no claude command: Send opens VS Code tabs'}", flush=True)
+    found_agents = [CHAT_PROVIDERS[p] for p, found in CHATS.available().items() if found]
+    print(f"  chats: {', '.join(found_agents) if found_agents else 'no agent command: Send opens VS Code tabs'}", flush=True)
     if open_browser:
         webbrowser.open(address)
     try:
@@ -5835,11 +6114,11 @@ def main(argv: list[str]) -> int:
     args = [a for a in args if a != "--no-browser"]
     try:
         if args and args[0] == "status":
-            test, tell, commit = option(args, "--test"), option(args, "--tell"), option(args, "--commit")
+            test, tell, commit, by = option(args, "--test"), option(args, "--tell"), option(args, "--commit"), option(args, "--by")
             if len(args) != 4:
-                print('usage: bugdesk.py status ID working|fixed|stuck "text" [--test "..."] [--tell "..."] [--commit X]')
+                print('usage: bugdesk.py status ID working|fixed|stuck "text" [--test "..."] [--tell "..."] [--commit X] [--by claude|codex]')
                 return 2
-            print(claude_status(args[1], args[2], args[3], test, tell, commit))
+            print(claude_status(args[1], args[2], args[3], test, tell, commit, by))
             return 0
         if args and args[0] == "packaged":
             if len(args) < 2:
@@ -5862,10 +6141,10 @@ def main(argv: list[str]) -> int:
         if args and args[0] == "work":
             extra = {"workshop": option(args, "--workshop"), "title": option(args, "--title"), "commit": option(args, "--commit"),
                      "version": option(args, "--version"), "decisions": options(args, "--decision"),
-                     "tests": options(args, "--test"), "links": options(args, "--link")}
+                     "tests": options(args, "--test"), "links": options(args, "--link"), "by": option(args, "--by")}
             if len(args) not in (3, 4):
                 print('usage: bugdesk.py work ID STAGE|stuck|note "text" [--workshop URL --title "page"] [--decision "..."]... '
-                      '[--test "..."]... [--commit X] [--version V] [--link repo:path]...')
+                      '[--test "..."]... [--commit X] [--version V] [--link repo:path]... [--by claude|codex]')
                 return 2
             print(claude_work(args[1], args[2], args[3] if len(args) == 4 else "", **extra))
             return 0
@@ -5874,7 +6153,7 @@ def main(argv: list[str]) -> int:
             if len(args) not in (2, 3):
                 print('usage: bugdesk.py ask "title" ["what the user asked"] [--area A] [--priority now|next|later|idea] [--source "..."]')
                 return 2
-            it = rm_ask(args[1], args[2] if len(args) == 3 else "", area, priority, source, by="claude")
+            it = rm_ask(args[1], args[2] if len(args) == 3 else "", area, priority, source, by=agent_name())
             print(f"roadmap: asked {it['id']} ({it['priority']}, {it['area']})")
             return 0
         if args and args[0] == "suggestions":

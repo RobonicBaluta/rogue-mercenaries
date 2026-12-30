@@ -1,13 +1,13 @@
 ---
 name: re5-workshop
-description: Take a Rogue Desk roadmap item through the user's process (ask -> workshop -> decide -> build -> test): make the workshop page that asks the user every question, read their answers, build, and report each step on the desk with bugdesk.py work. Use when a prompt names a roadmap item or desk id, when the user asks for "a workshop", "a page with options", or says they answered one, and whenever new work starts from the user's ask.
+description: Take a Rogue Desk roadmap item through the user's process (ask -> workshop -> decide -> build -> test): make the workshop page that asks the user every question, read their answers, build, and report each step on the desk with bugdesk.py work. Use when a prompt names a roadmap item or desk id, when the user asks for "a workshop", "a page with options", or says they answered one, and whenever new work starts from the user's ask. Rogue Desk may run this through Claude Code or Codex; bugdesk.py work records the provider that launched it.
 ---
 
 # Roadmap items and workshops
 
 The user's process: **they ask something, we make a workshop, they decide, we build, they test.** Rogue Desk's Roadmap
 board (`tools/bugdesk`, data in `desk/roadmap.json`, in git) shows each item's stage: Asked, Workshop, Decided, Building,
-To test, Done (or Decided against). The page's ▸ buttons type a prompt into a new Claude tab; you move the card with
+To test, Done (or Decided against). The page's send buttons start the selected Claude Code or Codex chat; you move the card with
 `bugdesk.py work` from the repo root. The page polls every 4 s, so each report shows at once.
 
 ## Read the item first
@@ -34,7 +34,19 @@ worktree too, it writes the main checkout's `desk/roadmap.json` (the one the pag
 
 ## Make the workshop page
 
-When the prompt says "make a workshop":
+When the prompt says "make a workshop", publish an interactive page, link it to the card and wait for the user to answer. Keep any design document as supporting material.
+
+### Local Rogue Desk page for Codex or a local workshop
+
+Use the main checkout's `desk/workshops/ID.json`. Follow `desk/workshops/animation-improvements-that-really-shine.json` for the format. The existing page adds the progress bar, suggested picks, note boxes, ideas, copy button, saving and provider handoff.
+
+- Set `title`, `intro` and an optional `hero` with `clip` or `image`, `title` and `caption`.
+- Give each entry in `questions` an `id`, `title`, `hint`, two to four `options` with `id`, `title` and `detail`, the suggested option ID in `pick` and a short `why`. Use lowercase slugs and preserve IDs and meanings once published. Cover the trade-offs in player terms.
+- For visual choices, put pictures in `desk/workshops/ID/` and set `image` to a lowercase PNG, JPG or WebP filename and `alt` to a description. A move option can instead use `clip` with an existing build/moves tag. For a contact sheet use `sheet` on a question. Check that the actual files are available on the Desk PC.
+- Register with `python tools/bugdesk/bugdesk.py work ID workshop "what the page asks" --workshop /workshops/ID --title "Page title"`. Give the user the clickable Desk URL. The same page opens on their other devices through the private Desk address.
+- Answers save in the Desk's private chat directory. `python tools/bugdesk/bugdesk.py roadmap ID` shows the current draft. Wait for submission. Use the submitted picks, notes and ideas attached to that send. Follow the record or build choice below.
+
+### Claude-hosted workshops
 
 The page is an HTML artifact published with the Artifact tool (or the `mcp__claude-artifacts__*` tools), **never a Claude
 Doc** (the user, 2026-12-09: "when we ask to make a workshop we want an artifact with options like the other ones we
@@ -62,8 +74,7 @@ quick picks, the answers store and a copy box for when the store can't be reache
 
 ## After "I answered it"
 
-1. Read every answer: the page's store (`answers/`, `ideas/`) and its comments. If the page cannot be read from this PC
-   (some pages were made on another account), say so on the card with `stuck` and ask where to read them.
+1. Read every answer, note and idea from the submitted local workshop or the hosted page's store (`answers/`, `ideas/`) and comments. If the user pasted a copy from a hosted page, use it. If answers are inaccessible, report `stuck` and ask for a copy.
 2. Record what they decided, in their terms: `work ID decided "..." --decision "..."` (one per decision; their notes
    included). A note that contradicts the pick wins: ask with `stuck` if it is unclear.
 3. "Read and build": go on to building. "Only record": stop there.

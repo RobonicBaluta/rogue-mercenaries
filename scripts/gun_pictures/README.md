@@ -17,6 +17,38 @@ python scripts/gun_pictures/make.py --only awp      # one
 
 Writes `configs/guns/<picture>`. The renders are deterministic: an unchanged mod gives the same bytes.
 
+## Check Skin Studio on the eight original models
+
+Run the local proof from the repository root with Node.js 22 or later and `@napi-rs/canvas`. The commands below use the
+existing private installation of the canvas package. Skip the first line if Node already resolves the package.
+
+```powershell
+$env:NODE_PATH = (Resolve-Path 'build/skin-art-view/node_modules').Path
+$game = 'G:/SteamLibrary/steamapps/common/Resident Evil 5'
+node scripts/gun_pictures/proof_studio.cjs --game $game
+```
+
+This reads the PC archives in memory through the same `readGunArchive` decoder as the browser. To check the independent
+Blender import, run the exporter in a fresh background session with Albam enabled. Omit `--game` from the proof command
+to use the exported meshes and diffuse maps under `build/skin-models/`.
+
+```powershell
+& 'G:/Blender/blender.exe' -b --python-exit-code 1 --python scripts/gun_pictures/export_studio.py -- $game
+node scripts/gun_pictures/proof_studio.cjs
+```
+
+Each successful run replaces two files under `build/skin-models/proofs/`. Keep this ignored folder and the source meshes
+local. The generator leaves the game and public package untouched.
+
+- `contact.jpg` shows each finish from three angles at rolls 1, 417 and 1000, in mint, field and battered condition.
+  Inspect both sides, the silhouette and the fit of each illustration. The Hydra eye should stay on its receiver.
+- `report.json` records the input method, archive and model paths, geometry, texture sizes, placement ranges and
+  counts of changed pixels. The script checks all 1,000 placement transforms twice and finds sample rolls again
+  from points on the print. It checks picking a visible part of the gun and empty space, renders a sample of rolls,
+  compares the base paint, artwork and wear with the camera held still, and checks for clipping in the three views.
+  A failed check exits with a nonzero status. These checks cover Studio previews. In-game lighting and online
+  visibility still need a separate playtest.
+
 ## A new gun
 
 Give its `named` entry in `scripts/write_perks.py` a `'picture': '<id>.png'`, run `python scripts/write_perks.py`, then

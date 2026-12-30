@@ -1,13 +1,9 @@
-"""Rogue Desk's chats: Claude Code runs on this PC and the page shows the conversation, so a card or a report handed to
-Claude needs no VS Code tab and no Enter pressed there (the user's ask, 2026-12-08: "when sending stuff to claude it has
-to show a chat there, on the web, so I don't need to connect to this pc to press enter on VS Code").
+"""Rogue Desk's Claude Code and Codex chats.
 
-Each chat is one `claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio`
-process in the repo. Its permission questions come to the page (Allow, Always in this chat, Deny; AskUserQuestion's
-options), and the user's messages go back on its stdin. When the process is gone (the desk restarted, or it was ended),
-the next message resumes the same session with --resume. The permission mode is the user's pick on the page; new chats
-(a card's Send, a report's, New chat) start in Bypass, the user's ask of 2026-12-09. Kept in tools/bugdesk/chats/
-(git-ignored): <id>.json the chat, <id>.jsonl its events.
+Claude runs as a `claude -p` stream-json process. Codex runs as an app-server JSON-RPC process so the desk can stream its
+tool activity and answer command, file-change and user-input requests. Both providers keep their own session id and event
+log; stopping the desk only ends the process, and the next message resumes that provider's conversation. Chat metadata
+and logs live in the git-ignored tools/bugdesk/chats/ directory.
 """
 from __future__ import annotations
 
@@ -30,6 +26,29 @@ CLIP_OUTPUT = 6000
 # What a Claude session running this desk sets for its children; a chat must not look like a nested session.
 INHERITED = {"CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_AGENT_SDK_VERSION", "MCP_CONNECTION_NONBLOCKING"}
 KEEP_CLAUDE_CODE = {"CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_USE_POWERSHELL_TOOL", "CLAUDE_CODE_MAX_OUTPUT_TOKENS"}
+PROVIDERS = {"claude": "Claude Code", "codex": "Codex"}
+
+
+def codex_exe() -> str | None:
+    """The Codex CLI used by Rogue Desk's app-server conversations."""
+    found = shutil.which("codex.exe") or shutil.which("codex")
+    if found or os.name != "nt":
+        return found
+    # The logon task doesn't inherit VS Code's extension PATH. Prefer the latest installed binary.
+    extensions = Path.home() / ".vscode" / "extensions"
+    binaries = extensions.glob("openai.chatgpt-*-win32-*/bin/windows-*/codex.exe")
+    latest = max((path for path in binaries if path.is_file()), key=lambda path: path.stat().st_mtime, default=None)
+    return str(latest) if latest else None
+
+
+def provider_exe(provider: str) -> str | None:
+    return claude_exe() if provider == "claude" else codex_exe() if provider == "codex" else None
+
+
+def agent_name() -> str:
+    """The desk CLI inherits this from the provider process when it reports card or bug progress."""
+    value = os.environ.get("BUGDESK_AGENT", "claude").strip().lower()
+    return value if value in PROVIDERS else "claude"
 
 
 def now_iso() -> str:
@@ -56,6 +75,15 @@ def child_env() -> dict:
     # are artifact pages with options and a store (the user, 2026-12-09: "when we ask to make a workshop we want an
     # artifact with options like the other ones we had"). VS Code's sessions have it on by default.
     env["CLAUDE_CODE_ARTIFACT"] = "1"
+    env["BUGDESK_AGENT"] = "claude"
+    return env
+
+
+def codex_child_env() -> dict:
+    env = os.environ.copy()
+    for key in INHERITED:
+        env.pop(key, None)
+    env["BUGDESK_AGENT"] = "codex"
     return env
 
 
@@ -97,12 +125,20 @@ class Chat:
     def __init__(self, store: "Chats", meta: dict) -> None:
         self.store = store
         self.meta = meta
+        self.meta.setdefault("provider", "claude")
         self.events: list[dict] | None = None  # read from disk when first asked for
         self.proc: subprocess.Popen | None = None
         self.lock = threading.RLock()
         self.pending: dict[str, dict] = {}  # request_id -> the ask event
         self.running = False  # a turn is going
         self.stderr: deque[str] = deque(maxlen=40)
+        self.rpc_lock = threading.Lock()
+        self.rpc_write_lock = threading.Lock()
+        self.rpc_waiters: dict[int, dict] = {}
+        self.rpc_seq = 0
+        self.codex_turn = ""
+        self.codex_streams: dict[str, str] = {}
+        self.codex_outputs: dict[str, str] = {}
 
     # -- storage
     @property
@@ -163,7 +199,7 @@ class Chat:
     # -- the process
     def _write(self, obj: dict) -> None:
         if not self.alive():
-            raise ChatError("Claude is not running in this chat")
+            raise ChatError(f"{PROVIDERS.get(self.meta.get('provider', 'claude'), 'Agent')} is not running in this chat")
         try:
             self.proc.stdin.write((json.dumps(obj) + "\n").encode("utf-8"))
             self.proc.stdin.flush()
@@ -171,6 +207,9 @@ class Chat:
             raise ChatError(f"Claude's input closed: {e}") from None
 
     def _start(self) -> None:
+        if self.meta.get("provider", "claude") == "codex":
+            self._start_codex()
+            return
         exe = claude_exe()
         if not exe:
             raise ChatError("The claude command was not found on this PC (npm install -g @anthropic-ai/claude-code)")
@@ -192,6 +231,229 @@ class Chat:
                      "request": {"subtype": "initialize", "hooks": None}})
         self.add("note", text=("Claude picked the conversation up again" if self.meta.get("session") else "Claude started")
                  + f" ({MODES.get(mode, mode)})")
+
+    def _codex_policy(self) -> tuple[str, str, dict]:
+        mode = self.meta.get("mode", DEFAULT_MODE)
+        if mode == "bypassPermissions":
+            return "never", "danger-full-access", {"type": "dangerFullAccess"}
+        if mode == "acceptEdits":
+            return "on-request", "workspace-write", {"type": "workspaceWrite", "writableRoots": [str(self.store.cwd)], "networkAccess": False}
+        if mode == "plan":
+            return "never", "read-only", {"type": "readOnly", "networkAccess": False}
+        return "on-request", "read-only", {"type": "readOnly", "networkAccess": False}
+
+    def _rpc_write(self, obj: dict) -> None:
+        if not self.alive():
+            raise ChatError("Codex is not running in this chat")
+        try:
+            with self.rpc_write_lock:
+                self.proc.stdin.write((json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8"))
+                self.proc.stdin.flush()
+        except OSError as e:
+            raise ChatError(f"Codex's input closed: {e}") from None
+
+    def _rpc_notify(self, method: str, params: dict | None = None) -> None:
+        self._rpc_write({"method": method, "params": params or {}})
+
+    def _rpc(self, method: str, params: dict, timeout: float = 40.0) -> dict:
+        with self.rpc_lock:
+            self.rpc_seq += 1
+            rid = self.rpc_seq
+            waiter = {"event": threading.Event(), "response": None}
+            self.rpc_waiters[rid] = waiter
+        try:
+            self._rpc_write({"id": rid, "method": method, "params": params})
+            if not waiter["event"].wait(timeout):
+                raise ChatError(f"Codex did not answer {method} within {timeout:g} seconds")
+            response = waiter["response"] or {}
+            if response.get("error"):
+                error = response["error"]
+                raise ChatError(f"Codex {method}: {error.get('message') or error}")
+            return response.get("result") or {}
+        finally:
+            with self.rpc_lock:
+                self.rpc_waiters.pop(rid, None)
+
+    def _start_codex(self) -> None:
+        exe = codex_exe()
+        if not exe:
+            raise ChatError("The codex command was not found on this PC")
+        self.stderr.clear()
+        self.codex_streams.clear()
+        self.codex_outputs.clear()
+        self.proc = subprocess.Popen([exe, "app-server", "--stdio"], cwd=str(self.store.cwd), stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=codex_child_env(),
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        proc = self.proc
+        threading.Thread(target=self._read_codex, args=(proc,), daemon=True, name=f"codex-chat-{self.id}").start()
+        threading.Thread(target=self._read_err, args=(proc,), daemon=True).start()
+        resumed = bool(self.meta.get("session"))
+        try:
+            self._rpc("initialize", {"clientInfo": {"name": "rogue_desk", "title": "Rogue Desk", "version": "1"},
+                                     "capabilities": {"experimentalApi": True}})
+            self._rpc_notify("initialized")
+            approval, sandbox, _ = self._codex_policy()
+            if resumed:
+                thread = self._rpc("thread/resume", {"threadId": self.meta["session"], "cwd": str(self.store.cwd),
+                                                      "approvalPolicy": approval, "sandbox": sandbox})
+            else:
+                thread = self._rpc("thread/start", {"cwd": str(self.store.cwd), "approvalPolicy": approval,
+                                                     "sandbox": sandbox, "ephemeral": False})
+            obj = thread.get("thread") or {}
+            if obj.get("id"):
+                self.meta["session"] = obj["id"]
+            self.meta["model"] = obj.get("model") or self.meta.get("model", "")
+            self._save_meta()
+            mode = self.meta.get("mode", DEFAULT_MODE)
+            self.add("note", text=("Codex picked the conversation up again" if resumed else "Codex started")
+                     + f" ({MODES.get(mode, mode)})")
+        except Exception:
+            proc = self.proc
+            if proc and proc.poll() is None:
+                proc.kill()
+            self.proc = None
+            raise
+
+    def _read_codex(self, proc: subprocess.Popen) -> None:
+        for raw in proc.stdout:
+            line = raw.decode("utf-8", "replace").strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if "id" in msg and not msg.get("method"):
+                rid = msg.get("id")
+                if isinstance(rid, int):
+                    with self.rpc_lock:
+                        waiter = self.rpc_waiters.get(rid)
+                        if waiter:
+                            waiter["response"] = msg
+                            waiter["event"].set()
+                continue
+            if "method" in msg and "id" in msg:
+                self._codex_request(msg)
+            elif msg.get("method"):
+                self._codex_notification(msg["method"], msg.get("params") or {})
+        code = proc.wait()
+        with self.rpc_lock:
+            waiters = list(self.rpc_waiters.values())
+            for waiter in waiters:
+                waiter["response"] = {"error": {"message": "Codex app-server ended"}}
+                waiter["event"].set()
+        with self.lock:
+            if proc is not self.proc:
+                return
+            was = self.running
+            self.running = False
+            dropped = list(self.pending)
+            self.pending.clear()
+            for rid in dropped:
+                self.add("answer", rid=rid, allow=False, text="Codex stopped before an answer")
+            if was or code not in (0, None):
+                tail = "\n".join(list(self.stderr)[-8:])
+                self.add("note", text=f"Codex stopped (exit {code})" + (f":\n{tail}" if tail else ""), error=bool(code))
+            else:
+                self.add("note", text="Codex's process ended: a new message picks the conversation up again")
+
+    def _codex_request(self, msg: dict) -> None:
+        method, inp, raw_id = msg.get("method", ""), msg.get("params") or {}, msg.get("id")
+        rid = str(raw_id)
+        if method == "item/tool/requestUserInput":
+            name = "AskUserQuestion"
+            questions = [{"id": q.get("id", ""), "header": q.get("header", ""), "question": q.get("question", ""),
+                          "options": q.get("options") or []} for q in inp.get("questions") or []]
+            summary = "Codex asks you"
+        elif method == "item/commandExecution/requestApproval":
+            name = "Command"
+            questions = None
+            summary = inp.get("reason") or inp.get("command") or "Codex wants to run a command"
+        elif method == "item/fileChange/requestApproval":
+            name = "File changes"
+            questions = None
+            summary = inp.get("reason") or inp.get("grantRoot") or "Codex wants to change files"
+        elif method == "item/permissions/requestApproval":
+            name = "Permissions"
+            questions = None
+            summary = inp.get("reason") or "Codex wants additional permissions"
+        elif method == "mcpServer/elicitation/request":
+            self._rpc_write({"id": raw_id, "result": {"action": "decline", "content": None}})
+            self.add("note", text=f"Codex's {inp.get('serverName') or 'MCP server'} request needs a form the desk does not support yet")
+            return
+        else:
+            self._rpc_write({"id": raw_id, "result": {"decision": "decline"}})
+            return
+        with self.lock:
+            ev = self.add("ask", rid=rid, name=name, summary=str(summary or tool_summary(name, inp)),
+                          detail=clip(json.dumps(inp, indent=1, ensure_ascii=False), CLIP_INPUT),
+                          questions=questions, provider="codex", codex_method=method)
+            self.pending[rid] = {**ev, "input": inp, "codex_method": method, "rpc_id": raw_id}
+        self.store.notify(self, "ask")
+
+    def _codex_notification(self, method: str, params: dict) -> None:
+        if method == "turn/started":
+            turn = params.get("turn") or {}
+            self.codex_turn = turn.get("id", "")
+            return
+        if method == "item/started":
+            item = params.get("item") or {}
+            kind = item.get("type", "")
+            tid = item.get("id", params.get("itemId", ""))
+            if not tid:
+                return
+            names = {"commandExecution": "Command", "fileChange": "File changes", "mcpToolCall": "MCP tool",
+                     "webSearch": "Web search", "imageView": "Image view", "dynamicToolCall": "Tool"}
+            name = names.get(kind)
+            if not name:
+                return
+            summary = item.get("command") or item.get("tool") or item.get("query") or item.get("server") or item.get("reason") or ""
+            self.add("tool", tid=tid, name=name, summary=str(summary)[:240],
+                     detail=clip(json.dumps(item, indent=1, ensure_ascii=False), CLIP_INPUT), sub=False, provider="codex")
+            return
+        if method == "item/commandExecution/outputDelta":
+            item_id = str(params.get("itemId") or "")
+            delta = str(params.get("delta") or "")
+            if item_id and delta:
+                self.codex_outputs[item_id] = self.codex_outputs.get(item_id, "") + delta
+            return
+        if method == "item/agentMessage/delta":
+            item_id = str(params.get("itemId") or "")
+            delta = str(params.get("delta") or "")
+            if item_id and delta:
+                self.codex_streams[item_id] = self.codex_streams.get(item_id, "") + delta
+            return
+        if method == "item/completed":
+            item = params.get("item") or {}
+            kind, tid = item.get("type", ""), str(item.get("id", params.get("itemId", "")))
+            if kind == "agentMessage":
+                message = item.get("text") or self.codex_streams.get(tid, "")
+                if message.strip():
+                    self.add("text", text=message, sub=False, provider="codex")
+                self.codex_streams.pop(tid, None)
+            elif kind in ("commandExecution", "fileChange", "mcpToolCall", "webSearch", "imageView", "dynamicToolCall"):
+                output = self.codex_outputs.pop(tid, "")
+                status = str(item.get("status") or "completed")
+                if not output:
+                    output = item.get("aggregatedOutput") or item.get("output") or item.get("reason") or status
+                self.add("out", tid=tid, text=clip(str(output), CLIP_OUTPUT), error=status not in ("completed", "inProgress"),
+                         sub=False, provider="codex")
+            return
+        if method == "turn/completed":
+            turn = params.get("turn") or {}
+            status = str(turn.get("status") or "completed")
+            err = turn.get("error") or {}
+            with self.lock:
+                self.running = False
+                self.codex_turn = ""
+            self.add("done", ok=status == "completed", how=status, text=clip(err.get("message") or str(err), 600) if status != "completed" else "")
+            self.store.notify(self, "done")
+            return
+        if method == "error":
+            err = params.get("error") or {}
+            self.add("note", text=f"Codex error: {err.get('message') or err}", error=True)
+        elif method in ("thread/compacted", "contextCompaction"):
+            self.add("note", text="Codex compacted the conversation (older turns summarized)")
 
     def _read_err(self, proc: subprocess.Popen) -> None:
         for raw in proc.stderr:
@@ -299,6 +561,28 @@ class Chat:
         text = (text or "").strip()
         if not text:
             raise ChatError("write something first")
+        if self.meta.get("provider", "claude") == "codex":
+            with self.lock:
+                if self.running:
+                    raise ChatError("Codex is already working on this chat")
+                if not self.alive():
+                    self._start()
+                self.running = True
+                self.add("user", text=text)
+                approval, _, sandbox_policy = self._codex_policy()
+                thread_id = self.meta.get("session", "")
+            try:
+                result = self._rpc("turn/start", {"threadId": thread_id,
+                                                   "input": [{"type": "text", "text": text}],
+                                                   "cwd": str(self.store.cwd), "approvalPolicy": approval,
+                                                   "sandboxPolicy": sandbox_policy})
+                with self.lock:
+                    self.codex_turn = ((result.get("turn") or {}).get("id") or self.codex_turn)
+            except Exception:
+                with self.lock:
+                    self.running = False
+                raise
+            return
         with self.lock:
             if not self.alive():
                 self._start()
@@ -312,7 +596,10 @@ class Chat:
         with self.lock:
             ask = self.pending.pop(rid, None)
             if not ask:
-                raise ChatError("that question was already answered or Claude stopped")
+                raise ChatError("that question was already answered or the agent stopped")
+            if ask.get("provider") == "codex":
+                self._answer_codex(ask, allow, always, answers or {}, text)
+                return
             inp = ask["input"]
             if allow:
                 if ask["name"] == "AskUserQuestion":
@@ -341,20 +628,60 @@ class Chat:
                 raise
             self.add("answer", rid=rid, allow=allow, text=said)
 
+    def _answer_codex(self, ask: dict, allow: bool, always: bool, answers: dict, text: str) -> None:
+        method, inp = ask.get("codex_method", ""), ask.get("input") or {}
+        if method == "item/tool/requestUserInput":
+            picked = {str(k): str(v) for k, v in answers.items() if str(v).strip()}
+            by_id = {}
+            for q in inp.get("questions") or []:
+                value = picked.get(q.get("question", ""), picked.get(q.get("id", ""), ""))
+                if value:
+                    by_id[q.get("id", q.get("question", ""))] = value
+            response = {"answers": by_id if allow else {}}
+            said = "; ".join(f"{k} → {v}" for k, v in by_id.items()) if allow else "Skipped"
+        elif method in ("item/commandExecution/requestApproval", "item/fileChange/requestApproval"):
+            decision = "acceptForSession" if allow and always else "accept" if allow else "decline"
+            response = {"decision": decision}
+            said = ("Allowed for this session" if decision == "acceptForSession" else "Allowed") if allow else "Denied" + (f": {text.strip()}" if text.strip() else "")
+        elif method == "item/permissions/requestApproval":
+            response = {"permissions": (inp.get("permissions") or {}) if allow else {}, "scope": "session" if always else "turn"}
+            said = "Allowed for this session" if allow and always else "Allowed" if allow else "Denied"
+        else:
+            response = {"decision": "decline"}
+            said = "Denied"
+        try:
+            self._rpc_write({"id": ask.get("rpc_id"), "result": response})
+        except ChatError:
+            self.add("answer", rid=str(ask.get("rid", "")), allow=False, text="Codex stopped before the answer")
+            raise
+        self.add("answer", rid=str(ask.get("rid", "")), allow=allow, text=said)
+
     def set_mode(self, mode: str) -> None:
         if mode not in MODES:
             raise ChatError("unknown mode")
         with self.lock:
             self.meta["mode"] = mode
-            if self.alive():
+            if self.alive() and self.meta.get("provider", "claude") == "claude":
                 self._write({"type": "control_request", "request_id": "mode-" + uuid.uuid4().hex[:8],
                              "request": {"subtype": "set_permission_mode", "mode": mode}})
-            self.add("note", text=f"Permission mode: {MODES[mode]}")
+            self.add("note", text=f"Permission mode for the next turn: {MODES[mode]}" if self.meta.get("provider") == "codex"
+                     else f"Permission mode: {MODES[mode]}")
 
     def interrupt(self) -> None:
+        if self.meta.get("provider") == "codex":
+            with self.lock:
+                if not self.alive() or not self.running:
+                    raise ChatError("Codex is not working on anything")
+                turn_id = self.codex_turn
+                thread_id = self.meta.get("session", "")
+            if not turn_id:
+                raise ChatError("Codex has not started a turn yet")
+            self._rpc("turn/interrupt", {"threadId": thread_id, "turnId": turn_id}, timeout=8)
+            self.add("note", text="You stopped Codex")
+            return
         with self.lock:
             if not self.alive() or not self.running:
-                raise ChatError("Claude is not working on anything")
+                raise ChatError(f"{PROVIDERS.get(self.meta.get('provider', 'claude'), 'Agent')} is not working on anything")
             self._write({"type": "control_request", "request_id": "stop-" + uuid.uuid4().hex[:8], "request": {"subtype": "interrupt"}})
             self.add("note", text="You stopped Claude")
 
@@ -362,7 +689,7 @@ class Chat:
         with self.lock:
             proc = self.proc
             if proc is None or proc.poll() is not None:
-                raise ChatError("Claude is not running in this chat")
+                raise ChatError(f"{PROVIDERS.get(self.meta.get('provider', 'claude'), 'Agent')} is not running in this chat")
         try:
             proc.stdin.close()  # the CLI ends its session cleanly on end of input
             proc.wait(15)
@@ -380,9 +707,16 @@ class Chats:
         self.dir = folder
         self.cwd = cwd
         self.dir.mkdir(parents=True, exist_ok=True)
+        self.settings_path = self.dir / "settings.json"
         self.lock = threading.Lock()
         self.chats: dict[str, Chat] = {}
         self.listeners: list = []
+        try:
+            settings = json.loads(self.settings_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            settings = {}
+        saved = settings.get("default_provider")
+        self.default_provider = saved if saved in PROVIDERS else ("codex" if codex_exe() else "claude")
         for path in self.dir.glob("*.json"):
             try:
                 meta = json.loads(path.read_text(encoding="utf-8"))
@@ -391,8 +725,21 @@ class Chats:
                 continue
 
     @staticmethod
-    def available() -> bool:
-        return claude_exe() is not None
+    def available(provider: str | None = None):
+        if provider:
+            return provider in PROVIDERS and provider_exe(provider) is not None
+        return {key: provider_exe(key) is not None for key in PROVIDERS}
+
+    def set_provider(self, provider: str) -> None:
+        if provider not in PROVIDERS:
+            raise ChatError("choose Claude Code or Codex")
+        if provider_exe(provider) is None:
+            raise ChatError(f"{PROVIDERS[provider]} is not installed on this PC")
+        with self.lock:
+            tmp = self.settings_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"default_provider": provider}, indent=1), encoding="utf-8")
+            os.replace(tmp, self.settings_path)
+            self.default_provider = provider
 
     def notify(self, chat: Chat, what: str) -> None:
         for fn in list(self.listeners):
@@ -414,28 +761,34 @@ class Chats:
         out.sort(key=lambda m: m.get("updated", ""), reverse=True)
         return out
 
-    def for_ref(self, ref: dict | None) -> Chat | None:
+    def for_ref(self, ref: dict | None, provider: str | None = None) -> Chat | None:
         if not ref:
             return None
-        found = [c for c in self.chats.values() if c.meta.get("ref") == ref]
+        provider = provider or self.default_provider
+        with self.lock:
+            found = [c for c in self.chats.values() if c.meta.get("ref") == ref and c.meta.get("provider", "claude") == provider]
         return max(found, key=lambda c: c.meta.get("updated", "")) if found else None
 
-    def new(self, title: str, ref: dict | None = None, mode: str = DEFAULT_MODE) -> Chat:
+    def new(self, title: str, ref: dict | None = None, mode: str = DEFAULT_MODE, provider: str | None = None) -> Chat:
+        provider = provider or self.default_provider
+        if provider not in PROVIDERS or provider_exe(provider) is None:
+            raise ChatError(f"{PROVIDERS.get(provider, 'That agent')} is not installed on this PC")
         stamp = time.strftime("%Y%m%d-%H%M%S")
         cid = f"{stamp}-{re.sub(r'[^a-z0-9]+', '-', (title or 'chat').lower()).strip('-')[:40] or 'chat'}"
         with self.lock:
             while cid in self.chats:
                 cid += "-x"
             chat = Chat(self, {"id": cid, "title": (title or "Chat")[:140], "ref": ref, "created": now_iso(),
-                               "updated": now_iso(), "mode": mode if mode in MODES else DEFAULT_MODE, "session": "",
+                               "updated": now_iso(), "mode": mode if mode in MODES else DEFAULT_MODE, "provider": provider, "session": "",
                                "allow_tools": [], "last": ""})
             chat._save_meta()
             self.chats[cid] = chat
         return chat
 
-    def hand_over(self, prompt: str, title: str, ref: dict | None) -> Chat:
-        """A Send button: the card's or report's own chat goes on (Claude keeps what it learned), else a new one."""
-        chat = self.for_ref(ref) or self.new(title, ref)
+    def hand_over(self, prompt: str, title: str, ref: dict | None, provider: str | None = None) -> Chat:
+        """A Send button resumes its provider's card chat, or creates that provider's first chat for the reference."""
+        provider = provider or self.default_provider
+        chat = self.for_ref(ref, provider) or self.new(title, ref, provider=provider)
         if chat.meta.get("title") != title and title:
             chat.meta["title"] = title[:140]
         chat.send(prompt)

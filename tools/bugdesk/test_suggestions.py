@@ -398,10 +398,11 @@ try:
 
     # -- the page's wiring
     page = (HERE / "index.html").read_text(encoding="utf-8")
+    tabs = page.count('<button type="button" data-sec="')
     for needle, what in (('data-sec="ideas"', "the Suggestions tab"), ("id=\"sec-ideas\"", "its section"), ("'/api/ideas", "its data"),
                          ("/api/ideas/progress", "the 4-second poll of Claude's takes"), ("`/api/idea/${p.id}/${action}`", "the buttons' route"),
                          ("'/api/ideas/send'", "the inbox to Claude"), ("suggestionsSec(it)", "a card shows its suggestions"),
-                         ("ideas: '#ilist'", "the phone's list pane"), ("repeat(9, minmax(0, 1fr))", "nine tabs on a phone"),
+                         ("ideas: '#ilist'", "the phone's list pane"), (f"repeat({tabs}, minmax(0, 1fr))", "one column per phone tab"),
                          ("['ideas', 'Suggestions']", "the bell's filter"), ("ref.kind === 'idea'", "a chat links back to its suggestion")):
         check(needle in page, f"page: {what}")
 finally:

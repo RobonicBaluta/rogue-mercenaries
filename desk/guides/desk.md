@@ -7,7 +7,7 @@ group: Desk & release
 
 # Rogue Desk
 
-Rogue Desk (`tools/bugdesk`) is a local web page. It shows the Discord server's #bug-reports forum, hands a report to Claude with its logs (Claude runs on the desk's PC and talks on the page's Chats tab), follows Claude's progress, and tells the reporter when you confirm. Its Roadmap board takes everything you ask from the first words to a build you tested. Its other views show `desk/`: Guides (this page) and Walkthroughs.
+Rogue Desk (`tools/bugdesk`) is a local web page. It shows the Discord server's #bug-reports forum, hands reports and roadmap cards to Claude Code or Codex on the desk's PC, follows their progress in the Chats tab, and tells reporters when you confirm. Its Roadmap board takes everything you ask from the first words to a build you tested. Its other views show `desk/`: Guides (this page) and Walkthroughs.
 
 ## When to use it
 
@@ -71,17 +71,17 @@ By hand: **Mark fixed…** moves a report to "May be fixed". Its tick box also s
 
 Other buttons: **Open folder**, **Open in Discord**, **Open dist folder**, **Look again** (lists the zips again) and **Refresh**.
 
-## Chats: Claude on the page
+## Chats: Claude Code and Codex on the page
 
-Every **Send** (a report, a card, a package, "Add and build it now") starts Claude Code on the desk's PC, in the repo, and opens its chat on the **Chats** tab. You press nothing in VS Code and need no remote screen: follow it, answer it and write back from the page.
+Every **Send** starts the selected provider on the Desk PC and opens its chat in **Chats**. Choose **Claude Code** or **Codex** under **New sends** on the Roadmap, in a card or in Chats. These controls share one setting. If Codex is installed when the Desk first starts, it is the default.
 
-- A report or a card has one chat. Sending it again goes on in that chat, so Claude keeps what it learned. **Open its chat ▸** on the report or the card's drawer goes there.
-- **Claude wants to use…** boxes ask before a tool runs: **Allow**, **Always allow <tool> in this chat**, **Allow, and accept edits for this chat** (for file edits), or **Deny** with a reason. Claude's own questions (AskUserQuestion) come with their options as buttons and a box for your own answer.
-- The select in the chat's header is the permission mode: **Ask me**, **Accept edits**, **Plan only** or **Bypass (no questions)**. New chats (a card's or report's first Send, **＋ New chat**) start in Bypass; a chat that already exists keeps its own pick.
-- **Stop** interrupts what Claude is doing. **End** closes its process. A chat that ended (or a desk that restarted) picks the same conversation up again with your next message.
+- **Existing cards** keep their history, links, decisions and checks. Pick **Codex** and expand **Continue with Codex**, then press **Send follow-up**. The first send opens a Codex conversation for this card. Later sends resume it. Each provider keeps its own chat transcript. Add any details that only appeared in the previous conversation to your note. If another agent is working on this card, wait for it to finish or press **Stop** in its chat first.
+- Permission prompts appear in the chat. Claude Code asks before tools run; Codex asks before commands, file changes or extra permissions when its sandbox requires it. **Allow**, **Always allow … in this chat**, and **Deny** answer both providers' supported requests. User questions appear with their options.
+- The select in the chat's header is the permission mode: **Ask me**, **Accept edits**, **Plan only** or **Bypass (no questions)**. New chats start in Bypass. Claude applies a mode change immediately; Codex applies it to the next turn.
+- **Stop** interrupts what the provider is doing. **End** closes its process. A chat that ended (or a desk that restarted) resumes the same provider's conversation with your next message.
 - **＋ New chat** starts one about anything, not tied to a card.
 - The **Chats** tab's number is the questions waiting for you. A toast tells you when a chat asks something or finishes its turn.
-- Chats are kept in `tools/bugdesk/chats/` (git-ignored). Claude runs with your usual settings, memory and skills. If the `claude` command is missing on the desk's PC, Send opens a VS Code tab there as before.
+- Chats are kept in `tools/bugdesk/chats/` (git-ignored). Each provider uses its installed settings and skills. If neither command is available, Send opens the Claude Code VS Code tab as before.
 
 ## The bell: what changed
 
@@ -99,13 +99,13 @@ The read marks are kept in this browser. The first time, nothing is new: the fee
 
 Your process, as six columns: **Asked → Workshop → Decided → Building → To test → Done**. Each card is one thing you asked for. The [Status](#roadmap/status) page has the version and what is installed where.
 
-1. **Ask something** (top right). Write a short name and your words, pick the area and when (Now, Next, Later, Idea). **Add and make a workshop ▸** opens a Claude tab asking for a page of questions; **Add and build it now ▸** skips the questions; **Just add it** only puts it on the board.
-2. **Workshop.** Claude makes a page with every question it needs: options with pictures or mockups, its own pick marked, a note box on each. The card links to it. Answer it when you like.
-3. Press **I answered it ▸** on the card. Claude reads your answers, writes what you decided on the card (**Decided**) and builds it. **Only record** stops after the decisions, for things you want built later.
-4. **Building.** The card shows Claude's last word. **Needs you** means Claude asked something: answer in the card's box and press **Send my answer to Claude ▸**, or **Done without Claude** if you did it yourself.
-5. **To test.** Claude installed it and listed what to try. Tick each check: ✓ works, ✗ does not (add what happened). **It works: done** moves it to Done; **Not yet: send it back ▸** sends the failed checks and your note to Claude.
+1. **Ask something** lets you name a card, describe it and choose an area and priority. **Add and make a workshop** asks the selected agent for a questionnaire. **Add and build it now** skips the questions. **Just add it** puts it on the board.
+2. **Open workshop** opens the questionnaire from the card or the **Workshops** gallery. The [animation card](#roadmap/item/animation-improvements-that-really-shine) links to original move clips and timing diagrams. Local workshops save picks, notes and ideas on the Desk PC as you go.
+3. On a local page, review the picks and choose **Send to** for this submission. **Only record** asks the agent to add the decisions to the card. **Read and build** also starts development. The card has equivalent **Record decisions only** and **Read answers and build** actions. For an older hosted page, copy the answers into the card note if Codex cannot access them.
+4. **Building** shows the latest update. If **Needs you** appears, answer in the box and send it to the selected agent.
+5. In **To test**, tick each check and add details about any failure. **It works: done** moves the card to Done. **Not yet: send it back** sends the failed checks and your note to the selected agent.
 
-Every ▸ opens a new Claude tab in VS Code with the prompt typed in: press Enter there. The card shows **Sent to Claude** until Claude reports. With **Windows pop-ups** on (in the bell), a card that is ready to test, a new workshop page or a question from Claude also gives a Windows notification.
+The card shows who received the request until that agent reports. With **Windows pop-ups** on in the bell, the Desk also sends a Windows notification for a new workshop, a question or a card ready to test.
 
 More on the board:
 
@@ -120,27 +120,22 @@ More on the board:
 
 ## Making a package
 
-The board's **Package** view (also the **Next package** strip above the board's columns, and **Package fixes** in the header) shows everything since the last version. The last version is the commit that last changed `kModVersion` in `version.h`. The view has these groups:
+Open [Roadmap → Package](#roadmap/package). Choose **Codex** or **Claude Code** under **New sends** before requesting a build.
 
-- **Built, not tested**: cards in To test with commits since the last version.
-- **Bug reports: may be fixed**: the reports Claude fixed.
-- **Shipped before, still not tested**: cards in To test whose code is already in a version.
-- **Tested and done**: cards done since the last version.
-- **Still building**: unfinished cards whose commits are in the code. They ship as they are, so Claude checks each one is safe.
-- **Commits on no card** and **Not committed**: the rest of what goes in, and work that is not in git yet.
+- **Next build** shows the changes since the last packaged commit. For older packages without a usable commit, Desk starts from the version change in `version.h`. A version note on an existing card does not count as a new change.
+- **Downloads** keeps the ZIPs, package history and both test lists together.
+- **Your PCs** shows installations, backups and connected devices. Installation is a separate action.
+- **Launcher** manages the versions in Rogue Launcher.
 
-Untick a card or report to leave it out of the test lists and name it to Claude as left out. Its code is in the build all the same.
+In **Next build**, new checks and fixes start selected. Expand **Already packaged** to search older cards or choose **Include all**. Ticking a card changes the test lists only. All code in the build still ships. Check unfinished changes, commits without a card and uncommitted files before requesting a package.
 
-The **Test lists** panel has two tabs:
+**Testers** gives you editable player instructions. A manual edit replaces the generated list, even if you change the selection later. Choose **Use generated list** to rebuild it from the selected cards. For a list over 2,000 characters, attach the file on Discord. **Developer** keeps the full checks, results and technical details.
 
-- **For testers**: each card's checks without the log lines, DLL hashes and developer-menu steps, the fixed reports in their reporter's words, and the tested cards by name. Desk tools are left out. You can edit it (**Back to the cards' words** undoes that) and **Copy** it for Discord. Over 2,000 characters, attach the file instead.
-- **For you (dev)**: every check of the untested cards with its ✓ and ✗, the same as on the cards, plus **It works: done ✓** and **Not yet: send it back ▸** for each card, and the fixed reports with what to try. **Copy as text** gives the full list with commits and what is not on a card.
-
-Type the version (you name it; a letter is a closed beta), add a note if you like, and press **Ask Claude to package ▸**. The desk writes both lists to `dist/RogueMercenaries-<version>-tests.txt` (testers) and `-tests-dev.md` (you), puts the package on the board as asked, turns its reports to "packaging", and opens a Claude tab with the prompt. Claude packages it the re5-release way and makes the testers' list read right for players. Then it runs `packaged`: the strip and the history turn "packaged", with the zips and the lists as they ended up. **Forget it…** takes back a package Claude never made, and its reports go back to "may be fixed".
+Enter a version and an optional note, then choose **Request package**. A final letter marks a tester build. The Desk saves both lists in `dist/`, marks selected reports for packaging and opens a chat with the chosen agent. Once the ZIPs are verified, the `packaged` command records the final lists and archives in **Downloads**. Use **Forget** to cancel an unbuilt request and return its reports to the previous status.
 
 ## Your PCs and Deck
 
-The Package view's **Your PCs and Deck** lists every PC and Steam Deck on your tailnet. For each one it shows what its game has: the version, the DLL and adapter.json, or that RE5 is running. Offline devices are listed with when Tailscale last saw them.
+Under **Your PCs**, check each device's version, DLL and adapter settings. The Desk also shows when RE5 is running and when Tailscale last saw an offline device.
 
 On a connected device you can install a package from `dist/`: pick the zip, press **Install on <device>…**, then **Install it**. How the desk reaches each device:
 

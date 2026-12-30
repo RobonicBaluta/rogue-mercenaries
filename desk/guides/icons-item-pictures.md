@@ -31,6 +31,18 @@ python scripts/make_icons.py [--sheet] [--silhouette]
 
 To add an icon, write its drawing function and add it to the `ICONS` table near the end of the script.
 
+The shared **box** badge also appears in Rogue Launcher. After changing its shape, run `python scripts/make_icons.py --launcher` to rebuild the launcher strip.
+
+### Shop and opening cases
+
+The Field and Taunt Crates have separate full-colour icons. Run this from the repository root with Blender 5 to render the closed and open states from the same model.
+
+```powershell
+& 'G:/Blender/blender.exe' -b --factory-startup --python-exit-code 1 --python scripts/render_crate_icons.py
+```
+
+The four 384 × 384 transparent PNGs go into `configs/icons`. Check the amber Field case and teal Taunt case in **SHOP → LOOKS**, then try a single opening and **OPEN 5**. The lid should stay shut while the reels spin and open when the last one lands. Leave the space below the case clear for its name.
+
 ### item_pictures.py
 
 ```
@@ -63,6 +75,7 @@ It reads the item box layout from the game's `ShopResource.arc` and the item box
 ## Source
 
 - [make_icons.py](repo:scripts/make_icons.py)
+- [render_crate_icons.py](repo:scripts/render_crate_icons.py)
 - [item_pictures.py](repo:scripts/item_pictures.py)
 - [configs/icons](repo:configs/icons)
 - [TESTING.md, Commands](repo:TESTING.md)
