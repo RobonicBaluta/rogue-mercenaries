@@ -3,9 +3,10 @@
 MOD SETTINGS' SOUND tab (desk add-options-for-sound-in-game-in-the-rog, 2026-12-22) gave the mod four cues, "your skill is
 ready, the arena's last enemy, a Bonus Time hourglass shows up, a curse lands on you", and a sample on each EFFECTS and
 AMBIENCE step, kept in a sounds\\cues folder the player can swap. They were synthesized until the user asked (desk
-cue-sound, 2026-12-23): "Change the cue sounds to a sounds from the game." Their picks on the Cue sounds workshop, each
-heard there: rising notes, a drum hit, a glass chink, an Uroboros roar, and the game's own shot and stage loop for the two
-samples. The game reads <game>\\RogueMercenaries\\sounds\\cues\\<id>.ogg or .wav (voice_out.cpp CueClip, SoundClip); this
+cue-sound, 2026-12-23): "Change the cue sounds to a sounds from the game." The Cue sounds workshop picks included
+a drum hit, a glass chink, an Uroboros roar and the game's own shot and stage loop for the two samples. On 2026-12-30
+the user chose Candidate 2 (core 32) to replace the rising notes (core 38) for skill ready.
+The game reads <game>\\RogueMercenaries\\sounds\\cues\\<id>.ogg or .wav (voice_out.cpp CueClip, SoundClip); this
 writes the .wav files: 16-bit PCM, mono, 48 kHz, the four levelled alike (the loud part's RMS at -18 dBFS, the peak at most
 -1 dBFS), as the workshop played them.
 
@@ -32,8 +33,8 @@ import re5_sound  # noqa: E402
 # id -> (bank under nativePC_MT, wave number, SHA-1 of its ADPCM bytes (first 16 hex), start s, end s or None, fade-in s,
 #        fade-out s at a cut, what it is)
 CUTS = {
-    "skill_ready": ("sound/se/core/se_core00.spc", 38, "e1b95b953789d91e", 0.0, None, 0.0, 0.0,
-                    "rising notes (the core bank's sound 38)"),
+    "skill_ready": ("sound/se/core/se_core00.spc", 32, "8c7b2eaaf9cbca07", 0.0, None, 0.0, 0.0,
+                    "a low tone (Candidate 2, the core bank's sound 32)"),
     "last_enemy": ("sound/se/ef/se_ef0020.spc", 5, "4425984b33d28a3d", 0.0, None, 0.0, 0.0,
                    "a drum hit (the Bridge Deck's effects bank, sound 5)"),
     "hourglass": ("sound/se/core/se_core00.spc", 13, "b527e2564b26952e", 0.0, None, 0.0, 0.0,

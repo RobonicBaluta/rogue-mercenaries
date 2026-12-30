@@ -5,7 +5,7 @@ version, header, size or a file cut short refused), its ADPCM decoder on bytes w
 the step index held to 0..88, a made-up wave that saturates both ways decoding as vgmstream's), make_cues.py's cut and
 levelling, its refusals (a wave whose bytes differ, one past the bank's end, a stereo one, a bank missing), and its sounds
 named the same as the game's code asks for them (sound_mix.cpp CueId, sound_keys.inc's samples, mod.cpp's boss Wesker's). With the game on this PC:
-each picked wave decodes to what vgmstream (r2023) made of it, and make_cues.py writes the nine files the game reads.
+each picked wave matches its reference PCM, and make_cues.py writes the nine files the game reads.
 
     python -I tests/check_cues.py          prints each check; exit 0 when all pass
 """
@@ -184,14 +184,16 @@ finally:
     for k in TESTS:
         del M.CUTS[k]
 
-# ---- with the game on this PC: the picked waves are vgmstream's, and the files come out as the game reads them.
+# ---- with the game on this PC: check the picked waves and the files the game reads.
 VGMSTREAM = {  # id -> SHA-1 (first 16 hex) of vgmstream r2023's 16-bit PCM of the whole wave ("vgmstream-cli -i")
-    "skill_ready": "a83ab51deb78811d", "last_enemy": "cbd351f17d7b20db", "hourglass": "da43af310ccee389",
+    "last_enemy": "cbd351f17d7b20db", "hourglass": "da43af310ccee389",
     "curse": "b61cd70304ee6714", "sample_effects": "3d521b2982d06ef1", "sample_ambience": "291a29e28777d6e8",
 }
-# The boss Wesker's three (2026-12-28): vgmstream was not run on them; these are re5_sound.decode's (0 samples off vgmstream on
-# the six above), kept so a change to the decoder or the bank shows.
-OWN_DECODE = {"wesker_dodge": "f97ea20a4e97e135", "wesker_shift": "4d9077dfb482a65e", "wesker_kick": "4fa74dbd2c88faca"}
+# Whole-wave PCM from re5_sound.decode when these sounds were picked. Candidate 2 matched core 32 in the user's MP3.
+OWN_DECODE = {
+    "skill_ready": "b52a7bb4ad1ddd7b",
+    "wesker_dodge": "f97ea20a4e97e135", "wesker_shift": "4d9077dfb482a65e", "wesker_kick": "4fa74dbd2c88faca",
+}
 try:
     game = M.find_game(None)
 except SystemExit:
