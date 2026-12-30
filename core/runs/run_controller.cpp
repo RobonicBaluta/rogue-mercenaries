@@ -2353,8 +2353,10 @@ void RunController::EquipSeat(const CharacterDef& character) {
     const EconomyConfig& eco = content_->economy();
     // Unspent loadout points become supplies (the run's starting supplies once, with the first seat; with own wallets each
     // player has their part of it). Ascension's Empty start: none at all.
-    const std::int64_t team_start = run_.own_wallets ? eco.run.starting_supplies / wallet_players_
-                                    : run_.active_seat == 0 ? eco.run.starting_supplies : 0;
+    // Hand out leftover units in seat order so three wallets still receive the full starting balance.
+    const std::int64_t team_start = run_.own_wallets
+        ? eco.run.starting_supplies / wallet_players_ + (run_.active_seat < eco.run.starting_supplies % wallet_players_ ? 1 : 0)
+        : run_.active_seat == 0 ? eco.run.starting_supplies : 0;
     const std::int64_t starting_supplies = Ascension().empty_start
                                                ? 0
                                                : team_start +
@@ -3493,6 +3495,7 @@ void RunController::FillMissionContext(MissionContext& ctx) const {
     // the kills' missions, his men and him still to come.
     const int men = ChampionGuardsLeft();
     ctx.enemies_left = RemainingEnemies() + std::max(0, men);
+    ctx.team_size = SeatCount();
     ctx.players = 0;
     for (int seat = 0; seat < SeatCount(); ++seat) ctx.players += SeatDown(seat) ? 0 : 1;
     ctx.boss = men < 0 && director_ && director_->map().boss.has_value();
@@ -3751,9 +3754,12 @@ void RunController::BonusDone(ArenaMetrics& a, double now) {
     // the clear, lost in the stage's own Naira). The next reward a rarity better, both players', at the clear.
     const std::int64_t chest = eco.chests.supplies_base + eco.chests.supplies_per_arena * (std::max(1, run_.arena_index) - 1);
     const auto naira = static_cast<std::int64_t>(std::llround(static_cast<double>(chest) * bt.naira_chest_mult));
+    const auto before = a.seat_supplies;
     const bool paid = naira > 0 && CreditTeam(ArenaTx(a.arena, "bonus_time" + std::to_string(a.bonus_done)), naira, "bonus_time", false);
     if (paid) a.bonus_naira[owner] += naira;
     a.bonus_last_naira = paid ? naira : 0;
+    a.bonus_last_seat = paid && run_.own_wallets ? run_.active_seat : 0;
+    for (std::size_t i = 0; i < before.size(); ++i) a.bonus_credits[i] += a.seat_supplies[i] - before[i];
     if (bt.reward_tier_up > 0.0) {
         a.bonus_tier[owner] = true;
         for (int seat = 0; seat < std::min(SeatCount(), 4); ++seat) a.bonus_tier[static_cast<std::size_t>(seat)] = true;  // both
@@ -3841,7 +3847,7 @@ void RunController::BonusOnKill(ArenaMetrics& a, KillEvent kill, const WeaponIns
     mk.grenade = kill.grenade;
     mk.boss = kill.target_is_boss;
     mk.seat = ActiveSeat();
-    mk.hurt_by = kill.hurt_by;
+    mk.hurt_by = kill.hurt_by & ((1u << SeatCount()) - 1u);  // only seats in this run can assist
     mk.hp_fraction = kill.killer_hp_fraction.value_or(1.0);
     const int before = s.progress;
     if (missions::OnKill(mc, s, *m, mk)) {
@@ -5168,6 +5174,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     result.bonus_missed = a.bonus_missed;
     result.bonus_points = bonusTimePoints;
     for (const std::int64_t n : a.bonus_naira) result.bonus_naira += n;
+    result.bonus_credits = a.bonus_credits;
     result.style_added = a.style_added;
     std::string beatenBoss;  // "boss:<class>" when its boss was beaten here (achievements)
     if (!cut) NoteMapWon(map_stage_);  // a new map loses its NEW tag
@@ -5248,6 +5255,7 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
         paid.contract_naira = done ? a.stop.contract_naira : 0;
         paid.contract_reward = done ? a.stop.contract_reward : std::string();
         paid.contract_deposit = a.stop.contract_deposit;
+        paid.seat_deposits = a.stop.seat_deposits;
         result = paid;  // the caller's copy says so too
         Event c = MakeEvent(EventType::PerkTriggered);
         c.Add("source", "stop").Add("trigger", done ? "contract_done" : "contract_failed").Add("contract", a.stop.contract)
@@ -7040,9 +7048,15 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
         return Fail(op, ErrorCode::NotEligible, "a loan is still open (" + LoanLine(run_.loan, run_.loan_collectors) + ")");
     }
     const std::string tx = ArenaTx(run_.map_layer + 1, "stop:" + stop->id);
+    // DebitTeam charges the final voter's wallet any remainder and reallocates any shortfall.
+    // Keep the actual debits before applying the stop's other rewards.
+    std::array<std::int64_t, 4> deposits{};
+    const int wallets = run_.own_wallets && choice.cost_naira > 0 ? std::min(SeatCount(), static_cast<int>(deposits.size())) : 0;
+    for (int seat = 0; seat < wallets; ++seat) deposits[seat] = PurseOf(run_, seat).spent;
     if (choice.cost_naira > 0 && DebitTeam(tx + ":cost", choice.cost_naira, "stop") != TxResult::Applied) {
         return Fail(op, ErrorCode::InsufficientFunds, "the cost could not be paid");
     }
+    for (int seat = 0; seat < wallets; ++seat) deposits[seat] = PurseOf(run_, seat).spent - deposits[seat];
     if (choice.needs_item >= 0) {
         StopRequest r;
         r.kind = "take_item";
@@ -7090,7 +7104,10 @@ Status RunController::ChooseStop(std::size_t index, bool has_item, double now) {
         run_.loan.stop = stop->id;
         run_.loan.choice = static_cast<int>(index);
     }
-    if (!outcome.next.contract.empty()) run_.stop_next.contract_deposit = choice.cost_naira;  // a contract: its deposit
+    if (!outcome.next.contract.empty()) {
+        run_.stop_next.contract_deposit = choice.cost_naira;
+        run_.stop_next.seat_deposits = deposits;
+    }
     if (!outcome.next.weapons.empty()) run_.stop_next.rule_stop = stop->id;  // a weapons rule: whose (its card and its line)
     ++run_.arena_index;
     ArenaMetrics m;

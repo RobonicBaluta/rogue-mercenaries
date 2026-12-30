@@ -5,6 +5,7 @@
 
 #include "../adapters/re5/src/intermission_screens.h"
 #include "../adapters/re5/src/online_arena_codec.h"
+#include "../adapters/re5/src/kill_credit.h"
 #include "../adapters/re5/src/online_intermission_codec.h"
 #include "../adapters/re5/src/online_specials_codec.h"
 #include "../adapters/re5/src/wesker_moves.h"
@@ -186,6 +187,159 @@ TEST_CASE("the guest's skill comes back in the heartbeat's skills block", "[skil
     CHECK(aw::kPacketSize == aw::kNightmareAt + aw::kNightmareSize);
 }
 
+TEST_CASE("the host's Field Surgery reaches each guest once with that guest's own skill state", "[skills][online][combat_hud]") {
+    namespace np = rmre5::netprobe;
+    struct Guest {
+        int health = 20;
+        double guardUntil = 0;
+        void GuardUntil(double until) { guardUntil = until; }
+    };
+    for (const int players : {2, 3, 4}) {
+        np::FieldSurgery surgery;
+        surgery.Cast(99, players, 0, 40, true);
+        std::array<np::SurgeryReceipt, 4> receipts{};
+        for (int seat = 1; seat < players; ++seat) {
+            CAPTURE(players, seat);
+            np::ArenaHud hud;
+            auto& skills = hud.skills.emplace();
+            skills.charges = static_cast<std::uint8_t>(seat);
+            REQUIRE(surgery.ForGuest(99, seat, skills));
+            auto frame = Heartbeat(hud);
+            frame.snapshot.players = static_cast<std::uint8_t>(players);
+            frame.snapshot.fallenSeats = static_cast<std::uint8_t>(1u << (players - 1));
+            aw::Packet packet{};
+            REQUIRE(aw::Encode(frame, packet));
+            aw::Message copy;
+            REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+            CHECK(copy.snapshot.players == players);
+            CHECK(copy.snapshot.fallenSeats == frame.snapshot.fallenSeats);
+            REQUIRE(copy.snapshot.hud);
+            REQUIRE(copy.snapshot.hud->skills);
+            const auto& seen = *copy.snapshot.hud->skills;
+            CHECK(seen.charges == seat);
+            Guest guest;
+            auto heal = [&](int percent) { guest.health += percent; };
+            auto& receipt = receipts[seat];
+            REQUIRE(receipt.Apply(seen, 10.0, guest, heal));
+            CHECK(guest.health == 60);
+            CHECK(guest.guardUntil == 15.0);
+            CHECK_FALSE(receipt.Apply(seen, 11.0, guest, heal));
+            CHECK(guest.health == 60);
+            CHECK(guest.guardUntil == 15.0);
+            CHECK_FALSE(surgery.ForGuest(100, seat, skills));  // a new arena cannot repeat the old heal
+            if (players < 4) {
+                packet[94] |= static_cast<std::uint8_t>(1u << players);  // seat outside this team
+                CHECK_FALSE(aw::Decode(packet.data(), packet.size(), copy));
+            }
+        }
+    }
+}
+
+TEST_CASE("P3's Field Surgery is relayed to P2 and P4 without healing P3 twice", "[skills][online][combat_hud]") {
+    namespace np = rmre5::netprobe;
+    const Binding p3{2, 0, 0x3333, 0x1111, 77}, host{0, 2, 0x1111, 0x3333, 77};
+    sp::Action use;
+    use.move = sp::Move::Skill;
+    use.stacks = 1;
+    use.heal = 40;
+    use.flags = sp::kGuards;
+    sp::Packet request{};
+    REQUIRE(sp::Encode(p3, OneUse(use), request));
+    sp::Message decoded;
+    REQUIRE(sp::Decode(host, request, decoded));
+    sp::Inbox in;
+    REQUIRE(in.Accept(decoded));
+    REQUIRE(in.Next());
+    np::FieldSurgery surgery;
+    const auto& cast = *in.Next();
+    surgery.Cast(decoded.epoch, 4, 2, cast.heal, (cast.flags & sp::kGuards) != 0);
+    in.Applied(cast.revision);
+    REQUIRE(in.Accept(decoded));
+    CHECK_FALSE(in.Next());
+
+    for (int seat : {1, 2, 3}) {
+        np::ArenaHud hud;
+        auto& skills = hud.skills.emplace();
+        CHECK(surgery.ForGuest(77, seat, skills) == (seat != 2));
+        auto frame = Heartbeat(hud);
+        frame.snapshot.epoch = 77;
+        frame.snapshot.players = 4;
+        aw::Packet packet{};
+        REQUIRE(aw::Encode(frame, packet));
+        aw::Message copy;
+        REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+        REQUIRE(copy.snapshot.hud);
+        REQUIRE(copy.snapshot.hud->skills);
+        const auto& seen = *copy.snapshot.hud->skills;
+        CHECK(seen.healSerial == (seat == 2 ? 0 : 1));
+        CHECK(seen.HealShare() == (seat == 2 ? 0 : 40));
+        CHECK(((seen.healPercent & np::ArenaSkills::kHealGuards) != 0) == (seat != 2));
+    }
+
+    // P3 receives its first remote heal, P4 receives its second. An old heartbeat cannot renew the guard.
+    surgery.Cast(77, 4, 0, 20, false);
+    np::ArenaSkills p3View, p4View;
+    REQUIRE(surgery.ForGuest(77, 2, p3View));
+    REQUIRE(surgery.ForGuest(77, 3, p4View));
+    CHECK(p3View.healSerial == 1);
+    CHECK(p4View.healSerial == 2);
+    struct Guard {
+        double until = 0;
+        void GuardUntil(double t) { until = t; }
+    } guard;
+    np::SurgeryReceipt receipt;
+    int total = 0;
+    auto heal = [&](int percent) { total += percent; };
+    // Two casts before P4's next heartbeat, only the first guarded. Even without the earlier
+    // heartbeat, P4 gets both shares, the guard and no replay on seeing either message again.
+    np::ArenaHud together;
+    together.skills = p4View;
+    auto frame = Heartbeat(together);
+    frame.snapshot.epoch = 77;
+    frame.snapshot.players = 4;
+    aw::Packet packet{};
+    REQUIRE(aw::Encode(frame, packet));
+    aw::Message copy;
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud);
+    REQUIRE(copy.snapshot.hud->skills);
+    const auto both = *copy.snapshot.hud->skills;
+    REQUIRE(receipt.Apply(both, 20.0, guard, heal));
+    CHECK(total == 60);
+    CHECK(guard.until == 25.0);
+    CHECK_FALSE(receipt.Apply(both, 21.0, guard, heal));
+    np::ArenaSkills first;
+    first.healSerial = 1;
+    first.healPercent = 40 | np::ArenaSkills::kHealGuards;
+    CHECK_FALSE(receipt.Apply(first, 22.0, guard, heal));
+    CHECK(total == 60);
+    CHECK(guard.until == 25.0);
+
+    // P4 could also have seen the first heartbeat. The unguarded second heal never refreshes that guard.
+    receipt = {};
+    total = 0;
+    REQUIRE(receipt.Apply(first, 30.0, guard, heal));
+    REQUIRE(receipt.Apply(both, 31.0, guard, heal));
+    CHECK(total == 60);
+    CHECK(guard.until == 35.0);
+    surgery.Cast(77, 4, 1, 25, false);
+    REQUIRE(surgery.ForGuest(77, 3, *frame.snapshot.hud->skills));
+    REQUIRE(aw::Encode(frame, packet));
+    REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+    REQUIRE(copy.snapshot.hud);
+    REQUIRE(copy.snapshot.hud->skills);
+    receipt = {};
+    total = 0;
+    REQUIRE(receipt.Apply(*copy.snapshot.hud->skills, 40.0, guard, heal));
+    CHECK(total == 85);  // P3, P1 and P2 before the next heartbeat
+    CHECK(guard.until == 45.0);
+    packet[aw::kEarlierHealsAt] = 0;  // gap in the history
+    CHECK_FALSE(aw::Decode(packet.data(), packet.size(), copy));
+    receipt.seen = 255;
+    CHECK(receipt.Apply(first, 50.0, guard, heal));
+    CHECK(guard.until == 55.0);
+}
+
 TEST_CASE("the skills' chains play on the partner's copy by name", "[skills][online][wesker]") {
     for (const char* name : {"haymaker", "sweep_flip", "cobra_chain", "max_straight", "max_straight_own", "disco_spin"}) {
         const wk::Move m = wk::MoveOf(name);
@@ -231,4 +385,86 @@ TEST_CASE("the skill's upgrade is a tile under UPGRADES with its own icon, onlin
     wrong = v;
     wrong.rows[0].catalogId = "m92f";  // nor another catalog id
     CHECK_FALSE(wire::EncodeBody(wrong, body));
+}
+
+TEST_CASE("group mist and Umbrella Strike keep the caster through the host and teammate heartbeats", "[skills][online][combat_hud]") {
+    namespace sc = rmre5::skillcue;
+    const auto [players, source] = GENERATE(std::pair{3, 2}, std::pair{4, 2}, std::pair{4, 3});
+    const bool mist = GENERATE(true, false);
+    const auto member = static_cast<std::uint8_t>(source);
+    const auto challenge = static_cast<std::uint64_t>(0x2000 + source);
+    const Binding guest{member, 0, challenge, 0x1111, 77}, host{0, member, 0x1111, challenge, 77};
+    const float at[3]{120, 10, 335};
+    sp::Message send;
+    send.epoch = 77;
+    send.revision = 1;
+    send.cue = mist ? sc::Next({}, sc::Kind::Zone, at, 0, 8, 40, 2, sc::kMist)
+                    : sc::Next({}, sc::Kind::Umbrella, at, 0.25f, 1, 0, 2);
+    sp::Packet request{};
+    REQUIRE(sp::Encode(guest, send, request));
+    sp::Message heard;
+    REQUIRE(sp::Decode(host, request, heard));
+    sp::Inbox inbox;
+    REQUIRE(inbox.Accept(heard));
+    const auto& cue = inbox.latest.cue;
+    REQUIRE(cue == send.cue);
+    const auto other = sc::Next({}, sc::Kind::Zone, at, 0, 6, 30, 2, sc::kMist);
+    REQUIRE(other.serial == cue.serial);  // P2 can cast in the same tick
+    const auto check = [&](int local, const sc::Cue& received) {
+        sc::TeamCues seen;
+        if (local != 1) REQUIRE(seen.Take(77, players, local, 1, other));
+        REQUIRE(seen.Take(77, players, local, source, received));
+        CHECK_FALSE(seen.Take(77, players, local, source, received));
+        CHECK_FALSE(seen.Take(77, players, local, local, received));
+        CHECK(seen.Take(78, players, local, source, received));
+        const int turn = sc::RemoteTurn(source);
+        REQUIRE(sc::IsRemote(turn));
+        CHECK(sc::Owner(turn, local) == source);
+        CHECK(sc::Owner(0, local) == local);
+        if (!mist) {
+            REQUIRE(received.kind == sc::Kind::Umbrella);
+            REQUIRE(sc::LeavesNapalm(received.level));
+            CHECK_FALSE(sc::LeavesNapalm(1));
+        } else {
+            REQUIRE(received.kind == sc::Kind::Zone);
+            CHECK(received.Radius() == 400.0f);
+            CHECK(received.Seconds() == 8.0);
+        }
+        const auto effects = sc::Effects(mist ? received.flags : sc::kNapalm, local == 0);
+        CHECK(effects.healHere == mist);
+        CHECK(effects.poison == (mist && !local));
+        CHECK(effects.burn == (!mist && !local));
+        if (effects.poison) {
+            rmre5::killcredit::TickOwners owners;
+            owners.poison = sc::Owner(turn, local);
+            owners.burn = sc::Owner(sc::RemoteTurn(1), local);
+            int last = -1;
+            owners.Timed(false, true, 10.0, 20.0, [&](int caster, double, bool, bool) { last = caster; });
+            CHECK(last == source);  // P2's fire expired first
+        }
+    };
+    check(0, cue);
+    for (int recipient = 1; recipient < players; ++recipient) {
+        rmre5::netprobe::ArenaHud hud;
+        if (recipient != source) hud.guestCues[source - 1] = cue;
+        if (recipient != 1) hud.guestCues[0] = other;
+        auto frame = Heartbeat(hud);
+        frame.snapshot.epoch = 77;
+        frame.snapshot.players = static_cast<std::uint8_t>(players);
+        aw::GroupPacket packet{};
+        REQUIRE(aw::Encode(frame, packet));
+        aw::Packet shortFrame{};
+        CHECK_FALSE(aw::Encode(frame, shortFrame));
+        aw::Message back;
+        CHECK_FALSE(aw::Decode(packet.data(), shortFrame.size(), back));
+        REQUIRE(aw::Decode(packet.data(), packet.size(), back));
+        REQUIRE(back.snapshot.hud);
+        const auto& cues = back.snapshot.hud->guestCues;
+        CHECK(cues[recipient - 1] == sc::Cue{});
+        if (recipient != source) check(recipient, cues[source - 1]);
+        packet[aw::kPacketSize] = 255;
+        CHECK_FALSE(aw::Decode(packet.data(), packet.size(), back));
+        frame.snapshot.players = 2;
+        CHECK_FALSE(aw::Encode(frame, packet));
+    }
 }

@@ -30,6 +30,13 @@ struct Extras {
     [[nodiscard]] bool Empty() const { return classes == 0 && variants == 0 && mod == 0 && bingo == 0 && looks == 0; }
 };
 
+// What both PCs hold: the classes, variants, Project Bingo's parts and Kijuju looks each holds (the mod is each PC's own look:
+// the host's).
+inline Extras Both(const Extras& host, const Extras& guest) {
+    return {host.classes & guest.classes, static_cast<std::uint8_t>(host.variants & guest.variants), host.mod,
+            static_cast<std::uint8_t>(host.bingo & guest.bingo), static_cast<std::uint8_t>(host.looks & guest.looks)};
+}
+
 // ---- the wire (8 bytes) -------------------------------------------------------------------------------------------------
 inline void Put(std::uint8_t* p, const Extras& e) {
     for (int i = 0; i < 4; ++i) p[i] = static_cast<std::uint8_t>(e.classes >> (8 * i));

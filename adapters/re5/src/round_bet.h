@@ -79,6 +79,8 @@ struct Terms {
     std::int64_t pay = 0;  // Naira a round kept
     bool noAmmo = false;
     bool noHealing = false;
+    std::uint32_t shares = 1;  // split the total once, after counting all rounds
+    bool receivesRemainder = false;
     [[nodiscard]] bool Any() const { return pay > 0 || noAmmo || noHealing; }
 };
 
@@ -93,7 +95,11 @@ inline std::string DropsOff(const Terms& t) {
 }
 
 // What `rounds` pay now.
-inline std::int64_t Worth(const Terms& t, int rounds) { return std::max<std::int64_t>(0, t.pay) * std::max(0, rounds); }
+inline std::int64_t Worth(const Terms& t, int rounds) {
+    const auto total = std::max<std::int64_t>(0, t.pay) * std::max(0, rounds);
+    const auto shares = std::max(1u, t.shares);
+    return total / shares + (t.receivesRemainder ? total % shares : 0);
+}
 
 // The arena's card: THE BET and what a round pays, the rounds kept, what they are worth at the end and what is off.
 struct Card {
@@ -107,7 +113,10 @@ struct Card {
 inline Card Live(const Terms& t, int rounds) {
     Card c;
     c.rounds = std::max(0, rounds);
-    c.pay = t.pay > 0 ? std::to_string(t.pay) + " A ROUND" : std::string();
+    if (t.pay > 0) {
+        const auto shares = std::max(1u, t.shares);
+        c.pay = (t.pay % shares ? std::to_string(t.pay) + "/" + std::to_string(shares) : std::to_string(t.pay / shares)) + " A ROUND";
+    }
     c.goal = std::to_string(c.rounds) + (c.rounds == 1 ? " ROUND KEPT" : " ROUNDS KEPT");
     const std::string off = DropsOff(t);
     c.status = t.pay > 0 ? "= " + rm::NairaText(Worth(t, c.rounds)) + " AT THE END" : std::string();
@@ -135,7 +144,7 @@ inline End Settle(std::int64_t pay, int rounds, std::int64_t naira, bool cut) {
         e.sub = "No rounds left. Nothing to buy back.";
         e.toast = "The bet: no rounds left";
     } else {
-        e.sub = count + " kept, " + std::to_string(pay) + " Naira each.";
+        e.sub = count + (pay == e.naira / kept && e.naira % kept == 0 ? " kept, " + std::to_string(pay) + " Naira each." : " kept.");
         e.toast = "The bet: " + count + " kept, +" + rm::NairaText(e.naira);
     }
     return e;

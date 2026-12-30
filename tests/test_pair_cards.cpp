@@ -334,9 +334,10 @@ TEST_CASE("the cards for two: never alone, never with the partner down, about on
     const auto shipped = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(shipped.ok());
     const MissionsConfig& c = shipped.content->missions();
-    const auto share = [&c](int players, bool style, bool boss, int from, int to) {
+    const auto share = [&c](int players, bool style, bool boss, int from, int to, int team = 0) {
         MissionContext ctx;
         ctx.players = players;
+        ctx.team_size = team;
         ctx.style = style;
         ctx.boss = boss;
         ctx.boss_here = boss;
@@ -359,6 +360,14 @@ TEST_CASE("the cards for two: never alone, never with the partner down, about on
     CHECK(share(1, false, false, 0, 400).first == 0.0);
     CHECK(share(1, false, true, 0, 400).first == 0.0);
     CHECK(share(2, true, false, 0, 400).first == 0.0);  // a style stage's are each player's own
+    for (const int team : {3, 4}) {
+        for (const bool boss : {false, true}) {
+            const std::set<std::string> expected = boss ? std::set<std::string>{} : std::set<std::string>{"pm_tag"};
+            CHECK(share(team, false, boss, 0, 100, team).second == expected);
+            CHECK(share(2, false, boss, 0, 100, team).second == expected); // two survivors still have group seat IDs
+            CHECK(share(1, false, boss, 0, 100, team).first == 0.0);
+        }
+    }
     const auto field = share(2, false, false, 0, 2000);
     CHECK(field.first > 0.28);
     CHECK(field.first < 0.40);
@@ -502,4 +511,34 @@ TEST_CASE("the shipped cards for two are the workshop's", "[pair]") {
     CHECK(b.high_five_meters == Catch::Approx(5.0));
     CHECK(b.high_five_seconds == Catch::Approx(3.0));
     CHECK(b.next_delay > 2.4);  // the HUD shows a done card that long (DrawMissionCard)
+}
+
+TEST_CASE("P3 and P4 need another player's damage for Tag Team credit", "[pair][online]") {
+    MissionsConfig config;
+    MissionDef tag;
+    tag.id = "pm_tag";
+    tag.kind = MissionKind::PairTag;
+    for (int killer : {2, 3}) {
+        MissionState card;
+        missions::Start(card, tag, 0, 2, "", 0.0, 60.0);
+        MissionKill kill;
+        kill.seat = killer;
+        kill.hurt_by = 1u << killer;
+        for (int n = 1; n <= 4; ++n) {
+            kill.now = n;
+            CHECK_FALSE(missions::OnKill(config, card, tag, kill));
+        }
+        CHECK(card.progress == 0);
+        kill.hurt_by |= 0x10u;  // outside the roster
+        CHECK_FALSE(missions::OnKill(config, card, tag, kill));
+        CHECK(card.progress == 0);
+        kill.now = 5;
+        kill.hurt_by = (1u << killer) | 1u;
+        CHECK_FALSE(missions::OnKill(config, card, tag, kill));
+        CHECK(card.progress == 1);
+        kill.now = 6;
+        kill.hurt_by = (1u << 2) | (1u << 3);
+        CHECK(missions::OnKill(config, card, tag, kill));
+        CHECK(card.progress == 2);
+    }
 }

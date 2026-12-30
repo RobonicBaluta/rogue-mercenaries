@@ -6,6 +6,8 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -48,6 +50,32 @@ inline bool TickElemental(bool burning, bool poisoned, double now, double burnEl
     return (burning && now < burnElementUntil) || (poisoned && now < poisonElementUntil);
 }
 
+// A single enemy can be taking several players' damage at once. Keep the sources
+// separate through the last tick, including the fraction still owed to each player.
+struct TickOwners {
+    int burn = -1, poison = -1, flame = -1, stacks = -1, cloud = -1;
+    std::array<double, 5> owed{};  // 0..3 online, 4 for the original unowned/offline total
+
+    double Whole(int seat, double amount) {
+        double& remainder = owed[seat >= 0 && seat < 4 ? seat : 4];
+        remainder += amount;
+        const double whole = std::floor(remainder);
+        remainder -= whole;
+        return whole;
+    }
+
+    template <class Apply>
+    void Timed(bool burning, bool poisoned, double fire, double toxic, Apply apply) const {
+        // Preserve the single hit for one owner. For separate owners apply burn then poison,
+        // so the hit that actually exhausts the enemy's HP earns the kill.
+        if (burning && poisoned && burn == poison) apply(burn, fire + toxic, true, true);
+        else {
+            if (burning) apply(burn, fire, true, false);
+            if (poisoned) apply(poison, toxic, false, true);
+        }
+    }
+};
+
 /// A player's thrown or placed explosive: a hand grenade (uWp06, item 0x0106), an incendiary (uWp07), a flash grenade
 /// (uWp08), a proximity bomb (uWp0a). Only players have them; a Majini's dynamite is another class (uWp6d), and so are the
 /// stage's barrels (uOm...).
@@ -82,13 +110,16 @@ inline int ThrowerSeat(const double* grenadeAt, int seats) {
 /// Online, the host: whose grenade or bomb of class `cls` it was, -1 nobody's known. A grenade is the player's who had one in
 /// hand last (`grenadeAt`), a proximity bomb the one's who had a bomb in hand last (`bombAt`; a time per seat, below 0 never),
 /// else the first whose build is the Mine Layer's (`mines`, a bit a seat), as offline.
-inline int ExplosiveSeat(std::string_view cls, const double (&grenadeAt)[2], const double (&bombAt)[2], unsigned mines) {
+template <int Seats>
+inline int ExplosiveSeat(std::string_view cls, const double (&grenadeAt)[Seats], const double (&bombAt)[Seats], unsigned mines) {
+    static_assert(Seats >= 2 && Seats <= 4);
     if (!ThrownExplosive(cls)) return -1;
-    const double (&at)[2] = cls == "uWp0a" ? bombAt : grenadeAt;
-    const int seat = ThrowerSeat(at, 2);
+    const auto& at = cls == "uWp0a" ? bombAt : grenadeAt;
+    const int seat = ThrowerSeat(at, Seats);
     if (at[seat] >= 0.0) return seat;
     if (cls != "uWp0a") return -1;
-    return (mines & 1u) ? 0 : (mines & 2u) ? 1 : -1;
+    for (int i = 0; i < Seats; ++i) if (mines & (1u << i)) return i;
+    return -1;
 }
 
 /// Whose kill it is for the run's perks: the seat it runs in, and whether that seat's perks fire (Field Medic's heal, the

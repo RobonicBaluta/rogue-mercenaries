@@ -27,6 +27,9 @@ namespace rmre5::online_supply {
 
 inline constexpr std::uint16_t kProtocol = 23;
 inline constexpr std::size_t kPacketSize = 64;
+// Nine legal stacks can exceed 65535 even before combining the players' bags.
+inline constexpr int kMaxBagRounds = static_cast<int>(online_inventory::kCells) * online_inventory::kMaxCount;
+static_assert(kMaxBagRounds <= 0xFFFFFF);
 using Packet = std::array<std::uint8_t, kPacketSize>;
 using online_inventory::Binding;
 
@@ -77,7 +80,7 @@ inline bool Valid(const Message& m) {
                });
     }
     return !m.fightArena && !m.guestSupplyLine && !m.noAmmoDrops && m.guestTakePercent == 0 && m.curses == std::array<std::uint32_t, 2>{} &&
-           m.guestToll == 0 && m.rounds >= -1 && m.rounds <= 0xFFFF;
+           m.guestToll == 0 && m.rounds >= -1 && m.rounds <= kMaxBagRounds;
 }
 
 namespace detail {
@@ -97,7 +100,7 @@ inline float Float(std::uint32_t b) {
 /// host's, 2 the guest's), the crate's state, spot and progress, its position; the host's flags (1 a fight, 2 the guest's Supply
 /// Line, 4 the Bet), the guest's take percent, each seat's curses in four bytes (54-57 the host's, 58-61 the guest's), and
 /// what the guest's guns cost it in two (62-63). The guest's message: its flags (1 its rounds counted, 2 the Signal Flare's
-/// crate broken open there) and its rounds kept in 62-63 (the Quartermaster's Bet, 2026-12-22).
+/// crate broken open there) and its rounds kept in 62-63 plus the high byte in 61 (unused on the guest until 65536).
 /// Every other byte is 0 (Decode encodes again and compares).
 inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     using namespace online_inventory;
@@ -117,6 +120,7 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     if (!m.fromHost) {
         if (m.rounds >= 0) {
             p[52] = 1;
+            p[61] = static_cast<std::uint8_t>(m.rounds >> 16);
             p[62] = static_cast<std::uint8_t>(m.rounds & 0xFF);
             p[63] = static_cast<std::uint8_t>((m.rounds >> 8) & 0xFF);
         }
@@ -147,7 +151,7 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
     m.crate.progress = p[39];
     for (std::size_t i = 0; i < 3; ++i) m.crate.at[i] = detail::Float(Read32(p.data() + 40 + i * 4));
     if (!m.fromHost) {  // the guest's: its rounds kept, if counted (every other byte 0, as Encode checks)
-        m.rounds = (p[52] & 1) != 0 ? static_cast<std::int32_t>(p[62] | (p[63] << 8)) : -1;
+        m.rounds = (p[52] & 1) != 0 ? static_cast<std::int32_t>(p[62] | (p[63] << 8) | (p[61] << 16)) : -1;
         m.flareCrate = (p[52] & 2) != 0;
     } else {
         m.fightArena = (p[52] & 1) != 0;

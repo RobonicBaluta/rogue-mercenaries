@@ -60,6 +60,11 @@ TEST_CASE("flame streams: what a fire writes as its stream's id", "[flame_stream
 TEST_CASE("flame streams online: each PC shows its own player's stream in slot 0 and the partner's in slot 1", "[flame_streams]") {
     CHECK(flame::SeatOfSlot(true, flame::kOwnSlot) == 0);
     CHECK(flame::SeatOfSlot(true, flame::kPartnerSlot) == 1);
+    CHECK(flame::UsesPartnerLook(1, 200, 200));
+    CHECK_FALSE(flame::UsesPartnerLook(2, 300, 200));  // P3 firing while P2 has Shock loaded
+    CHECK_FALSE(flame::UsesPartnerLook(3, 400, 200));
+    CHECK_FALSE(flame::UsesPartnerLook(1, 200, 300));  // stale gun copy
+    CHECK_FALSE(flame::UsesPartnerLook(1, 0, 0));
     CHECK(flame::SeatOfSlot(false, flame::kOwnSlot) == 1);
     CHECK(flame::SeatOfSlot(false, flame::kPartnerSlot) == 0);
     // The host's player: a Cryo handgun and an evolved Cryo flamethrower at Lv 5; the guest's: a Shock flamethrower at Lv 2.
@@ -192,4 +197,21 @@ TEST_CASE("flame streams online: the partner's copy's flame kept going while it 
     CHECK(flame::CopyFiring(0, true, flame::kFireHoldMs - 1, false));
     CHECK_FALSE(flame::CopyFiring(0, true, flame::kFireHoldMs, false));
     CHECK(flame::CopyFiring(0, true, 5000, true));
+}
+
+TEST_CASE("the host resolves each remote flame from its shooter even with P2's Shock look installed", "[flame_streams][online]") {
+    const auto shock = Flamethrower(rm::Element::Shock, false, 2);
+    auto plain = shock;
+    plain.elements.clear();
+    const auto cryo = Flamethrower(rm::Element::Cryo, true, 3);
+    std::array<std::vector<rm::WeaponInstance>, 4> seats;
+    seats[1] = {shock};
+    seats[2] = {plain};
+    seats[3] = {cryo};
+    CHECK(flame::AttackingFlame(seats[1]) == rm::Element::Shock);
+    CHECK_FALSE(flame::AttackingFlame(seats[2]));
+    CHECK(flame::AttackingFlame(seats[3]) == rm::Element::Cryo);
+    std::swap(seats[1], seats[2]);
+    CHECK(flame::AttackingFlame(seats[2]) == rm::Element::Shock);
+    CHECK_FALSE(flame::AttackingFlame(seats[1]));
 }

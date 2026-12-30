@@ -143,14 +143,25 @@ inline constexpr std::size_t kIdBytes = 24;  // the taunt's id, zero padded (kOw
 using Packet = std::array<std::uint8_t, kPacketSize>;
 using online_inventory::Binding;
 
+struct Tag {
+    std::string name;
+    double until = 0.0;
+    std::uintptr_t actor = 0;
+    bool Shows(std::uintptr_t current, double now) const {
+        return current && current == actor && !name.empty() && now <= until;
+    }
+};
+
 struct Taunt {
     std::uint64_t epoch = 0;     // the arena's
     std::uint32_t sequence = 0;  // newer replaces older
     bool fromHost = false;
     std::string id;              // a Pose id or kOwnTaunt
+    std::uint8_t relayedSeat = 0;  // 0 direct, 1..3 guest whose action the host forwards
     bool operator==(const Taunt&) const = default;
 };
 inline bool Valid(const Taunt& t) {
+    if (t.relayedSeat && (!t.fromHost || t.relayedSeat >= 4)) return false;
     if (!t.epoch || !t.sequence || t.id.empty() || t.id.size() >= kIdBytes) return false;
     return std::all_of(t.id.begin(), t.id.end(), [](char c) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
@@ -158,7 +169,7 @@ inline bool Valid(const Taunt& t) {
 }
 
 /// The wire: 15, the slot, protocol 34, 0, "RMB1", the two challenges, the arena's epoch, the sequence; the direction (1 the
-/// host's, 2 the guest's), three zero bytes, the id (24 bytes, zero padded). Decode encodes again and compares.
+/// host's, 2 the guest's), two zero bytes, relay seat, the id (24 bytes, zero padded). Decode encodes again and compares.
 inline bool Encode(const Binding& b, const Taunt& m, Packet& p) {
     using namespace online_inventory;
     if (!online_inventory::Valid(b) || m.epoch != b.epoch || !Valid(m)) return false;
@@ -170,6 +181,7 @@ inline bool Encode(const Binding& b, const Taunt& m, Packet& p) {
     Write64(p.data() + 24, m.epoch);
     Write32(p.data() + 32, m.sequence);
     p[36] = m.fromHost ? 1 : 2;
+    p[39] = m.relayedSeat;
     std::memcpy(p.data() + 40, m.id.data(), m.id.size());
     return true;
 }
@@ -181,6 +193,7 @@ inline bool Decode(const Binding& b, const Packet& p, Taunt& out) {
     m.epoch = b.epoch;
     m.sequence = Read32(p.data() + 32);
     m.fromHost = p[36] == 1;
+    m.relayedSeat = p[39];
     const char* id = reinterpret_cast<const char*>(p.data() + 40);
     m.id.assign(id, strnlen(id, kIdBytes));
     Packet expected{};

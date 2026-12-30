@@ -2,7 +2,7 @@
 
 // The Signal Flare online (2026-12-22, card E, "Online: the rest of the run": "whatever is left from the solo so it is more
 // like it"; signal_flare.h is solo's). Its three choices as solo's, between two PCs:
-// - Light it: the host's run keeps the ring's clock (RunController::NoteHold), which runs while either player stands in the
+// - Light it: the host's run keeps the ring's clock (RunController::NoteHold), which runs while any surviving player stands in the
 //   ring as the host's PC sees them; the heartbeat's stop block carries the ring's spot, the clock and whether someone is in
 //   it, so both PCs draw the ring and the same card. The arena ends on the host's clock as a timed fight does
 //   (HostSession::EndOnTime); the chopper's crate is the arena's pick, each player's own.
@@ -25,6 +25,15 @@
 #include "signal_flare.h"
 
 namespace rmre5::online_flare {
+
+// The host advances the clock only once per frame, even when several teammates hold it together.
+template <class Inside>
+inline bool HeldByTeam(int players, unsigned fallen, Inside inside) {
+    if (players < 2 || players > 4) return false;
+    for (int seat = 0; seat < players; ++seat)
+        if (!(fallen & (1u << seat)) && inside(seat)) return true;
+    return false;
+}
 
 // A spot on the wire: 1 + its index among the map's chest spots, or kPointCodes + its index among its spawn points; 0 none.
 inline constexpr int kPointCodes = 201;

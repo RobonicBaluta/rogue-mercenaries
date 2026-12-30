@@ -11,7 +11,10 @@ struct OnlineArenaBonus {
     std::uintptr_t owner = 0;
     online_bonus::HostSide hostSide;
     online_bonus::GuestSide guestSide;
-    online_bonus::GuestTaunts guestTaunts;
+    std::array<online_bonus::GuestTaunts, 4> guestTaunts{};
+    std::array<std::optional<online_bonus::Report>, 4> reports{};
+    struct Answer { std::uint32_t pickup = 0; online_bonus::Outcome outcome = online_bonus::Outcome::None; };
+    std::array<Answer, 4> answers{};
     online_bonus::State shown{};  // what this PC shows: the host's own, or the newest the guest heard
     double heardAt = 0.0;         // when its clock was right (online_bonus::HeardAt)
     struct Glass {                // this PC's copy of one
@@ -27,10 +30,10 @@ struct OnlineArenaBonus {
     [[nodiscard]] bool Mine(const online_bonus::Position& at) const {
         return std::any_of(taken.begin(), taken.end(), [&](const auto& t) { return online_bonus::SamePlace(t, at); });
     }
-    std::array<std::string, 2> lastAction;            // each player's, for a taunt starting (the guest keeps its own in [0])
-    double grenadeAt[2] = {-100.0, -100.0};           // the host: when each last had a grenade in hand
-    double bombAt[2] = {-100.0, -100.0};              // and a proximity bomb
-    std::uint16_t guestHeld = 0;                      // and what the guest's player holds, as its own PC says
+    std::array<std::string, 4> lastAction;            // each player's, for a taunt starting (the guest keeps its own in [0])
+    double grenadeAt[4] = {-100.0, -100.0, -100.0, -100.0};           // the host: when each last had a grenade in hand
+    double bombAt[4] = {-100.0, -100.0, -100.0, -100.0};              // and a proximity bomb
+    std::array<std::uint16_t, 4> guestHeld{};                      // and what the guest's player holds, as its own PC says
     double nextSend = 0.0, nextHands = 0.0;
     int announced = 0, ended = 0;  // the last card said to have started, and to have ended
     bool counted = false;          // Hourglass Hunter counts this map for this player
@@ -45,7 +48,7 @@ struct OnlineArenaBonus {
         const std::uintptr_t slot = EquippedGunSlot();
         return slot ? static_cast<std::uint16_t>(ReadOr<std::uint32_t>(slot + re5::off::kSlotItemId, 0)) : std::uint16_t{0};
     }
-    [[nodiscard]] int Seat() const { return host ? 0 : 1; }
+    [[nodiscard]] int Seat() const { return host ? 0 : std::max(1, netprobe::CurrentGroup().localRunSeat); }
     static double HpShare(std::uintptr_t unit) {
         const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
         return hp && hp->max > 0 ? static_cast<double>(hp->hp) / hp->max : 1.0;
@@ -115,7 +118,7 @@ struct OnlineArenaBonus {
             wanted = run.director()->hourglasses().size();
             std::vector<std::array<double, 3>> arrivals;
             if (!run.director()->map().start) {  // the game puts the players at one of its entrances: drawn away from both
-                for (int seat = 0; seat < 2; ++seat) {
+                for (int seat = 0; seat < session.Seats(); ++seat) {
                     if (!Actor(seat)) continue;
                     float at[3] = {};
                     UnitPosition(Actor(seat), at);
@@ -170,8 +173,8 @@ struct OnlineArenaBonus {
     }
 
     // The host: a taunt of either player's, for the cards that ask one.
-    void Taunts(online_run::HostSession& session, const std::optional<online_bonus::Report>& report, double now) {
-        for (int seat = 0; seat < 2; ++seat) {
+    void Taunts(online_run::HostSession& session, double now) {
+        for (int seat = 0; seat < session.Seats(); ++seat) {
             const auto unit = Actor(seat);
             if (!unit) continue;
             const std::string action = engine::CurrentActionName(unit);
@@ -179,21 +182,25 @@ struct OnlineArenaBonus {
             bool taunts = action == "cPlAction_pl_act_provoke" && last != action;
             last = action;
             const char* how = "";
-            if (seat == 1) {
+            if (seat > 0) {
+                const auto& report = reports[seat];
                 // Their copy plays it here and their own PC says so: one taunt, whichever comes first.
-                const bool seen = taunts && guestTaunts.Seen(now);
-                const bool told = report && guestTaunts.Told(report->taunts, now);
+                const bool seen = taunts && guestTaunts[seat].Seen(now);
+                const bool told = report && guestTaunts[seat].Told(report->taunts, now);
                 taunts = seen || told;
                 how = seen ? " (seen here)" : " (its own PC's word)";
             }
             if (!taunts) continue;
             const double boss = MetersFromBoss(unit, BossUnit());
             double partner = -1.0;
-            if (const auto other = Actor(1 - seat)) {
+            for (int i = 0; i < session.Seats(); ++i) {
+                const auto other = Actor(i);
+                if (seat == i || !other) continue;
                 float a[3], b[3];
                 UnitPosition(unit, a);
                 UnitPosition(other, b);
-                partner = std::hypot(a[0] - b[0], a[2] - b[2]) / 100.0;
+                const double distance = std::hypot(a[0] - b[0], a[2] - b[2]) / 100.0;
+                if (partner < 0 || distance < partner) partner = distance;
             }
             RM_LOGI("online bonus: host: player %d taunts%s, %.1f m from the partner, %.1f m from the boss (-1: none)", seat + 1, how, partner, boss);
             // A live enemy near: the chain kept (the Taunts workshop's qp-effect; the host's runs, as the HUD shows both).
@@ -211,27 +218,33 @@ struct OnlineArenaBonus {
 
     void Host(online_run::HostSession& session, const std::vector<online_bonus::Position>& pickups, bool active, double now) {
         bool changed = !pickups.empty();
-        const auto report = netprobe::LatestBonusReport(epoch);
         NoteInHand(0, HeldItem(), now);
-        if (report) {
-            guestHeld = report->held;
-            NoteInHand(1, guestHeld, now);
+        for (int seat = 1; seat < session.Seats(); ++seat) {
+            netprobe::PeerScope select(seat - 1);
+            auto& report = reports[seat];
+            report = netprobe::LatestBonusReport(epoch);
+            if (!report) continue;
+            guestHeld[seat] = report->held;
+            NoteInHand(seat, guestHeld[seat], now);
         }
         if (!drawn && active && Draw(session)) changed = true;
         for (const auto& at : pickups) Notice(Take(session, 0, at, CarriesGrenade(), active, now), now);
-        if (report && hostSide.Waiting(*report)) {
-            hostSide.Answered(*report, Take(session, 1, report->at, report->grenades, active, now));
+        for (int seat = 1; seat < session.Seats(); ++seat) {
+            const auto& report = reports[seat];
+            if (!report || report->epoch != epoch || report->pickup <= answers[seat].pickup) continue;
+            answers[seat] = {report->pickup, Take(session, seat, report->at, report->grenades, active, now)};
             changed = true;
         }
         if (active) {
-            Taunts(session, report, now);
+            Taunts(session, now);
             session.WithSeatRun(0, [&](rm::RunController& run) {
                 auto boss = BossNow(run, now);
                 // A card waiting for the boss or for the one under way: what the player it is for carries, their health.
-                if (const int waits = run.BonusNextSeat(); waits >= 0) {
+                if (const int waits = run.BonusNextSeat(); waits >= 0 && waits < session.Seats()) {
+                    const auto& report = reports[waits];
                     boss.grenades = waits == 0 ? CarriesGrenade() : report && report->grenades;
                     boss.big_alive = BigAlive();
-                    boss.hp_fraction = HpShare(Actor(waits == 0 ? 0 : 1));
+                    boss.hp_fraction = HpShare(Actor(waits));
                 }
                 run.BonusTick(now, boss);
             });
@@ -244,7 +257,13 @@ struct OnlineArenaBonus {
         Facts(active && open, now);
         if (changed || now >= nextSend) {
             nextSend = now + (open ? 0.5 : 1.0);
-            netprobe::SendBonusState(hostSide.Next());
+            auto update = hostSide.Next();
+            for (int seat = 1; seat < session.Seats(); ++seat) {
+                netprobe::PeerScope select(seat - 1);
+                update.acknowledged = answers[seat].pickup;
+                update.outcome = answers[seat].outcome;
+                netprobe::SendBonusState(update);
+            }
         }
         shown = hostSide.state();
     }
@@ -388,7 +407,7 @@ struct OnlineArenaBonus {
     // Whose a thrown grenade or a placed bomb of class `cls` is (the host), -1 nobody's (killcredit::ExplosiveSeat).
     [[nodiscard]] int Thrower(online_run::HostSession& session, std::string_view cls) const {
         unsigned mines = 0;
-        for (int seat = 0; cls == "uWp0a" && seat < 2; ++seat) {
+        for (int seat = 0; cls == "uWp0a" && seat < session.Seats(); ++seat) {
             session.WithSeatRun(seat, [&](rm::RunController& run) {
                 const rm::SkinBuild& b = run.state().character.build;
                 if (b.mine_damage > 0.0 || b.mine_blast_m > 0.0) mines |= 1u << seat;
@@ -404,22 +423,25 @@ int OnlineGrenadeThrower(online_run::HostSession& session, std::string_view cls)
 }
 
 // The gun in the guest's hands as its own PC says (the host's copy of them often has none, or its costume's own).
-const rm::WeaponBaseDef* OnlineGuestGun() {
-    return g_onlineBonus.epoch && g_onlineBonus.guestHeld ? WeaponForItem(g_onlineBonus.guestHeld) : nullptr;
+const rm::WeaponBaseDef* OnlineGuestGun(int seat) {
+    if (!g_onlineBonus.epoch || seat < 1 || seat >= 4) return nullptr;
+    const auto held = g_onlineBonus.guestHeld[seat];
+    return held ? WeaponForItem(held) : nullptr;
 }
 
 // What the host sees of the guest's kill for the Bonus Time card (rm::KillEvent::card), as NativeKillEvent has the host's own.
 std::optional<rm::KillEvent::CardFacts> OnlineCardFacts(const EnemyHitResult& hit, bool melee, double now) {
-    if (!g_onlineBonus.epoch || !g_onlineBonus.host || hit.attacker != OnlineArenaBonus::Actor(1)) return std::nullopt;
+    const int seat = g_onlineStageCombat.context.SeatFor(hit.attacker);
+    if (!g_onlineBonus.epoch || !g_onlineBonus.host || seat <= 0) return std::nullopt;
     rm::KillEvent::CardFacts f;
-    f.seat = 1;
+    f.seat = seat;
     f.melee = melee;
     f.headshot = !melee && hit.part == re5::off::kPartKindHead;
     f.from_behind = melee && (BackMove(engine::CurrentActionName(hit.attacker)) || FacingAway(hit.enemy, hit.attacker));
     f.knee = melee && KneeShot(hit.enemy, now);
     if (!melee) {
-        if (const rm::WeaponBaseDef* gun = OnlineGuestGun()) f.weapon_id = gun->id;
-        else if (OnlineArenaBonus::IsGrenade(g_onlineBonus.guestHeld) || now - g_onlineBonus.grenadeAt[1] <= kGrenadeKillWindow) f.grenade = true;
+        if (const rm::WeaponBaseDef* gun = OnlineGuestGun(seat)) f.weapon_id = gun->id;
+        else if (OnlineArenaBonus::IsGrenade(g_onlineBonus.guestHeld[seat]) || now - g_onlineBonus.grenadeAt[seat] <= kGrenadeKillWindow) f.grenade = true;
         else f.weapon_id = EquippedWeaponBaseIdOf(hit.attacker);
     }
     f.hp_fraction = OnlineArenaBonus::HpShare(hit.attacker);

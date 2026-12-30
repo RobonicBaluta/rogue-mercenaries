@@ -1723,6 +1723,9 @@ constexpr std::size_t kGameWorkCharacter = 0x600;  // int32[4] costume slot per 
 // int32[4] each online seat's kind: 0 closed, 1 public, 2 private (friends); the host slots screen (uIdStartUp23) writes
 // seats 0 and 1, a joiner takes a free seat of its own kind (0x00C42EE0). verified-static (2026-11-29)
 constexpr std::size_t kGameWorkSeatKind = 0x630;
+constexpr std::size_t kGameWorkSeatState = 0x620;  // 4 int32, 1 present, 2 ready (0x00795580)
+constexpr std::size_t kNetworkMemberStride = 0x70;
+constexpr std::size_t kNetworkMemberSeat = 0xA4;  // 0x00795150, high bit seated, low two bits player slot
 constexpr std::size_t kGameWorkMercFlag = 0x79E;   // uint8 set by the Solo/Duo page's 4th option
 constexpr std::size_t kFlowStepState = 0x25;       // script ctx: 0 create, 1 wait, 2 done
 constexpr std::size_t kFlowScreen = 0x18;          // script ctx: the screen it waits on

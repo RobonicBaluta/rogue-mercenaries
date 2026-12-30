@@ -150,13 +150,14 @@ public:
             if (!accepted) RM_LOGW("online shop: revision %u refused with nothing written; the host refunds it", command->revision);
             guestCommandStarted_ = 0;
         }
-        if (now >= nextSend_) {
-            nextSend_ = now + 1.0;
+        const int link = netprobe::CurrentPeer();
+        if (now >= nextSend_[link]) {
+            nextSend_[link] = now + 1.0;
             if (ctx_.host) {
                 // The last reward snapshot ACK can be lost across the service
                 // transition; continue advertising the receiver's last ACK.
                 netprobe::SendInventorySnapshotAcknowledgement();
-                if (deliveries_[1]) netprobe::SendInventoryCommand();
+                if (deliveries_[link + 1]) netprobe::SendInventoryCommand();
             } else {
                 if (status.settled >= 2) netprobe::SendInventoryAcknowledgement();  // the last answer, either way
             }
@@ -265,8 +266,8 @@ public:
     int KeptFits(int seat, const online_intermission::Action& action, std::int64_t item, int count, const char** told, const char** why) {
         *told = "Your inventory could not be read. Try again.";
         *why = kUnread;
-        if (failed_ || !ctx_.host || !Live() || seat < 0 || seat > 1 || deliveries_[seat] ||
-            (seat == 1 && (!action.inventoryRevision || !online_inventory::ValidateInventoryShape(action.buyerGrid)))) return 0;
+        if (failed_ || !ctx_.host || !Live() || seat < 0 || seat >= netprobe::GroupSize() || deliveries_[seat] ||
+            (seat != 0 && (!action.inventoryRevision || !online_inventory::ValidateInventoryShape(action.buyerGrid)))) return 0;
         const auto grid = seat == 0 ? ReadOwn() : std::optional{action.buyerGrid};
         const int fits = grid ? Fits(seat == 0, *grid, item, count, why) : 0;
         if (grid && fits <= 0 && !Unread(*why)) *told = NoPlaceText(*grid, item);
@@ -290,9 +291,9 @@ public:
 
     bool CanPurchase(int seat, const online_intermission::Action& action, const rm::ItemGrant& expected, const char** why = nullptr) {
         if (why) *why = kUnread;
-        if (failed_ || !ctx_.host || !Live() || seat < 0 || seat > 1 || deliveries_[seat] ||
+        if (failed_ || !ctx_.host || !Live() || seat < 0 || seat >= netprobe::GroupSize() || deliveries_[seat] ||
             (seat == 0 && action.inventoryRevision) ||
-            (seat == 1 && (!action.inventoryRevision || !online_inventory::ValidateInventoryShape(action.buyerGrid)))) return false;
+            (seat != 0 && (!action.inventoryRevision || !online_inventory::ValidateInventoryShape(action.buyerGrid)))) return false;
         const auto grid = seat == 0 ? ReadOwn() : std::optional{action.buyerGrid};
         if (!grid) return false;
         const auto target = MakeTarget(seat == 0, *grid, expected, why);
@@ -304,33 +305,33 @@ public:
     // After the real core commits Purchase, require the actual pending batch to
     // match preflight exactly; only then submit an owner-local transaction.
     bool Begin(int seat, std::uint32_t snapshot, const online_run::GrantBatch& grants) {
-        if (failed_ || !ctx_.host || seat < 0 || seat > 1 || deliveries_[seat] || !prepared_ || !Live() || !grants.revision ||
+        if (failed_ || !ctx_.host || seat < 0 || seat >= netprobe::GroupSize() || deliveries_[seat] || !prepared_ || !Live() || !grants.revision ||
             seat != prepared_->seat || snapshot != prepared_->snapshot || grants.items.size() != 1 ||
             grants.items[0].game_item != prepared_->item || grants.items[0].count != prepared_->count) return false;
         const auto status = netprobe::GetInventoryExchangeStatus();
         if (!status.armed || !status.localIsHost || status.epoch != ctx_.epoch ||
-            (seat == 1 && (status.settled < 2 || status.settled == UINT32_MAX || status.commandPending))) return false;
+            (seat != 0 && (status.settled < 2 || status.settled == UINT32_MAX || status.commandPending))) return false;
         const std::uint32_t revision = seat == 0 ? localRevision_ + 1 : status.settled + 1;  // after a refusal too (A2)
         if (revision < 3 || (seat == 0 && localRevision_ == UINT32_MAX)) return false;
         auto& delivery = deliveries_[seat];
         delivery = PendingDelivery{revision, GetTickCount64(), *prepared_};
         prepared_.reset();
-        if (seat == 1 && !netprobe::BeginInventoryCommand(delivery->prepared.target)) {
+        if (seat != 0 && !netprobe::BeginInventoryCommand(delivery->prepared.target)) {
             delivery.reset();
             return false;
         }
-        if (seat == 1) netprobe::SendInventoryCommand();
+        if (seat != 0) netprobe::SendInventoryCommand();
         return true;
     }
 
     online_stage::Delivery Poll(int seat) {
         using online_stage::Delivery;
-        if (failed_ || !ctx_.host || !Live() || seat < 0 || seat > 1 || !deliveries_[seat]) return Delivery::Failed;
+        if (failed_ || !ctx_.host || !Live() || seat < 0 || seat >= netprobe::GroupSize() || !deliveries_[seat]) return Delivery::Failed;
         auto& delivery = deliveries_[seat];
         // M11b A2 (2026-11-29): a delivery that cannot finish is dropped for that seat (the caller refunds it) instead of
         // ending the online stage; a lost exchange still ends it.
         if (GetTickCount64() - delivery->started >= 30000) return Drop(seat, "shop inventory delivery timed out");
-        if (seat == 1) {
+        if (seat != 0) {
             const auto status = netprobe::GetInventoryExchangeStatus();
             if (!status.armed || status.epoch != ctx_.epoch) { Fail("guest shop exchange was lost"); return Delivery::Failed; }
             // An earlier refusal (the reward's) is not this one's: only the answer to this revision counts.
@@ -391,8 +392,10 @@ private:
             !OnlineRemoteCachesDisjoint(player)) return false;
         const auto arena = netprobe::GetArenaExchangeStatus();
         const auto inventory = netprobe::GetInventoryExchangeStatus();
+        const auto group = netprobe::CurrentGroup();
+        const int peer = group.Pair() ? self->ctx_.peer : online_roster::Destination(group, netprobe::CurrentPeer());
         return arena.armed && arena.localIsHost == self->ctx_.host && arena.localSlot == self->ctx_.local &&
-            arena.peerSlot == self->ctx_.peer && arena.localReady && arena.peerReady && arena.hasSnapshot &&
+            arena.peerSlot == peer && arena.localReady && arena.peerReady && arena.hasSnapshot &&
             !arena.snapshotStale && arena.snapshot.epoch == epoch && arena.snapshot.phase == netprobe::ArenaPhase::Cleared &&
             inventory.armed && inventory.epoch == epoch &&
             netprobe::GetHandshakeStatus().compatibility == netprobe::Compatibility::Compatible;
@@ -497,7 +500,7 @@ private:
 public:
     // Whether the last Failed for `seat` was a dropped delivery (to refund) rather than the exchange's end; read once.
     bool TakeDropped(int seat) {
-        if (seat < 0 || seat > 1) return false;
+        if (seat < 0 || seat >= netprobe::GroupSize()) return false;
         return std::exchange(dropped_[static_cast<std::size_t>(seat)], false);
     }
     // This PC's bag is in no request or delivery of this shop now (none planned against it, none on its way, the guest's no
@@ -508,13 +511,14 @@ public:
         return ownRequest_ == 0 && !ownGrid_;
     }
 private:
-    std::array<bool, 2> dropped_{};
+    std::array<bool, 4> dropped_{};
     OnlineRewardGridGuardContext ctx_;
     bool failed_ = false;
-    double nextSend_ = 0.0, nextGridRead_ = 0.0;
+    std::array<double, online_roster::kMaxPeers> nextSend_{};
+    double nextGridRead_ = 0.0;
     std::uint32_t localRevision_ = 2, ownRequest_ = 0, noPlaceLogged_ = 0;
     ULONGLONG guestCommandStarted_ = 0;
     std::optional<online_inventory::Inventory> ownGrid_;
     std::optional<Prepared> prepared_;
-    std::array<std::optional<PendingDelivery>, 2> deliveries_{};
+    std::array<std::optional<PendingDelivery>, 4> deliveries_{};
 };

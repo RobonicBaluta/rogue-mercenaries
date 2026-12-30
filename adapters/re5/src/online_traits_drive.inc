@@ -21,7 +21,7 @@ OnlineTraitsState& OnlineTraitsOf(std::uint64_t run) {
 std::optional<rm::SkinBuild> OnlineGuestBuild() {
     if (!g->onlineWave.isHost || !g_onlineStageStartup || !g_onlineStageStartup->bridge) return std::nullopt;
     auto* session = g_onlineStageStartup->bridge->Session();
-    return session ? session->SeatBuild(1) : std::nullopt;
+    return session ? session->SeatBuild(netprobe::CurrentPeer() + 1) : std::nullopt;
 }
 
 // This PC's player's build: the host's seat of the session (between fights too), the guest's shadow's.
@@ -96,12 +96,12 @@ void DeliverOwedItems(double now) {
 // gives them as a kill's). The text is each PC's own (SayOnlineGift).
 void OnlineGiveArenaGifts(online_run::HostSession& session, std::uint64_t run) {
     auto& t = OnlineTraitsOf(run);
-    t.guest.At(run);
-    for (int seat = 0; seat < 2; ++seat) {
+    for (int seat = 0; seat < session.Seats(); ++seat) {
+        t.earned[seat].At(run);
         for (const rm::ItemGrant& grant : session.TakeArenaGifts(seat)) {
             const char* what = grant.source == "stop_drop" ? "the supply drop" : "the soldier's gift";
             if (seat == 0) OweOnlineItem(grant.game_item, grant.count, what);
-            else t.guest.Item(start_items::DeliveredRecord(grant.game_item), grant.count);
+            else t.earned[seat].Item(start_items::DeliveredRecord(grant.game_item), grant.count);
             RM_LOGI("stop: online: host: %s: %d of %04X for the %s", what, grant.count, static_cast<unsigned>(grant.game_item & 0xFFFF),
                     seat == 0 ? "host's player" : "guest (in the heartbeat's items)");
         }
@@ -129,12 +129,12 @@ void SayOnlineGift() {
 // What a kill gives its player, as the host counts it (OnlineStageCombat::CountDeath): solo's refills, reload and items.
 void OnlineKillPays(online_run::HostSession& session, std::uint64_t run, int seat, const rm::KillOutcome& result, double now) {
     auto& t = OnlineTraitsOf(run);
-    t.guest.At(run);
+    t.earned[seat].At(run);
     for (const rm::ItemGrant& grant : session.TakeKillGrants(seat)) {
         if (seat == 0) {
             OweOnlineItem(grant.game_item, grant.count, grant.source.c_str());
         } else {
-            t.guest.Item(start_items::DeliveredRecord(grant.game_item), grant.count);
+            t.earned[seat].Item(start_items::DeliveredRecord(grant.game_item), grant.count);
             if (LevelLog("online_guest_item")) {
                 RM_LOGI("online perks: the guest's kill gives %d of %04X (%s)", grant.count, static_cast<unsigned>(grant.game_item & 0xFFFF),
                         grant.source.c_str());
@@ -150,11 +150,11 @@ void OnlineKillPays(online_run::HostSession& session, std::uint64_t run, int sea
         ReloadHeldGunOnMelee(result.melee_reload);
         return;
     }
-    if (result.refill_fraction > 0.0) t.guest.Refill();
-    if (result.melee_reload) t.guest.Reload();
+    if (result.refill_fraction > 0.0) t.earned[seat].Refill();
+    if (result.melee_reload) t.earned[seat].Reload();
     if (result.refill_rounds > 0) {
-        if (const rm::WeaponBaseDef* gun = OnlineGuestGun(); gun != nullptr && gun->game_item > 0) {
-            for (int i = 0; i < std::min(result.refill_rounds, 99); ++i) NoteGuestRound(static_cast<std::uint16_t>(gun->game_item));
+        if (const rm::WeaponBaseDef* gun = OnlineGuestGun(seat); gun != nullptr && gun->game_item > 0) {
+            for (int i = 0; i < std::min(result.refill_rounds, 99); ++i) NoteGuestRound(seat, static_cast<std::uint16_t>(gun->game_item));
         }
     }
 }
@@ -163,8 +163,7 @@ void OnlineKillPays(online_run::HostSession& session, std::uint64_t run, int sea
 // refill, which is its own PC's gun: the heartbeat's reload (its PC fills the held gun's magazine, as a melee kill's reload does;
 // desk next-things-for-online, G, 2026-12-28). The host's own refill stays a proc (ApplyProc: this PC's gun).
 std::vector<rm::WeaponProc> OnlineKillProcs(online_run::HostSession& session, std::uint64_t run, int seat, const std::vector<rm::WeaponProc>& procs) {
-    (void)session;
-    if (seat != 1) return procs;
+    if (seat <= 0 || seat >= session.Seats()) return procs;
     std::vector<rm::WeaponProc> out;
     for (const rm::WeaponProc& p : procs) {
         if (p.kind != rm::ProcKind::Refill) {
@@ -172,8 +171,8 @@ std::vector<rm::WeaponProc> OnlineKillProcs(online_run::HostSession& session, st
             continue;
         }
         auto& t = OnlineTraitsOf(run);
-        t.guest.At(run);
-        t.guest.Reload();
+        t.earned[seat].At(run);
+        t.earned[seat].Reload();
         static int told = 0;
         if (told++ < 12) RM_LOGI("online guns: host: the guest's %s kill: its magazine refilled on its PC (the heartbeat's reload)", p.source.c_str());
     }
@@ -182,14 +181,15 @@ std::vector<rm::WeaponProc> OnlineKillProcs(online_run::HostSession& session, st
 
 netprobe::ArenaTraits OnlineTraitsForHeartbeat(online_run::HostSession& session, std::uint64_t run) {
     auto& t = OnlineTraitsOf(run);
-    t.guest.At(run);
+    const int seat = netprobe::CurrentPeer() + 1;
+    t.earned[seat].At(run);
     double speed = 0.0;
     bool charged = false;
-    session.WithSeatRun(1, [&](rm::RunController& r) {
+    session.WithSeatRun(seat, [&](rm::RunController& r) {
         speed = r.state().stats.move_speed + r.CharmStats().move_speed;
         charged = r.Overcharged();
     });
-    return t.guest.Wire(speed, charged);
+    return t.earned[seat].Wire(speed, charged);
 }
 
 // The guest's speed: the host's word, and until it came the shadow's own build's.
@@ -227,7 +227,8 @@ void DriveOnlineOvercharge(double now) {
     auto& combat = g_onlineStageCombat;
     if (!session || !combat.started || combat.cleared || !combat.tracker) return;
     for (const OverchargeBolt& b : bolts) {
-        if (!b.attacker || !b.enemy || now - b.at > 1.0 || b.seat < 0 || b.seat > 1) continue;
+        if (!b.attacker || !b.enemy || now - b.at > 1.0 || !combat.context.HasSeat(b.seat) ||
+            combat.context.actors[b.seat].object != b.attacker) continue;
         rm::SkinBuild::Overcharge oc;
         session->WithSeatRun(b.seat, [&](rm::RunController& run) { oc = run.state().character.build.overcharge; });
         if (oc.every <= 0) continue;
@@ -248,8 +249,8 @@ void DriveOnlineOvercharge(double now) {
             }
             AddArc(from, enemy, now, 0.45);
         }
-        if (b.seat == 1) {
-            t.guest.Bolt(static_cast<std::uint16_t>(ReadOr<std::uint32_t>(b.enemy + 0xD80, 0) & 0xFFFFu));
+        if (b.seat > 0) {
+            t.earned[b.seat].Bolt(static_cast<std::uint16_t>(ReadOr<std::uint32_t>(b.enemy + 0xD80, 0) & 0xFFFFu));
             combat.nextSnapshot = 0.0;
         }
         RM_LOGI("overcharge: seat %d's bolt through %d enemies (%d each, %.0f m)", b.seat, struck, damage, oc.range_m);
@@ -269,7 +270,7 @@ void DriveOnlineGrabs(double now) {
         auto* session = OnlineHostSpecialsSession();
         auto& combat = g_onlineStageCombat;
         if (!session || !combat.started || combat.cleared) return;
-        for (int seat = 0; seat < 2; ++seat) {
+        for (int seat = 0; seat < combat.context.players; ++seat) {
             const auto s = static_cast<std::size_t>(seat);
             bool breaks = seat == 0 && g->devBreakGrabs;
             session->WithSeatRun(seat, [&](rm::RunController& run) { breaks = breaks || run.BreaksGrabs(now); });
@@ -277,7 +278,7 @@ void DriveOnlineGrabs(double now) {
             if (seat == 0) {
                 SayGrabBroken(now);
             } else {
-                t.guest.Grab();
+                t.earned[seat].Grab();
                 combat.nextSnapshot = 0.0;
             }
         }

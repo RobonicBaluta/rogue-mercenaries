@@ -189,6 +189,8 @@ struct ArenaMetrics {
     int bonus_missed = 0;
     std::array<std::int64_t, 4> bonus_naira{};
     std::int64_t bonus_last_naira = 0;
+    int bonus_last_seat = 0;  // the active seat when CreditTeam paid this card
+    std::array<std::int64_t, 4> bonus_credits{};  // each wallet's share across all cards
     std::array<bool, 4> bonus_tier{};
     bool bonus_cursed = false;  // a missed card already made the next arena harder (once an arena)
     int bonus_waiting = -1;     // a boss's arena: the seat whose card starts once the boss is out (-1: none)
@@ -258,6 +260,7 @@ struct ArenaResult {
     int bonus_missed = 0;
     std::int64_t bonus_points = 0;
     std::int64_t bonus_naira = 0;
+    std::array<std::int64_t, 4> bonus_credits{};
     double style_added = 0.0;
     // A stop's contract on this arena (The Bounty Board; bug report 2026-12-11, "Betting Event has no follow up": the stage's
     // end never said whether it paid): its kind ("melee", "no_hit"; empty none), its target, met or not (never on an arena
@@ -291,6 +294,7 @@ struct ArenaResult {
     // Credits it added.
     std::string nightmare;
     std::int64_t nightmare_credits = 0;
+    std::array<std::int64_t, 4> seat_deposits{};  // carried from the stop for the clear and its resume
 };
 
 /// A box a style stage gave (rm/style.h): its tier (0 the worst of EconomyConfig::Style::tiers), that tier's rarity, and

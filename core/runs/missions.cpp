@@ -101,7 +101,7 @@ int KillsNeeded(const MissionDef& m, int count) {
 
 bool Possible(const MissionsConfig& c, const MissionDef& m, const MissionContext& ctx) {
     if (IsBossKind(m.kind) != ctx.boss) return false;
-    if (IsPairKind(m.kind) && (ctx.style || ctx.players < 2)) return false;
+    if (IsPairKind(m.kind) && !(m.kind == MissionKind::PairTag ? ctx.TeamCards() : ctx.PairCards())) return false;
     const int count = CountFor(m, ctx.stage, ctx.stages);
     if (ctx.enemies_left >= 0 && KillsNeeded(m, count) > ctx.enemies_left) return false;
     switch (m.kind) {
@@ -125,7 +125,7 @@ const MissionDef* Draw(const MissionsConfig& c, const MissionContext& ctx, std::
     // Two players: one of the cards for two `pair_share` of the time (the user: "coming up beside the usual ones, about one
     // in three"), whatever their number; never drawn among the usual ones.
     bool pair = false;
-    if (ctx.players >= 2 && !ctx.style) {
+    if (ctx.TeamCards()) {
         Rng dice = Rng::Derive(seed, "pair_" + std::to_string(ctx.stage) + ":" + std::to_string(slot));
         pair = dice.NextDouble() < c.bonus_time.pair_share;
     }
@@ -280,7 +280,7 @@ bool OnKill(const MissionsConfig& c, MissionState& s, const MissionDef& m, const
             if (k.boss) TakeTheRest(s);
             break;
         case MissionKind::PairTag:
-            if ((k.hurt_by & ~(1u << PairSeat(k.seat))) != 0) ++s.progress;
+            if (k.seat >= 0 && k.seat < 4 && (k.hurt_by & 0xFu & ~(1u << k.seat))) ++s.progress;
             break;
         case MissionKind::PairStep:
             if (Together(s, k.seat, k.now, c.bonus_time.step_seconds)) ++s.progress;

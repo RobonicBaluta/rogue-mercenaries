@@ -229,6 +229,7 @@ struct OnlineBossFight {
     double spawnedAt = 0.0;
     std::string cls, name;
     online_bosses::SightCheck sight;
+    std::array<online_bosses::SightCheck, 2> extraSight{};
     bool beaten = false, fellBack = false;
 
     void Spawned(std::uintptr_t u, std::uint16_t networkId, std::uint64_t t, int health, const std::string& unitClass,
@@ -241,6 +242,7 @@ struct OnlineBossFight {
         cls = unitClass;
         name = bossName;
         sight.Start(now, networkId, online_bosses::StandsStill(unitClass));
+        extraSight.fill(sight);
         g_onlineBossUnit = u;
         g_onlineBossGeneration = g->matchGeneration;
         RM_LOGI("online boss: host spawned the %s (%s) unit %08X id %u ticket=%llu, health %d; the guest's PC has %.0f s to see it%s",

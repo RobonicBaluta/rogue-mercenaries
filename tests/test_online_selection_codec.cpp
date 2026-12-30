@@ -1,4 +1,5 @@
 #include <catch_amalgamated.hpp>
+#include <set>
 
 #include "rm/capabilities.h"
 #include "../adapters/re5/src/online_selection_codec.h"
@@ -134,4 +135,48 @@ TEST_CASE("Catalogs are deterministic and unlock bitmaps cannot be truncated", "
     REQUIRE_FALSE(MatchesCatalog(s, wrong, 10, 3));
     s.capabilities = 0x0200;
     REQUIRE_FALSE(Valid(s));
+}
+
+TEST_CASE("Group continuation selections carry the owner's checkpoint seat", "[online_selection]") {
+    auto pick = Example();
+    pick.savedOwner = 3;
+    Sender sender(Player());
+    REQUIRE(sender.Begin(pick));
+    Packet packet{};
+    REQUIRE(Encode(*sender.Pending(), packet));
+    Message decoded;
+    REQUIRE(Decode(packet.data(), packet.size(), decoded));
+    CHECK(decoded.selection.savedOwner == 3);
+    packet[47] = 5;
+    CHECK_FALSE(Decode(packet.data(), packet.size(), decoded));
+}
+
+TEST_CASE("group selections bind pack ownership to the sending member and weapon suffix", "[online_selection]") {
+    const std::vector<std::string> packs{"matilda", "rev_handgun"};
+    std::vector<std::uint8_t> original, group, different;
+    REQUIRE(CatalogBytes({}, {"base"}, original));
+    REQUIRE(CatalogBytes({}, {"base"}, group, packs));
+    REQUIRE(CatalogBytes({}, {"base"}, different, {"laser_colt", "matilda"}));
+    CHECK(group != original);
+    CHECK(group != different);
+    for (std::uint8_t slot = 2; slot <= 3; ++slot) {
+        auto s = Example();
+        const std::set<std::string> installed{packs[slot - 2]};
+        REQUIRE(PutPacks(s, packs, installed));
+        REQUIRE(s.weaponCount == 5);
+        CHECK(Unlocked(s.unlockedWeapons, s.weaponCount, 2));
+        Sender sender(Binding{slot, 0, 22, 11, 42});
+        REQUIRE(sender.Begin(s));
+        Packet packet{};
+        REQUIRE(Encode(*sender.Pending(), packet));
+        Message message;
+        REQUIRE(Decode(packet.data(), packet.size(), message));
+        REQUIRE(FromPeer(Binding{0, slot, 11, 22, 42}, message));
+        CHECK_FALSE(FromPeer(Host(), message));
+        std::set<std::string> found;
+        REQUIRE(ReadPacks(message.selection, packs, found));
+        CHECK(found == installed);
+        s.weaponCount = 255;
+        CHECK_FALSE(PutPacks(s, packs, installed));
+    }
 }

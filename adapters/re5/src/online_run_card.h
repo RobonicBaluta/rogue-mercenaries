@@ -29,6 +29,22 @@ namespace rmre5::online_runcard {
 
 // ---- The question -------------------------------------------------------------------------------------------------------
 
+// Do not publish NextArena until every machine can resume at that point. A guest keeps its previous
+// part until it sees NextArena, so a failed group save can still resume the previous reward.
+inline int CommonSaveMark(const std::array<int, 3>& marks, int peers) {
+    if (peers < 1 || peers > 3) return 0;
+    for (int p = 1; p < peers; ++p)
+        if (marks[p] != marks[0]) return 0;
+    return marks[0];
+}
+enum class SaveStep { Wait, WriteHost, Ready, Stop };
+inline SaveStep GroupSaveStep(int next, int guests, int host, bool queued, double seconds) {
+    if (next > 0 && guests == next && host == next) return SaveStep::Ready;
+    if (seconds >= 18.0) return SaveStep::Stop;
+    if (next > 0 && guests == next && !queued) return SaveStep::WriteHost;
+    return SaveStep::Wait;
+}
+
 enum class Kind : std::uint8_t { None = 0, EndArena = 1, SaveAndLeave = 2 };
 // Where the team's question is: Waiting for the partner, then Agreed, Refused (B), TimedOut (20 s), PartnerLeft (the link or
 // the stage went) or ArenaOver (the arena ended by itself first).
@@ -50,20 +66,28 @@ struct Question {
     std::uint8_t asker = 0;    // the seat that asked: 0 the host's player, 1 the guest's
     Status status = Status::None;
     double askedAt = 0.0;
+    std::uint8_t refusedBy = 0;  // group only, run seat plus one
 };
 
 /// The host's: the team's one question at a time.
 class Agreement {
 public:
+    void SetPlayers(int players) {
+        if (!ask_.serial && players >= 2 && players <= 4) players_ = players;
+    }
+    int Players() const { return players_; }
     /// `seat` asks for `kind`; `allowed`: it may be asked now (END THIS ARENA's minute with no kill or the STUCK? card; SAVE
     /// AND LEAVE with both runs keepable). A second ask while one waits: the other player asking the same is their agreement;
     /// anything else waits its turn (Busy), and the same player's own again changes nothing.
     Taken Ask(int seat, Kind kind, double now, bool allowed) {
-        if ((seat != 0 && seat != 1) || (kind != Kind::EndArena && kind != Kind::SaveAndLeave)) return Taken::None;
+        if ((seat < 0 || seat >= players_) || (kind != Kind::EndArena && kind != Kind::SaveAndLeave)) return Taken::None;
+        if (players_ > 2 && ask_.status == Status::Agreed) return Taken::Busy;
         if (ask_.status == Status::Waiting) {
             if (ask_.asker == seat) return ask_.kind == kind ? Taken::Already : Taken::Busy;
             if (ask_.kind != kind) return Taken::Busy;
-            Settle(Status::Agreed);
+            if (now - ask_.askedAt >= kAnswerSeconds) return Taken::Busy;
+            if (accepted_ & (1u << seat)) return Taken::Already;
+            Accept(seat);
             return Taken::Joined;
         }
         if (!allowed) return Taken::Locked;
@@ -72,14 +96,21 @@ public:
         ask_.asker = static_cast<std::uint8_t>(seat);
         ask_.status = Status::Waiting;
         ask_.askedAt = now;
+        ask_.refusedBy = 0;
+        accepted_ = 1u << seat;
         return Taken::Opened;
     }
     /// `seat` answers the question `serial` (its partner's). True when that settled it.
     bool Answer(int seat, std::uint16_t serial, bool agree, double now) {
-        if (ask_.status != Status::Waiting || serial != ask_.serial || seat == ask_.asker || (seat != 0 && seat != 1) ||
+        if (ask_.status != Status::Waiting || serial != ask_.serial || seat == ask_.asker || (seat < 0 || seat >= players_) ||
             now - ask_.askedAt >= kAnswerSeconds) return false;
-        Settle(agree ? Status::Agreed : Status::Refused);
-        return true;
+        if (accepted_ & (1u << seat)) return false;
+        if (agree) Accept(seat);
+        else {
+            if (players_ > 2) ask_.refusedBy = static_cast<std::uint8_t>(seat + 1);
+            Settle(Status::Refused);
+        }
+        return ask_.status != Status::Waiting;
     }
     /// The 20 s: a question nobody answered goes, nothing done. True when it did now.
     bool Tick(double now) {
@@ -100,12 +131,21 @@ public:
         return k;
     }
     const Question& ask() const { return ask_; }
+    bool WaitingForTeam(int seat) const {
+        return ask_.status == Status::Waiting && seat >= 0 && seat < players_ && (accepted_ & (1u << seat)) != 0;
+    }
     /// Seconds the partner still has (0 when nothing waits).
     double Left(double now) const {
         return ask_.status == Status::Waiting ? std::clamp(kAnswerSeconds - (now - ask_.askedAt), 0.0, kAnswerSeconds) : 0.0;
     }
 
 private:
+    int players_ = 2;
+    unsigned accepted_ = 0;
+    void Accept(int seat) {
+        accepted_ |= 1u << seat;
+        if (accepted_ == (1u << players_) - 1) Settle(Status::Agreed);
+    }
     void Settle(Status s) {
         ask_.status = s;
         if (s == Status::Agreed) agreed_ = ask_.kind;
@@ -136,6 +176,11 @@ struct HostView {
     std::uint8_t stuckSerial = 0;  // one more each time the card comes
     std::uint32_t guestAsk = 0;    // the guest's newest ask the host took
     Taken taken = Taken::None;     // ... and what it came to
+    // Groups can keep waiting after an individual guest agreed. These fields describe
+    // this question, independent of the receipt for the guest's last request.
+    std::uint8_t players = 2;
+    bool accepted = false;  // this recipient has already voted yes
+    std::uint8_t refusedBy = 0;  // one-based run seat on a group veto
     bool operator==(const HostView&) const = default;
 };
 
@@ -178,6 +223,10 @@ inline bool Valid(const HostView& v) {
     if ((v.serial == 0) != (v.kind == Kind::None) || (v.serial == 0) != (v.status == Status::None)) return false;
     if (v.status != Status::Waiting && v.leftTenths) return false;
     if (v.serial == 0 && v.asker) return false;
+    if (v.players < 2 || v.players > 4 || (v.players == 2 && (v.accepted || v.refusedBy))) return false;
+    if (v.accepted && v.status != Status::Waiting) return false;
+    if (v.players > 2 && v.asker && v.status == Status::Waiting && !v.accepted) return false;
+    if (v.refusedBy > v.players || (v.refusedBy != 0) != (v.players > 2 && v.status == Status::Refused)) return false;
     return (v.guestAsk == 0) == (v.taken == Taken::None);
 }
 inline bool Valid(const GuestRequest& r) {
@@ -233,6 +282,11 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
         p[61] = v.stuckSerial;
         Write32(p.data() + 64, v.guestAsk);
         p[68] = static_cast<std::uint8_t>(v.taken);
+        if (v.players > 2) {
+            p[69] = v.players;
+            p[70] = v.accepted ? 1 : 0;
+            p[71] = v.refusedBy;
+        }
     } else {
         const GuestRequest& r = m.guest;
         Write32(p.data() + 52, r.ask);
@@ -269,6 +323,9 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
         v.stuckSerial = p[61];
         v.guestAsk = Read32(p.data() + 64);
         v.taken = static_cast<Taken>(p[68]);
+        if (p[69]) v.players = p[69];
+        v.accepted = p[70] == 1;
+        v.refusedBy = p[71];
     } else {
         GuestRequest& r = m.guest;
         r.ask = Read32(p.data() + 52);
@@ -309,17 +366,22 @@ struct Inbox {
 /// The host's: the team's question, the guest's asks and answers taken once each, its view for the wire.
 class HostDesk {
 public:
+    void SetPlayers(int players) { agreement_.SetPlayers(players); }
     /// The guest's request (its newest message): a new ask is taken once (its answer echoed back), an answer to the
     /// question waiting settles it. `endOpen`: END THIS ARENA's minute is over; `stuck`: the STUCK? card shows (its X asks
     /// without the minute); `saveOpen`: both machines keep the run for the same arena.
-    void Take(const GuestRequest& r, double now, bool endOpen, bool stuck, bool saveOpen) {
-        if (r.ask > guestAsk_ && r.askKind != Kind::None) {
-            guestAsk_ = r.ask;
+    void Take(const GuestRequest& r, double now, bool endOpen, bool stuck, bool saveOpen, int seat = 1) {
+        if (seat < 1 || seat >= agreement_.Players()) return;
+        auto& guest = guests_[seat - 1];
+        const bool waiting = agreement_.ask().status == Status::Waiting;
+        if (r.ask > guest.ask && r.askKind != Kind::None) {
+            guest.ask = r.ask;
             const bool allowed = r.askKind == Kind::EndArena ? endOpen || (r.viaStuck && stuck) : saveOpen;
-            taken_ = agreement_.Ask(1, r.askKind, now, allowed);
+            guest.taken = settledAt_ == now ? Taken::Busy : agreement_.Ask(seat, r.askKind, now, allowed);
         }
-        if (r.answer) agreement_.Answer(1, r.answer, r.agree, now);
-        guestSeen_ = std::max(guestSeen_, r.seen);
+        if (r.answer) agreement_.Answer(seat, r.answer, r.agree, now);
+        if (waiting && agreement_.ask().status != Status::Waiting) settledAt_ = now;
+        if (r.seen == agreement_.ask().serial && agreement_.ask().status != Status::Waiting) guest.seen = r.seen;
     }
     /// The host's own player asks (the RUN card, the STUCK? card's X).
     Taken AskLocal(Kind kind, double now, bool allowed) { return agreement_.Ask(0, kind, now, allowed); }
@@ -329,16 +391,25 @@ public:
     bool End(Status why) { return agreement_.End(why); }
     Kind TakeAgreed() { return agreement_.TakeAgreed(); }
     const Question& ask() const { return agreement_.ask(); }
+    bool WaitingForTeam() const { return agreement_.WaitingForTeam(0); }
     double Left(double now) const { return agreement_.Left(now); }
     /// The guest has seen the question `serial` settled (SAVE AND LEAVE leaves once it has).
-    bool GuestSaw(std::uint16_t serial) const { return serial && guestSeen_ >= serial; }
+    bool GuestSaw(std::uint16_t serial) const {
+        if (!serial) return false;
+        for (int p = 0; p < agreement_.Players() - 1; ++p)
+            if (guests_[p].seen != serial) return false;
+        return true;
+    }
 
-    HostView View(double now, int endWait, int stuck, std::uint8_t stuckSerial) const {
+    HostView View(double now, int endWait, int stuck, std::uint8_t stuckSerial, int seat = 1) const {
+        if (seat < 1 || seat >= agreement_.Players()) return {};
+        const auto& guest = guests_[seat - 1];
         const Question& a = agreement_.ask();
         HostView v;
         v.serial = a.serial;
         v.kind = a.kind;
-        v.asker = a.asker;
+        // On each guest's original wire, asker 1 means "you", 0 means a teammate.
+        v.asker = a.asker == seat ? 1 : 0;
         v.status = a.status;
         v.leftTenths = a.status == Status::Waiting
                            ? static_cast<std::uint16_t>(std::clamp<long>(std::lround(Left(now) * 10.0), 0, kMaxLeftTenths))
@@ -346,16 +417,23 @@ public:
         v.endWait = static_cast<std::uint8_t>(std::clamp(endWait, 0, static_cast<int>(kMaxEndWait)));
         v.stuck = static_cast<std::uint8_t>(std::clamp(stuck, 0, 2));
         v.stuckSerial = stuckSerial;
-        v.guestAsk = guestAsk_;
-        v.taken = guestAsk_ ? taken_ : Taken::None;
+        v.guestAsk = guest.ask;
+        v.taken = guest.ask ? guest.taken : Taken::None;
+        v.players = static_cast<std::uint8_t>(agreement_.Players());
+        v.accepted = v.players > 2 && agreement_.WaitingForTeam(seat);
+        v.refusedBy = a.refusedBy;
         return v;
     }
 
 private:
     Agreement agreement_;
-    std::uint32_t guestAsk_ = 0;
-    Taken taken_ = Taken::None;
-    std::uint16_t guestSeen_ = 0;
+    struct Guest {
+        std::uint32_t ask = 0;
+        Taken taken = Taken::None;
+        std::uint16_t seen = 0;
+    };
+    std::array<Guest, 3> guests_{};
+    double settledAt_ = -1.0;
 };
 
 /// The guest's: its own asks and answers until the host's view has them, and the host's view as it came.
@@ -369,7 +447,7 @@ public:
     }
     /// The local player answers the host's question `serial`.
     void Answer(std::uint16_t serial, bool agree) {
-        if (!serial) return;
+        if (!serial || (view_.serial == serial && !CanAnswer())) return;
         request_.answer = serial;
         request_.agree = agree;
     }
@@ -384,8 +462,18 @@ public:
     }
     /// The local ask the host has not named yet (it shows as asked meanwhile).
     bool AskPending() const { return request_.ask && view_.guestAsk < request_.ask; }
+    // Requests can cross on the wire. Hide the vote while this guest's matching ask
+    // travels, then use the current question's decision, never an old Joined receipt.
+    bool WaitingForTeam() const {
+        if (view_.status != Status::Waiting) return AskPending();
+        return view_.asker != 0 || view_.accepted || (AskPending() && request_.askKind == view_.kind) ||
+               (request_.answer == view_.serial && request_.agree);
+    }
     /// The local ask's fate, once the host named it (Taken::None before).
     Taken AskTaken() const { return request_.ask && view_.guestAsk == request_.ask ? view_.taken : Taken::None; }
+    bool CanAnswer() const {
+        return view_.status == Status::Waiting && !WaitingForTeam() && request_.answer != view_.serial;
+    }
     const GuestRequest& Request() const { return request_; }
     const HostView& View() const { return view_; }
     bool Seen() const { return seen_; }
@@ -404,10 +492,11 @@ struct AskView {
     Kind kind = Kind::None;
     std::uint8_t asker = 0;
     Status status = Status::None;
+    std::uint8_t refusedBy = 0;
     bool operator==(const AskView&) const = default;
 };
-inline AskView ViewOf(const Question& a) { return {a.serial, a.kind, a.asker, a.status}; }
-inline AskView ViewOf(const HostView& v) { return {v.serial, v.kind, v.asker, v.status}; }
+inline AskView ViewOf(const Question& a) { return {a.serial, a.kind, a.asker, a.status, a.refusedBy}; }
+inline AskView ViewOf(const HostView& v) { return {v.serial, v.kind, v.asker, v.status, v.refusedBy}; }
 
 /// A new question waits since `before`.
 inline bool Opened(const AskView& before, const AskView& after) {
@@ -459,27 +548,30 @@ inline std::string Wants(Kind kind, std::string_view who) {
     return std::string(who) + (kind == Kind::SaveAndLeave ? " WANTS TO SAVE AND LEAVE" : " WANTS TO END THE ARENA");
 }
 /// What agreeing does. `keptArena`: where CONTINUE ONLINE RUN goes on from (SAVE AND LEAVE; online_save_mark.h).
-inline std::string WhatItDoes(Kind kind, int keptArena) {
-    if (kind == Kind::SaveAndLeave)
-        return keptArena > 0 ? "Both leave; CONTINUE ONLINE RUN " + savemark::GoesOn(keptArena) + "."
-                             : "Both leave; CONTINUE ONLINE RUN picks the run up.";
+inline std::string WhatItDoes(Kind kind, int keptArena, int players = 2) {
+    if (kind == Kind::SaveAndLeave) {
+        const std::string leave = players > 2 ? "Everyone leaves. " : "Both leave; ";
+        return leave + "CONTINUE ONLINE RUN " + (keptArena > 0 ? savemark::GoesOn(keptArena) : "picks the run up") + ".";
+    }
     return "The kills pay, no clear bonus, a C.";
 }
 /// The card's line with its seconds: "The kills pay, no clear bonus, a C. 17 s to answer."
-inline std::string AnswerLine(Kind kind, double left, int keptArena) {
+inline std::string AnswerLine(Kind kind, double left, int keptArena, int players = 2) {
     const int s = std::max(0, static_cast<int>(std::ceil(left)));
-    return WhatItDoes(kind, keptArena) + " " + std::to_string(s) + " s to answer.";
+    return WhatItDoes(kind, keptArena, players) + " " + std::to_string(s) + " s to answer.";
 }
 /// The asker's row: "ASKED · WAITING FOR SHEVA".
 inline std::string WaitingFor(std::string_view who) { return "ASKED \xC2\xB7 WAITING FOR " + std::string(who); }
 
 /// What a settled question says on each screen (`mine`: this machine's player asked).
-inline std::string Outcome(Kind kind, Status status, bool mine, std::string_view partner) {
+inline std::string Outcome(Kind kind, Status status, bool mine, std::string_view partner, int refusedBy = 0) {
     const std::string who(partner);
     const char* then = kind == Kind::SaveAndLeave ? "   SAVING AND LEAVING" : "   THE ARENA ENDS";
     switch (status) {
         case Status::Agreed: return (mine ? who + " AGREED" : std::string("YOU AGREED")) + then;
-        case Status::Refused: return mine ? who + " SAID NO" : std::string("YOU SAID NO");
+        case Status::Refused:
+            if (refusedBy) return "P" + std::to_string(refusedBy) + " SAID NO";
+            return mine ? who + " SAID NO" : std::string("YOU SAID NO");
         case Status::TimedOut: return mine ? who + " DID NOT ANSWER" : std::string("NOT ANSWERED: NOTHING CHANGES");
         case Status::PartnerLeft: return mine ? who + " LEFT" : std::string("THE QUESTION WENT");
         case Status::ArenaOver: return "THE ARENA ENDED FIRST";

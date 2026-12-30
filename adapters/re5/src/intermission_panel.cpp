@@ -5639,7 +5639,7 @@ std::vector<Prompt> RunShopPrompts(const View& v, const ViewRow* selected) {
     }
     for (const ViewRow& row : v.rows) {
         if (row.button == "X") AddPrompt(out, v, "X", "Restock");
-        if (row.button == "Y") AddPrompt(out, v, "Y", "Organize");
+        if (row.button == "Y") AddPrompt(out, v, "Y", row.key == "shop:give" ? "Give" : "Organize");
     }
     if (v.musicButton) AddPrompt(out, v, "VIEW", "Music");
     AddPrompt(out, v, "B", v.backAction.empty() ? std::string("Leave shop") : v.backAction);

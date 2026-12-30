@@ -38,7 +38,7 @@ namespace {
 
 // The shipped content with the stop `id` alone, on every layer that may have one (`chance`: on that share of them), at any point
 // of the run.
-std::shared_ptr<const Content> OnlyStop(const std::string& id, double chance = 1.0) {
+std::shared_ptr<const Content> OnlyStop(const std::string& id, double chance = 1.0, int roundPay = 0) {
     std::vector<std::string> errors;
     ContentSources src = ReadContentSources(test::ConfigDir(), &errors);
     REQUIRE(errors.empty());
@@ -47,6 +47,7 @@ std::shared_ptr<const Content> OnlyStop(const std::string& id, double chance = 1
     for (nlohmann::json s : stops["stops"]) {
         if (s["id"] != id) continue;
         s.erase("after_bosses");
+        if (roundPay) s["choices"][0]["win"]["next"]["round_pay"] = roundPay;
         kept.push_back(std::move(s));
     }
     REQUIRE(kept.size() == 1);
@@ -78,11 +79,11 @@ std::vector<SpawnRequest> SpawnSome(HostSession& host, double& now, std::size_t 
     return spawned;
 }
 
-// A two-player online run with the stop on its second layer, played to the route vote after its first arena.
+// An online run with the stop on its second layer, played to the route vote after its first arena.
 struct OnlineStopRun {
     std::shared_ptr<const Content> content;
     std::unique_ptr<HostSession> host;
-    std::array<std::uint32_t, 2> revision{0, 0};
+    std::array<std::uint32_t, 4> revision{};
     std::size_t stopRoute = 0;
     double now = 2.0;
 
@@ -91,7 +92,7 @@ struct OnlineStopRun {
     // a run with that many sure arena layers after its stop's.
     explicit OnlineStopRun(std::shared_ptr<const Content> c, std::vector<int> pool = {},
                            std::pair<std::string, std::string> guest = {"sheva", "sheva_bsaa"}, bool ownWallets = false,
-                           std::string length = {})
+                           std::string length = {}, int players = 2)
         : content(std::move(c)) {
         bool found = false;
         std::string refused;  // the last start refused, for a failure's message
@@ -110,7 +111,8 @@ struct OnlineStopRun {
                 seat.unlocked_characters.insert(guest.second);
                 REQUIRE(host->SetSeatContext(1, std::move(seat)).ok());
             }
-            if (const auto started = host->Start({"chris", "chris_bsaa"}, {guest.first, guest.second}, seed, 0, 1, length); !started.ok()) {
+            const std::vector<rmre5::online_run::Player> guests(static_cast<std::size_t>(players - 1), rmre5::online_run::Player{guest.first, guest.second});
+            if (const auto started = host->StartGroup({"chris", "chris_bsaa"}, guests, seed, 0, 1, length); !started.ok()) {
                 refused = started.message;
                 continue;
             }
@@ -143,15 +145,17 @@ struct OnlineStopRun {
     }
     // Every enemy of the arena killed, by the players in turn (`melee`: in a melee move).
     void ClearAll(bool melee = false) {
+        auto spots = kPlayers;
+        for (int s = 2; s < host->Seats(); ++s) spots.push_back({s, {100.0 * s, 0, 0}});
         for (int n = 0; n < 600 && host->remaining(); ++n, now += 1.0) {
-            for (const auto& request : host->Tick(now, kPlayers)) {
+            for (const auto& request : host->Tick(now, spots)) {
                 REQUIRE(host->Spawned(request.ticket));
                 KillEvent kill;
                 kill.now = now + 0.1;
                 kill.by_player = true;
                 kill.was_melee = melee;
                 kill.enemy_class = request.unit_class;
-                REQUIRE(host->Killed(request.ticket, static_cast<int>(request.ticket % 2), kill).counted);
+                REQUIRE(host->Killed(request.ticket, static_cast<int>(request.ticket % host->Seats()), kill).counted);
             }
         }
         REQUIRE(host->remaining() == 0);
@@ -159,19 +163,16 @@ struct OnlineStopRun {
     // After a clear: both ready, both rewards taken, the shop left.
     void ToRoute() {
         now += 1.0;
-        REQUIRE(Do(0, CommandKind::ResultsReady).status.ok());
-        REQUIRE(Do(1, CommandKind::ResultsReady).status.ok());
-        REQUIRE(Do(0, CommandKind::ChooseReward).status.ok());
-        REQUIRE(Do(1, CommandKind::ChooseReward).status.ok());
-        for (int s = 0; s < 2; ++s) {
+        for (int s = 0; s < host->Seats(); ++s) REQUIRE(Do(s, CommandKind::ResultsReady).status.ok());
+        for (int s = 0; s < host->Seats(); ++s) REQUIRE(Do(s, CommandKind::ChooseReward).status.ok());
+        for (int s = 0; s < host->Seats(); ++s) {
             if (const auto rewards = host->PendingGrantsForSeat(s)) REQUIRE(host->AcknowledgeGrants(s, rewards->revision));
         }
-        REQUIRE(Do(0, CommandKind::LeaveShop).status.ok());
-        REQUIRE(Do(1, CommandKind::LeaveShop).status.ok());
+        for (int s = 0; s < host->Seats(); ++s) REQUIRE(Do(s, CommandKind::LeaveShop).status.ok());
         REQUIRE(host->phase() == Phase::RouteSelection);
     }
     void Deliver() {
-        for (int s = 0; s < 2; ++s) {
+        for (int s = 0; s < host->Seats(); ++s) {
             for (int n = 0; n < 32 && host->StopGrantsPending(s); ++n) {
                 const auto batch = host->NextStopGrant(s);
                 REQUIRE(batch);
@@ -179,14 +180,12 @@ struct OnlineStopRun {
             }
         }
     }
-    // Both vote for `choice` at the stop.
+    // Everyone votes for `choice` at the stop.
     void Choose(std::size_t choice) {
-        REQUIRE(Do(0, CommandKind::VoteRoute, stopRoute).status.ok());
-        REQUIRE(Do(1, CommandKind::VoteRoute, stopRoute).status.ok());
+        for (int s = 0; s < host->Seats(); ++s) REQUIRE(Do(s, CommandKind::VoteRoute, stopRoute).status.ok());
         REQUIRE(host->phase() == Phase::Stop);
         REQUIRE(host->controller()->StopChoiceOpen(choice, false));
-        REQUIRE(Do(0, CommandKind::VoteStop, choice).status.ok());
-        REQUIRE(Do(1, CommandKind::VoteStop, choice).status.ok());
+        for (int s = 0; s < host->Seats(); ++s) REQUIRE(Do(s, CommandKind::VoteStop, choice).status.ok());
         REQUIRE(host->LastStop());
         CHECK(host->LastStop()->choice == static_cast<int>(choice));
         Deliver();
@@ -195,7 +194,7 @@ struct OnlineStopRun {
     void NextArena() {
         REQUIRE(host->phase() == Phase::RouteSelection);
         if (!host->controller()->state().route_chosen) {
-            for (int seat = 0; seat < 2; ++seat) {
+            for (int seat = 0; seat < host->Seats(); ++seat) {
                 if (host->PendingElementChoice(seat)) REQUIRE(Do(seat, CommandKind::ChooseElement, rmre5::online_run::kRandomElementChoice).status.ok());
             }
             // A route to an arena (the layer after may have stops of its own).
@@ -207,8 +206,7 @@ struct OnlineStopRun {
                 if (choices[i].node < 0 || !next[static_cast<std::size_t>(choices[i].node)].stop) route = i;
             }
             REQUIRE(route < choices.size());
-            REQUIRE(Do(0, CommandKind::VoteRoute, route).status.ok());
-            REQUIRE(Do(1, CommandKind::VoteRoute, route).status.ok());
+            for (int s = 0; s < host->Seats(); ++s) REQUIRE(Do(s, CommandKind::VoteRoute, route).status.ok());
         }
         REQUIRE(host->ResolvedRouteVote());
         now += 10.0;
@@ -407,9 +405,30 @@ TEST_CASE("Online stop fights: the stop block crosses in the heartbeat", "[onlin
         ArenaStop noPay = bet;
         noPay.contractTarget = 0;  // a bet that pays nothing a round
         CHECK_FALSE(rmre5::netprobe::ValidStop(noPay));
-        ArenaStop tooMany = bet;
-        tooMany.contractCount = 1001;
-        CHECK_FALSE(rmre5::netprobe::ValidStop(tooMany));
+        for (const int rounds : {1000, 1001, 1200, 65535, 65536, 72000, 359964, ArenaStop::kMaxRounds}) {
+            sent.snapshot.hud->stop->contractCount = rounds;
+            REQUIRE(aw::Encode(sent, out));
+            REQUIRE(aw::Decode(out.data(), out.size(), back));
+            CHECK(back.snapshot.hud->stop->contractCount == rounds);
+            CHECK(back.snapshot.hud->stop->contractTarget == bet.contractTarget);
+        }
+        sent.snapshot.hud->stop->contractCount = ArenaStop::kMaxRounds + 1;
+        CHECK_FALSE(aw::Encode(sent, out));
+        sent.snapshot.hud->stop->contractCount = -1;
+        CHECK_FALSE(aw::Encode(sent, out));
+        ArenaStop highRate = bet;
+        highRate.contractTarget = 1001;
+        CHECK_FALSE(rmre5::netprobe::ValidStop(highRate));
+        ArenaStop melee = bet;
+        melee.contract = ArenaStop::kMelee;
+        melee.contractTarget = 500;
+        melee.contractCount = 1000;
+        CHECK(rmre5::netprobe::ValidStop(melee));
+        melee.contractTarget = 501;
+        CHECK_FALSE(rmre5::netprobe::ValidStop(melee));
+        melee.contractTarget = 500;
+        melee.contractCount = 1001;
+        CHECK_FALSE(rmre5::netprobe::ValidStop(melee));
     }
     // Wesker's Test (2026-12-22, card E): what the hands may hold, the flags byte's 32 (the knife) or 64 (handguns).
     {
@@ -1555,6 +1574,36 @@ TEST_CASE("Online stop fights: the Signal Flare's blocks cross in the heartbeat"
     hold.contractCount = 1;
     CHECK(rmre5::netprobe::ValidStop(hold));
     CHECK(crosses(hold));
+    for (const auto players : {3, 4}) {
+        auto group = m;
+        group.snapshot.players = static_cast<std::uint8_t>(players);
+        group.snapshot.fallenSeats = 3;  // P1 and P2 can still have live actors in the ring
+        const rmre5::flare::Ring ring{};
+        for (int survivor = 2; survivor < players; ++survivor) {
+            const auto inside = [&](int seat) {
+                const float at[3] = {seat < 2 || seat == survivor ? 0.0f : 900.0f, 0.0f, 0.0f};
+                return rmre5::flare::InRing(ring, at);
+            };
+            const auto fallen = group.snapshot.fallenSeats;
+            const bool held = rmre5::online_flare::HeldByTeam(players, fallen, inside);
+            REQUIRE(held);
+            CHECK_FALSE(rmre5::online_flare::HeldByTeam(players, fallen | (1u << survivor), inside));
+            double clock = 0.0;
+            for (int frame = 0; frame < 60; ++frame) clock += rmre5::flare::HoldStep(0.25, held);
+            REQUIRE(clock == 15.0);
+            auto& stop = group.snapshot.hud->stop.emplace(hold);
+            stop.contractCount = held ? 1 : 0;
+            stop.timeLeftTenths = static_cast<std::uint16_t>((45.0 - clock) * 10);
+            aw::GroupPacket packet{};
+            REQUIRE(aw::Encode(group, packet));
+            aw::Message guest;
+            REQUIRE(aw::Decode(packet.data(), packet.size(), guest));
+            REQUIRE(guest.snapshot.hud);
+            REQUIRE(guest.snapshot.hud->stop);
+            CHECK(guest.snapshot.hud->stop->contractCount == 1);
+            CHECK(guest.snapshot.hud->stop->timeLeftTenths == 300);
+        }
+    }
     hold.contractTarget = 0;  // no ring known: its clock alone
     hold.contractCount = 0;
     CHECK(crosses(hold));
@@ -2096,4 +2145,178 @@ TEST_CASE("Online reward screen: what each reward puts in its owner's grid", "[o
     CHECK_FALSE(orw::EffectsMatch("box", true));
     CHECK_FALSE(orw::OnRewardScreen("perk"));
     CHECK(orw::OnRewardScreen("refine"));
+}
+
+TEST_CASE("Quartermaster counts each guest's newest rounds once for this arena only", "[online][coop]") {
+    rmre5::online_bet::GuestCounts counts;
+    counts.Note(0, 40, 0);
+    counts.Note(1, 40, 50);
+    counts.Note(1, 40, -1);
+    counts.Note(2, 40, 7);
+    CHECK(counts.Total(40, 2) == 0);
+    CHECK(counts.Total(40, 3) == 50);
+    CHECK(counts.Total(40, 4) == 57);
+    CHECK(counts.Total(41, 4) == -1);
+    counts.Note(2, 41, 8);
+    CHECK(counts.Total(41, 4) == 8);
+}
+
+TEST_CASE("a contract receipt shows each wallet's debit and the host's actual clear payment", "[online-stops][coop]") {
+    namespace np = rmre5::netprobe;
+    const auto content = OnlyStop("bounty");
+    for (const int players : {3, 4}) {
+        CAPTURE(players);
+        OnlineStopRun run(content, {}, {"sheva", "sheva_bsaa"}, true, {}, players);
+        auto& host = *run.host;
+        auto& rc = const_cast<RunController&>(*host.controller());
+        std::array<std::int64_t, 4> balances{}, paid{};
+        for (int s = 0; s < players; ++s) {
+            SeatScope scope(rc, s);
+            REQUIRE(scope.ok());
+            balances[s] = players == 4 && !s ? 0 : 5000;
+            REQUIRE(rc.AdjustSupplies(balances[s] - host.SeatSupplies(s), "fund").ok());
+        }
+        for (int s = 0; s < players; ++s) REQUIRE(run.Do(s, CommandKind::VoteRoute, run.stopRoute).status.ok());
+        REQUIRE(host.phase() == Phase::Stop);
+        for (int s = players - 1; s >= 0; --s) REQUIRE(run.Do(s, CommandKind::VoteStop, 0).status.ok());
+        for (int s = 0; s < players; ++s) paid[s] = balances[s] - host.SeatSupplies(s);
+        if (players == 3) CHECK(paid == std::array<std::int64_t, 4>{668, 666, 666, 0});
+        else CHECK(paid == std::array<std::int64_t, 4>{0, 1000, 500, 500});
+        CHECK(rc.state().stop_next.seat_deposits == paid);
+        run.Deliver();
+        run.NextArena();
+        REQUIRE(host.ArenaStop());
+        CHECK(host.ArenaStop()->seat_deposits == paid);
+        std::array<std::int64_t, 4> promised{};
+        for (int guest = 1; guest < players; ++guest) {
+            const auto st = host.StopHud(run.now, guest);
+            REQUIRE(st);
+            REQUIRE(st->deposits);
+            const auto shares = np::WalletShares(true, players);
+            for (const int seat : {0, guest}) {
+                CHECK(np::ContractDeposit(2000, shares, seat == 0, st->deposits) == paid[seat]);
+                promised[seat] = np::ClearPayment(std::int64_t{8000}, shares, seat == 0);
+            }
+        }
+        run.ClearAll(true);
+        REQUIRE(host.ContractMeleeKills() >= 18);
+        const auto result = host.FinishArena(run.now);
+        REQUIRE(result.ok());
+        REQUIRE(result->contract_done);
+        CHECK(result->seat_deposits == paid);
+        for (int s = 0; s < players; ++s) {
+            SeatScope scope(rc, s);
+            REQUIRE(scope.ok());
+            std::int64_t credit = 0;
+            for (const auto& [id, delta] : rc.state().supplies.transactions())
+                if (id.find(":stop_contract:") != std::string::npos) credit += delta;
+            CHECK(credit == promised[s]);
+        }
+        RunState back;
+        REQUIRE(ParseRunResume(SerializeRunResume(rc.state()), back).ok());
+        REQUIRE_FALSE(back.results.empty());
+        CHECK(back.results.back().seat_deposits == paid);
+    }
+}
+
+TEST_CASE("the Quartermaster's live count, clear and wallet include all four bags", "[online-stops][coop][bet]") {
+    namespace np = rmre5::netprobe;
+    // Rate, rounds per stack (one handgun and one MG stack per player), combined count, Naira per wallet.
+    const auto [rate, stack, total, perPlayer] = GENERATE(std::array{40, 150, 1200, 12000}, std::array{600, 150, 1200, 180000},
+                                                        std::array{1000, 150, 1200, 300000}, std::array{40, 9000, 72000, 720000});
+    INFO("Naira per round " << rate << ", rounds per stack " << stack);
+    OnlineStopRun run(OnlyStop("quartermaster", 1.0, rate == 40 ? 0 : rate), {}, {"sheva", "sheva_bsaa"}, true, {}, 4);
+    auto& host = *run.host;
+    run.Choose(0);
+    run.NextArena();
+    rmre5::online_bet::GuestCounts counts;
+    const int bag = rmre5::roundbet::Rounds({{0x0201, stack}, {0x0202, stack}});
+    for (int peer = 0; peer < 3; ++peer) counts.Note(peer, 99, bag);
+    const auto team = rmre5::online_bet::TeamRounds(bag, counts.Total(99, 4));
+    REQUIRE(team.rounds == total);
+    host.NoteRoundsKept(team.rounds);
+    aw::Message m;
+    m.slot = 0;
+    m.senderIsHost = m.resourcesReady = true;
+    m.senderChallenge = 21;
+    m.recipientChallenge = 42;
+    m.snapshot.phase = np::ArenaPhase::Active;
+    m.snapshot.players = 4;
+    m.snapshot.sequence = 1;
+    m.snapshot.epoch = 99;
+    m.snapshot.target = m.snapshot.remaining = 30;
+    std::array<std::int64_t, 4> live{}, cleared{};
+    const auto checkCard = [&](int seat, const np::ArenaSnapshot& snapshot) {
+        CAPTURE(seat);
+        REQUIRE(snapshot.hud);
+        REQUIRE(snapshot.hud->guestSupplies);
+        REQUIRE(snapshot.hud->stop);
+        const auto& st = *snapshot.hud->stop;
+        REQUIRE(st.contract == ArenaStop::kRounds);
+        REQUIRE(st.contractCount == total);
+        REQUIRE(st.contractTarget == rate);
+        const auto shares = np::WalletShares(snapshot.hud->guestSupplies.has_value(), snapshot.players);
+        const rmre5::roundbet::Terms terms{st.contractTarget, st.noAmmo, st.noHerbs, shares, seat == 0};
+        live[seat] = rmre5::roundbet::Worth(terms, st.contractCount);
+        CHECK(live[seat] == perPlayer);
+        const auto card = rmre5::roundbet::Live(terms, st.contractCount);
+        CHECK(card.goal == std::to_string(total) + " ROUNDS KEPT");
+        CHECK(card.status.starts_with("= " + rm::NairaText(perPlayer) + " AT THE END"));
+    };
+    for (int guest = 1; guest < 4; ++guest) {
+        m.snapshot.hud = host.CombatHud(run.now, guest);
+        if (guest == 1) checkCard(0, m.snapshot);
+        aw::GroupPacket wire{};
+        REQUIRE(aw::Encode(m, wire));
+        aw::Message heard;
+        REQUIRE(aw::Decode(wire.data(), wire.size(), heard));
+        checkCard(guest, heard.snapshot);
+    }
+    run.ClearAll();
+    const auto done = host.FinishArena(run.now);
+    REQUIRE(done.ok());
+    CHECK(done->rounds_kept == total);
+    CHECK(done->rounds_naira == 4 * perPlayer);
+    CHECK(done->round_pay == rate);
+
+    // Check each clear against the card that seat saw and the amount credited by the run.
+    m.snapshot.hud.reset();
+    m.snapshot.phase = np::ArenaPhase::Cleared;
+    ++m.snapshot.sequence;
+    m.snapshot.remaining = 0;
+    auto& result = m.snapshot.result.emplace();
+    result.supplies = done->supplies_awarded;
+    np::SetBetClear(result.detail.emplace(), done->rounds_kept, done->round_pay, done->rounds_naira);
+    for (int guest = 1; guest < 4; ++guest) {
+        result.own = {{static_cast<std::uint32_t>(done->seat_supplies[0]), static_cast<std::uint32_t>(done->seat_supplies[guest])}};
+        aw::Packet wire{};
+        REQUIRE(aw::Encode(m, wire));
+        aw::Message heard;
+        REQUIRE(aw::Decode(wire.data(), wire.size(), heard));
+        REQUIRE(heard.snapshot.result);
+        for (const int seat : {0, guest}) {
+            const auto view = np::ClearFor(*heard.snapshot.result, seat == 0, heard.snapshot.players);
+            REQUIRE(view.detail);
+            const auto& d = *view.detail;
+            CHECK(d.contractTarget == static_cast<std::uint32_t>(total));
+            const auto end = rmre5::roundbet::Settle(d.contractDeposit, d.contractTarget, d.contractNaira, view.cut);
+            const auto row = rmre5::roundbet::ClearLine(end);
+            CHECK(row.label == "THE BET");
+            CHECK(row.sub == std::to_string(total) + " rounds kept, " + std::to_string(rate / 4) + " Naira each.");
+            cleared[seat] = row.number;
+            CHECK(cleared[seat] == live[seat]);
+        }
+    }
+    auto& rc = const_cast<RunController&>(*host.controller());
+    for (int seat = 0; seat < 4; ++seat) {
+        SeatScope scope(rc, seat);
+        REQUIRE(scope.ok());
+        std::int64_t credit = 0;
+        for (const auto& [id, delta] : rc.state().supplies.transactions())
+            if (id.find(":stop_bet:") != std::string::npos) credit += delta;
+        CAPTURE(seat);
+        CHECK(credit == perPlayer);
+        CHECK(credit == live[seat]);
+        CHECK(credit == cleared[seat]);
+    }
 }

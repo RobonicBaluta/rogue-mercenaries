@@ -60,6 +60,10 @@ struct Card {
     std::uint16_t length = 0;  // its time, tenths of a second
     std::uint16_t clock = 0;   // open: the tenths left; after: those since it ended
     std::uint32_t naira = 0;   // what it paid
+    std::uint8_t remainderSeat = 0;  // the credit can come from a different player than the owner
+    std::uint32_t Payment(int viewer, std::uint32_t shares) const {
+        return naira / shares + (viewer == remainderSeat ? naira % shares : 0);
+    }
     bool operator==(const Card&) const = default;
 };
 
@@ -101,14 +105,15 @@ inline float ReadFloat(const std::uint8_t* p) { return std::bit_cast<float>(onli
 }  // namespace wire
 
 inline bool Valid(const State& s) {
-    if (!s.epoch || !s.revision || s.siteCount > kMaxSites || s.outcome > Outcome::Over || s.nextOwner > 1 ||
+    if (!s.epoch || !s.revision || s.siteCount > kMaxSites || s.outcome > Outcome::Over || s.nextOwner > 3 ||
         (s.next == 0 && s.nextOwner != 0) || (s.acknowledged == 0) != (s.outcome == Outcome::None)) return false;
     for (std::size_t i = 0; i < kMaxSites; ++i) {
         if (i < s.siteCount ? !wire::Finite(s.sites[i].at) : s.sites[i] != Site{}) return false;
     }
     const Card& c = s.card;
     if (c.phase == CardPhase::None) return c == Card{};
-    return c.phase <= CardPhase::Missed && c.serial && c.owner <= 1 && c.mission && c.target && c.progress <= c.target && c.length &&
+    if (c.remainderSeat > 3 || (!c.naira && c.remainderSeat)) return false;
+    return c.phase <= CardPhase::Missed && c.serial && c.owner <= 3 && c.mission && c.target && c.progress <= c.target && c.length &&
            (c.phase != CardPhase::Open || c.clock <= c.length) && (c.phase == CardPhase::Done || c.naira == 0);
 }
 inline bool Valid(const Report& r) {
@@ -138,6 +143,7 @@ inline bool Encode(const Binding& b, const State& s, Packet& p) {
     if (!Valid(s) || !wire::Header(b, s.epoch, s.revision, true, p)) return false;
     p[37] = static_cast<std::uint8_t>(s.outcome);
     p[38] = s.siteCount;
+    p[39] = s.card.remainderSeat;
     Write32(p.data() + 40, s.acknowledged);
     const Card& c = s.card;
     Write16(p.data() + 44, c.serial);
@@ -187,6 +193,7 @@ inline bool Decode(const Binding& b, const Packet& p, State& out) {
     s.acknowledged = Read32(p.data() + 40);
     s.card = {Read16(p.data() + 44), static_cast<CardPhase>(p[46]), p[47], p[48], p[49], Read16(p.data() + 52), Read16(p.data() + 54),
               Read16(p.data() + 56), Read16(p.data() + 58), Read32(p.data() + 60)};
+    s.card.remainderSeat = p[39];
     s.next = p[50];
     s.nextOwner = p[51];
     for (std::size_t i = 0; i < s.siteCount; ++i) {
@@ -302,21 +309,24 @@ public:
             c.mission = place(m.id);
             c.serial = count(std::max(1, m.given));
             c.phase = m.done ? CardPhase::Done : m.failed ? CardPhase::Missed : CardPhase::Open;
-            c.owner = static_cast<std::uint8_t>(std::clamp(view->owner, 0, 1));
+            c.owner = static_cast<std::uint8_t>(std::clamp(view->owner, 0, 3));
             if (const auto gun = rm::ParseWeaponCategory(m.category)) c.category = static_cast<std::uint8_t>(static_cast<int>(*gun) + 1);
             c.target = count(std::max(1, m.target));
             c.progress = count(std::clamp(m.progress, 0, std::max(1, m.target)));
             c.length = std::max<std::uint16_t>(1, tenths(view->length));
             c.clock = m.done ? tenths(now - m.done_at) : m.failed ? tenths(now - m.failed_at) : std::min(c.length, tenths(m.ends - now));
             if (m.done && !run.state().arenas.empty()) {
-                c.naira = static_cast<std::uint32_t>(std::clamp<std::int64_t>(run.state().arenas.back().bonus_last_naira, 0, UINT32_MAX));
+                const auto& arena = run.state().arenas.back();
+                c.naira = static_cast<std::uint32_t>(std::clamp<std::int64_t>(arena.bonus_last_naira, 0, UINT32_MAX));
+                if (run.state().own_wallets && run.SeatCount() > 1 && c.naira % run.SeatCount())
+                    c.remainderSeat = static_cast<std::uint8_t>(arena.bonus_last_seat);
             }
             if (c.mission) state_.card = c;
         }
         if (!run.state().arenas.empty() && !run.state().arenas.back().bonus_next.empty()) {
             const auto& next = run.state().arenas.back().bonus_next.front();
             state_.next = place(next.mission);
-            if (state_.next) state_.nextOwner = static_cast<std::uint8_t>(std::clamp(next.seat, 0, 1));
+            if (state_.next) state_.nextOwner = static_cast<std::uint8_t>(std::clamp(next.seat, 0, 3));
         }
         before.card.clock = state_.card.clock;
         return !(before == state_);
@@ -409,6 +419,11 @@ inline double HeardAt(const State& prev, double prevAt, const State& next, doubl
     const double sign = b.phase == CardPhase::Open ? 0.1 : -0.1;  // open: the tenths left; after: those since
     const double was = prevAt + sign * a.clock, is = now + sign * b.clock;
     return std::fabs(was - is) < 0.35 ? was - sign * b.clock : now;
+}
+
+// The viewer is the run seat. HUD slot 1 represents every guest on their own display.
+inline const char* CardTitle(int owner, int viewer) {
+    return owner == viewer ? "BONUS TIME   YOURS" : "BONUS TIME   YOUR PARTNER'S";
 }
 
 /// The card as the HUD draws it (RunController::BonusMission's), from the state heard at `heardAt`; nullopt: none.

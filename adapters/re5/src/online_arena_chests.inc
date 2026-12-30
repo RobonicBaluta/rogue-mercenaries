@@ -12,14 +12,14 @@ struct OnlineArenaChests {
     using Kind = online_chest::Kind;
     using Outcome = online_chest::Outcome;
     using Loot = online_run::HostSession::ChestLoot;
-    State state{};
+    State state{};  // the map on this PC and, on guests, their own delivery
+    std::array<State, online_roster::kMaxPeers> answers{};
     std::optional<Request> pending;
     std::optional<Loot> localLoot;
     std::optional<Loot> guestLoot;
     unsigned localSite = 0;
     int generation = -1;
     bool host = false;
-    bool ownWallets = false;  // each player has their own Naira (the host's heartbeat says so)
     std::uintptr_t owner = 0;
     int stage = 0;
     std::array<std::uintptr_t, 64> statues{};
@@ -183,9 +183,8 @@ struct OnlineArenaChests {
     void Notice(unsigned site, const Loot& loot, std::uint32_t received, std::int64_t chestSupplies, std::int64_t sale = 0,
                 bool stored = false) const {
         const auto outcome = loot.outcome;
-        // With own wallets a chest's Naira is split between the two players: the card says this one's part. What its item
-        // sold for when it had no room is the opener's alone (RunController::CreditChestOverflow).
-        const std::int64_t totalSupplies = (ownWallets ? (chestSupplies + 1) / 2 : chestSupplies) + std::max<std::int64_t>(0, sale);
+        // OpenChestSite reports this player's share. The overflow sale also belongs to this opener.
+        const std::int64_t totalSupplies = chestSupplies + std::max<std::int64_t>(0, sale);
         // The chest card (the QoL Ideas workshop, 2026-12-14): this PC's opener's, as offline; the partner's chests later. Its
         // gun, refine and charm as solo's card shows them (online_chest_card.h, 2026-12-28).
         std::string line;
@@ -222,23 +221,26 @@ struct OnlineArenaChests {
 
     bool Host(online_run::HostSession& session, bool active, double now) {
         bool changed = false;
-        if (const auto peer = netprobe::LatestChestRequest(state.epoch);
-            peer && peer->revision == state.acknowledged + 1) {
+        for (int seat = 1; seat < session.Seats(); ++seat) {
+            netprobe::PeerScope select(seat - 1);
+            auto& answer = answers[seat - 1];
+            const auto peer = netprobe::LatestChestRequest(state.epoch);
+            if (!peer || peer->revision != answer.acknowledged + 1) continue;
             if (peer->kind == Kind::Finished) {
-                if (active || session.ChestDeliveryPending(1)) return false;
-                state.outcome = Outcome::Finished;
-                state.supplies = 0;
-                state.stored = false;
-                state.refinedItem = 0; state.refinedTier = 0; state.charm = false;
+                if (active || session.ChestDeliveryPending(seat)) return false;
+                answer.outcome = Outcome::Finished;
+                answer.supplies = 0;
+                answer.stored = false;
+                answer.refinedItem = 0; answer.refinedTier = 0; answer.charm = false;
             } else if (peer->kind == Kind::Receipt) {
-                const auto sale = session.SettleChestItem(1, peer->site, peer->delivered, &state.stored);
+                const auto sale = session.SettleChestItem(seat, peer->site, peer->delivered, &answer.stored);
                 if (!sale) return false;
-                state.supplies += *sale;
-                state.item = 0; state.count = state.receipt = 0;
-                state.gunTier = 0; state.refinedItem = 0; state.refinedTier = 0; state.charm = false;  // the guest keeps its card's
+                answer.supplies += *sale;
+                answer.item = 0; answer.count = answer.receipt = 0;
+                answer.gunTier = 0; answer.refinedItem = 0; answer.refinedTier = 0; answer.charm = false;  // the guest keeps its card's
             } else {
-                const auto loot = session.OpenChestSite(1, peer->site, now, peer->held);
-                Opened(1, peer->site, peer->held, loot);
+                const auto loot = session.OpenChestSite(seat, peer->site, now, peer->held);
+                Opened(seat, peer->site, peer->held, loot);
                 if (const auto site = peer->site % heldForGuest.size(); heldForGuest[site]) {
                     // The guest's own chest answered: opened it is gone for good; else (locked, the guest down, the arena over)
                     // its statue stands again here as on the guest's PC.
@@ -246,15 +248,16 @@ struct OnlineArenaChests {
                     if (loot.outcome != Outcome::Opened) retryAt[site] = std::min(retryAt[site], now + 0.5);
                 }
                 if (loot.outcome != Outcome::Opened)
-                    RM_LOGI("online chest: host: player 2's Open of site %u: outcome %u (1 opened, 2 locked, 3 already opened, 0 refused: "
-                            "the guest down or the arena over)", static_cast<unsigned>(peer->site), static_cast<unsigned>(loot.outcome));
-                state.outcome = loot.outcome; state.item = loot.item; state.count = loot.count;
-                state.supplies = loot.supplies; state.receipt = loot.count ? peer->revision : 0;
-                state.stored = false;
-                state.gunTier = loot.gunTier; state.refinedItem = loot.refinedItem; state.refinedTier = loot.refinedTier;
-                state.charm = loot.charm;
+                    RM_LOGI("online chest: host: player %d's Open of site %u: outcome %u (1 opened, 2 locked, 3 already opened, 0 refused: "
+                            "the guest down or the arena over)", seat + 1, static_cast<unsigned>(peer->site), static_cast<unsigned>(loot.outcome));
+                answer.outcome = loot.outcome; answer.item = loot.item; answer.count = loot.count;
+                answer.supplies = loot.supplies; answer.receipt = loot.count ? peer->revision : 0;
+                answer.stored = false;
+                answer.gunTier = loot.gunTier; answer.refinedItem = loot.refinedItem; answer.refinedTier = loot.refinedTier;
+                answer.charm = loot.charm;
             }
-            state.acknowledged = peer->revision;
+            answer.acknowledged = peer->revision;
+            if (!active) closingProgress = now;
             changed = true;
         }
         if (!localLoot && !requests.empty()) {
@@ -279,7 +282,13 @@ struct OnlineArenaChests {
         if (changed) ++state.revision;
         if (changed || now >= nextSend) {
             nextSend = now + 0.75;
-            netprobe::SendChestState(state);
+            for (int p = 0; p < session.Seats() - 1; ++p) {
+                netprobe::PeerScope select(p);
+                auto& answer = answers[p];
+                answer.revision = state.revision;
+                answer.opened = state.opened;
+                netprobe::SendChestState(answer);
+            }
         }
         return true;
     }
@@ -337,11 +346,13 @@ struct OnlineArenaChests {
             Clear(true);
             generation = g->matchGeneration; owner = startup.owner; stage = startup.stage; host = startup.host;
             state.epoch = startup.epoch;
-            if (host) { state.revision = 1; state.sites = session->ChestSites(); }
+            if (host) {
+                state.revision = 1;
+                state.sites = session->ChestSites();
+                for (int p = 0; p < session->Seats() - 1; ++p) answers[p] = state;
+            }
         }
         Collect(*map, active || closingProgress < 0, now); // pickups from the last simulation frame
-        // Kept from the fight: the arena's numbers are gone once it is won, and a chest broken with the last kill settles after.
-        if (const auto hud = OnlineCombatHud()) ownWallets = hud->guestSupplies.has_value();
         const auto acknowledged = state.acknowledged;
         const bool ok = host ? Host(*session, active, now) : Guest(active, now);
         if (!active && (closingProgress < 0 || acknowledged != state.acknowledged)) closingProgress = now;
@@ -349,6 +360,11 @@ struct OnlineArenaChests {
         return ok && !(closingProgress >= 0 && now - closingProgress > 20.0 && AwaitingDelivery());
     }
     bool AwaitingDelivery() const {
+        if (host) {
+            for (const auto& answer : answers)
+                if (answer.receipt || (closingProgress >= 0 && answer.sites && answer.outcome != Outcome::Finished)) return true;
+            return localLoot || !requests.empty();
+        }
         return state.receipt || localLoot || pending || !requests.empty() ||
             (closingProgress >= 0 && (!state.revision || (state.sites && state.outcome != Outcome::Finished)));
     }

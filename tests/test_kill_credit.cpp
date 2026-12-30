@@ -86,6 +86,9 @@ TEST_CASE("split screen: a kill's perks are its killer's, a barrel's the last hu
 
 TEST_CASE("online: a thrown grenade is its last holder's, a proximity bomb its own holder's or the Mine Layer's", "[run][online]") {
     const double never[2] = {-100.0, -100.0}, second[2] = {-100.0, 30.0}, both[2] = {50.0, 30.0};
+    const double quartet[4] = {10, -1, 60, 70}, empty[4] = {-1, -1, -1, -1};
+    CHECK(ExplosiveSeat("uWp06", quartet, empty, 0) == 3);
+    CHECK(ExplosiveSeat("uWp0a", quartet, empty, 4) == 2);
     CHECK(ExplosiveSeat("uWp06", second, never, 0) == 1);
     CHECK(ExplosiveSeat("uWp07", both, never, 0) == 0);
     CHECK(ExplosiveSeat("uWp06", never, second, 3) == -1);  // a bomb in hand says nothing of a grenade
@@ -132,4 +135,42 @@ TEST_CASE("a burn or poison is an elemental gun's until its element's own time e
     CHECK_FALSE(TickElemental(true, true, 12.0, 0.0, 0.0));
     CHECK_FALSE(TickElemental(false, false, 12.0, 13.0, 13.0));
     CHECK_FALSE(TickElemental(false, true, 12.0, 13.0, 0.0));  // the burn's time is no poison's
+}
+
+TEST_CASE("Rebecca's poison outlasts another guest's napalm and keeps its kill", "[skills][online][missions]") {
+    TickOwners sources;
+    sources.poison = GENERATE(2, 3);
+    sources.burn = 1;
+    sources.flame = 0;
+    sources.stacks = 1;
+    sources.cloud = sources.poison;
+    double hp = 10.0;
+    int lethal = -1, hits = 0;
+    const auto apply = [&](int seat, double amount, bool fire, bool toxic) {
+        CHECK(fire != toxic);
+        CHECK(seat == (fire ? 1 : sources.poison));
+        const double damage = sources.Whole(seat, amount);
+        if (hp > 0 && damage >= hp) lethal = seat;
+        hp -= damage;
+        ++hits;
+    };
+    for (double t = 0.5; t <= 2.0; t += 0.5)
+        sources.Timed(t < 1.5, t < 6.0, 1.0, 2.0, apply);
+    CHECK(hits == 6);
+    CHECK(hp == 0.0);
+    CHECK(lethal == sources.poison);
+    CHECK(sources.cloud == sources.poison);
+    CHECK(sources.Whole(sources.flame, 0.75) == 0.0);
+    CHECK(sources.Whole(sources.stacks, 0.5) == 0.0);
+    CHECK(sources.Whole(sources.flame, 0.25) == 1.0);
+    sources.burn = sources.poison;
+    int combined = 0;
+    sources.Timed(true, true, 1.0, 2.0, [&](int seat, double amount, bool fire, bool toxic) {
+        CHECK(seat == sources.poison);
+        CHECK(amount == 3.0);
+        CHECK(fire);
+        CHECK(toxic);
+        ++combined;
+    });
+    CHECK(combined == 1);
 }

@@ -401,6 +401,18 @@ TEST_CASE("the bet's card and its stage's end line", "[bet]") {
     c = roundbet::Live(take, -1);  // not counted yet
     CHECK(c.rounds == 0);
     CHECK(c.goal == "0 ROUNDS KEPT");
+    const roundbet::Terms trio{40, true, false, 3};
+    CHECK(roundbet::Live(trio, 30).pay == "40/3 A ROUND");
+    CHECK(roundbet::Worth(trio, 30) == 400);
+    auto trioHost = trio;
+    trioHost.receivesRemainder = true;
+    CHECK(roundbet::Worth(trioHost, 1) == 14);
+    CHECK(roundbet::Worth(trio, 1) == 13);
+    CHECK(roundbet::Worth(trioHost, 30) == 400);
+    CHECK(roundbet::Settle(13, 30, 400, false).sub == "30 rounds kept.");
+    const roundbet::Terms four{40, true, false, 4};
+    CHECK(roundbet::Live(four, 30).pay == "10 A ROUND");
+    CHECK(roundbet::Worth(four, 30) == 300);
 
     roundbet::End e = roundbet::Settle(40, 64, 2560, false);
     CHECK(e.label == "THE BET");

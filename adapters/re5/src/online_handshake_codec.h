@@ -9,6 +9,7 @@
 #include <string>
 
 #include "online_identity.h"
+#include "online_match_roster.h"
 
 namespace rmre5::netprobe::wire {
 
@@ -106,6 +107,32 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Hello& hello) {
     if (!result.nonce || !ValidIdentity(result.identity)) return false;
     hello = std::move(result);
     return true;
+}
+
+// Pairs retain the 152-byte RMH2 packet. A group never accepts a pair challenge, even during a join.
+using GroupPacket = std::array<std::uint8_t, kPacketSize + online_roster::kMaxPlayers>;
+inline bool EncodeGroup(const online_roster::Group& group, const Hello& hello, GroupPacket& packet) {
+    const auto roster = online_roster::DescribeSeats(group);
+    Packet base{};
+    if (!roster || hello.slot != group.members[group.localRunSeat] || !Encode(hello, base)) return false;
+    std::copy(base.begin(), base.end(), packet.begin());
+    packet[7] = '3';
+    std::copy(roster->begin(), roster->end(), packet.begin() + kPacketSize);
+    return true;
+}
+
+inline bool DecodePeer(const online_roster::Group& group, int peer, const std::uint8_t* bytes, std::size_t size, Hello& hello) {
+    if (group.Pair())
+        return peer == 0 && bytes && size == kPacketSize && online_roster::PeerFor(group, bytes[1]) == peer &&
+               Decode(bytes, size, hello);
+    const auto roster = online_roster::DescribeSeats(group);
+    if (!roster || !bytes || size != GroupPacket{}.size() || bytes[7] != '3' ||
+        peer < 0 || peer >= group.Peers() || online_roster::PeerFor(group, bytes[1]) != peer ||
+        !std::equal(roster->begin(), roster->end(), bytes + kPacketSize)) return false;
+    Packet base{};
+    std::copy_n(bytes, kPacketSize, base.begin());
+    base[7] = '2';
+    return Decode(base.data(), base.size(), hello);
 }
 
 }  // namespace rmre5::netprobe::wire

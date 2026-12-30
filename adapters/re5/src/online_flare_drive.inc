@@ -93,7 +93,7 @@ void DriveOnlineFlare(double now) {
                 r.radius = static_cast<float>(online_flare::RingRadius(g->content->stops()));
                 f.ring = r;
             }
-            RM_LOGI("flare: online %s: arena epoch=%llu: hold the ring%s for %u s; the clock runs while either player stands in it, on "
+            RM_LOGI("flare: online %s: arena epoch=%llu: hold the ring%s for %u s; the clock runs while any surviving player stands in it, on "
                     "the host's PC",
                     side, static_cast<unsigned long long>(epoch),
                     f.ring ? Fmt(" at %.0f %.0f %.0f (spot %u)", f.ring->at[0], f.ring->at[1], f.ring->at[2], static_cast<unsigned>(st->contractTarget)).c_str()
@@ -103,14 +103,15 @@ void DriveOnlineFlare(double now) {
         }
         bool in = st->contractCount == 1;
         if (session && f.ring) {
-            in = false;
-            for (const std::uintptr_t player : {engine::LocalPlayer(), OnlinePartnerUnit()}) {
+            const auto& combat = g_onlineStageCombat;
+            in = online_flare::HeldByTeam(session->Seats(), combat.falls.mask, [&](int seat) {
+                const auto player = combat.context.actors[seat].object;
                 const auto hp = player ? engine::ReadHp(player) : std::nullopt;
-                if (!player || !hp || hp->hp <= 0) continue;
+                if (!hp || hp->hp <= 0) return false;
                 float p[3] = {};
                 UnitPosition(player, p);
-                in = in || flare::InRing(*f.ring, p);
-            }
+                return flare::InRing(*f.ring, p);
+            });
             const double dt = f.lastAt >= 0.0 ? now - f.lastAt : 0.0;
             f.lastAt = now;
             if (in) f.clockAt = now;
@@ -167,7 +168,7 @@ void DriveOnlineFlare(double now) {
         if (!f.crateSpot) return;
         const float pos[3] = {static_cast<float>((*f.crateSpot)[0]), static_cast<float>((*f.crateSpot)[1]), static_cast<float>((*f.crateSpot)[2])};
         const online_flare::Crate state =
-            session ? session->FlareCrate() : static_cast<online_flare::Crate>(std::min<std::uint16_t>(st->contractCount, online_flare::kMostCrate));
+            session ? session->FlareCrate() : static_cast<online_flare::Crate>(std::min<int>(st->contractCount, online_flare::kMostCrate));
         if (state != f.state) {
             RM_LOGI("flare: online %s: the crate %s", side,
                     state == online_flare::Crate::Standing ? "stands" : state == online_flare::Crate::Taken ? "is taken: each player's pick after their reward"

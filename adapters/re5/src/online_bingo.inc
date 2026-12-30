@@ -143,7 +143,7 @@ void ReadyOnlineBingoHost(online_run::HostSession& session) {
 OnlineBingoVerdict OnlineBingoGate(std::uint64_t epoch, double now, const std::string& form) {
     constexpr double kWaitMost = 20.0;
     static std::uint64_t seenEpoch = 0;
-    static std::uint32_t serialAtStart = 0;
+    static netprobe::ArenaExchangeStatus::LoadSerials serialAtStart{};
     static double firstAsk = 0.0;
     static std::uint8_t held = 0;  // the parts the guest's pulse said it holds this arena: they stay allowed (its later pulses
                                    // may have none, e.g. after a reset; the second read, 2026-12-25: a Nightmare's second giant)
@@ -165,11 +165,11 @@ OnlineBingoVerdict OnlineBingoGate(std::uint64_t epoch, double now, const std::s
     const netprobe::ArenaExchangeStatus status = netprobe::GetArenaExchangeStatus();
     if (seenEpoch != epoch) {
         seenEpoch = epoch;
-        serialAtStart = status.peerLoadsSerial;
+        serialAtStart = status.loadSerials;
         firstAsk = now;
         held = 0;
     }
-    const bool fresh = status.peerLoadsSerial != serialAtStart;
+    const bool fresh = status.FreshLoadsSince(serialAtStart);
     if (fresh && status.peerLoads) held = static_cast<std::uint8_t>(held | (status.peerLoads->bingo & online_bingo::kAll));
     if ((held & bit) != 0) {
         v.dti = bingounits::ClassOf(form);

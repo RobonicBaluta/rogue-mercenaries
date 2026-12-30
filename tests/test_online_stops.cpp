@@ -568,6 +568,43 @@ TEST_CASE("Online stops: the stop on the intermission's wire", "[online-stops]")
     REQUIRE(DecodeBody(body, after.epoch, after.revision, back));
     CHECK(back == after);
     bad = after;
+    bad.players = 3;
+    bad.stop.votes = {1, 2, 2};
+    CHECK_FALSE(ValidView(bad));  // no draw at two votes to one
+    bad.stop.flags = im::kStopWon;
+    REQUIRE(EncodeBody(bad, body));
+    REQUIRE(DecodeBody(body, bad.epoch, bad.revision, back));
+    CHECK(back == bad);
+    CHECK(im::StopVoteLine(back.stop, back.players) == "P1 1, P2 2, P3 2: majority");
+    CHECK(im::StopVoteToast(back.stop, back.players, "Leave") == "Group chose: Leave");
+    auto agreed = back.stop;
+    agreed.votes = {2, 2};
+    CHECK(im::StopVoteToast(agreed, 2, "Leave") == "Both players chose: Leave");
+    CHECK(im::VoteLine({0, 1, 1, -1}, 3) == im::StopVoteLine(back.stop, back.players));
+    CHECK(im::VoteLine({0, 1, -1, 1}, 4) == "P1 1, P2 2, P3 -, P4 2: pending");
+    CHECK(im::VoteLine({1, 1, 1, 1}, 4) == "P1 2, P2 2, P3 2, P4 2: agreed");
+    CHECK(im::VoteLine({2, 0, 1, 2}, 4) == "P1 3, P2 1, P3 2, P4 3: plurality");
+    CHECK(im::VoteLine({0, 1, -1, -1}, 2) == "P1 1, P2 2: split, drawn at random");
+    bad.stop.chosen = 1;
+    CHECK_FALSE(ValidView(bad));  // a vote alone cannot beat two
+    bad.players = 4;
+    CHECK_FALSE(ValidView(bad));  // still waiting on P4
+    bad.stop.chosen = 2;
+    bad.stop.votes[3] = 2;
+    REQUIRE(EncodeBody(bad, body));
+    REQUIRE(DecodeBody(body, bad.epoch, bad.revision, back));
+    REQUIRE(back == bad);
+    CHECK(im::StopVoteLine(back.stop, back.players) == "P1 1, P2 2, P3 2, P4 2: majority");
+    CHECK(im::StopVoteToast(back.stop, back.players, "Leave") == "Group chose: Leave");
+    bad.stop.chosen = 1;
+    bad.stop.votes[3] = 1;
+    bad.stop.flags |= im::kStopDrawn;
+    REQUIRE(EncodeBody(bad, body));
+    REQUIRE(DecodeBody(body, bad.epoch, bad.revision, back));
+    CHECK(back == bad);
+    CHECK(im::StopVoteLine(back.stop, back.players) == "P1 1, P2 2, P3 2, P4 1: split, drawn at random");
+    CHECK(im::StopVoteToast(back.stop, back.players, "Leave") == "Drawn at random: Leave");
+    bad = after;
     bad.stop.chosen = 3;  // nobody voted for it
     CHECK_FALSE(ValidView(bad));
     bad = after;

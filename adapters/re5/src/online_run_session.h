@@ -324,6 +324,10 @@ public:
     // How many times the partner gave this seat Naira since the session began (its shop says so once each).
     std::uint8_t Gifts(int seat) const { return seat >= 0 && seat < seats_ ? gifts_[static_cast<std::size_t>(seat)] : 0; }
 
+    const rm::StringSet* SeatPacks(int seat) const {
+        return seat >= 0 && seat < seats_ && seatContexts_[seat] ? &seatContexts_[seat]->installed_named : nullptr;
+    }
+
     // Optional per-player eligibility and equipped perks, supplied only after
     // validating each peer's session-bound claims against the live actor.
     rm::Status SetSeatContext(int seat, rm::OnlineSeatContext context) {
@@ -865,7 +869,7 @@ public:
         online_chest::Outcome outcome = online_chest::Outcome::Refused;
         std::uint16_t item = 0;
         std::uint32_t count = 0;
-        std::int64_t supplies = 0;
+        std::int64_t supplies = 0;  // credited to the opener's purse before any overflow sale
         // Solo's chests online (2026-12-28, the "Online: the next batch" workshop): a gun as solo rolls it (item, count one and
         // its tier plus one), the refine of the gun in the opener's hands (its item and the tier it reached plus one), and
         // whether a charm made it hold a gun (the Fidelity Card's every third chest of its carrier's own).
@@ -913,12 +917,15 @@ public:
         std::optional<std::string> inHand;
         if (const auto gun = held && IsGunItem(held) ? RunGun(held) : std::nullopt) inHand = gun->base_id;
         run_->SetInventory(&capture);
+        const auto before = SeatSupplies(seat);
         const auto result = run_->OpenChest(now, inHand);
         if (!result.ok()) return {};
         if (result->locked) return {Outcome::Locked};
         openedChests_ |= bit;
         capture.loot.outcome = Outcome::Opened;
-        capture.loot.supplies = result->supplies;
+        // The core applies the opener's build and gives that seat any indivisible remainder.
+        // Send the amount the opener actually received so both PCs display the same number.
+        capture.loot.supplies = SeatSupplies(seat) - before;
         const auto tier = [](const std::string& rarity) {
             const auto r = rm::ParseRarity(rarity);
             return static_cast<std::uint8_t>(r ? rm::RarityIndex(*r) + 1 : 0);
@@ -1211,11 +1218,10 @@ public:
             st.contractTarget = static_cast<std::uint16_t>(flare->first);
             st.contractCount = static_cast<std::uint16_t>(flare->second);
         } else if (stop.round_pay > 0) {
-            // The Quartermaster's Bet (2026-12-22, card E): the Naira a round and the team's rounds at the last count, for both
-            // PCs' card.
+            // The Quartermaster's Bet sends the full rate before the team payout is split across wallets.
             st.contract = S::kRounds;
-            st.contractTarget = static_cast<std::uint16_t>(std::clamp<std::int64_t>(stop.round_pay, 1, 500));
-            st.contractCount = static_cast<std::uint16_t>(std::clamp(arena.rounds_kept, 0, 1000));
+            st.contractTarget = static_cast<std::uint16_t>(std::clamp<std::int64_t>(stop.round_pay, 1, S::kMaxRoundPay));
+            st.contractCount = std::clamp(arena.rounds_kept, 0, S::kMaxRounds);
         }
         // ... its drops off, which each PC keeps out of its own ground items.
         st.noAmmo = stop.no_ammo_drops;
@@ -1225,6 +1231,8 @@ public:
         st.hunterIn = hunterIn_;
         st.gift = giftArena_;
         st.drop = dropArena_;
+        if (run_->state().own_wallets && (st.contract == S::kMelee || st.contract == S::kNoHit))
+            st.deposits = netprobe::WalletPartsFor(stop.seat_deposits, stop.contract_deposit, seats_, recipient);
         const std::array<int, 2> wire{0, recipient};  // the host's seat, the recipient's (CombatHud)
         for (std::size_t w = 0; w < wire.size(); ++w)
             st.maxHealth[w] = static_cast<std::uint16_t>(std::clamp<long>(std::lround(MaxHealthShare(wire[w]) * 1000.0), 100L, 4000L));

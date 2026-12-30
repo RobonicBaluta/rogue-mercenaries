@@ -7,6 +7,7 @@
 // message (online_supply.h), the host's run pays both together (one bet, one pay, as split screen's) and its heartbeat's stop
 // block says the bet and the team's count to both PCs (netprobe::ArenaStop kRounds). No engine here.
 
+#include <array>
 #include <cstdint>
 
 #include "round_bet.h"
@@ -71,6 +72,24 @@ struct GuestHeard {
         }
         if (heard >= 0) rounds = heard;
         return rounds;
+    }
+};
+
+// Retain each PC's last usable count independently. Never carry a count over to the next arena.
+struct GuestCounts {
+    std::array<GuestHeard, 3> guests{};
+    void Note(int peer, std::uint64_t epoch, int rounds) {
+        if (peer >= 0 && peer < 3) guests[peer].Note(epoch, rounds);
+    }
+    int Total(std::uint64_t epoch, int players) const {
+        if (!epoch || players < 2 || players > 4) return -1;
+        int total = -1;
+        for (int p = 0; p < players - 1; ++p) {
+            if (guests[p].epoch != epoch || guests[p].rounds < 0) continue;
+            if (total < 0) total = 0;
+            total += guests[p].rounds;
+        }
+        return total;
     }
 };
 

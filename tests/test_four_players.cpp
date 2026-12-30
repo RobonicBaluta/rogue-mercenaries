@@ -9,7 +9,9 @@
 #include <vector>
 
 #include "../adapters/re5/src/online_run_session.h"
+#include "../adapters/re5/src/online_intermission_run.h"
 #include "../adapters/re5/src/online_stop_vote.h"
+#include "../adapters/re5/src/online_stage_results_bridge.h"
 #include "test_support.h"
 
 using namespace rm;
@@ -43,7 +45,7 @@ struct Group {
     rmre5::online_run::CommandOutcome Do(int seat, CommandKind kind, std::size_t choice = 0) {
         return host->ApplyCommand({seat, ++revision[static_cast<std::size_t>(seat)], kind, choice});
     }
-    void ClearFirst() {
+    void ClearFirst(bool finish = true) {
         std::vector<PlayerSpot> spots;
         for (int s = 0; s < host->Seats(); ++s) spots.push_back({s, {100.0 * s, 0, 0}});
         for (double now = 2.0; now < 400.0 && host->remaining(); ++now) {
@@ -57,7 +59,7 @@ struct Group {
             }
         }
         REQUIRE(host->remaining() == 0);
-        REQUIRE(host->FinishArena(401.0).ok());
+        if (finish) REQUIRE(host->FinishArena(401.0).ok());
     }
     void ToShop() {
         ClearFirst();
@@ -81,8 +83,8 @@ TEST_CASE("four players: a group of three or four starts with a seat each, a fif
             REQUIRE(player);
             CHECK(player->character == "chris");
         }
-        // Every seat's purse the same share of the start (own wallets): the start split between everyone.
-        for (int s = 1; s < players; ++s) CHECK(g.host->SeatSupplies(s) == g.host->SeatSupplies(0));
+        // Equal shares, with any spare units going to the first seats.
+        for (int s = 1; s < players; ++s) CHECK(std::abs(g.host->SeatSupplies(s) - g.host->SeatSupplies(0)) <= 1);
         // A seat past the group's is no seat.
         CHECK_FALSE(g.host->ApplyCommand({players, 1, CommandKind::ResultsReady, 0}).status.ok());
         CHECK(g.host->TeamBox().empty());
@@ -105,7 +107,8 @@ TEST_CASE("four players: the starting Naira is split four ways, three ways for t
     // Each player's purse is the start's share less what their (identical) loadout spent: the shares fall with the group's size.
     const std::int64_t start = two.content->economy().run.starting_supplies;
     const std::int64_t spent = start / 2 - two.host->SeatSupplies(0);
-    CHECK(three.host->SeatSupplies(0) == start / 3 - spent);
+    CHECK(three.host->SeatSupplies(0) == (start + 2) / 3 - spent);
+    CHECK(three.host->SeatSupplies(0) + three.host->SeatSupplies(1) + three.host->SeatSupplies(2) + 3 * spent == start);
     CHECK(four.host->SeatSupplies(0) == start / 4 - spent);
 }
 
@@ -143,6 +146,45 @@ TEST_CASE("four players: the run's results wait for everyone, then every seat sh
     REQUIRE(g.host->ResolvedRouteVote());
     CHECK(*g.host->ResolvedRouteVote() == 0);
     CHECK(g.host->controller()->state().route_chosen);
+}
+
+TEST_CASE("P3 or P4 can reopen their own shop with every other vote preserved", "[online][coop][online_run]") {
+    namespace im = rmre5::online_intermission;
+    const auto [players, seat] = GENERATE(std::pair{3, 2}, std::pair{4, 2}, std::pair{4, 3});
+    Group g(players);
+    g.ToShop();
+    for (int s = 0; s < players; ++s) REQUIRE(g.Do(s, CommandKind::LeaveShop).status.ok());
+    for (int s = 0; s < players; ++s)
+        if (s != seat) REQUIRE(g.Do(s, CommandKind::VoteRoute, 0).status.ok());
+    const auto before = im::RouteVoteLine(*g.host);
+    CHECK(before.find("P" + std::to_string(seat + 1) + " -") != std::string::npos);
+    auto route = im::RunView(*g.host, seat, 402);
+    REQUIRE(route);
+    REQUIRE(route->phase == im::Phase::Route);
+    route->epoch = 55;
+    route->revision = 7;
+    const im::Action back{55, 7, 1, im::Kind::ReturnToShop, 0, 0};
+    REQUIRE(im::AllowsAction(*route, back));
+    const auto member = static_cast<std::uint8_t>(seat);
+    const rmre5::online_inventory::Binding host{0, member, 9, 17, 55}, owner{member, 0, 17, 9, 55};
+    im::wire::Packet packet{};
+    im::wire::ActionInbox actions;
+    REQUIRE(im::wire::EncodeAction(owner, back, packet));
+    REQUIRE(actions.Accept(host, packet));
+    REQUIRE(actions.Latest() == back);
+    REQUIRE(g.Do(seat, CommandKind::ReturnToShop).status.ok());
+    CHECK(g.host->ApplyCommand({seat, g.revision[seat], CommandKind::ReturnToShop, 0}).duplicate);
+    CHECK(im::RouteVoteLine(*g.host) == before);
+    for (int s = 0; s < players; ++s) {
+        const auto view = im::RunView(*g.host, s, 403);
+        REQUIRE(view);
+        CHECK(view->phase == (s == seat ? im::Phase::Shop : im::Phase::Waiting));
+        if (s != seat) CHECK(g.host->RouteVoteForSeat(s) == 0);
+    }
+    REQUIRE(g.Do(seat, CommandKind::LeaveShop).status.ok());
+    CHECK(im::RouteVoteLine(*g.host) == before);
+    REQUIRE(g.Do(seat, CommandKind::VoteRoute, 0).status.ok());
+    CHECK_FALSE(g.Do(seat, CommandKind::ReturnToShop).status.ok());
 }
 
 TEST_CASE("four players: a pair's GIVE still goes to the partner", "[online][online_run][coop]") {
@@ -243,4 +285,143 @@ TEST_CASE("four players: a stop's vote waits for every seat, the most votes win"
     REQUIRE(two.Resolved());
     CHECK(*two.Resolved() == 1);
     CHECK_FALSE(two.Drawn());
+}
+
+TEST_CASE("group shop sends all 24 entries to one owner and verifies the GIVE recipient", "[online][coop]") {
+    namespace im = rmre5::online_intermission;
+    const int players = GENERATE(3, 4);
+    Group g(players);
+    g.ToShop();
+    for (int i = 0; i < 24; ++i) REQUIRE(g.host->StoreInBox(i % players, 0x0201, i + 1));
+    CHECK_FALSE(g.host->StoreInBox(0, 0x0201, 25));
+    const auto seat = static_cast<std::uint8_t>(players - 1);
+    auto view = im::RunView(*g.host, seat, 402);
+    REQUIRE(view);
+    view->epoch = 55;
+    view->revision = 7;
+    const rmre5::online_inventory::Binding host{0, seat, 9, 17, 55}, owner{seat, 0, 17, 9, 55}, other{1, 0, 18, 9, 55};
+    im::wire::ViewPackets packets{};
+    REQUIRE(im::wire::EncodeView(host, *view, packets));
+    auto inbox = std::make_unique<im::wire::ViewInbox>();
+    CHECK_FALSE(inbox->Accept(other, packets.front()));
+    for (auto it = packets.rbegin(); it != packets.rend(); ++it) REQUIRE(inbox->Accept(owner, *it));
+    REQUIRE(inbox->Latest());
+    const auto& received = *inbox->Latest();
+    CHECK(received == *view);
+    CHECK(received.players == players);
+    CHECK(received.recipient == seat);
+    REQUIRE(received.boxCount == 24);
+    CHECK(received.box.back().count == 24);
+    REQUIRE(inbox->Accept(owner, packets.front()));
+    view->revision = 6;
+    REQUIRE(im::wire::EncodeView(host, *view, packets));
+    CHECK_FALSE(inbox->Accept(owner, packets.back()));
+
+    im::Action give{55, 7, 1, im::Kind::Give, 2};
+    REQUIRE(im::AllowsAction(received, give));
+    im::wire::Packet packet{};
+    im::wire::ActionInbox actions;
+    REQUIRE(im::wire::EncodeAction(owner, give, packet));
+    REQUIRE(actions.Accept(host, packet));
+    REQUIRE(actions.Accept(host, packet));
+    CHECK(actions.Latest() == give);
+    give.choice = 1;
+    REQUIRE(im::wire::EncodeAction(owner, give, packet));
+    CHECK_FALSE(actions.Accept(host, packet));
+    give.choice = 0;
+    CHECK_FALSE(im::AllowsAction(received, give));
+    give.choice = static_cast<std::uint8_t>(seat + 1);
+    CHECK_FALSE(im::AllowsAction(received, give));
+    give.choice = static_cast<std::uint8_t>(players + 1);
+    CHECK_FALSE(im::AllowsAction(received, give));
+}
+
+TEST_CASE("group rewards wait for every independent receipt, even with repeated intent IDs", "[online][online_results_bridge][coop]") {
+    namespace stage = rmre5::online_stage;
+    namespace net = rmre5::netprobe;
+    namespace reward = rmre5::online_reward;
+    struct Transport final : stage::ResultsTransport {
+        std::array<std::uint8_t, 4> members{7, 1, 13, 4};
+        std::array<int, 3> offered{}, paid{};
+        int waiting = 0;
+        bool Live(std::uint64_t epoch, std::uint8_t host, std::uint8_t guest) override {
+            return epoch == 312 && host == members[0] && guest == members[net::CurrentPeer() + 1];
+        }
+        bool Arm(std::uint64_t) override { return true; }
+        bool Supports(const reward::Offer&) override { return true; }
+        bool AckResults(std::uint64_t id) override { return id == 42; }
+        bool Offer(std::uint64_t, const std::array<reward::Offer, reward::kMaxChoices>&, std::uint8_t count, std::uint32_t) override {
+            ++offered[net::CurrentPeer()];
+            return count > 0;
+        }
+        bool BeginDelivery(int seat, const reward::Offer&, const RunSnapshot&, const std::optional<rmre5::online_run::GrantBatch>&,
+                           std::uint32_t& rev) override {
+            rev = 2;
+            return !seat || net::CurrentPeer() == seat - 1;
+        }
+        stage::Delivery PollDelivery(int seat, std::uint32_t) override {
+            return seat == waiting ? stage::Delivery::Pending : stage::Delivery::Confirmed;
+        }
+        bool AckChoice(std::uint64_t offer, std::uint64_t id) override {
+            ++paid[net::CurrentPeer()];
+            return offer == 990 && id == 72;
+        }
+    } wire;
+    const int players = GENERATE(3, 4);
+    Group g(players);
+    g.ClearFirst(false);
+    stage::Coordinator gate(312, wire.members, players);
+    for (int s = 0; s < players; ++s)
+        REQUIRE(gate.Peer({312, 1, stage::PeerKind::Ready, s}, wire.members[s]) == stage::Result::Applied);
+    REQUIRE(gate.Control({312, 1, stage::ControlKind::RunCreated}, 7) == stage::Result::Applied);
+    for (int s = 0; s < players; ++s) {
+        REQUIRE(gate.Control({312, gate.NextControl(), stage::ControlKind::LoadoutIssued, s, 1}, 7) == stage::Result::Applied);
+        REQUIRE(gate.Peer({312, 2, stage::PeerKind::LoadoutResult, s, 1}, wire.members[s]) == stage::Result::Applied);
+    }
+    rmre5::online_stage_ui::HostCoordinator ui;
+    auto bridge = std::make_unique<stage::ResultsBridge>(312, 7, 1, 990, *g.host, gate, ui, wire);
+    REQUIRE(bridge->Begin(401, "Arena cleared"));
+    CHECK_FALSE(bridge->Ready(players, 42));
+    ui.ViewModel().Decide(rmre5::nativemenu::ScreenId{}, 0);
+    REQUIRE(bridge->Ready(0));
+    for (int s = players - 1; s >= 1; --s) {
+        REQUIRE(bridge->Ready(s, 42));
+        REQUIRE(bridge->Ready(s, 42));
+        CHECK_FALSE(bridge->Ready(s, 43));
+    }
+    REQUIRE(bridge->PublishOffers(402));
+    ui.ViewModel().Decide(rmre5::nativemenu::ScreenId{}, 0);
+    REQUIRE(bridge->Choose(0, 0, 0, 403));
+    for (int s = 1; s < players; ++s) {
+        CHECK(wire.offered[s - 1] == 1);
+        REQUIRE(bridge->Choose(s, 0, 72, 403));
+        REQUIRE(bridge->Choose(s, 0, 72, 403));
+        CHECK_FALSE(bridge->Choose(s, 0, 73, 403));
+    }
+    wire.waiting = players - 1;
+    REQUIRE(bridge->ServiceDelivery());
+    CHECK(gate.phase() == stage::Phase::RewardDelivery);
+    CHECK(gate.GrantPending(wire.waiting));
+    CHECK(wire.paid[wire.waiting - 1] == 0);
+    wire.waiting = -1;
+    REQUIRE(bridge->ServiceDelivery());
+    REQUIRE(bridge->ServiceDelivery());
+    CHECK(gate.phase() == stage::Phase::Complete);
+    CHECK(net::CurrentPeer() == 0);
+    for (int s = 1; s < players; ++s) CHECK(wire.paid[s - 1] == 1);
+}
+
+TEST_CASE("Each final report carries its own recipient's shopping and curses", "[online][coop]") {
+    struct Shopping {
+        bool SeatBought(int seat) const { return seat == 3; }
+        int SeatCurses(int seat) const { return seat + 1; }
+    } shopping;
+    for (int seat = 1; seat <= 3; ++seat) {
+        rmre5::online_screens::RunEnd report;
+        report.known = true;
+        rmre5::online_screens::AddSeats(report, shopping, seat);
+        CHECK(report.curses[0] == 1);
+        CHECK(report.curses[1] == seat + 1);
+        CHECK(report.bought == (seat == 3 ? 2 : 0));
+    }
 }

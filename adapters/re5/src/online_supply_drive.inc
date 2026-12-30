@@ -22,20 +22,27 @@ struct OnlineSupply {
     bool line = false;             // this PC's player has Supply Line
     bool noAmmo = false;           // the Quartermaster's Bet keeps ammo out
     double takeMult = 1.0;         // this PC's player's take length (Scavenger 0.5)
-    bool guestLine = false;        // the host: the guest's Supply Line
-    std::uint8_t guestTake = 100;  // the host: the guest's take, percent
+    struct Stream {
+        bool line = false;
+        std::uint8_t take = 100;
+        std::uint32_t curses = 0;
+        double owes = 0.0;
+        std::uint32_t sequence = 0;
+        online_supply::Message sent{};
+        double nextSend = 0.0, retryAt = 0.0;
+    };
+    std::array<Stream, online_roster::kMaxPeers> links{};
     double nextFacts = 0.0;
     // Each seat's curses (cursecard::Pack; 0 the host's, 1 the guest's) for the curse card and the RUN card: the host's from its
     // run (Facts), the guest's from the host's message (Hear). Known with `heard`.
     std::array<std::uint32_t, 2> curses{};
     // Frailty (curse_toll.h): the host's count of what the guest's guns cost it this arena (a share of its full health); the
     // guest's of what it heard of it.
-    double guestOwes = 0.0;
     cursetoll::Heard toll;
     // The Quartermaster's Bet (2026-12-22, card E; online_round_bet.h): this PC's player's rounds kept as DriveRoundBet last
     // counted them (the guest sends them with its crate), and the host's of the guest's as its newest message said (-1: none).
     int ownRounds = -1;
-    int guestRounds = -1;
+    online_bet::GuestCounts guestRounds;
     int toldHere = -1;  // the "crates on/off" line logged (0/1)
     // This PC's own crate.
     online_supply::Crate mine;
@@ -61,9 +68,6 @@ struct OnlineSupply {
     double partnerPlaceAt = 0.0;
     int partnerFailures = 0;
     // The messages.
-    std::uint32_t sequence = 0;
-    online_supply::Message sent{};
-    double nextSend = 0.0, retryAt = 0.0;
 
     static const rm::EconomyConfig::SupplyCrates& Config() { return g->content->economy().supply_crates; }
     const char* Side() const { return host ? "host" : "guest"; }
@@ -91,7 +95,7 @@ struct OnlineSupply {
         nextFacts = now + 0.5;
         fight = fight || session.Champion() != nullptr || session.Boss() != nullptr;
         bool bet = false;
-        for (int seat = 0; seat < 2; ++seat) {
+        for (int seat = 0; seat < session.Seats(); ++seat) {
             session.WithSeatRun(seat, [&](rm::RunController& run) {
                 const bool has = run.HasPerkEffect(rm::EffectKind::SupplyCratesEverywhere);
                 const double mult = run.state().character.build.supply_take_mult;
@@ -99,13 +103,15 @@ struct OnlineSupply {
                     line = has;
                     takeMult = mult;
                 } else {
-                    guestLine = has;
-                    guestTake = online_supply::TakePercent(mult);
+                    links[seat - 1].line = has;
+                    links[seat - 1].take = online_supply::TakePercent(mult);
                 }
                 const rm::StopArenaMods* mods = run.HasActiveRun() ? run.ArenaStopMods() : nullptr;
                 bet = bet || (mods != nullptr && mods->no_ammo_drops);
                 // The stops' list (the shipped one, the same file on both PCs) numbers the curses on the wire.
-                curses[static_cast<std::size_t>(seat)] = cursecard::Pack(cursecard::ToWire(run.HeldCurses(), g->content->stops().curses));
+                const auto packed = cursecard::Pack(cursecard::ToWire(run.HeldCurses(), g->content->stops().curses));
+                if (seat < 2) curses[seat] = packed;
+                if (seat) links[seat - 1].curses = packed;
             });
         }
         noAmmo = bet;
@@ -116,9 +122,9 @@ struct OnlineSupply {
     void Hear() {
         const auto m = netprobe::LatestSupply(epoch);
         if (!m || m->fromHost == host) return;
-        partner = m->crate;
+        if (netprobe::CurrentPeer() == 0) partner = m->crate;
         if (host) {
-            guestRounds = m->rounds;
+            guestRounds.Note(netprobe::CurrentPeer(), epoch, m->rounds);
             if (m->flareCrate) OnlineFlareGuestBroke(epoch);  // the Signal Flare's crate, broken open on the guest's PC
             return;
         }
@@ -334,32 +340,34 @@ struct OnlineSupply {
 
     // This PC's crate to the partner: at once when it changes, else three times a second.
     void Send(double now) {
+        auto& link = links[netprobe::CurrentPeer()];
+        auto& sent = link.sent;
         online_supply::Message m;
         m.epoch = epoch;
         m.fromHost = host;
         m.crate = mine;
         if (host) {
             m.fightArena = fight;
-            m.guestSupplyLine = guestLine;
+            m.guestSupplyLine = link.line;
             m.noAmmoDrops = noAmmo;
-            m.guestTakePercent = guestTake ? guestTake : 100;
-            m.curses = curses;
-            m.guestToll = cursetoll::ToWire(guestOwes);  // with the next message: three times a second, not one a shot
+            m.guestTakePercent = link.take ? link.take : 100;
+            m.curses = {curses[0], link.curses};
+            m.guestToll = cursetoll::ToWire(link.owes);  // with the next message: three times a second, not one a shot
         } else {
-            m.rounds = std::clamp(ownRounds, -1, 0xFFFF);  // with the next message too: a shot changes it
+            m.rounds = std::clamp(ownRounds, -1, online_supply::kMaxBagRounds);  // with the next message too: a shot changes it
             m.flareCrate = OnlineFlareBrokenHere(epoch);
         }
         const bool changed = !sent.sequence || m.crate.state != sent.crate.state || m.crate.spot != sent.crate.spot ||
                              m.flareCrate != sent.flareCrate ||
                              m.fightArena != sent.fightArena || m.guestSupplyLine != sent.guestSupplyLine ||
                              m.noAmmoDrops != sent.noAmmoDrops || m.guestTakePercent != sent.guestTakePercent || m.curses != sent.curses;
-        if (now < retryAt || (!changed && now < nextSend)) return;
-        m.sequence = ++sequence;
+        if (now < link.retryAt || (!changed && now < link.nextSend)) return;
+        m.sequence = ++link.sequence;
         if (netprobe::SendSupply(m)) {
             sent = m;
-            nextSend = now + 0.33;
+            link.nextSend = now + 0.33;
         } else {
-            retryAt = now + 0.25;  // no binding yet: a moment later
+            link.retryAt = now + 0.25;  // no binding yet: a moment later
         }
     }
 
@@ -375,7 +383,11 @@ struct OnlineSupply {
             partnerLabel = Upper(online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), "PARTNER")) + "'S SUPPLY ";
         }
         if (session) Facts(*session, now);
-        Hear();
+        const int peers = session ? session->Seats() - 1 : 1;
+        for (int p = 0; p < peers; ++p) {
+            netprobe::PeerScope select(p);
+            Hear();
+        }
         if (heard) {
             const auto& cfg = Config();
             const int here = online_supply::CratesOnline(cfg.enabled, fight, line, noAmmo) ? 1 : 0;
@@ -389,7 +401,10 @@ struct OnlineSupply {
         DriveMine(*map, active, now);
         DriveGift(now);
         DrivePartner(*map, active, now);
-        Send(now);
+        for (int p = 0; p < peers; ++p) {
+            netprobe::PeerScope select(p);
+            Send(now);
+        }
     }
 
     // A time statue broke here that is no chest's (OnlineArenaChests::Collect, which has its handle, as the chests are found):
@@ -432,7 +447,9 @@ bool OnlineAmmoKeptOut() { return g_onlineSupply.noAmmo; }
 // The Quartermaster's Bet online (2026-12-22, card E): this PC's player's rounds kept, for the guest's crates' message; the
 // host's of the guest's, from its newest one (-1: none heard this arena).
 void OnlineOwnRounds(int rounds) { g_onlineSupply.ownRounds = rounds; }
-int OnlineGuestRounds() { return g_onlineSupply.host ? g_onlineSupply.guestRounds : -1; }
+int OnlineGuestRounds(std::uint64_t epoch, int players) {
+    return g_onlineSupply.host ? g_onlineSupply.guestRounds.Total(epoch, players) : -1;
+}
 
 void DriveOnlineSupply(OnlineExperimentalStartup& startup, bool active, double now) { g_onlineSupply.Tick(startup, active, now); }
 bool OnlineSupplyBroken(std::uintptr_t unit, double now) { return g_onlineSupply.Broken(unit, now); }
@@ -442,8 +459,9 @@ bool OnlineSupplyGiving() { return g_onlineSupply.gift.has_value(); }
 void OnlineCrateTollTaken(int points) {
     if (g_onlineSupply.mine.state == online_supply::State::Taking) g_onlineSupply.take.hp -= points;
 }
-void OnlineGuestOwes(double share) {
-    if (g_onlineSupply.host && std::isfinite(share) && share > 0.0) g_onlineSupply.guestOwes += share;
+void OnlineGuestOwes(int seat, double share) {
+    if (g_onlineSupply.host && seat >= 1 && seat <= online_roster::kMaxPeers && std::isfinite(share) && share > 0.0)
+        g_onlineSupply.links[seat - 1].owes += share;
 }
 bool OnlineSeatCurses(std::array<std::uint32_t, 2>& out) {
     if (!g_onlineSupply.epoch || !g_onlineSupply.heard) return false;

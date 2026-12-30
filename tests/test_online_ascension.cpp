@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../adapters/re5/src/online_arena_pool.h"
+#include "../adapters/re5/src/online_check.h"
 #include "../adapters/re5/src/online_run_session.h"
 #include "../adapters/re5/src/online_selection_codec.h"
 #include "rm/ascension.h"
@@ -156,8 +157,13 @@ TEST_CASE("the lobby's selection carries each player's kept curse in its header'
     REQUIRE(Decode(packet.data(), packet.size(), got));
     CHECK(got.selection.keptCurse == 9);
     CHECK(got.selection == s);
-    // The other header bytes stay reserved.
-    for (const std::size_t at : {std::size_t{45}, std::size_t{47}}) {
+    // Bytes 45 and 46 stay reserved. The checkpoint owner in 47 is independent of the curse.
+    Packet continued = packet;
+    continued[47] = 3;
+    REQUIRE(Decode(continued.data(), continued.size(), got));
+    CHECK(got.selection.savedOwner == 3);
+    CHECK(got.selection.keptCurse == 9);
+    for (const std::size_t at : {std::size_t{45}, std::size_t{46}}) {
         Packet dirty = packet;
         dirty[at] = 1;
         CHECK_FALSE(Decode(dirty.data(), dirty.size(), got));
@@ -171,6 +177,39 @@ TEST_CASE("the lobby's selection carries each player's kept curse in its header'
     REQUIRE(Encode(ack, packet));
     packet[44] = 3;
     CHECK_FALSE(Decode(packet.data(), packet.size(), got));
+}
+
+TEST_CASE("online startup checks do not flag each seat's Ascension curse as an equipped perk", "[online][ascension][online_check]") {
+    namespace check = rmre5::online_check;
+    const auto content = Shipped();
+    const auto profile = Open(*content, 11);
+    const int players = GENERATE(2, 3, 4);
+    HostSession host(content, profile, Capabilities::All());
+    REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+    std::vector<rmre5::online_run::Player> guests;
+    for (int seat = 0; seat < players; ++seat) {
+        REQUIRE(host.SetSeatContext(seat, Seat(profile, seat % 2 ? "" : "curse_shaky_hands")).ok());
+        if (seat) guests.push_back({"sheva", "sheva_bsaa"});
+    }
+    REQUIRE(host.StartGroup({"chris", "chris_bsaa"}, guests, 41, 0, 1.0).ok());
+    for (int seat = 0; seat < players; ++seat) {
+        CAPTURE(players, seat);
+        auto want = check::WantOf(content, Seat(profile, ""), Capabilities::All(), seat ? "sheva" : "chris",
+                                  seat ? "sheva_bsaa" : "chris_bsaa", 0);
+        REQUIRE(want);
+        REQUIRE(host.WithSeatRun(seat, [&](RunController& run) {
+            REQUIRE_FALSE(AscensionCurse(run).empty());
+            if (seat % 2 == 0) CHECK(AscensionCurse(run) == "curse_shaky_hands");
+            check::Have have;
+            have.perks = check::PlayedPerks(run, *want);
+            CHECK(want->perks.count(AscensionCurse(run)) == 1);
+            CHECK(check::Differences(*content, *want, have).empty());
+            have.perks->insert("unexpected_perk");
+            const auto issues = check::Differences(*content, *want, have);
+            REQUIRE(issues.size() == 1);
+            CHECK(issues.front().bad == "unexpected_perk");
+        }));
+    }
 }
 
 TEST_CASE("online Cursed start: each seat its own player's kept curse, the host's profile copy's never", "[online][ascension][curse_toll]") {

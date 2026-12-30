@@ -4,6 +4,7 @@
 
 #include "../adapters/re5/src/online_arena_codec.h"
 #include "../adapters/re5/src/online_survivors.h"
+#include "../adapters/re5/src/online_bosses.h"
 #include "../adapters/re5/src/online_combat_stats.h"
 #include "../adapters/re5/src/online_intermission_codec.h"
 #include "../adapters/re5/src/net_probe.h"
@@ -1047,4 +1048,359 @@ TEST_CASE("The host's Nightmare fight crosses the heartbeat intact and only when
     forged = packet;
     forged[kNightmareAt] = 0;  // its bytes without its flag
     CHECK_FALSE(Decode(forged.data(), forged.size(), copy));
+}
+
+TEST_CASE("a group keeps fighting with any one survivor, including after P1 and P2 fall", "[online][online_falls][coop]") {
+    const auto players = static_cast<std::uint8_t>(GENERATE(2, 3, 4));
+    rmre5::online_survivors::Falls falls;
+    falls.players = players;
+    CHECK_FALSE(falls.Observe(players, 0, true, 1));
+    auto frame = Active();
+    frame.snapshot.players = players;
+    ReplayWindow window;
+    Packet packet{};
+    Message decoded;
+    for (int seat = 0; seat < players - 1; ++seat) {
+        REQUIRE(falls.Observe(seat, 0, true, seat + 2.0));
+        CHECK_FALSE(falls.Wiped());
+        frame.snapshot.fallenSeats = falls.mask;
+        REQUIRE(Encode(frame, packet));
+        REQUIRE(Decode(packet.data(), packet.size(), decoded));
+        CHECK(decoded.snapshot.fallenSeats == falls.mask);
+        CHECK(decoded.snapshot.players == players);
+        REQUIRE(window.Accept(decoded));
+        ++frame.snapshot.sequence;
+    }
+    auto changed = frame;
+    changed.snapshot.players = players == 4 ? 3 : 4;
+    CHECK_FALSE(window.Accept(changed));
+    auto bad = frame;
+    bad.snapshot.fallenSeats = static_cast<std::uint8_t>(1u << players);
+    CHECK_FALSE(Encode(bad, packet));
+    CHECK_FALSE(falls.Observe(players - 1, 0, false, 10.0));
+    CHECK_FALSE(falls.Observe(players - 1, 0, false, 69.9));
+    REQUIRE(falls.Observe(players - 1, 0, false, 70.0));
+    CHECK(falls.Wiped());
+    frame.snapshot.fallenSeats = falls.mask;
+    CHECK_FALSE(Encode(frame, packet));
+    frame.snapshot.phase = ArenaPhase::Aborted;
+    frame.snapshot.playerDied = true;
+    frame.snapshot.wipe = ArenaWipe{};
+    REQUIRE(Encode(frame, packet));
+    REQUIRE(Decode(packet.data(), packet.size(), decoded));
+    REQUIRE(window.Accept(decoded));
+    CHECK(window.HasFreshWipe(500, 501, 10));
+    CHECK_FALSE(window.HasFreshWipe(500, 520, 10));
+    const std::string_view expected = players == 2 ? "Both players fell. The Rogue run is over." : "All players fell. The Rogue run is over.";
+    CHECK(std::string_view(rmre5::online_survivors::WipeReason(falls.players)) == expected);
+    CHECK(std::string_view(rmre5::online_survivors::WipeReason(decoded.snapshot.players)) == expected);
+}
+
+TEST_CASE("Enemy loads require a new pulse and common resources on all guest links", "[online][coop]") {
+    ArenaExchangeStatus result, third, fourth;
+    result.loadPeers = 3;
+    result.loadSerials = {17, 0, 0};
+    result.peerLoads.emplace();
+    result.peerLoads->classes = 7;
+    result.peerLoads->bingo = 7;
+    third.peerLoads = fourth.peerLoads = result.peerLoads;
+    third.peerLoads->classes = 3;
+    fourth.peerLoads->bingo = 5;
+    third.loadSerials[1] = 3;
+    fourth.loadSerials[2] = 8;
+    result.IncludeLoads(third, 1);
+    result.IncludeLoads(fourth, 2);
+    REQUIRE(result.peerLoads);
+    CHECK(result.peerLoads->classes == 3);
+    CHECK(result.peerLoads->bingo == 5);
+    CHECK_FALSE(result.FreshLoadsSince({16, 2, 8}));
+    CHECK(result.FreshLoadsSince({16, 2, 7}));
+    third.peerLoads.reset();
+    result.IncludeLoads(third, 1);
+    CHECK_FALSE(result.FreshLoadsSince({16, 2, 7}));
+}
+
+TEST_CASE("Only the last human fall releases the online death guard", "[online][coop]") {
+    using namespace rmre5::online_survivors;
+    DeathGroup group;
+    group.players = 4;
+    group.signs[0] = {0, true};
+    group.signs[1] = {0, false, false, true};
+    group.signs[2] = {400, false, true, false, true};
+    group.signs[3] = {300};
+    CHECK(group.Hidden() == 7u);
+    group.signs[3] = {0, true};
+    CHECK(group.Hidden() == 0u);
+    group.players = 3;
+    group.signs[2] = {300};
+    CHECK(group.Hidden() == 3u);
+    std::array<ExecutionSide, 4> actors{{{true, 2, 0, true}, {true, 0, 0, true}, {true, 3, 0}, {true, 1, 200}}};
+    CHECK(HeldExecution(3, actors, 4) == 2);
+    CHECK(HeldExecution(1, actors, 4) == -1);
+    actors[2].present = false;
+    CHECK(HeldExecution(0, actors, 4) == -1);
+}
+
+TEST_CASE("only the nearest living teammate receives Aheri's ammo even across a lost heartbeat", "[online][drops]") {
+    namespace ob = rmre5::online_bosses;
+    ob::AheriAwards awards;
+    CHECK(awards.Award(99, {500.0f, 1000.0f, 100.0f, std::nullopt}, false) == 2);
+    CHECK(awards.Award(99, {500.0f, 1000.0f, 100.0f, std::nullopt}, false) == 2);
+    CHECK(awards.Award(99, {500.0f, 1000.0f, std::nullopt, 100.0f}, true) == 3);
+    CHECK(awards.counts[0] == ob::AheriCounts{});
+    for (int seat = 1; seat < 4; ++seat) {
+        auto m = Active();
+        m.snapshot.players = 4;
+        m.snapshot.aheri = awards.ForGuest(99, seat);
+        m.snapshot.hud.emplace();
+        Packet packet{};
+        REQUIRE(Encode(m, packet));
+        Message guest;
+        REQUIRE(Decode(packet.data(), packet.size(), guest));
+        ob::AheriReceipt receipt;
+        int slime = 0, tentacle = 0;
+        auto grant = [&](bool arm) { if (arm) ++tentacle; else ++slime; };
+        receipt.Apply(99, guest.snapshot.aheri, grant);
+        receipt.Apply(99, guest.snapshot.aheri, grant);
+        CHECK(slime == (seat == 2 ? 2 : 0));
+        CHECK(tentacle == (seat == 3 ? 1 : 0));
+        m.snapshot.phase = ArenaPhase::Cleared;
+        m.snapshot.remaining = 0;
+        m.snapshot.hud.reset();
+        REQUIRE(Encode(m, packet));
+        REQUIRE(Decode(packet.data(), packet.size(), guest));
+        CHECK(guest.snapshot.aheri == awards.ForGuest(99, seat));
+        receipt.Apply(99, guest.snapshot.aheri, grant);
+        CHECK(slime == (seat == 2 ? 2 : 0));
+        CHECK(tentacle == (seat == 3 ? 1 : 0));
+        CHECK(awards.ForGuest(100, seat) == ob::AheriCounts{});
+        m.snapshot.players = 2;
+        if (seat >= 2) CHECK_FALSE(Encode(m, packet));
+    }
+}
+
+TEST_CASE("a group learns of the earned Marathon finale in the clear before saving rewards", "[online][run_card]") {
+    for (const int players : {3, 4}) {
+        auto m = Active();
+        m.snapshot.players = static_cast<std::uint8_t>(players);
+        m.snapshot.phase = ArenaPhase::Cleared;
+        m.snapshot.remaining = 0;
+        auto& result = m.snapshot.result.emplace();
+        result.groupContinues = true;
+        result.supplies = 1200;
+        result.own = {{400, 400}};
+        result.bonus = ArenaClearBonus{1, 1, 0, 0, 1200};
+        Packet packet{};
+        REQUIRE(Encode(m, packet));
+        Message guest;
+        REQUIRE(Decode(packet.data(), packet.size(), guest));
+        REQUIRE(guest.snapshot.result);
+        CHECK(guest.snapshot.result->groupContinues);
+        const auto view = ClearFor(*guest.snapshot.result, false, guest.snapshot.players);
+        REQUIRE(view.bonus);
+        CHECK(view.bonus->naira == 1200u / players);
+        result.groupContinues = false;
+        REQUIRE(Encode(m, packet));
+        REQUIRE(Decode(packet.data(), packet.size(), guest));
+        REQUIRE(guest.snapshot.result);
+        CHECK_FALSE(guest.snapshot.result->groupContinues);
+        m.snapshot.players = 2;
+        result.groupContinues = true;
+        CHECK_FALSE(Encode(m, packet));
+    }
+}
+
+TEST_CASE("a same-map fight stop advances each owner with its accepted stop vote", "[online][stops]") {
+    namespace im = rmre5::online_intermission;
+    namespace iw = rmre5::online_intermission::wire;
+    const auto players = static_cast<std::uint8_t>(GENERATE(2, 3, 4));
+    for (std::uint8_t seat = 1; seat < players; ++seat) {
+        const auto challenge = static_cast<std::uint64_t>(100 + seat);
+        const rmre5::online_inventory::Binding host{0, seat, 100, challenge, 99}, guest{seat, 0, challenge, 100, 99};
+        const std::optional<im::Action> vote = im::Action{99, 2, 1, im::Kind::VoteStop, 0, 1};
+        iw::Packet packet{};
+        REQUIRE(iw::EncodeAction(guest, *vote, packet));
+        iw::ActionInbox inbox;
+        REQUIRE(inbox.Accept(host, packet));
+        std::optional<im::View> chosen;
+        CHECK_FALSE(im::VotedForContinuation(vote, chosen, 99, 0));
+        chosen.emplace();
+        chosen->epoch = 99;
+        chosen->phase = im::Phase::Chosen;
+        chosen->destination = 0;
+        chosen->acknowledged = vote->request;
+        chosen->receipt = im::Receipt::Accepted;
+        REQUIRE(im::VotedForContinuation(inbox.Latest(), chosen, 99, 0));
+        REQUIRE(im::VotedForContinuation(vote, chosen, 99, 0));
+        CHECK_FALSE(im::VotedForContinuation(vote, chosen, 98, 0));
+        CHECK_FALSE(im::VotedForContinuation(vote, chosen, 99, 1));
+        chosen->receipt = im::Receipt::Refused;
+        CHECK_FALSE(im::VotedForContinuation(inbox.Latest(), chosen, 99, 0));
+        auto active = Active();
+        active.snapshot.players = players;
+        auto clear = active;
+        ++clear.snapshot.sequence;
+        clear.snapshot.phase = ArenaPhase::Cleared;
+        clear.snapshot.remaining = 0;
+        ReplayWindow hostFrames, guestFrames;
+        CHECK_FALSE(hostFrames.Accept(clear));  // a clear cannot open the session
+        REQUIRE(hostFrames.Accept(active));
+        REQUIRE(guestFrames.Accept(active));
+        REQUIRE(hostFrames.Accept(clear));
+        REQUIRE(guestFrames.Accept(clear));
+        auto next = Preparing();
+        next.snapshot.players = players;
+        next.snapshot.epoch = 100;
+        REQUIRE(hostFrames.BeginContinuation(next));
+        Packet wire{};
+        REQUIRE(Encode(next, wire));
+        Message back;
+        REQUIRE(Decode(wire.data(), wire.size(), back));
+        REQUIRE(guestFrames.BeginContinuation(back));
+        CHECK_FALSE(guestFrames.BeginContinuation(back));
+    }
+}
+
+TEST_CASE("live melee contract terms match the clear for every wallet mode and group size", "[online][coop]") {
+    for (const int players : {2, 3, 4}) {
+        for (const bool own : {false, true}) {
+            CAPTURE(players, own);
+            auto m = Active();
+            m.snapshot.players = static_cast<std::uint8_t>(players);
+            auto& hud = m.snapshot.hud.emplace();
+            if (own) hud.guestSupplies = 0;
+            auto& stop = hud.stop.emplace();
+            stop.contract = ArenaStop::kMelee;
+            stop.contractTarget = 18;
+            const std::array<std::int64_t, 4> paid = players == 4 ? std::array<std::int64_t, 4>{500, 500, 500, 500} :
+                                                     players == 3 ? std::array<std::int64_t, 4>{668, 666, 666, 0} :
+                                                                    std::array<std::int64_t, 4>{1000, 1000, 0, 0};
+            if (own) stop.deposits = WalletPartsFor(paid, 2000, players, players - 1);
+            Message live;
+            const auto send = [&](auto& wire) {
+                REQUIRE(Encode(m, wire));
+                REQUIRE(Decode(wire.data(), wire.size(), live));
+            };
+            Packet packet{};
+            GroupPacket group{};
+            if (players == 2) send(packet);
+            else send(group);
+            REQUIRE(live.snapshot.hud);
+            REQUIRE(live.snapshot.hud->stop);
+            CHECK(live.snapshot.hud->stop->contractTarget == 18);
+            const auto shares = WalletShares(live.snapshot.hud->guestSupplies.has_value(), live.snapshot.players);
+            CHECK(shares == static_cast<unsigned>(own ? players : 1));
+            m.snapshot.hud.reset();
+            m.snapshot.phase = ArenaPhase::Cleared;
+            m.snapshot.remaining = 0;
+            auto& clear = m.snapshot.result.emplace();
+            if (own) clear.own.emplace();
+            auto& detail = clear.detail.emplace();
+            detail.contract = 1;
+            detail.contractDone = true;
+            detail.contractTarget = 18;
+            detail.contractNaira = 8000;
+            detail.contractDeposit = 2000;
+            if (own) detail.deposits = WalletPartsFor(paid, 2000, players, players - 1);
+            Message end;
+            REQUIRE(Encode(m, packet));
+            REQUIRE(Decode(packet.data(), packet.size(), end));
+            REQUIRE(end.snapshot.result);
+            for (const bool host : {false, true}) {
+                const auto shown = ClearFor(*end.snapshot.result, host, end.snapshot.players);
+                REQUIRE(shown.detail);
+                const auto payment = ClearPayment(8000u, shares, host);
+                const auto deposit = ContractDeposit(2000, shares, host, live.snapshot.hud->stop->deposits);
+                CHECK(payment == (own && players == 3 && host ? 2668u : 8000u / shares));
+                CHECK(deposit == (own ? paid[host ? 0 : players - 1] : 2000));
+                CHECK(shown.detail->contractNaira == payment);
+                CHECK(shown.detail->contractDeposit == deposit);
+            }
+        }
+    }
+}
+
+TEST_CASE("a clear keeps each seat's actual Bonus Time credits and the remainder of the bet", "[online][coop]") {
+    // Two 1,600 cards, one finished by P1 and one by P3. P2 got neither remainder.
+    const std::array<std::int64_t, 4> earned{1067, 1066, 1067, 0};
+    for (int recipient : {1, 2}) {
+        auto m = Active();
+        m.snapshot.players = 3;
+        m.snapshot.phase = ArenaPhase::Cleared;
+        m.snapshot.remaining = 0;
+        auto& c = m.snapshot.result.emplace();
+        c.own = {{1200, 1200}};
+        c.bonus = ArenaClearBonus{2, 2, 0, 0, 3200};
+        c.bonus->credits = WalletPartsFor(earned, 3200, 3, recipient);
+        auto& bet = c.detail.emplace();
+        bet.contract = kBetDetail;
+        bet.contractTarget = 1;
+        bet.contractDeposit = bet.contractNaira = 40;
+        Packet packet{};
+        REQUIRE(Encode(m, packet));
+        Message guest;
+        REQUIRE(Decode(packet.data(), packet.size(), guest));
+        REQUIRE(guest.snapshot.result);
+        for (const bool host : {false, true}) {
+            const auto view = ClearFor(*guest.snapshot.result, host, 3);
+            REQUIRE(view.bonus);
+            CHECK(view.bonus->naira == earned[host ? 0 : recipient]);
+            REQUIRE(view.detail);
+            CHECK(view.detail->contractNaira == (host ? 14u : 13u));
+        }
+        packet[kSpecialsAt] = packet[kSpecialsAt + 1] = 0;  // only one credit encoded
+        CHECK_FALSE(Decode(packet.data(), packet.size(), guest));
+    }
+}
+
+TEST_CASE("a failed contract reports zero, a covered shortfall and a guest's vote remainder", "[online][coop]") {
+    for (const int players : {2, 3, 4}) {
+        const std::array<std::int64_t, 4> paid = players == 4 ? std::array<std::int64_t, 4>{0, 1000, 500, 500} :
+                                                 players == 3 ? std::array<std::int64_t, 4>{666, 666, 668, 0} :
+                                                                std::array<std::int64_t, 4>{0, 2000, 0, 0};
+        for (int recipient = 1; recipient < players; ++recipient) {
+            CAPTURE(players, recipient);
+            const auto debit = WalletPartsFor(paid, 2000, players, recipient);
+            REQUIRE(debit);
+            auto m = Active();
+            m.snapshot.players = static_cast<std::uint8_t>(players);
+            auto& hud = m.snapshot.hud.emplace();
+            hud.guestSupplies = 5000;
+            auto& stop = hud.stop.emplace();
+            stop.contract = ArenaStop::kMelee;
+            stop.contractTarget = 18;
+            stop.deposits = debit;
+            Packet shortForm{};
+            CHECK_FALSE(Encode(m, shortForm));
+            GroupPacket wire{};
+            REQUIRE(Encode(m, wire));
+            Message live;
+            REQUIRE(Decode(wire.data(), wire.size(), live));
+            REQUIRE(live.snapshot.hud);
+            REQUIRE(live.snapshot.hud->stop);
+            m.snapshot.hud.reset();
+            m.snapshot.phase = ArenaPhase::Cleared;
+            m.snapshot.remaining = 0;
+            auto& result = m.snapshot.result.emplace();
+            result.own.emplace();
+            auto& detail = result.detail.emplace();
+            detail.contract = 1;
+            detail.contractTarget = 18;
+            detail.contractDeposit = 2000;
+            detail.deposits = debit;
+            REQUIRE(Encode(m, shortForm));
+            Message failed;
+            REQUIRE(Decode(shortForm.data(), shortForm.size(), failed));
+            REQUIRE(failed.snapshot.result);
+            for (const int seat : {0, recipient}) {
+                CHECK(ContractDeposit(2000, WalletShares(true, players), seat == 0, live.snapshot.hud->stop->deposits) == paid[seat]);
+                const auto shown = ClearFor(*failed.snapshot.result, seat == 0, players);
+                REQUIRE(shown.detail);
+                CHECK(shown.detail->contractDeposit == paid[seat]);
+                CHECK(shown.detail->contractNaira == 0);
+            }
+            result.own.reset();
+            CHECK_FALSE(Encode(m, shortForm));
+        }
+    }
 }

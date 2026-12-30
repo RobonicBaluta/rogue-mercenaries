@@ -3,6 +3,9 @@
 #include <catch_amalgamated.hpp>
 
 #include "../adapters/re5/src/online_daily_two.h"
+#include "../adapters/re5/src/online_match_roster.h"
+#include "../adapters/re5/src/online_check.h"
+#include "rm/rewards.h"
 #include "../adapters/re5/src/online_enemy_list.h"
 #include "../adapters/re5/src/online_stage_startup.h"
 #include "../adapters/re5/src/online_stage_netprobe.h"
@@ -974,6 +977,149 @@ TEST_CASE("failed startup binding explicitly aborts a published preparation epoc
 
 using rmre5::test::PairedStartupPort;
 
+TEST_CASE("group startup waits for each owner's selection and verified inventory", "[online][online_startup][coop]") {
+    struct HostPort : PairedStartupPort {
+        using PairedStartupPort::PairedStartupPort;
+        std::array<HostPort*, 3> links{};
+        HostPort& PeerPort(int p) { return p ? *links.at(p) : *this; }
+    };
+    const int players = GENERATE(3, 4);
+    const auto content = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
+    REQUIRE(content.ok());
+    const auto budget = FirstCoopBudget(*content.content, 0, players);
+    REQUIRE(budget);
+    REQUIRE(FirstCoopAscension(*content.content, *budget, 0, players) == 0);
+    std::array<std::unique_ptr<HostPort>, 3> hosts;
+    std::array<std::unique_ptr<PairedStartupPort>, 3> clients;
+    std::array<std::unique_ptr<Bridge<PairedStartupPort>>, 3> guests;
+    std::array<online_inventory::Inventory, 4> grids{};
+    std::array<int, 4> applies{};
+    const std::vector<std::string> packs{"matilda", "rev_handgun"};
+    const std::array<rm::StringSet, 4> owned{{{}, {}, {"matilda"}, {"rev_handgun"}}};
+    auto callbacks = [&](int seat) {
+        grids[seat][0] = {0x0102, 50, 0x0A000005, 0x200, true};
+        grids[seat][1] = {0x0201, 10, 0, 0, false};
+        Callbacks c;
+        c.players = players;
+        c.packCatalog = packs;
+        c.validateSelection = [](const auto&, bool, const auto&) { return true; };
+        c.makeSandboxProfile = [](const auto&, const auto&, const auto&) -> std::optional<SandboxSetup> { return SandboxSetup{}; };
+        c.readOwnGrid = [&, seat] { return std::optional{grids[seat]}; };
+        c.makeTargets = [](auto&, const auto& host, const auto& guest, const auto&, const auto&) {
+            Targets t{host, guest};
+            t.host[1].count = 1;
+            t.guest[1].count = 2;
+            return std::optional{t};
+        };
+        c.makeGuestTarget = [](auto&, int owner, auto grid, const auto&) {
+            grid[1].count = static_cast<std::uint16_t>(owner + 1);
+            return std::optional{grid};
+        };
+        c.applyOwn = [&, seat](const auto& target, auto epoch, auto revision) {
+            if (epoch != 55 || revision != 1) return Apply::Refused;
+            ++applies[seat];
+            grids[seat] = target;
+            return Apply::Applied;
+        };
+        return c;
+    };
+    const auto pick = [&](int seat) {
+        auto s = Sel("chris", "chris_bsaa");
+        s.weaponCount = 7;  // pack bits cross a byte boundary without changing ordinary unlocks
+        s.unlockedWeapons[0] = 1;
+        REQUIRE(online_selection::PutPacks(s, packs, owned[seat]));
+        return s;
+    };
+    const int last = players - 2;
+    for (int p = 0; p <= last; ++p) {
+        hosts[p] = std::make_unique<HostPort>(true, *budget);
+        clients[p] = std::make_unique<PairedStartupPort>(false, *budget);
+        auto& h = *hosts[p];
+        auto& g = *clients[p];
+        h.peer = &g;
+        g.peer = &h;
+        h.binding.peerSlot = h.arena.peerSlot = g.binding.localSlot = g.arena.localSlot = static_cast<std::uint8_t>(p + 1);
+        h.binding.peerChallenge = g.binding.localChallenge = 202u + p;
+        hosts[0]->links[p] = &h;
+        guests[p] = std::make_unique<Bridge<PairedStartupPort>>(g, callbacks(p + 1));
+        REQUIRE(guests[p]->Begin(content.content, rm::Capabilities::All(), pick(p + 1), 55, *budget, 0));
+    }
+    hosts[last]->dropFirstSnapshotAck = true;
+    Bridge<HostPort> host(*hosts[0], callbacks(0));
+    REQUIRE(host.Begin(content.content, rm::Capabilities::All(), pick(0), 55, *budget, 0));
+    double now = 0;
+    bool waited = false;
+    for (int tick = 0; tick < 300 && host.phase() != Phase::HostPrepared; ++tick) {
+        now = tick * 0.1;
+        host.Tick(now);
+        INFO(host.error());
+        REQUIRE(host.phase() != Phase::Aborted);
+        CHECK_FALSE(host.CanSpawn());
+        for (int p = 0; p <= last; ++p) {
+            if (p == last && tick < 25) continue;
+            guests[p]->Tick(now);
+            INFO(guests[p]->error());
+            REQUIRE(guests[p]->phase() != Phase::Aborted);
+        }
+        if (tick < 25) CHECK(host.phase() == Phase::Selection);
+        if (hosts[last]->droppedSnapshotAcks && !clients[last]->Inventory().snapshotAcknowledged) {
+            waited = true;
+            CHECK(host.phase() == Phase::Inventory);
+        }
+    }
+    REQUIRE(waited);
+    REQUIRE(host.phase() == Phase::HostPrepared);
+    REQUIRE(host.VerifyPreparedInventory());
+    for (int p = 0; p <= last; ++p) {
+        REQUIRE(guests[p]->MatchesGuestInventoryAtActivation(grids[p + 1]));
+        hosts[p]->arena.snapshot.phase = clients[p]->arena.snapshot.phase = netprobe::ArenaPhase::Active;
+    }
+    host.Tick(now + 0.1);
+    REQUIRE(host.CanSpawn());
+    REQUIRE(host.Session());
+    REQUIRE(host.Coordinator());
+    CHECK(host.Session()->Seats() == players);
+    CHECK(host.Coordinator()->Seats() == players);
+    for (int seat = 0; seat < players; ++seat) {
+        CHECK(host.Coordinator()->Member(seat) == seat);
+        CHECK(applies[seat] == 1);
+        CHECK(grids[seat][1].count == seat + 1);
+        rm::OfferContext offer;
+        offer.content = content.content.get();
+        offer.online = true;
+        offer.online_seat = seat;
+        offer.installed_named = host.Session()->SeatPacks(seat);
+        REQUIRE(offer.installed_named);
+        CHECK(*offer.installed_named == owned[seat]);
+        for (const auto& id : packs) {
+            const auto* gun = offer.content->FindNamedWeapon(id);
+            REQUIRE(gun);
+            CHECK(rm::NamedAvailable(offer, *gun) == (owned[seat].count(id) != 0));
+        }
+    }
+    // A P3/P4 mismatch is visible on the host's card and on that owner's card.
+    for (int own = 0; own < players; ++own) {
+        std::vector<int> seen;
+        const auto inspect = [&](int seat, const auto* selection) {
+            REQUIRE(selection);
+            CHECK(*selection == pick(seat));
+            seen.push_back(seat);
+            CHECK(online_roster::PlayerLabel(seat) == std::array<std::string, 4>{"P1", "P2", "P3", "P4"}[seat]);
+            online_check::Want want;
+            online_check::Have have;
+            have.perks.emplace();
+            if (seat >= 2) want.perks.insert("barry_magnum_specialist");
+            const auto rows = online_check::Differences(*content.content, want, have, online_roster::PlayerLabel(seat) + ": ");
+            REQUIRE(rows.size() == (seat >= 2 ? 1u : 0u));
+            if (!rows.empty()) CHECK(rows[0].bad.starts_with(online_roster::PlayerLabel(seat)));
+        };
+        if (own) online_check::StartupSeats(*guests[own - 1], players, own, inspect);
+        else online_check::StartupSeats(host, players, own, inspect);
+        if (own) CHECK(seen == std::vector<int>{own});
+        else CHECK(seen.size() == static_cast<std::size_t>(players));
+    }
+}
+
 TEST_CASE("paired online owners carry one run and both inventories through selected arenas", "[online][online_startup][online_continuation]") {
     const auto content = rm::Content::LoadFromDirectory(rm::test::ConfigDir());
     REQUIRE(content.ok());
@@ -1438,7 +1584,7 @@ TEST_CASE("CONTINUE ONLINE RUN refuses another partner, a host without its save 
     wire.selection.ownPending = false;
     bridge.Tick(1.0);
     CHECK(bridge.phase() == Phase::Aborted);
-    CHECK(bridge.error() == "The saved run's characters are not these two players'.");
+    CHECK(bridge.error() == "The saved run's characters do not match these players.");
     CHECK(applies == 0);
 }
 
@@ -1776,6 +1922,39 @@ TEST_CASE("DAILY FOR TWO: the lobby's day, each PC's seat and its pick at the st
     CHECK(&online_daily::SeatPerks(plan, true) == &plan.perks);
     CHECK(&online_daily::SeatPerks(plan, false) == &plan.partner_perks);
     CHECK_FALSE(online_daily::SeatOf(rm::DailyPlan{}, true));
+    // The local guest stays in native slot 3 as lower slots fill and empty before READY.
+    // Its mod archive must follow the same pick as its costume and perks, even if the cache warmed before assignment.
+    match_check::View native;
+    native.seatState = {2, 2, 0, 2};
+    const auto keyFor = [&](int local) {
+        const int runSeat = online_roster::LobbySeat(native, 0, local);
+        return online_daily::LobbySkinKey{plan.date, false, 0, online_daily::FirstPick(false, runSeat)};
+    };
+    online_daily::LobbySkinCache cache;
+    int loads = 0;
+    const auto load = [&](bool first) {
+        ++loads;
+        return online_daily::SeatOf(plan, first)->skin;
+    };
+    const auto preview = keyFor(-1);
+    CHECK(cache.Get(preview, load) == guest->skin);
+    const auto p3 = keyFor(3);
+    REQUIRE(p3 != preview);
+    REQUIRE(p3.first);
+    CHECK(cache.Get(p3, load) == host->skin);
+    CHECK(cache.Get(keyFor(3), load) == host->skin);
+    CHECK(loads == 2);
+    native.seatState[2] = 2;
+    const auto p4 = keyFor(3);
+    REQUIRE(p4 != p3);
+    CHECK_FALSE(p4.first);
+    CHECK(cache.Get(p4, load) == guest->skin);
+    CHECK(loads == 3);
+    CHECK(&online_daily::SeatPerks(plan, p4.first) == &plan.partner_perks);
+    native.seatState[2] = 0;
+    CHECK(cache.Get(keyFor(3), load) == host->skin);
+    native.seatState[1] = 0;
+    CHECK(cache.Get(keyFor(3), load) == guest->skin);  // P2 wears the same outfit as P4
     // Each seat's costume slot: what RE5's lobby wears for it; the two never share one.
     const int a = online_daily::CostumeOf(content, *host), b = online_daily::CostumeOf(content, *guest);
     CHECK(a >= 0);

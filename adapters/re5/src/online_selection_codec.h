@@ -47,8 +47,10 @@ struct Selection {
     Bits unlockedWeapons{};
     // Ascension's kept curse of this player (AscensionRecord::kept_curse's first): 1 + its index in the stops' curses (the
     // shipped stops.json, the same file on both PCs: the content hash says so), 0 none. Header byte 44 (2026-12-28, "Online:
-    // the next batch"); bytes 45-47 stay zero.
+    // the next batch"); bytes 45-46 stay zero.
     std::uint8_t keptCurse = 0;
+    // Group continuations only. One plus the seat in this PC's own checkpoint. Pairs keep the old packet.
+    std::uint8_t savedOwner = 0;
     bool operator==(const Selection&) const = default;
 };
 
@@ -65,7 +67,7 @@ inline bool ValidBits(const Bits& bits, std::uint16_t count) {
     return true;
 }
 inline bool Valid(const Selection& s) {
-    if (!ValidId(s.character, true) || !ValidId(s.skin, true) ||
+    if (s.savedOwner > 4 || !ValidId(s.character, true) || !ValidId(s.skin, true) ||
         !std::any_of(s.catalogDigest.begin(), s.catalogDigest.end(), [](std::uint8_t x) { return x != 0; }) ||
         (s.capabilities & ~kKnownCapabilityBits) != 0 ||
         !ValidBits(s.unlockedPerks, s.perkCount) || !ValidBits(s.unlockedWeapons, s.weaponCount)) return false;
@@ -79,7 +81,7 @@ inline bool Valid(const Selection& s) {
 inline bool Empty(const Selection& s) {
     return s.character.empty() && s.skin.empty() &&
            std::all_of(s.equipped.begin(), s.equipped.end(), [](const std::string& id) { return id.empty(); }) &&
-           !s.perkCount && !s.weaponCount && !s.capabilities && !s.keptCurse &&
+           !s.perkCount && !s.weaponCount && !s.capabilities && !s.keptCurse && !s.savedOwner &&
            std::all_of(s.catalogDigest.begin(), s.catalogDigest.end(), [](std::uint8_t v) { return v == 0; }) &&
            std::all_of(s.unlockedPerks.begin(), s.unlockedPerks.end(), [](std::uint8_t v) { return v == 0; }) &&
            std::all_of(s.unlockedWeapons.begin(), s.unlockedWeapons.end(), [](std::uint8_t v) { return v == 0; });
@@ -100,8 +102,9 @@ inline bool ValidCatalog(const std::vector<std::string>& catalog) {
 // SHA-256 of these exact bytes is the digest shared on the wire. Counts and ID
 // byte lengths are little-endian uint16; IDs are lowercase ASCII without NUL.
 inline bool CatalogBytes(const std::vector<std::string>& perks, const std::vector<std::string>& weapons,
-                         std::vector<std::uint8_t>& out) {
-    if (!ValidCatalog(perks) || !ValidCatalog(weapons)) return false;
+                         std::vector<std::uint8_t>& out, const std::vector<std::string>& packs = {}) {
+    if (!ValidCatalog(perks) || !ValidCatalog(weapons) || !ValidCatalog(packs) ||
+        weapons.size() + packs.size() > kCatalogMax) return false;
     std::vector<std::uint8_t> bytes{'R', 'M', 'S', '-', 'C', 'A', 'T', 'A', 'L', 'O', 'G', '-', '1', 0};
     auto append16 = [&](std::size_t value) { bytes.push_back(static_cast<std::uint8_t>(value)); bytes.push_back(static_cast<std::uint8_t>(value >> 8)); };
     auto appendCatalog = [&](const std::vector<std::string>& catalog) {
@@ -110,6 +113,8 @@ inline bool CatalogBytes(const std::vector<std::string>& perks, const std::vecto
     };
     appendCatalog(perks);
     appendCatalog(weapons);
+    // Groups bind the extra weapon bits to the exact sorted list of pack uniques. Pairs keep their original digest.
+    if (!packs.empty()) appendCatalog(packs);
     out = std::move(bytes);
     return true;
 }
@@ -123,6 +128,28 @@ inline bool BuildBits(const std::vector<std::string>& catalog, const std::vector
 }
 inline bool Unlocked(const Bits& bits, std::size_t count, std::size_t index) {
     return count <= kCatalogMax && index < count && (bits[index / 8] & (1u << (index % 8))) != 0;
+}
+
+// Only the suffix of the weapon bitset records installed packs. It cannot grant an ordinary weapon unlock.
+template <class Ids>
+inline bool PutPacks(Selection& s, const std::vector<std::string>& packs, const Ids& installed) {
+    if (!ValidCatalog(packs) || s.weaponCount + packs.size() > kCatalogMax ||
+        !ValidBits(s.unlockedWeapons, s.weaponCount)) return false;
+    for (const auto& id : packs) {
+        const auto i = s.weaponCount++;
+        if (installed.count(id)) s.unlockedWeapons[i / 8] |= static_cast<std::uint8_t>(1u << (i % 8));
+    }
+    return true;
+}
+
+template <class Ids>
+inline bool ReadPacks(const Selection& s, const std::vector<std::string>& packs, Ids& installed) {
+    if (s.weaponCount < packs.size() || !ValidBits(s.unlockedWeapons, s.weaponCount)) return false;
+    installed.clear();
+    const auto offset = s.weaponCount - packs.size();
+    for (std::size_t i = 0; i < packs.size(); ++i)
+        if (Unlocked(s.unlockedWeapons, s.weaponCount, offset + i)) installed.insert(packs[i]);
+    return true;
 }
 
 enum class Type : std::uint8_t { Selection = 1, Accepted = 2, Rejected = 3 };
@@ -155,6 +182,7 @@ inline bool Encode(const Message& m, Packet& packet) {
     online_inventory::Write16(packet.data() + 40, m.selection.weaponCount);
     online_inventory::Write16(packet.data() + 42, m.selection.capabilities);
     packet[44] = m.selection.keptCurse;
+    packet[47] = m.selection.savedOwner;
     auto writeId = [&](std::size_t at, const std::string& id) {
         std::copy(id.begin(), id.end(), packet.begin() + static_cast<std::ptrdiff_t>(at));
     };
@@ -174,7 +202,7 @@ inline bool ReadId(const std::uint8_t* p, std::string& id) {
 inline bool Decode(const std::uint8_t* p, std::size_t size, Message& out) {
     if (!p || size != kPacketSize || p[0] != 15 || p[2] != 7 || p[3] ||
         p[4] != 'R' || p[5] != 'M' || p[6] != 'S' || p[7] != '1') return false;
-    for (std::size_t i = 45; i < kHeaderSize; ++i) if (p[i]) return false;
+    for (std::size_t i = 45; i < 47; ++i) if (p[i]) return false;
     Message m;
     m.senderSlot = p[1]; m.senderChallenge = online_inventory::Read64(p + 8);
     m.recipientChallenge = online_inventory::Read64(p + 16); m.epoch = online_inventory::Read64(p + 24);
@@ -182,6 +210,7 @@ inline bool Decode(const std::uint8_t* p, std::size_t size, Message& out) {
     m.selection.perkCount = online_inventory::Read16(p + 38); m.selection.weaponCount = online_inventory::Read16(p + 40);
     m.selection.capabilities = online_inventory::Read16(p + 42);
     m.selection.keptCurse = p[44];
+    m.selection.savedOwner = p[47];
     if (!ReadId(p + 48, m.selection.character) || !ReadId(p + 112, m.selection.skin)) return false;
     for (std::size_t i = 0; i < kPerkSlots; ++i) if (!ReadId(p + 176 + i * kIdSize, m.selection.equipped[i])) return false;
     std::copy(p + 368, p + 400, m.selection.catalogDigest.begin());

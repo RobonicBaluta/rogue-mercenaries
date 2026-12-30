@@ -504,11 +504,39 @@ struct Ping {
     bool fromHost = false;
     PingKind kind = PingKind::None;
     Vec3 at{};                   // the enemy's chest or the spot
+    std::uint8_t relayedSeat = 0;  // 0 direct, 1..3 guest whose action the host forwards
     bool operator==(const Ping&) const = default;
 };
 inline bool Valid(const Ping& p) {
+    if (p.relayedSeat && (!p.fromHost || p.relayedSeat >= 4)) return false;
     return p.epoch && p.sequence && (p.kind == PingKind::Enemy || p.kind == PingKind::Spot) && Finite(p.at);
 }
+
+// Every pilot owns one independently expiring marker. A retry never moves it back from
+// the tracked enemy to the position in the original packet or resets its lifetime.
+struct TeamMarks {
+    struct Mark {
+        std::uint32_t sequence = 0;
+        double since = -1.0;
+        std::uintptr_t unit = 0;
+        Vec3 at{};
+    };
+    std::uint64_t epoch = 0;
+    std::array<Mark, 4> marks{};
+
+    void Begin(std::uint64_t arena) {
+        if (arena != epoch) { epoch = arena; marks = {}; }
+    }
+    bool Hear(int seat, const Ping& ping, double now) {
+        if (seat < 0 || seat >= 4 || ping.epoch != epoch || ping.sequence <= marks[seat].sequence) return false;
+        marks[seat] = {ping.sequence, now, 0, ping.at};
+        return true;
+    }
+    bool Visible(std::uint64_t arena, double now) const {
+        if (!arena || epoch != arena) return false;
+        return std::any_of(marks.begin(), marks.end(), [now](const Mark& m) { return PingShown(m.since, now); });
+    }
+};
 
 namespace detail {
 inline std::uint32_t Bits(float v) {
@@ -524,7 +552,7 @@ inline float Float(std::uint32_t b) {
 }  // namespace detail
 
 /// The wire: 15, the slot, protocol 26, 0, "RMD1", the two challenges, the arena's epoch, the sequence; the direction (1 the
-/// host's, 2 the guest's), the kind (1 an enemy, 2 a spot), two zero bytes, the position. Decode encodes again and compares.
+/// host's, 2 the guest's), the kind (1 an enemy, 2 a spot), zero, relay seat, the position. Decode encodes again and compares.
 inline bool Encode(const Binding& b, const Ping& m, Packet& p) {
     using namespace online_inventory;
     if (!online_inventory::Valid(b) || m.epoch != b.epoch || !Valid(m)) return false;
@@ -536,6 +564,7 @@ inline bool Encode(const Binding& b, const Ping& m, Packet& p) {
     Write64(p.data() + 24, m.epoch);
     Write32(p.data() + 32, m.sequence);
     p[36] = m.fromHost ? 1 : 2;
+    p[39] = m.relayedSeat;
     p[37] = static_cast<std::uint8_t>(m.kind);
     for (std::size_t i = 0; i < 3; ++i) Write32(p.data() + 40 + i * 4, detail::Bits(m.at[i]));
     return true;
@@ -549,6 +578,7 @@ inline bool Decode(const Binding& b, const Packet& p, Ping& out) {
     m.sequence = Read32(p.data() + 32);
     m.fromHost = p[36] == 1;
     m.kind = static_cast<PingKind>(p[37]);
+    m.relayedSeat = p[39];
     for (std::size_t i = 0; i < 3; ++i) m.at[i] = detail::Float(Read32(p.data() + 40 + i * 4));
     Packet expected{};
     const Binding peer{b.peerSlot, b.localSlot, b.peerChallenge, b.localChallenge, b.epoch};

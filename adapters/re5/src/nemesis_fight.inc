@@ -11,7 +11,6 @@
 namespace nemfight = rmre5::nemesis;
 namespace nemwire = rmre5::online_nemesis;
 
-extern std::array<double, 2> g_onlineRocketAt;                           // mod.cpp, the online host's rocket notes
 const rm::WeaponBaseDef* OnlineGunOf(int seat, std::uintptr_t unit);      // mod.cpp, the gun a seat holds online
 
 // A supply case of his at a knee: a time statue of this PC's, its contents this PC's players' when it breaks.
@@ -102,7 +101,17 @@ std::vector<std::pair<int, std::uintptr_t>> NemesisPlayers(bool online) {
     if (online) {
         const bool host = g->onlineWave.isHost;
         if (host && g_onlineStageCombat.started && g_onlineStageCombat.context.generation == g->matchGeneration) {
-            for (int seat = 0; seat < 2; ++seat) add(seat, g_onlineStageCombat.context.actors[static_cast<std::size_t>(seat)].object);
+            for (int seat = 0; seat < g_onlineStageCombat.context.players; ++seat)
+                if (!(g_onlineStageCombat.falls.mask & (1u << seat)))
+                    add(seat, g_onlineStageCombat.context.actors[static_cast<std::size_t>(seat)].object);
+            return out;
+        }
+        const auto group = netprobe::CurrentGroup();
+        if (!group.Pair()) {
+            for (const auto& actor : engine::ReadPlayers().players) {
+                if (!actor.object || IsBackupPartner(actor.object)) continue;
+                if (const int seat = group.RunSeat(actor.number); seat >= 0) add(seat, actor.object);
+            }
             return out;
         }
         std::uintptr_t mine = 0, theirs = 0;
@@ -120,14 +129,13 @@ std::vector<std::pair<int, std::uintptr_t>> NemesisPlayers(bool online) {
     return out;
 }
 
-// Whether any player may see `pos`: a player near with no wall between, a game camera's view (this PC's), and online the
-// partner's own facing (their camera is on their PC).
-bool NemesisSeen(const Watchers& w, std::uintptr_t partner, const float pos[3]) {
+// Test the current location and every proposed landing against the same set of watchers.
+bool NemesisSeen(const Watchers& w, bool online, const float pos[3]) {
     if (AnyoneMaySee(w, pos)) return true;
-    if (!partner) return false;
-    float p[3] = {};
-    UnitPosition(partner, p);
-    return PlayerMaySee(partner, {p[0], p[1], p[2]}, pos);
+    if (!online || w.views.empty()) return false;  // without a camera AnyoneMaySee already checked every facing
+    return nemfight::SeenByGuest(w.units, engine::LocalPlayer(), [&](std::size_t i) {
+        return PlayerMaySee(w.units[i], w.players[i], pos);
+    });
 }
 
 // ---- the supply case --------------------------------------------------------------------------------------------------------
@@ -448,7 +456,7 @@ void NemesisRockets(NemesisFight& f, const NemesisNowView& v, bool armed, double
             if (blocked) RM_LOGI("nemesis: his rocket hits cover %.1f m short", std::hypot(f.to[0] - land[0], f.to[2] - land[2]) / 100.0);
             f.blasts = nemwire::NextBlast(f.blasts);
             f.blastAt = {land[0], land[1] - nemfight::kChestHeight, land[2]};
-            f.blastSeat = static_cast<std::uint8_t>(std::clamp(f.rocket.seat, 0, 1));
+            f.blastSeat = static_cast<std::uint8_t>(std::clamp(f.rocket.seat, 0, 3));
             NemesisBlast(f.tuning, land, f.rocket.seat, now);
             f.aimPlayer = 0;
             return;
@@ -480,15 +488,8 @@ void NemesisHunt(NemesisFight& f, const NemesisNowView& v, bool armed, double no
         w.units.push_back(unit);
     }
     w.views = engine::ReadCameraViews();
-    // Online, the partner's camera is on their PC: their facing stands in for it.
-    std::uintptr_t partner = 0;
-    if (v.online) {
-        for (const auto& [slot, unit] : players) {
-            if (unit != engine::LocalPlayer()) partner = unit;
-        }
-    }
     const std::array<float, 3> at = NemesisAt(v.unit);
-    const bool seen = NemesisSeen(w, partner, at.data());
+    const bool seen = NemesisSeen(w, v.online, at.data());
     const double lostFor = f.hunt.lostSince >= 0.0 ? now - f.hunt.lostSince : 0.0;
     const auto [nearestIndex, nearest] = NearestWatcher(w, at.data());
     if (!nemfight::HuntDue(f.hunt, f.tuning, f.act, armed, f.rocket.aim != nemfight::Aim::None, seen, nearest, now)) return;
@@ -507,7 +508,7 @@ void NemesisHunt(NemesisFight& f, const NemesisNowView& v, bool armed, double no
         const double d = std::hypot(points[i][0] - p[0], points[i][2] - p[2]);
         if (d < f.tuning.behindNear || d > f.tuning.behindFar || std::fabs(points[i][1] - p[1]) > 300.0) continue;
         const float q[3] = {static_cast<float>(points[i][0]), static_cast<float>(points[i][1]), static_cast<float>(points[i][2])};
-        hidden[i] = !NemesisSeen(w, partner, q);
+        hidden[i] = !NemesisSeen(w, v.online, q);
         ++candidates;
     }
     const int best = nemfight::BehindPoint(f.tuning, points, p, fx, fz, hidden);
@@ -529,10 +530,11 @@ void NemesisHunt(NemesisFight& f, const NemesisNowView& v, bool armed, double no
     }
     NotePlaced(v.unit, dest, now, "moved (Nemesis' hunt)");
     f.hunts = nemwire::NextHunt(f.hunts);
-    f.huntSeat = static_cast<std::uint8_t>(std::clamp(slot, 0, 1));
+    f.huntSeat = static_cast<std::uint8_t>(std::clamp(slot, 0, 3));
     const bool mine = !v.online || player == engine::LocalPlayer();
     const bool split = !v.online && g->run->SeatCount() > 1;
-    g->toasts.Push(mine && !split ? "NEMESIS IS BEHIND YOU" : split ? "NEMESIS IS BEHIND PLAYER " + std::to_string(slot + 1) : "NEMESIS IS BEHIND YOUR PARTNER");
+    g->toasts.Push(mine && !split ? "NEMESIS IS BEHIND YOU" : split ? "NEMESIS IS BEHIND PLAYER " + std::to_string(slot + 1) :
+                   "NEMESIS IS BEHIND " + online_roster::PlayerLabel(slot));
     RM_LOGI("nemesis: the hunt: %s, %.0f m from the nearest; back %.1f m behind player %d at %.0f %.0f %.0f (%d copies)",
             seen ? "seen" : Fmt("out of sight %.1f s", lostFor).c_str(), nearest / 100.0,
             std::hypot(dest[0] - p[0], dest[2] - p[2]) / 100.0, slot + 1, dest[0], dest[1], dest[2], copies);
@@ -647,7 +649,8 @@ double NemesisHitShare(std::uintptr_t enemy, std::uintptr_t attacker, bool byPla
         double heldAt = -100.0;
         std::optional<std::string> held;
         if (online) {
-            seat = attacker == engine::LocalPlayer() ? 0 : 1;
+            seat = g_onlineStageCombat.context.SeatFor(attacker);
+            if (seat < 0) return 1.0;
             gun = OnlineGunOf(seat, attacker);
             held = gun != nullptr ? std::optional<std::string>(gun->id) : std::nullopt;
             heldAt = g_onlineRocketAt[static_cast<std::size_t>(seat)];
@@ -698,13 +701,14 @@ void DriveOnlineNemesis(OnlineExperimentalStartup& startup, bool active, double 
     if (g->onlineWave.isHost) {
         nemwire::Message m;
         m.epoch = startup.epoch;
+        m.players = static_cast<std::uint8_t>(startup.groupPlayers);
         if (f.host && f.unit && f.act >= 0) {
             m.act = static_cast<std::uint8_t>(std::clamp(f.act, 0, static_cast<int>(nemwire::kLastAct)));
             m.down = f.down;
             m.nightmare = f.nightmare;
             if (f.rocket.aim != nemfight::Aim::None) {
                 m.aim.state = f.rocket.aim == nemfight::Aim::Locked ? nemwire::State::Locked : nemwire::State::Aiming;
-                m.aim.seat = static_cast<std::uint8_t>(std::clamp(f.rocket.seat, 0, 1));
+                m.aim.seat = static_cast<std::uint8_t>(std::clamp(f.rocket.seat, 0, 3));
                 m.aim.from = f.from;
                 m.aim.to = f.to;
             }
@@ -722,7 +726,12 @@ void DriveOnlineNemesis(OnlineExperimentalStartup& startup, bool active, double 
                              m.blast != f.sent.blast || m.hunts != f.sent.hunts || m.nightmare != f.sent.nightmare;
         if (!changed && now - f.sentAt < 0.33) return;
         m.sequence = ++f.sequence;
-        if (netprobe::SendNemesis(m)) {
+        bool sent = true;
+        for (int seat = 1; seat < startup.groupPlayers; ++seat) {
+            netprobe::PeerScope select(seat - 1);
+            sent &= netprobe::SendNemesis(m);
+        }
+        if (sent) {
             f.sent = m;
             f.sentAt = now;
         } else {
@@ -788,7 +797,7 @@ void DriveOnlineNemesis(OnlineExperimentalStartup& startup, bool active, double 
     }
     f.down = m->down;
     if (m->aim.state != nemwire::State::None) {
-        if (f.aim.state == nemwire::State::None) RM_LOGI("nemesis: online guest: his line on %s", m->aim.seat == 1 ? "this PC's player" : "the host's player");
+        if (f.aim.state == nemwire::State::None) RM_LOGI("nemesis: online guest: his line on P%d", m->aim.seat + 1);
         f.aimHeardAt = now;
     }
     f.aim = m->aim;
@@ -799,8 +808,9 @@ void DriveOnlineNemesis(OnlineExperimentalStartup& startup, bool active, double 
     }
     if (nemwire::NewHunt(f.huntSeen, *m)) {
         f.huntSeen = m->hunts;
-        g->toasts.Push(m->huntSeat == 1 ? "NEMESIS IS BEHIND YOU" : "NEMESIS IS BEHIND YOUR PARTNER");
-        RM_LOGI("nemesis: online guest: he came back behind %s (the host's word)", m->huntSeat == 1 ? "this PC's player" : "the host's player");
+        g->toasts.Push(m->huntSeat == startup.ownRunSeat ? "NEMESIS IS BEHIND YOU" :
+                       "NEMESIS IS BEHIND " + online_roster::PlayerLabel(m->huntSeat));
+        RM_LOGI("nemesis: online guest: he came back behind P%d (the host's word)", m->huntSeat + 1);
     }
 }
 

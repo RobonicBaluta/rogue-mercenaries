@@ -334,6 +334,18 @@ void SetOnlineStartingGridCallbacks(online_startup::Callbacks& callbacks, std::u
         if (!guard(guardContext, epoch, 1, generation, player)) return std::nullopt;
         return online_startup::Targets{hostTarget, guestTarget};
     };
+    callbacks.makeGuestTarget = [=](online_run::HostSession& session, int seat, const online_inventory::Inventory& guest,
+                                     const std::optional<online_run::GrantBatch>& grants) -> std::optional<online_inventory::Inventory> {
+        const auto player = engine::LocalPlayer();
+        if (seat < 2 || seat >= session.Seats() || !guard || !player || !g || g->matchGeneration != generation ||
+            !g->match.inMatch || !guard(guardContext, epoch, 1, generation, player) || !OnlineRemoteCachesDisjoint(player))
+            return std::nullopt;
+        const OnlineGuestStacks stacks(true, true);
+        const auto plan = PlanOnlineStartingSeat(session, seat, guest, grants, ProvisionalOnlineGuestView(guest));
+        if (!plan.grid) RM_LOGW("online start repair: seat %d keeps its Mercenaries grid (%s)", seat, plan.why.c_str());
+        if (!guard(guardContext, epoch, 1, generation, player)) return std::nullopt;
+        return plan.grid.value_or(guest);
+    };
     callbacks.settleOwn = [=](const online_inventory::Inventory& held,
                               const online_inventory::Inventory& wanted) -> std::optional<online_inventory::Inventory> {
         const auto player = engine::LocalPlayer();

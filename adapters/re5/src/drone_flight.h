@@ -114,7 +114,7 @@ inline constexpr double kCrashLongest = 6.0;          // up again this long afte
 inline constexpr double kBumpEvery = 10.0;            // "You can't do it again for 10 s"
 // The blast (desk drone-explodes-on-impact-every-30-s; the user, 2026-12-25: "what about once every 30 seconds that the drone
 // can explode on impact? only when you are using on the angle or acro"): ANGLE and ACRO only, charged as the arena's drone
-// first flies, then kBlastEvery after each; a crash or a flight into an enemy with the charge ready and an enemy in reach.
+// first flies, then BlastEvery(players) after each; a crash or a flight into an enemy with the charge ready and an enemy in reach.
 inline constexpr double kBlastEvery = 30.0;
 // With more players its charge takes longer (the 4 player online workshop, 2026-12-29, the user: "make it more cooldown if
 // there's more players, so its more balanced"): 45 s with three, 60 s with four; a pair and a player alone keep 30 s.
@@ -782,8 +782,8 @@ inline std::vector<int> BlastTargets(const Vec3& at, const std::vector<Vec3>& fe
 }
 /// An impact at `at` (a crash, or a flight into an enemy) blows it up: the charge ready and an enemy in reach (a crash with
 /// nobody near keeps the charge).
-inline bool BlastsAt(Flight f, double lastBlast, double now, const Vec3& at, const std::vector<Vec3>& feet) {
-    return BlastReady(f, lastBlast, now) && !BlastTargets(at, feet).empty();
+inline bool BlastsAt(Flight f, double lastBlast, double now, const Vec3& at, const std::vector<Vec3>& feet, int players = 2) {
+    return BlastReady(f, lastBlast, now, players) && !BlastTargets(at, feet).empty();
 }
 /// The last blast's age as it travels: tenths of a second, 255 at most (and before the first).
 inline std::uint8_t BlastTenths(double lastBlast, double now) {
@@ -801,8 +801,8 @@ struct ContactPick {
     int target = -1;  // into `feet`
 };
 inline ContactPick PickContact(Flight f, double lastBlast, double lastBump, double now, const Vec3& at, const std::vector<Vec3>& feet,
-                               const std::vector<char>& bosses, bool blastOn) {
-    if (blastOn && BlastReady(f, lastBlast, now)) {
+                               const std::vector<char>& bosses, bool blastOn, int players = 2) {
+    if (blastOn && BlastReady(f, lastBlast, now, players)) {
         if (const int i = BumpTarget(at, feet); i >= 0) return {Contact::Blast, i};
     }
     if (!BumpReady(lastBump, now)) return {};
@@ -883,6 +883,18 @@ inline bool PoseGoes(std::uint32_t queued, double sinceSent) {
     if (queued > kQueueMost) return false;
     return queued <= kQueueEasy || sinceSent >= kSendEveryBusy;
 }
+// Per receiving link, the busy-queue timer belongs to the individual pilot. A P2 pose
+// sent first on every tick must not take all P3's chances to reach P4.
+struct PoseTimers {
+    std::array<std::uint32_t, 4> last{};
+    bool Due(int pilot, std::uint32_t queued, std::uint32_t now) const {
+        if (pilot < 0 || pilot >= 4) return false;
+        return PoseGoes(queued, last[pilot] ? (now - last[pilot]) / 1000.0 : 100.0);
+    }
+    void Sent(int pilot, std::uint32_t now) {
+        if (pilot >= 0 && pilot < 4) last[pilot] = now ? now : 1;
+    }
+};
 inline constexpr float kHornHeard = 1500.0f;      // the whine is heard up to 15 m away (the horn too)
 inline constexpr float kHornNear = 200.0f;        // ... at its loudest within 2 m
 inline constexpr double kHornEvery = 2.0;         // "it would have the ping's 2 s wait"
@@ -908,13 +920,51 @@ struct Pose {
     std::uint8_t blasts = 0;     // how many times it blew up (a new one: its explosion at blastAt on the partner's PC)
     std::uint8_t blastTenths = 255;  // the last blast's age (BlastTenths; BlastFresh: shown)
     Vec3 blastAt{};
+    // 0 is a direct pose. Only a host can forward another guest's pose to a teammate.
+    std::uint8_t relayedSeat = 0;
     bool operator==(const Pose&) const = default;
 };
 inline bool Valid(const Pose& p) {
     const float n = p.q.x * p.q.x + p.q.y * p.q.y + p.q.z * p.q.z + p.q.w * p.q.w;
-    return p.epoch && p.sequence && static_cast<int>(p.flight) < kFlights && dv::Finite(p.at) && dv::Finite(p.bumpAt) && dv::Finite(p.blastAt) &&
+    return (!p.relayedSeat || (p.fromHost && p.relayedSeat <= 3)) &&
+           p.epoch && p.sequence && static_cast<int>(p.flight) < kFlights && dv::Finite(p.at) && dv::Finite(p.bumpAt) && dv::Finite(p.blastAt) &&
            n > 0.9f && n < 1.1f;
 }
+// One outbox per receiving guest. Keep only the newest pose per pilot and give the next
+// opening to the pilot after the last successful send, even if all senders update together.
+struct PoseRelay {
+    std::array<Pose, 4> pending{};
+    std::array<std::uint32_t, 4> received{};
+    int next = 0;
+
+    bool Queue(const Pose& pose, std::uint32_t now) {
+        if (!pose.fromHost || !Valid(pose)) return false;
+        pending[pose.relayedSeat] = pose;
+        received[pose.relayedSeat] = now;
+        return true;
+    }
+
+    template <class Send>
+    void Flush(std::uint64_t epoch, std::uint32_t now, Send send) {
+        const int start = next;
+        for (int i = 0; i < 4; ++i) {
+            const int pilot = (start + i) % 4;
+            auto& pose = pending[pilot];
+            if (!pose.sequence) continue;
+            const auto age = now - received[pilot];
+            if (pose.epoch != epoch || age >= 1000u) {
+                pose = {};
+                continue;
+            }
+            Pose outgoing = pose;
+            outgoing.blastTenths = static_cast<std::uint8_t>(std::min<std::uint32_t>(255, pose.blastTenths + age / 100u));
+            if (!send(outgoing)) continue;
+            pose = {};
+            next = (pilot + 1) % 4;
+        }
+    }
+};
+
 /// The stats as they travel.
 inline void PutStats(Pose& p, const Stats& s) {
     p.metres = static_cast<std::uint16_t>(std::clamp(std::lround(s.metres), 0L, 65535L));
@@ -955,7 +1005,7 @@ inline bool Encode(const Binding& b, const Pose& m, Packet& p) {
     Write64(p.data() + 16, b.peerChallenge);
     Write64(p.data() + 24, m.epoch);
     Write32(p.data() + 32, m.sequence);
-    p[36] = m.fromHost ? 1 : 2;
+    p[36] = m.relayedSeat ? static_cast<std::uint8_t>(2 + m.relayedSeat) : m.fromHost ? 1 : 2;
     p[37] = static_cast<std::uint8_t>((m.flying ? 1 : 0) | (m.crashed ? 2 : 0) | (m.waiting ? 4 : 0) | (static_cast<int>(m.flight) << 4));
     p[38] = m.throttle;
     p[39] = m.horns;
@@ -975,12 +1025,13 @@ inline bool Encode(const Binding& b, const Pose& m, Packet& p) {
 
 inline bool Decode(const Binding& b, const Packet& p, Pose& out) {
     using namespace online_inventory;
-    if (p[36] != 1 && p[36] != 2) return false;
+    if (p[36] < 1 || p[36] > 5) return false;
     if ((p[37] >> 4) >= kFlights || (p[37] & 0xC8) != 0) return false;
     Pose m;
     m.epoch = b.epoch;
     m.sequence = Read32(p.data() + 32);
-    m.fromHost = p[36] == 1;
+    m.fromHost = p[36] != 2;
+    if (p[36] > 2) m.relayedSeat = static_cast<std::uint8_t>(p[36] - 2);
     m.flying = (p[37] & 1) != 0;
     m.crashed = (p[37] & 2) != 0;
     m.waiting = (p[37] & 4) != 0;

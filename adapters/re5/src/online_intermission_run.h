@@ -15,6 +15,12 @@
 
 namespace rmre5::online_intermission {
 
+inline std::string RouteVoteLine(const online_run::HostSession& session) {
+    std::array<int, 4> votes{};
+    for (int seat = 0; seat < session.Seats(); ++seat) votes[seat] = session.RouteVoteForSeat(seat).value_or(-1);
+    return VoteLine(votes, session.Seats());
+}
+
 inline std::string MenuText(std::string_view value, std::size_t limit) {
     std::string text;
     for (const unsigned char c : value) {
@@ -39,7 +45,7 @@ inline void FillStop(View& view, online_run::HostSession& session, int seat) {
         if (!stop) return;
         view.stop.index = contentIndex(stop->id);
         if (!view.stop.index) return;
-        view.stop.votes = {vote(session.StopVoteState().Vote(0)), vote(session.StopVoteState().Vote(1))};
+        for (int i = 0; i < session.Seats(); ++i) view.stop.votes[i] = vote(session.StopVoteState().Vote(i));
         return;
     }
     const auto& last = session.LastStop();
@@ -47,8 +53,10 @@ inline void FillStop(View& view, online_run::HostSession& session, int seat) {
     StopBlock s;
     s.index = contentIndex(last->id);
     if (!s.index) return;
-    s.votes = {vote(last->votes[0]), vote(last->votes[1])};
-    if (!s.votes[0] || !s.votes[1]) return;
+    for (int i = 0; i < session.Seats(); ++i) {
+        s.votes[i] = vote(last->votes[i]);
+        if (!s.votes[i]) return;
+    }
     s.chosen = static_cast<std::uint8_t>(last->choice + 1);
     s.flags = static_cast<std::uint8_t>((last->drawn ? kStopDrawn : 0) | (last->won ? kStopWon : 0));
     s.serial = static_cast<std::uint16_t>(last->serial & 0xFFFF);
@@ -103,7 +111,7 @@ inline void PutGunTraits(Row& row, const rm::OfferView& offer) {
 
 // A "?" stop's choice's line: its odds, what it costs, what it needs. With own wallets what it costs and what it wins is both
 // players', half each (RunController::DebitTeam, CreditTeam), and the line says so.
-inline std::string StopChoiceDetail(const rm::StopChoice& c, bool ownWallets) {
+inline std::string StopChoiceDetail(const rm::StopChoice& c, bool ownWallets, bool pair = true) {
     std::string detail = c.odds;
     const auto add = [&](const std::string& what) { detail += (detail.empty() ? "" : ", ") + what; };
     const auto pays = [](const rm::StopOutcome& o) { return o.naira > 0 || o.next.contract_naira > 0; };
@@ -111,7 +119,7 @@ inline std::string StopChoiceDetail(const rm::StopChoice& c, bool ownWallets) {
     // A loan (Irving's Loan online, 2026-12-28): each player's whole, lent and owed (RunController::LoanEach).
     const bool loan = c.win.loan.Any() || c.lose.loan.Any();
     if (c.cost_naira > 0)
-        add("costs " + std::to_string(c.cost_naira) + " Naira" + (!ownWallets ? "" : wins ? ", paid and won in halves" : " between you"));
+        add("costs " + std::to_string(c.cost_naira) + " Naira" + (!ownWallets ? "" : wins && pair ? ", paid and won in halves" : " between you"));
     else if (loan && ownWallets) add("each of you gets it and pays it back");
     else if (wins && ownWallets) add("the Naira is split between you");
     if (c.needs_item >= 0) add("needs " + c.needs_item_name);
@@ -123,10 +131,14 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
     const auto run = session.SnapshotForSeat(seat, now);
     if (!run) return std::nullopt;
     View view;
+    const bool pair = session.Seats() == 2;
+    const int partner = pair ? 1 - seat : -1;
+    view.players = static_cast<std::uint8_t>(session.Seats());
+    if (!pair) view.recipient = static_cast<std::uint8_t>(seat);
     view.supplies = static_cast<std::uint64_t>(std::max<std::int64_t>(0, run->supplies));
     view.ownWallets = run->own_wallets;  // each player's own Naira (2026-12-21)
     if (view.ownWallets) {
-        view.partnerSupplies = static_cast<std::uint64_t>(std::max<std::int64_t>(0, session.SeatSupplies(1 - seat)));
+        if (pair) view.partnerSupplies = static_cast<std::uint64_t>(std::max<std::int64_t>(0, session.SeatSupplies(partner)));
         view.gifts = session.Gifts(seat);
     }
     view.owner = MenuText("P" + std::to_string(seat + 1) + " - " + run->character_name, kOwnerLimit);
@@ -191,11 +203,11 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         const auto* stop = session.controller()->CurrentStop();
         if (!stop || !view.stop.index) return std::nullopt;
         view.phase = Phase::Stop;
-        const auto mine = session.StopVoteState().Vote(seat), theirs = session.StopVoteState().Vote(1 - seat);
+        const auto mine = session.StopVoteState().Vote(seat), theirs = pair ? session.StopVoteState().Vote(partner) : std::nullopt;
         const rm::RunState& st = session.controller()->state();
         for (std::size_t i = 0; i < stop->choices.size(); ++i) {
             const auto& c = stop->choices[i];
-            std::string detail = StopChoiceDetail(c, run->own_wallets);
+            std::string detail = StopChoiceDetail(c, run->own_wallets, pair);
             const bool affordable = c.cost_naira <= 0 || run->team_supplies >= c.cost_naira;
             // One loan at a time (RunController::StopChoiceOpen): not while one is owed or its men are still to come, as solo's.
             const bool loanOpen = (c.win.loan.Any() || c.lose.loan.Any()) && (st.loan.Any() || st.loan_collectors > 0);
@@ -209,7 +221,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             if (c.needs_item > 0 && c.needs_item <= UINT16_MAX) row.gameItem = static_cast<std::uint16_t>(c.needs_item);
             if (stop->id.size() <= kCatalogLimit) row.catalogId = MenuText(stop->id, kCatalogLimit + 1);
         }
-        view.status = MenuText(mine ? (theirs ? "Both votes are in." : "Your vote is in. Waiting for your partner.")
+        view.status = MenuText(!pair ? (mine ? "Your vote is in. Waiting for the team." : stop->title) : mine ? (theirs ? "Both votes are in." : "Your vote is in. Waiting for your partner.")
                                     : theirs ? "Your partner has voted. Your vote decides it or goes to a draw." : stop->title,
                                kStatusLimit);
     } else if (session.StopGrantsPending(seat)) {
@@ -339,7 +351,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
             view.rows[view.count - 1].price = static_cast<std::uint64_t>(run->restock_price);
         }
         if (view.ownWallets && view.count + 1u < view.rows.size()) {  // (LEAVE SHOP always has its row)
-            if (!add(Kind::Give, 0, run->supplies >= online_run::kGiveNaira, "GIVE YOUR PARTNER", "Your Naira to theirs.")) return std::nullopt;
+            if (!add(Kind::Give, 0, run->supplies >= online_run::kGiveNaira, pair ? "GIVE YOUR PARTNER" : "GIVE TO TEAMMATE", "Your Naira to theirs.")) return std::nullopt;
             view.rows[view.count - 1].price = static_cast<std::uint64_t>(online_run::kGiveNaira);
         }
         if (!add(Kind::LeaveShop, 0, true, "LEAVE SHOP", "Ready to vote for the next route.")) return std::nullopt;
@@ -349,7 +361,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                                " / " + run->route_name, kStatusLimit);
         // How the vote went, as couch co-op says it (2026-11-30, the user: "map vote online is not a vote, host always has
         // last word"): the same pick goes; two picks, one drawn at random.
-        const auto mine = session.RouteVoteForSeat(seat), theirs = session.RouteVoteForSeat(1 - seat);
+        const auto mine = session.RouteVoteForSeat(seat), theirs = pair ? session.RouteVoteForSeat(partner) : std::nullopt;
         const int chosen = *session.ResolvedRouteVote();
         const auto title = [&](int i) {
             return i >= 0 && static_cast<std::size_t>(i) < run->route_offers.size() ? run->route_offers[static_cast<std::size_t>(i)].title
@@ -358,12 +370,16 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         view.partnerVote = theirs ? *theirs : -1;
         // Each seat's voted map, for the loading card's draw (both players' screens play it).
         const auto& routeChoices = session.controller()->RouteChoices();
-        for (int s = 0; s < 2; ++s) {
+        for (int s = 0; pair && s < 2; ++s) {
             const auto vote = session.RouteVoteForSeat(s);
             if (vote && static_cast<std::size_t>(*vote) < routeChoices.size() && online_maps::Supported(routeChoices[*vote].map_key))
                 view.voteStages[static_cast<std::size_t>(s)] = routeChoices[*vote].map_key;
         }
-        if (mine && theirs && *mine == *theirs) view.status = MenuText("You both voted for " + title(chosen) + ".", kStatusLimit);
+        if (!pair && mine) {
+            int votes = 0;
+            for (int i = 0; i < session.Seats(); ++i) votes += session.RouteVoteForSeat(i) == chosen;
+            view.status = MenuText(title(chosen) + " won with " + std::to_string(votes) + " of " + std::to_string(session.Seats()) + " votes.", kStatusLimit);
+        } else if (mine && theirs && *mine == *theirs) view.status = MenuText("You both voted for " + title(chosen) + ".", kStatusLimit);
         else if (mine && theirs)
             view.status = MenuText("Split vote, drawn at random: " + std::string(chosen == *mine ? "your pick, " : "your partner's pick, ") +
                                    title(chosen) + ".", kStatusLimit);
@@ -389,7 +405,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
     } else if ((run->phase == rm::Phase::RouteSelection || (hasShop && run->shop_done && !run->route_offers.empty())) &&
                !session.RouteVoteForSeat(seat)) {
         view.phase = Phase::Route;
-        if (const auto theirs = session.RouteVoteForSeat(1 - seat)) view.partnerVote = *theirs;  // marked on this player's map
+        if (pair) view.partnerVote = session.RouteVoteForSeat(partner).value_or(-1);
         const auto& choices = session.controller()->RouteChoices();
         bool playable = false;
         for (std::size_t i = 0; i < run->route_offers.size(); ++i) {
@@ -442,15 +458,16 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         }
     } else if (hasShop || run->phase == rm::Phase::RouteSelection) {
         view.phase = Phase::Waiting;
-        view.status = hasShop ? "The other player is choosing a reward or shopping." : "Your route vote is in.";
+        view.status = hasShop ? (pair ? "The other player is choosing a reward or shopping." : "Teammates are choosing rewards or shopping.")
+                                  : "Your route vote is in.";
         if (const auto vote = session.RouteVoteForSeat(seat); vote && static_cast<std::size_t>(*vote) < run->route_offers.size())
-            view.status = MenuText("Voted for " + run->route_offers[*vote].title + ". Waiting for your partner.", kStatusLimit);
+            view.status = MenuText("Voted for " + run->route_offers[*vote].title + (pair ? ". Waiting for your partner." : ". Waiting for the team."), kStatusLimit);
     } else if (run->phase == rm::Phase::RunComplete) {
         view.phase = Phase::Finished;
         view.status = "Run complete.";
         // The run's summary for solo's run end on both PCs (2026-12-21).
-        view.runEnd = online_screens::EndOf(session.controller()->content(), session.controller()->state(), run->run_map, run->endless);
-        online_screens::AddSeats(view.runEnd, session);  // each player's shopping and curses (L)
+        view.runEnd = online_screens::EndOf(session.controller()->content(), session.controller()->state(), run->run_map, run->endless, seat ? seat : 1);
+        online_screens::AddSeats(view.runEnd, session, seat ? seat : 1);  // each player's shopping and curses (L)
     } else return std::nullopt;
     // B back to the shop from the wait for the partner's shop too (2026-12-22): a player who left first waits here while the
     // routes wait for both (a cursed route's curse is drawn once both left) or are outside the online pool.
@@ -476,7 +493,7 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
 }
 
 inline bool SameShopStock(const View& a, const View& b) {
-    if (a.phase != Phase::Shop || b.phase != Phase::Shop || a.count != b.count || a.count > a.rows.size()) return false;
+    if (a.players != b.players || a.recipient != b.recipient || a.phase != Phase::Shop || b.phase != Phase::Shop || a.count != b.count || a.count > a.rows.size()) return false;
     for (std::size_t i = 0; i < a.count; ++i) {
         const auto& x = a.rows[i];
         const auto& y = b.rows[i];
@@ -491,7 +508,8 @@ inline bool AllowsAction(const View& view, const Action& action, std::uint32_t s
     if (view.revision != action.viewRevision && (view.phase != Phase::Shop || !sameStockSince ||
         action.viewRevision < sameStockSince || action.viewRevision > view.revision)) return false;
     return std::any_of(view.rows.begin(), view.rows.begin() + view.count, [&](const Row& row) {
-        return row.enabled && row.kind == action.kind && row.choice == action.choice;
+        return row.enabled && row.kind == action.kind &&
+               (row.kind == Kind::Give ? view.GiveTo(action.choice) : row.choice == action.choice);
     });
 }
 

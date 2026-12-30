@@ -100,6 +100,7 @@ struct StopArenaMods {
     int guards = 0;
     double champion_hp_mult = 1.0;
     bool no_adds = false;
+    std::array<std::int64_t, 4> seat_deposits{};  // the actual contract cost per wallet, including any shortfall covered
 
     [[nodiscard]] bool Any() const {
         return enemy_mult != 1.0 || kill_naira_mult != 1.0 || reward_mult != 1.0 || break_in_start || !break_in_class.empty() || easier ||

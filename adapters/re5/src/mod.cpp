@@ -292,7 +292,11 @@ namespace rmre5 {
 void DriveRogueLobby(std::uintptr_t menu);  // the Rogue lobby's screens, near DrawOnlineLobby
 float NearestEnemyMeters(const float at[3]);  // the nearest living enemy, in metres (with the HUD's markers)
 namespace {
-skillcue::Cue g_skillCue;  // what this PC's player's last skill shows on the partner's screen (skill_cues.h, ShowSkillToPartner)
+skillcue::Cue g_skillCue;
+std::uint64_t g_skillCueEpoch = 0;
+skillcue::Cue SkillCueForArena(std::uint64_t epoch) {
+    return epoch == g_skillCueEpoch ? g_skillCue : skillcue::Cue{};
+}
 wesker::Look WeskerLocalLook();  // how this machine's player looks to the other one online (Midnight Wesker's rework, below)
 
 double Now() {
@@ -692,6 +696,7 @@ std::optional<nativemenu::Item> OnlineMovesCardRow();
 nativemenu::Item ThisArenaItem(double now, int seat);
 bool OnlineRunCardSaveBeforeNext(double now);  // SAVE AND LEAVE's save before the next arena on one map
 std::vector<int> OnlineHostArenas();  // HOST ARENA's list: any map of the online routes (with OnlineRoutePool)
+bool OnlineRewardCheckpointReady(double now);  // all group members can resume this reward
 void OnlineRunCardSaveWon(double now);          // the run saved as an arena is won, before its reward is taken
 void OnlineRunCardSaveAtStop(const char* why);  // ... the host's, when the match stops before the partner's was heard of
 void OnlineRunCardWonIsPast(std::uint64_t epoch);  // ... and none once the next arena is here
@@ -2196,7 +2201,7 @@ std::map<std::string, std::string> g_besideModels;
 std::array<std::uint32_t, 2> g_onlineNamedSeen{};
 // The host's heartbeat's masks (online_stage_engine_combat.inc Publish): each seat's from its run, the last one kept for a tick
 // the seat's run cannot be read.
-std::array<std::uint32_t, 2> g_hostNamedMasks{};
+std::array<std::uint32_t, 4> g_hostNamedMasks{};
 // An online run's loads (UpdatePreloads' onlineLoads): the ONLINE CO-OP screens and their arenas.
 bool OnlineLooksRun() { return g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6; }
 // The season's gun finishes (the Season Shop Rework, desk card seasonal-shop, 2026-12-11): one worn by this player or the
@@ -11976,7 +11981,7 @@ private:
                                                      ready ? "\nYou are ready. Unready (Y) to change it." : "\nPress to choose who you play this run."),
                                    locked, 0, "person"};
                     character.portrait = you.portrait;
-                    if (const auto seat = dailyTwo ? online_daily::SeatOf(dailyPlan, host) : std::nullopt) {
+                    if (const auto seat = dailyTwo ? online_daily::SeatOf(dailyPlan, FirstOnlineDailySeat(host)) : std::nullopt) {
                         character.help = DailyWho(seat->character, seat->skin) + "\nToday's co-op daily picks who you play.";
                         character.portrait = OutfitPortrait(seat->character, seat->skin);
                     } else if (const auto saved = going == LobbyContinue::Continuing ? OnlineSavedDailySeat() : std::nullopt) {
@@ -13536,7 +13541,7 @@ private:
                 const LobbyContinue going = OnlineLobbyContinue(run, autopilot::OnlineEntryIsHost());  // M11b B9
                 // DAILY FOR TWO: the day's seat, and whether this PC has played today's co-op daily.
                 const std::string dailyDay = going == LobbyContinue::Continuing ? std::string() : OnlineDailyHere(autopilot::OnlineEntryIsHost());
-                const auto dailySeat = dailyDay.empty() ? std::nullopt : online_daily::SeatOf(OnlineDailyPlan(dailyDay), autopilot::OnlineEntryIsHost());
+                const auto dailySeat = dailyDay.empty() ? std::nullopt : online_daily::SeatOf(OnlineDailyPlan(dailyDay), FirstOnlineDailySeat(autopilot::OnlineEntryIsHost()));
                 if ((index == 1 || index == 2) && (ready || going == LobbyContinue::Continuing || dailySeat)) {
                     d.outcome = Outcome::Denied;  // a saved run keeps its character and perks; the day picks them
                 } else if ((index == 1 || index == 2) && !ready) {  // CHARACTER, PERKS: the solo screens, back to the lobby
@@ -15225,7 +15230,7 @@ bool FacingAway(std::uintptr_t enemy, std::uintptr_t player) {
     return len > 1.0f && (fx * dx + fz * dz) / len < -0.3f;  // the player more than about 107 degrees off its facing
 }
 
-const rm::WeaponBaseDef* OnlineGuestGun();  // online_arena_bonus.inc: the guest's gun as its PC says it (the host's; else none)
+const rm::WeaponBaseDef* OnlineGuestGun(int seat);  // online_arena_bonus.inc: the guest's gun as its PC says it (the host's; else none)
 
 // Shared native kill facts. The dispatch path adds director identity and
 // verifies credit before submitting the event to its run controller.
@@ -15268,7 +15273,7 @@ rm::KillEvent NativeKillEvent(const EnemyHitResult& hit, double now) {
         if (OnlineArenaOwnsMatch()) kill.card = OnlineCardFacts(hit, kill.was_melee.value_or(false), now);
         // ... and on the host the gun it fired, as its own PC says it (OnlineGuestGun: none elsewhere): a named gun's kill trait
         // (Blacktail's Bloodthirst) is its own (2026-12-20).
-        if (const rm::WeaponBaseDef* gun = !kill.was_melee.value_or(false) ? OnlineGuestGun() : nullptr) kill.weapon_id = gun->id;
+        if (const rm::WeaponBaseDef* gun = kill.card && !kill.was_melee.value_or(false) ? OnlineGuestGun(kill.card->seat) : nullptr) kill.weapon_id = gun->id;
     }
     return kill;
 }
@@ -16512,24 +16517,26 @@ bool ArrowsCountedHere() {
 // Online (the user's pick, 2026-11-30): the host counts the guest's arrows on its session's seat 1 (its kills and clears are
 // the host's) and sends their count so far in the arena packet (ArenaHud::guestArrows); the guest adds what is new.
 struct OnlineArrows {
-    std::uint16_t sent = 0;      // the host: seat 1's arrows so far this run
+    std::array<std::uint16_t, 4> sent{};  // host totals by run seat
     std::uint64_t sentEpoch = 0;
     bool heard = false;          // the guest: the last count heard
     std::uint16_t lastHeard = 0;
     int owed = 0;                // the guest: arrows heard, not yet on the bow
 } g_onlineArrows;
 
-// The host, as it fills the arena packet: seat 1's new arrows.
+// The host, as it fills this guest's arena packet.
 std::uint16_t HostGuestArrows(online_run::HostSession& session, std::uint64_t epoch) {
-    if (g_onlineArrows.sentEpoch != epoch && g_onlineArrows.sentEpoch != 0 && epoch < g_onlineArrows.sentEpoch) g_onlineArrows.sent = 0;
+    const int seat = netprobe::CurrentPeer() + 1;
+    auto& sent = g_onlineArrows.sent[seat];
+    if (g_onlineArrows.sentEpoch != epoch && g_onlineArrows.sentEpoch != 0 && epoch < g_onlineArrows.sentEpoch) g_onlineArrows.sent = {};
     g_onlineArrows.sentEpoch = epoch;
-    session.WithSeatRun(1, [&](rm::RunController& run) {
+    session.WithSeatRun(seat, [&](rm::RunController& run) {
         if (const int n = run.ConsumeArrows(); n > 0) {
-            g_onlineArrows.sent = static_cast<std::uint16_t>(g_onlineArrows.sent + n);
-            RM_LOGI("arrows: the guest earned %d (melee kills and clears), %u so far", n, static_cast<unsigned>(g_onlineArrows.sent));
+            sent = static_cast<std::uint16_t>(sent + n);
+            RM_LOGI("arrows: seat %d earned %d (melee kills and clears), %u so far", seat, n, static_cast<unsigned>(sent));
         }
     });
-    return g_onlineArrows.sent;
+    return sent;
 }
 
 std::optional<netprobe::ArenaHud> OnlineCombatHud();  // below
@@ -16557,44 +16564,49 @@ struct GuestRoundsState {
     std::uint64_t epoch = 0;
     bool listening = false;                         // the guest: the block heard once (its first totals are the start)
     std::map<std::uint16_t, std::uint16_t> heard;   // the guest: each gun's total as last heard
-} g_guestRounds;
+};
+std::array<GuestRoundsState, 4> g_roundsBySeat{};
 
-void NoteGuestRound(std::uint16_t item) {
-    auto& total = g_guestRounds.totals[item];
+void NoteGuestRound(int seat, std::uint16_t item) {
+    if (seat < 1 || seat > 3) return;
+    auto& rounds = g_roundsBySeat[seat];
+    auto& total = rounds.totals[item];
     total = static_cast<std::uint16_t>(total + 1);
-    auto& recent = g_guestRounds.recent;
+    auto& recent = rounds.recent;
     recent.erase(std::remove(recent.begin(), recent.end(), item), recent.end());
     recent.insert(recent.begin(), item);
 }
 
 // The host, as it fills the arena packet: the guns changed last and their totals (a new run's arenas start again).
 netprobe::ArenaRounds HostGuestRounds(std::uint64_t epoch) {
-    if (g_guestRounds.epoch != 0 && epoch < g_guestRounds.epoch) {
-        g_guestRounds.totals.clear();
-        g_guestRounds.recent.clear();
+    auto& rounds = g_roundsBySeat[netprobe::CurrentPeer() + 1];
+    if (rounds.epoch != 0 && epoch < rounds.epoch) {
+        rounds.totals.clear();
+        rounds.recent.clear();
     }
-    g_guestRounds.epoch = epoch;
+    rounds.epoch = epoch;
     netprobe::ArenaRounds out;
-    for (const std::uint16_t item : g_guestRounds.recent) {
+    for (const std::uint16_t item : rounds.recent) {
         if (out.count >= netprobe::ArenaRounds::kMax) break;
-        out.list[out.count++] = netprobe::ArenaRound{item, g_guestRounds.totals[item]};
+        out.list[out.count++] = netprobe::ArenaRound{item, rounds.totals[item]};
     }
     return out;
 }
 
 // The guest: what is new in the host's packet goes into its magazine of that gun.
 void DriveGuestRounds() {
+    auto& rounds = g_roundsBySeat[0];
     if (g->onlineWave.isHost || !InRogueOnlineMatch() || !engine::Caps().inventory) return;
     const auto hud = OnlineCombatHud();
     if (!hud || !hud->guestRounds) return;
-    const bool first = !g_guestRounds.listening;
-    g_guestRounds.listening = true;
+    const bool first = !rounds.listening;
+    rounds.listening = true;
     const std::uintptr_t player = engine::LocalPlayer();
     for (std::size_t i = 0; i < hud->guestRounds->count; ++i) {
         const netprobe::ArenaRound& r = hud->guestRounds->list[i];
-        const auto known = g_guestRounds.heard.find(r.item);
-        const std::uint16_t before = known != g_guestRounds.heard.end() ? known->second : (first ? r.total : std::uint16_t{0});
-        g_guestRounds.heard[r.item] = r.total;
+        const auto known = rounds.heard.find(r.item);
+        const std::uint16_t before = known != rounds.heard.end() ? known->second : (first ? r.total : std::uint16_t{0});
+        rounds.heard[r.item] = r.total;
         const int fresh = static_cast<std::uint16_t>(r.total - before);
         if (fresh <= 0 || fresh >= 100 || !player) continue;  // nothing new, or a new run's count
         const auto inv = player + re5::off::kPlayerInventory;
@@ -18274,7 +18286,7 @@ void ApplyBuildHealth() {
 // The partner's copy too (the Custom UI workshop, 2026-12-20: "check that each PC really knows the other's max"): its owner
 // sends its health alone (the game's message 0x0078BE60; received by 0x00786B20 -> 0x00B738F0, which keeps it under the COPY's
 // maximum), so a copy left at 1,000 showed a partner of 1,200 as 1,000, and the host's low-health perks read it so.
-std::array<onlinemax::State, 2> g_onlineMaxHealth;  // this PC's player, the partner's copy
+std::array<onlinemax::State, 4> g_onlineMaxHealth;  // indexed by run seat
 std::uintptr_t OnlineOtherPlayer();                     // below
 
 void ApplyOnlineMaxHealthTo(std::uintptr_t unit, onlinemax::State& b, std::uint16_t perMille, const char* who) {
@@ -18296,14 +18308,28 @@ void ApplyOnlineMaxHealthTo(std::uintptr_t unit, onlinemax::State& b, std::uint1
 /// The host: whether the share is on `seat`'s player's maximum as this PC has it (0 the host's, 1 the guest's copy), so health
 /// is read against the changed maximum (HostSession::ObserveHealth).
 bool OnlineMaxShareApplied(int seat) {
-    return g->onlineWave.isHost && g_onlineMaxHealth[static_cast<std::size_t>(seat & 1)].Shared(g->matchGeneration);
+    return g->onlineWave.isHost && seat >= 0 && seat < 4 && g_onlineMaxHealth[static_cast<std::size_t>(seat)].Shared(g->matchGeneration);
 }
 
 // `shares`: the host's player's and the guest's, per mille.
-void ApplyOnlineMaxHealth(const std::array<std::uint16_t, 2>& shares) {
-    const std::size_t mine = g->onlineWave.isHost ? 0 : 1;
-    ApplyOnlineMaxHealthTo(engine::LocalPlayer(), g_onlineMaxHealth[0], shares[mine], mine == 0 ? "the host" : "the guest");
-    ApplyOnlineMaxHealthTo(OnlineOtherPlayer(), g_onlineMaxHealth[1], shares[1 - mine], mine == 0 ? "the guest's copy" : "the host's copy");
+void ApplyOnlineMaxHealth(const std::array<std::uint16_t, 2>& shares, const online_run::HostSession* session) {
+    const auto group = netprobe::CurrentGroup();
+    const int mine = group.Pair() ? (g->onlineWave.isHost ? 0 : 1) : group.localRunSeat;
+    if (mine < 0 || mine >= group.players) return;
+    ApplyOnlineMaxHealthTo(engine::LocalPlayer(), g_onlineMaxHealth[mine], shares[mine ? 1 : 0], "this player");
+    if (group.Pair()) {
+        ApplyOnlineMaxHealthTo(OnlineOtherPlayer(), g_onlineMaxHealth[1 - mine], shares[1 - mine], "the partner's copy");
+        return;
+    }
+    // Guests know their own share and the host's. The host can also adjust each other player's copy by run seat.
+    for (const auto& actor : engine::ReadPlayers().players) {
+        if (!actor.object || actor.control != 2 || IsBackupPartner(actor.object)) continue;
+        const int seat = group.RunSeat(actor.number);
+        if (seat < 0 || seat == mine || (seat && (!group.Host() || !session))) continue;
+        const auto share = seat ? static_cast<std::uint16_t>(std::clamp<long>(
+            std::lround(session->MaxHealthShare(seat) * 1000.0), 100L, 4000L)) : shares[0];
+        ApplyOnlineMaxHealthTo(actor.object, g_onlineMaxHealth[seat], share, "the teammate's copy");
+    }
 }
 
 // A kill's build effects in the HUD's top line (keys, Excella's stats).
@@ -20805,6 +20831,7 @@ void NoteModEnemyMet(const rm::EconomyConfig::EnemyMod& mod);
 // Project Bingo's units (project_bingo_runtime.inc, below DriveTraits).
 std::uintptr_t BingoClassFor(const rm::SpawnRequest& r);
 void RegisterBingo(std::uintptr_t unit, const rm::SpawnRequest& r, double now, int health);
+std::array<std::uint16_t, 2> HostAheriAwards(std::uint64_t epoch, int recipient);
 netprobe::ArenaElites HostElites();  // the host's live elites for its heartbeat (M11b B6), with the elites below
 // The new enemies online (2026-12-23, desk new-enemies-online; online_new_enemies.inc, below DriveTraits; g_onlineNextExtras
 // with the mods folder's enemies).
@@ -21106,9 +21133,13 @@ bool OnlineWaveConditions(double now, bool& localHost, std::vector<rm::PlayerSpo
     if (requireCountdown && !ReadMercTimer().recent) return refuse("the countdown is not running");
     const auto work = engine::ReadGameWork();
     if (!work || !work->object || ReadOr<std::uint8_t>(work->object + 0x56C, 0) == 0) return refuse("no online game work");
-    const auto host = ReadOr<std::int32_t>(work->object + 0x574, -1);
-    const auto local = ReadOr<std::int32_t>(work->object + 0x578, -1);
+    const auto host = ReadOr<std::int32_t>(work->object + re5::off::kGameHostSlot, -1);
+    const auto local = ReadOr<std::int32_t>(work->object + re5::off::kGameOwnSlot, -1);
     if (host < 0 || host >= 4 || local < 0 || local >= 4) return refuse("no host or local slot");
+    const auto group = netprobe::CurrentGroup();
+    unsigned seen = 0;
+    if (!group.Pair() && (group.RunSeat(host) != 0 || group.RunSeat(local) != group.localRunSeat))
+        return refuse("the player roster changed");
     localHost = host == local;
     const int stage = host::OnlineStageKey();
     // The host's game work holds the stage's row (a campaign area's carrier row: online_maps::NativeRow).
@@ -21137,8 +21168,15 @@ bool OnlineWaveConditions(double now, bool& localHost, std::vector<rm::PlayerSpo
         if (!valid) continue;
         localSeen |= p.control == 0;
         remoteSeen |= p.control == 2;
-        if (p.hp.hp > 0) spots.push_back(rm::PlayerSpot{p.slot, position});
+        const int seat = group.Pair() ? p.slot : group.RunSeat(p.number);
+        if (!group.Pair()) {
+            if (seat < 0 || (seen & (1u << seat)) || p.control != (seat == group.localRunSeat ? 0 : 2))
+                return refuse("a player is in the wrong slot");
+            seen |= 1u << seat;
+        }
+        if (p.hp.hp > 0) spots.push_back(rm::PlayerSpot{seat, position});
     }
+    if (!group.Pair() && seen != (1u << group.players) - 1) return refuse("waiting for every player");
     if (!localSeen || !remoteSeen) return refuse(localSeen ? "the other player is not in the match" : "this player is not in the match");
     return true;
 }
@@ -21496,7 +21534,7 @@ online_room::Units g_onlineRoomUnits;  // the loaded campaign room's own units (
 // What an online player's perks and outfit give them (online_traits.h; the engine's side in online_traits_drive.inc, far below):
 // a kill's rounds, reload and items as the host counts it, and the guest's in the arena's heartbeat.
 struct OnlineTraitsState {
-    online_traits::HostTotals guest;   // the host: what the guest has earned this run
+    std::array<online_traits::HostTotals, 4> earned;  // host totals by run seat
     online_traits::GuestHeard heard;   // the guest: what it has heard of that
     online_traits::Owed owed;          // this PC's player's items on their way into the bag
     std::uint64_t run = 0;             // the run all of it is of (OnlineExperimentalStartup::sittingEpoch)
@@ -21510,7 +21548,7 @@ struct OnlineTraitsState {
     bool stacks = false;               // the item table holds this PC's player's stack sizes
     bool drops = false;                // the drop rules are an online arena's
     int stacksGeneration = -1, stacksArena = -1;
-    std::array<std::uintptr_t, 2> grabBroken{};  // the host: each player's hold tried last
+    std::array<std::uintptr_t, 4> grabBroken{};  // the host: each player's hold tried last
     bool hostBrokeGrab = false;        // the guest: the host just said it broke a grab of this player's
     std::uintptr_t heldIn = 0;         // the guest: the hold its player is in, since when, and whether it tried it itself
     double heldSince = 0.0;
@@ -21521,10 +21559,10 @@ void OnlineKillPays(online_run::HostSession& session, std::uint64_t run, int sea
 void OnlineGiveArenaGifts(online_run::HostSession& session, std::uint64_t run);  // the soldier's gift (online_traits_drive.inc)
 netprobe::ArenaTraits OnlineTraitsForHeartbeat(online_run::HostSession& session, std::uint64_t run);
 // Guns as solo shows them online (desk next-things-for-online, G, 2026-12-28): a kill's procs for its seat (Bottomless' refill of
-// the guest's gun goes to its PC as the heartbeat's reload; online_traits_drive.inc), each seat's pack guns by its own PC's lobby
-// word (the host's session's offers; online_gun_wire.inc), a one-use gun back in this PC's bag at the clear (the intermission).
+// the guest's gun goes to its PC as the heartbeat's reload; online_traits_drive.inc), the pair's lobby packs, and a one-use gun
+// back in this PC's bag at the clear. Groups send their packs with their selections.
 std::vector<rm::WeaponProc> OnlineKillProcs(online_run::HostSession& session, std::uint64_t run, int seat, const std::vector<rm::WeaponProc>& procs);
-std::array<rm::StringSet, 2> OnlineSeatPacks();
+std::array<rm::StringSet, 2> OnlinePairPacks();
 bool OnlineRestockOneAtClear(std::uint16_t item, const char* who);
 #include "online_boss_runtime.inc"
 #include "online_arena_runtime.inc"
@@ -21558,7 +21596,7 @@ bool OnlineFlareKeepsFree(const std::array<double, 3>& at);  // a chest spot the
 void ClearOnlineSupply(bool retire);
 bool OnlineSupplyActive();
 bool OnlineSupplyGiving();
-void OnlineGuestOwes(double share);  // what the guest's guns cost it (Frailty), to its PC with the supply message
+void OnlineGuestOwes(int seat, double share);  // what the guest's guns cost it (Frailty), to its PC with the supply message
 void OnlineCrateTollTaken(int points);  // Frailty took health while this PC's player takes a crate: no hit on them
 #include "online_stage_engine_runtime.inc"
 
@@ -21601,6 +21639,8 @@ bool UnrankedRunNow() {
 #include "send_logs_drive.inc"
 #include "update_notice.inc"
 #include "online_run_card.inc"
+rm::RunController* OnlineGuestShadow(bool make);
+std::array<std::uintptr_t, 4> OnlineGroupUnits(const online_roster::Group& group, std::uintptr_t local);
 #include "online_check.inc"  // test builds: health, guns and perks online against solo's (2026-12-20)
 
 // M11b B3 (2026-11-28, the user: "making sure the online mode works the same way as the offline one"): online, the host's
@@ -21628,8 +21668,9 @@ void OnlineThrownOnBoss(std::uintptr_t enemy, std::uintptr_t attacker) {
     // NoteAchievementBossBlast: the thrower's for its seat, a barrel's or one nobody threw for both (the second read: online
     // was easier than solo). Never after the clear (its feats are read once: OnlineStageCombat::ClearFeats).
     if (boss && g_onlineStageCombat.started && !g_onlineStageCombat.cleared) {
-        for (int s = 0; s < 2; ++s)
-            if (seat < 0 || seat > 1 || s == seat) g_onlineStageCombat.seatKills[static_cast<std::size_t>(s)].bossOther = true;
+        const unsigned affected = g_onlineStageCombat.context.BossBlastSeats(seat);
+        for (int s = 0; s < g_onlineStageCombat.context.players; ++s)
+            if (affected & (1u << s)) g_onlineStageCombat.seatKills[static_cast<std::size_t>(s)].bossOther = true;
     }
 }
 
@@ -21644,20 +21685,15 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     // Josh's backup partner, a third player here (desk josh-online): her hits are her own as in solo (no seat's guns or
     // perks), not the guest's.
     if (IsBackupPartner(hit.attacker)) return std::nullopt;
-    int seat = -1;
-    if (hit.attackerIsLocal) {
-        seat = 0;
-    } else if (hit.attackerIsPlayer) {
-        seat = 1;  // the other player's character
-    }
-    if (seat < 0) return std::nullopt;
+    const int seat = g_onlineStageCombat.context.SeatFor(hit.attacker);
+    if (seat < 0 || (seat == 0 ? !hit.attackerIsLocal : !hit.attackerIsPlayer)) return std::nullopt;
     rm::HitContext ctx;
     ctx.now = Now();
     ctx.weapon_id = EquippedWeaponBaseIdOf(hit.attacker);
     ctx.is_melee = engine::InMeleeAction(hit.attacker);
     // The guest's gun as its own PC says it (Bonus Time's report, OnlineGuestGun): this machine's copy of its hands often holds
     // none, or its costume's, so its hits were its gun's by chance; a named gun's traits need the real one (2026-12-20).
-    if (const rm::WeaponBaseDef* held = seat == 1 && !*ctx.is_melee ? OnlineGuestGun() : nullptr) ctx.weapon_id = held->id;
+    if (const rm::WeaponBaseDef* held = seat > 0 && !*ctx.is_melee ? OnlineGuestGun(seat) : nullptr) ctx.weapon_id = held->id;
     ctx.base_damage = hit.damage;
     ctx.target_hp = hit.targetHp;
     ctx.target_hp_max = hit.targetMaxHp;
@@ -21689,7 +21725,7 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     }
     // Bonus Time (2026-12-17): the guest's gun as its own PC says it, for the card's kinds of hits on a boss (Mixed Arsenal) and
     // its leg shots (Knee Breaker; LevelPerksOnHitIn watches those of a gun known here).
-    if (const rm::WeaponBaseDef* gun = seat == 1 && !*ctx.is_melee ? OnlineGuestGun() : nullptr) ctx.card_weapon_id = gun->id;
+    if (const rm::WeaponBaseDef* gun = seat > 0 && !*ctx.is_melee ? OnlineGuestGun(seat) : nullptr) ctx.card_weapon_id = gun->id;
     if (g_missionFacts && !*ctx.is_melee && !ctx.weapon_id && g_legWatches.size() < 64) g_legWatches.push_back({hit.enemy, ctx.now + 0.5});
     const auto result = session->Outgoing(seat, ctx);
     if (!result) return std::nullopt;
@@ -21718,7 +21754,7 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
             g_overchargeBolts.push_back({hit.enemy, hit.attacker, ctx.now, seat});
         }
     });
-    static std::array<int, 2> logged{};
+    static std::array<int, 4> logged{};
     if (logged[static_cast<std::size_t>(seat)]++ < 12) {
         RM_LOGI("online combat: seat %d's hit (%s, %s%s) x%.2f%s%s, %d damage", seat, engine::ClassName(hit.attacker).c_str(),
                 ctx.weapon_id ? ctx.weapon_id->c_str() : "no gun known", ctx.is_melee.value_or(false) ? ", melee" : "", mult,
@@ -21732,7 +21768,6 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
 // host sends for seat 1 in each arena heartbeat (rm::IncomingProfile), its cheat deaths counted here for the match. Also
 // the build's blast share. nullopt: not an online arena, or nothing from the host yet (x1, as before).
 std::optional<rm::IncomingResult> OnlineGuestSpecialWindow(const rm::IncomingContext& ctx);  // M11b B6, below
-rm::RunController* OnlineGuestShadow(bool make);  // M11b B6, below
 struct OnlineGuestCheatDeaths {
     int generation = -1;
     int used = 0;
@@ -22023,7 +22058,9 @@ rm::RunController* OnlineGuestShadow(bool make) {
     const double now = Now();
     if (startup.bridge->phase() != online_startup::Phase::GuestWaiting || now < gs.retryAt || gs.failures >= 6) return nullptr;
     const auto& selection = startup.bridge->LocalSelection();
-    const auto context = OnlineStartupSeatContext(selection, startup.catalog);
+    const auto day = OnlineDailyPlan(startup.daily);
+    const auto context = OnlineStartContext(selection, startup.catalog,
+        startup.daily.empty() ? nullptr : &online_daily::SeatPerks(day, startup.firstDailySeat));
     rm::RunControllerOptions options;
     options.capabilities = startup.bridge->SharedCapabilities();
     options.named_guns = false;  // online: the host's rewards, and no named guns there yet
@@ -22782,16 +22819,16 @@ std::string OnlineLocalSkin() {
     // daily's lent seat, before the bridge knows it: the first arena loads its mod's files, and the partner's seat in that slot
     // is not taken for this player's (the Daily Run with Modded Characters workshop's second read, 2026-12-27).
     if (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6 && g->run) {
-        static std::string key = "-", seat;
+        static online_daily::LobbySkinCache cache;
         const bool host = OnlineLobbyRole() == 0;
         const std::string day = OnlineDailyHere(host);
-        const std::string now = day + (host ? "|h|" : "|g|") + (g->onlineContinue ? std::to_string(g->onlineContinue->id) : std::string());
-        if (now != key) {
-            key = now;
-            seat.clear();
-            if (const auto s = day.empty() ? std::nullopt : online_daily::SeatOf(OnlineDailyPlan(day), host)) seat = s->skin;
-            else if (const auto saved = OnlineSavedDailySeat()) seat = saved->skin;
-        }
+        const online_daily::LobbySkinKey now{day, host, g->onlineContinue ? g->onlineContinue->id : 0,
+                                             !day.empty() && FirstOnlineDailySeat(host)};
+        const auto& seat = cache.Get(now, [&](bool first) -> std::string {
+            if (const auto s = day.empty() ? std::nullopt : online_daily::SeatOf(OnlineDailyPlan(day), first)) return s->skin;
+            if (const auto saved = OnlineSavedDailySeat()) return saved->skin;
+            return {};
+        });
         if (!seat.empty()) return seat;
     }
     return MenuLocalSkin();
@@ -23148,14 +23185,13 @@ void WatchCoopFall(double now) {
 }
 
 void OnlineOwnRounds(int rounds);  // online_supply_drive.inc: this PC's count, for the guest's crates' message
-int OnlineGuestRounds();           // ... the host's of the guest's (-1: none heard)
+int OnlineGuestRounds(std::uint64_t epoch, int players);           // ... the host's of the guest's (-1: none heard)
 
 // The host's session notes the team's rounds: its own player's counted now and the guest's last count heard this arena. The
 // count the clear pays: noted again just before the host's run completes the arena (OnlineNoteRoundsAtClear). Nothing outside
 // a bet's arena (RunController::NoteRoundsKept). The team's count, -1 when the host's own could not be read.
-online_bet::GuestHeard g_onlineBetGuest;
 online_bet::Team NoteOnlineTeamRounds(online_run::HostSession& session, std::uint64_t epoch, int own) {
-    const online_bet::Team team = online_bet::TeamRounds(own, g_onlineBetGuest.Note(epoch, OnlineGuestRounds()));
+    const online_bet::Team team = online_bet::TeamRounds(own, OnlineGuestRounds(epoch, session.Seats()));
     session.NoteRoundsKept(team.rounds);
     return team;
 }
@@ -23707,10 +23743,11 @@ void DriveOnlineWear(double now) {
     if (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) {
         const bool host = OnlineLobbyRole() == 0;  // the entry's own is gone once the match loads
         const rm::DailyPlan plan = OnlineDailyPlan(OnlineDailyHere(host));
-        if (const auto seat = online_daily::SeatOf(plan, host)) {
+        const bool first = plan.has_partner() && FirstOnlineDailySeat(host);
+        if (const auto seat = online_daily::SeatOf(plan, first)) {
             wear = WearText(seat->character, seat->skin);
             perks.clear();
-            for (const std::string& id : online_daily::SeatPerks(plan, host)) perks += (perks.empty() ? "" : ",") + id;
+            for (const std::string& id : online_daily::SeatPerks(plan, first)) perks += (perks.empty() ? "" : ",") + id;
         } else if (const auto saved = OnlineSavedDailySeat()) {
             wear = WearText(saved->character, saved->skin);  // a saved co-op daily going on: its lent seat
         }
@@ -23727,7 +23764,7 @@ void DriveOnlineWear(double now) {
     // Project Bingo online (desk project-bingo-online): this PC's version and the parts it may run online, for the lobby's chip.
     if (active) online_sessions::SetLocalBingo(online_bingo::Encode(OnlineBingoHere()));
     // The pack guns this PC can show (desk next-things-for-online, G, 2026-12-28: "by each player's own packs"): the host offers
-    // a pack gun only to a seat whose own PC has it (OnlineSeatPacks).
+    // a pack gun only to a seat whose own PC has it (pair lobby or group selection).
     if (active) online_sessions::SetLocalPacks(online_gunwire::EncodePacks(OnlinePacksHere()));
     // Fan maps online (2026-12-28): this PC's fan maps and the ones both have, for the lobby; the session's shared list.
     DriveOnlineFanMaps(active);
@@ -25282,8 +25319,12 @@ void PatchJillTables(const rm::MapBoss* boss) {
 // The player a boss fights in `seat`: solo's (HumanPlayerInSlot), or for the host's online boss (the rest of the bosses
 // online, 2026-12-10) the online arena's own binding of both players, since the other PC's character is no local player and
 // HumanPlayerInSlot need not list it.
+unsigned BossFightSeats(std::uintptr_t unit) {
+    const auto& combat = g_onlineStageCombat;
+    return online_bosses::FightSeats(unit && unit == OnlineBossUnit() && combat.started, combat.context.players, combat.falls.mask);
+}
 std::uintptr_t BossFightPlayer(std::uintptr_t unit, int seat) {
-    if (unit && unit == OnlineBossUnit() && g_onlineStageCombat.started && seat >= 0 && seat < 2)
+    if (unit && unit == OnlineBossUnit() && g_onlineStageCombat.started && seat >= 0 && seat < g_onlineStageCombat.context.players)
         return g_onlineStageCombat.context.actors[static_cast<std::size_t>(seat)].object;
     return engine::HumanPlayerInSlot(seat);
 }
@@ -25292,7 +25333,9 @@ std::uintptr_t BossFightPlayer(std::uintptr_t unit, int seat) {
 std::uintptr_t NearestStanding(std::uintptr_t unit, float& distance) {
     std::uintptr_t nearest = 0;
     float best = 1.0e30f;
-    for (int seat = 0; seat < 2; ++seat) {
+    const unsigned seats = BossFightSeats(unit);
+    for (int seat = 0; seat < 4; ++seat) {
+        if (!(seats & (1u << seat))) continue;
         const auto p = BossFightPlayer(unit, seat);
         const auto hp = p ? engine::ReadHp(p) : std::nullopt;
         if (!hp || hp->hp <= 0) continue;
@@ -25536,7 +25579,9 @@ void DriveJill(const rm::MapBoss& boss, std::uintptr_t unit, const std::string& 
     const double dodge = boss.Tuning("dodge_chance", 0.0);
     if (dodge > 0.0) {
         bool aimed = false;
-        for (int seat = 0; seat < 2 && !aimed; ++seat) {
+        const unsigned seats = BossFightSeats(unit);
+        for (int seat = 0; seat < 4 && !aimed; ++seat) {
+            if (!(seats & (1u << seat))) continue;
             const auto p = BossFightPlayer(unit, seat);
             if (!p || engine::CurrentActionName(p).find("weapon_ready") == std::string::npos) continue;
             float fx = 0.0f, fz = 0.0f;
@@ -25847,7 +25892,8 @@ struct PanelReading {
     // A mission that asks for a taunt: its buttons for the card ("TAUNT  T / L3+R3": taunt_key.h), "" for any other.
     std::array<std::string, 2> tauntHint;
     bool bonusCard = false;
-    int bonusOwner = 0;  // the player who picked it up (split screen's label, and online's)
+    int bonusOwner = 0;   // the player who picked it up
+    int bonusViewer = -1; // local run seat, independent of the two-slot HUD
     std::string bonusNext;  // the card that waits after it (two players), "" none
     std::int64_t bonusNaira = 0;
     double clockChange = 0.0;
@@ -25916,6 +25962,7 @@ std::optional<PanelReading> ReadPanel(double now) {
     if (data.online) {
         const auto state = OnlineCombatHud();
         if (!state) return std::nullopt;
+        const auto shares = netprobe::WalletShares(state->guestSupplies.has_value(), netprobe::GroupSize());
         data.supplies = state->Naira(g->onlineWave.isHost);
         data.credits = state->creditsPending;
         data.keys = state->keys;
@@ -25946,8 +25993,9 @@ std::optional<PanelReading> ReadPanel(double now) {
         // Bonus Time's card, the same on both screens (the Hourglasses online workshop, 2026-12-17; online_arena_bonus.inc).
         if (auto card = g_onlineBonus.View(now)) {
             data.bonusCard = true;
-            data.bonusNaira = g_onlineBonus.shown.card.naira / (state->guestSupplies ? 2 : 1);  // own wallets: this player's half
             data.bonusOwner = card->owner;
+            data.bonusViewer = g_onlineBonus.Seat();
+            data.bonusNaira = g_onlineBonus.shown.card.Payment(data.bonusViewer, shares);
             data.bonusNext = card->next;
             data.missions[0] = std::move(card);
         }
@@ -25970,17 +26018,15 @@ std::optional<PanelReading> ReadPanel(double now) {
                 terms = contract::OnlineTerms(g->content->stops(), kind, st.contractTarget);
             }
             contract::Terms own = terms;
-            if (state->guestSupplies) {  // own wallets: this player's half, as the stage's end says it (ClearFor)
-                own.naira /= 2;
-                own.deposit /= 2;
-            }
+            own.naira = netprobe::ClearPayment(own.naira, shares, g->onlineWave.isHost);
+            own.deposit = netprobe::ContractDeposit(own.deposit, shares, g->onlineWave.isHost, st.deposits);
             data.contract = own;
             data.contractMelee = st.contractCount;
             data.contractHits = st.contractLost ? 1 : 0;
             NoteContract(own, data.contractMelee, data.contractHits, g->onlineWave.isHost ? "online, host" : "online, guest");
         }
         // The Executioner's Promise online (2026-12-22, card E): solo's card, his men from the host's heartbeat, the prize from this
-        // PC's own stops.json (guards::OnlineTerms); own wallets: this player's half of the Naira, as the stage's end pays it.
+        // PC's own stops.json (guards::OnlineTerms); own wallets: this player's share of the Naira, as the stage's end pays it.
         if (state->stop && state->stop->contract == netprobe::ArenaStop::kGuards) {
             const auto& st = *state->stop;
             static int termsTotal = -1;
@@ -25990,21 +26036,22 @@ std::optional<PanelReading> ReadPanel(double now) {
                 terms = guards::OnlineTerms(g->content->stops(), st.contractTarget);
             }
             guards::Terms own = terms;
-            if (state->guestSupplies) own.naira /= 2;
+            own.naira = netprobe::ClearPayment(own.naira, shares, g->onlineWave.isHost);
             data.ruleCards[0] = guards::Live(own, st.contractCount, st.contractTarget);
         }
         // The Quartermaster's Bet online (2026-12-22, card E): solo's card, its terms and the team's rounds at the host's last count
-        // (both bags) from the heartbeat; own wallets: this player's half of the pay, as the run splits it (CreditTeam).
+        // from the heartbeat; own wallets: this player's share of the pay, as the run splits it (CreditTeam).
         if (state->stop && state->stop->contract == netprobe::ArenaStop::kRounds) {
             const auto& st = *state->stop;
             roundbet::Terms t{st.contractTarget, st.noAmmo, st.noHerbs};
-            if (state->guestSupplies) t.pay /= 2;
+            t.shares = shares;
+            t.receivesRemainder = g->onlineWave.isHost;
             data.bet = t;
             data.betRounds = st.contractCount;
         }
         // Wesker's Test online (2026-12-22, card E): solo's card, its terms from this PC's own stops.json by the heartbeat's rule
         // (online_rule::OnlineTerms), the flash grenades' clock this PC's own (DriveOnlineWeaponsRule); own wallets: this
-        // player's half of the Naira, as the run splits it.
+        // player's share of the Naira, as the run splits it.
         if (state->stop && state->stop->rule != 0) {
             const weaponsrule::Rule rule = online_rule::FromWire(state->stop->rule);
             static weaponsrule::Rule termsRule = weaponsrule::Rule::None;
@@ -26014,7 +26061,7 @@ std::optional<PanelReading> ReadPanel(double now) {
                 terms = online_rule::OnlineTerms(g->content->stops(), rule, OnlinePerkName);
             }
             weaponsrule::Terms own = terms;
-            if (state->guestSupplies) own.naira /= 2;
+            own.naira = netprobe::ClearPayment(own.naira, shares, g->onlineWave.isHost);
             const bool here = g_onlineStageStartup != nullptr && g_onlineRule.epoch == g_onlineStageStartup->epoch;
             data.ruleCards[0] = weaponsrule::Live(own, here ? g_onlineRule.clock : weaponsrule::FlashClock{}, here ? g_onlineRule.flashes : 0);
         }
@@ -26420,7 +26467,7 @@ constexpr float kMistRadius = 400.0f;
 constexpr double kMistHealShare = 0.03;         // ... of a player's health a second
 constexpr double kMistPoisonDps = 40.0;         // ... and an enemy who walks in is poisoned
 constexpr double kMistPoisonSeconds = 6.0;
-constexpr double kGuardSeconds = 5.0;           // Rebecca's Field Surgery at Lv 2: both untouchable after it
+constexpr double kGuardSeconds = netprobe::SurgeryReceipt::kGuardSeconds;  // Field Surgery at Lv 2
 constexpr int kMarkCountLv2 = 8;                // Sheva's Scout's Mark at Lv 2
 constexpr double kMarkSecondsLv2 = 14.0;
 constexpr float kDiscoReach = 500.0f;           // Excella's Disco Spin at Lv 2: 5 m all around
@@ -27137,7 +27184,6 @@ struct ElementStatus {
     double nextTick = 0.0;
     int shockStun = -1;            // the Shock element's stun it drew (shock_stuns.h), kept until shockStunUntil
     double shockStunUntil = 0.0;
-    double owed = 0.0;          // damage below one point, carried to the next tick
     double reactedAt = -100.0;  // the last reaction the mod started on it
     // Plague (evolved Toxic): while poisoned by it, its death lets out a cloud (PlagueOnDeath).
     double cloudFraction = 0.0, cloudRadius = 0.0, cloudSeconds = 0.0;
@@ -27147,7 +27193,7 @@ struct ElementStatus {
     double flameBurnLeft = 0.0, flameBurnDps = 0.0, nextFlameTick = 0.0;
     int stacks = 0;
     double stackDps = 0.0, lastStackAt = -100.0, nextStackTick = 0.0;
-    int seat = -1;  // online (M11b B6): the seat whose proc set its burn, poison or chill
+    killcredit::TickOwners owners;
     // Until when its burn, its poison are an elemental gun's (g_modDamage elemental: a proc of a gun's own element, the
     // flamethrower's; kill_credit.h ElementUntil): a kill of their ticks is an elemental gun's (the missions). A skill's burn, a
     // gun level's, an incendiary grenade's top them up as theirs. The flame's burn and stacks: whether its own element set them.
@@ -27476,9 +27522,8 @@ bool ElementDamage(std::uintptr_t enemy, double amount, double now, Reaction onK
     // Online (M11b B6): the host's death scan credits it to the seat whose proc did it (the one being applied, or the one
     // that set the burn or poison ticking), as a special's.
     if (g->onlineWave.isHost && OnlineHostSpecialsSession()) {
-        int seat = g_procSeat;
-        if (const auto st = g_elementStatus.find(enemy); seat < 0 && st != g_elementStatus.end()) seat = st->second.seat;
-        if (seat == 0 || seat == 1) {
+        const int seat = g_procSeat;
+        if (g_onlineStageCombat.context.HasSeat(seat)) {
             g_onlineSpecialCredit[enemy] = {seat, now};
             OnlineNoteHurt(enemy, seat, std::min(dmg, hp->hp), hp->max, now);
         }
@@ -28708,7 +28753,7 @@ std::vector<std::pair<std::uintptr_t, float>> EnemiesNear(const float at[3], flo
 bool Ignite(std::uintptr_t enemy, double dps, double seconds, double now) {
     if (enemy == 0 || dps <= 0.0) return false;  // a boss burns too (2026-11-22: "add dot on bosses")
     ElementStatus& st = g_elementStatus[enemy];
-    if (g_procSeat >= 0) st.seat = g_procSeat;
+    st.owners.burn = g_procSeat;
     const bool fresh = now >= st.burnUntil;
     st.burnElementUntil = killcredit::ElementUntil(st.burnElementUntil, now, seconds, g_modDamage.elemental);
     st.burnDps = fresh ? dps : std::max(st.burnDps, dps);
@@ -28724,7 +28769,7 @@ constexpr double kFlameBurnTick = 0.2;
 bool FlameBurn(std::uintptr_t enemy, double dps, double total, double now) {
     if (enemy == 0 || dps <= 0.0 || total <= 0.0) return false;
     ElementStatus& st = g_elementStatus[enemy];
-    if (g_procSeat >= 0) st.seat = g_procSeat;  // online: its ticks' kills the seat's whose flame set it
+    st.owners.flame = g_procSeat;  // online: its ticks' kills the seat's whose flame set it
     const bool fresh = st.flameBurnLeft <= 0.0;
     st.flameBurnElement = (!fresh && st.flameBurnElement) || g_modDamage.elemental;
     st.flameBurnDps = fresh ? dps : std::max(st.flameBurnDps, dps);
@@ -28744,12 +28789,13 @@ bool PoisonStack(std::uintptr_t enemy, double dps, double every, int maxStacks, 
     ElementStatus& st = g_elementStatus[enemy];
     if (now - st.lastStackAt < every) return false;
     st.lastStackAt = now;
-    if (g_procSeat >= 0) st.seat = g_procSeat;  // online: its ticks' kills the seat's whose flame stacked it
+    st.owners.stacks = g_procSeat;  // online: its ticks' kills the seat's whose flame stacked it
     const bool first = st.stacks <= 0;
     st.stacksElement = (!first && st.stacksElement) || g_modDamage.elemental;
     if (st.stacks < std::max(1, maxStacks)) ++st.stacks;
     st.stackDps = std::max(st.stackDps, dps);
     if (cloudFraction > 0.0) {
+        st.owners.cloud = g_procSeat;
         st.cloudFraction = std::max(st.cloudFraction, cloudFraction);
         st.cloudRadius = std::max(st.cloudRadius, cloudRadius);
         st.cloudSeconds = std::max(st.cloudSeconds, cloudSeconds);
@@ -28921,12 +28967,13 @@ void PlayLook(const rm::WeaponProc& p, std::uintptr_t unit, double now) {
 bool PoisonEnemy(std::uintptr_t enemy, double dps, double seconds, double now, double cloudFraction = 0.0, double cloudRadius = 0.0) {
     if (enemy == 0 || dps <= 0.0) return false;  // a boss is poisoned too
     ElementStatus& st = g_elementStatus[enemy];
-    if (g_procSeat >= 0) st.seat = g_procSeat;
+    st.owners.poison = g_procSeat;
     const bool fresh = now >= st.poisonUntil;
     st.poisonElementUntil = killcredit::ElementUntil(st.poisonElementUntil, now, seconds, g_modDamage.elemental);
     st.poisonDps = fresh ? dps : std::max(st.poisonDps, dps);
     st.poisonUntil = std::max(st.poisonUntil, now + seconds);
     if (cloudFraction > 0.0) {
+        st.owners.cloud = g_procSeat;
         st.cloudFraction = std::max(st.cloudFraction, cloudFraction);
         st.cloudRadius = std::max(st.cloudRadius, cloudRadius);
         st.cloudSeconds = std::max(st.cloudSeconds, seconds);
@@ -29170,7 +29217,8 @@ bool BigFormTarget(std::uintptr_t enemy);                                       
 
 // Josh's Call for Backup online (desk josh-online), with the computer partner below: the host's Sheva for the guest's call,
 // and the guest's copy of her in the slot the heartbeat names.
-std::string HostAddsGuestAlly(double now);
+std::optional<std::string> HostAddsGuestAlly(int seat, std::uint32_t revision, double now);
+void SettleGuestBackupAtEnd(rm::RunController& shadow, std::uint64_t epoch, bool ended, double now);
 // Claire's Biker Charge online: whom it rode down burns on the host, with that seat's build's fire (below, with the charge).
 bool ChargeBurns(online_run::HostSession& session, std::uintptr_t enemy, int damage, int seat, double now);
 void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& specials, std::uint64_t epoch, double now);
@@ -29179,19 +29227,22 @@ void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& 
 // uses, each once: its hits on the host's own enemies (a killing one blown away first), seat 1's credit for the kills.
 void ApplyGuestFlame(online_run::HostSession& session, const online_specials::Action& use, double now);  // with the flame, below
 void ApplyGuestSpecials(online_run::HostSession& session, double now) {
+    const int seat = netprobe::CurrentPeer() + 1;
     auto& combat = g_onlineStageCombat;
     if (!combat.started || combat.cleared || combat.aborted || !combat.tracker || !g_onlineStageStartup) return;
     const std::uint64_t epoch = g_onlineStageStartup->epoch;
     auto in = netprobe::TakeGuestSpecials(epoch);
     if (!in) return;
     static std::uint64_t toldEpoch = 0;
-    static int toldCarried = -1, logged = 0;
+    static std::array<int, 4> previous{-1, -1, -1, -1};
+    auto& toldCarried = previous[seat];
+    static int logged = 0;
     if (toldEpoch != epoch) {
         toldEpoch = epoch;
-        toldCarried = -1;
+        previous.fill(-1);
         logged = 0;
     }
-    session.WithSeatRun(1, [&](rm::RunController& run) {
+    session.WithSeatRun(seat, [&](rm::RunController& run) {
         std::vector<std::string> ids;
         const auto& charms = run.state().character.build.charms;
         for (std::size_t n = 0; n < charms.size() && n < 8; ++n)
@@ -29201,7 +29252,7 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             toldCarried = in->carried;
             std::string list;
             for (const auto& id : ids) list += " " + id;
-            RM_LOGI("charms: seat 1 carries%s (online, the guest's grid)", list.empty() ? " none" : list.c_str());
+            RM_LOGI("charms: seat %d carries%s (online, the guest's grid)", seat, list.empty() ? " none" : list.c_str());
         }
     });
     // The guest's move levels (the Skills Upgrade workshop, 2026-12-27): what its hits do here beyond their damage.
@@ -29209,7 +29260,7 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
         int burst = -1, dodge = -1, skill = -1, dashSlot = -1, dash = -1, bolt = -1;
         std::string skillKind, dashTrick;
     } lv;
-    session.WithSeatRun(1, [&](rm::RunController& run) {
+    session.WithSeatRun(seat, [&](rm::RunController& run) {
         if (const int s = run.MoveSlotOf("burst"); s >= 0) lv.burst = run.MoveLevel(s);
         if (const int s = run.MoveSlotOf("perfect_dodge"); s >= 0) lv.dodge = run.MoveLevel(s);
         if (const int s = run.SkillSlot(); s >= 0 && run.MoveUpgradeOf(s) != nullptr) {
@@ -29257,7 +29308,7 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             }
             if ((use.flags & online_specials::kHoldHits) && !IsArenaBoss(*unit)) {  // a boss is never held, as in solo
                 // (Its perfect dodge at Lv 3 freezes them: a frozen one shatters on the kill.)
-                const int seatBefore = std::exchange(g_procSeat, 1);
+                const int seatBefore = std::exchange(g_procSeat, seat);
                 if (!(use.move == online_specials::Move::Dodge && lv.dodge >= 2 && FreezeEnemy(*unit, use.holdTenths / 10.0, now)))
                     HoldStill(*unit, now + use.holdTenths / 10.0, "the guest's perfect dodge");
                 g_procSeat = seatBefore;
@@ -29283,7 +29334,7 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             // Midnight Wesker's burst at Lv 2 throws the bodies it kills.
             if (use.move == online_specials::Move::Burst && lethal && lv.burst >= 1) {
                 float from[3] = {};
-                if (const auto guest = combat.context.actors[1].object) UnitPosition(guest, from);
+                if (const auto guest = combat.context.actors[seat].object) UnitPosition(guest, from);
                 ThrowBody(*unit, from, kThrowNear, now);
             }
             // His Uroboros form's (the Uroboros Wesker Oomph workshop, 2026-12-10): its kills thrown from where the guest stands
@@ -29291,17 +29342,17 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             if (online_specials::FormMove(use.move)) {
                 if (lethal) {
                     float from[3] = {};
-                    if (const auto guest = combat.context.actors[1].object) UnitPosition(guest, from);
+                    if (const auto guest = combat.context.actors[seat].object) UnitPosition(guest, from);
                     ThrowBody(*unit, from, use.move == online_specials::Move::ArmDance ? kThrowDance : kThrowNear, now);
                 } else if (!reacts && BigFormTarget(*unit)) {
                     HoldStill(*unit, now + kUroKnockdownHold, "the guest's Uroboros knockdown");
                 }
             }
-            g_onlineSpecialCredit[*unit] = {1, now};
+            g_onlineSpecialCredit[*unit] = {seat, now};
             if (use.move == online_specials::Move::ArmSweep) g_meleeSpecialVictims[*unit] = now;  // Krauser's arrows back
-            if (use.move == online_specials::Move::Charge && !lethal && !IsArenaBoss(*unit)) ChargeBurns(session, *unit, damage, 1, now);
-            combat.personal[1].Damage(std::min(damage, hp->hp), now);
-            OnlineNoteHurt(*unit, 1, std::min(damage, hp->hp), hp->max, now);
+            if (use.move == online_specials::Move::Charge && !lethal && !IsArenaBoss(*unit)) ChargeBurns(session, *unit, damage, seat, now);
+            combat.personal[seat].Damage(std::min(damage, hp->hp), now);
+            OnlineNoteHurt(*unit, seat, std::min(damage, hp->hp), hp->max, now);
             ++applied;
             kills += lethal ? 1 : 0;
             if (results.size() < 120) results += " " + std::to_string(hit.enemy) + ":" + std::to_string(hp->hp) + "->" + std::to_string(std::max(0, hp->hp - damage));
@@ -29313,11 +29364,11 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
                 ++held;
             }
         }
-        if (use.crits) session.WithSeatRun(1, [&](rm::RunController& run) { run.GrantSureCrits(use.crits); });
+        if (use.crits) session.WithSeatRun(seat, [&](rm::RunController& run) { run.GrantSureCrits(use.crits); });
         // The guest's levels in its seat's run here: Cobra Chain's last blow killing (half the next back, Lv 3), Disco Spin's
         // knockdowns paying (Lv 2), Piers's dash filling Overcharge (Lv 3).
         if (use.move == online_specials::Move::Skill && (lastKills > 0 || floored > 0)) {
-            session.WithSeatRun(1, [&](rm::RunController& run) {
+            session.WithSeatRun(seat, [&](rm::RunController& run) {
                 const int s = run.SkillSlot();
                 if (lv.skillKind == "cobra_chain" && lv.skill >= 2 && lastKills > 0) {
                     run.MoveRefund(now, s, 0.0, kCobraGiveBack);
@@ -29329,13 +29380,13 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             });
         }
         if (use.move == online_specials::Move::Dash && lv.dash >= 2 && lv.bolt >= 0 && applied > 0) {
-            session.WithSeatRun(1, [&](rm::RunController& run) { run.MoveRefund(now, lv.bolt, applied); });
+            session.WithSeatRun(seat, [&](rm::RunController& run) { run.MoveRefund(now, lv.bolt, applied); });
             results += " (Overcharge +" + std::to_string(applied) + ")";
         }
         if (use.move == online_specials::Move::Transform || use.move == online_specials::Move::End) {
             // 2026-11-30: its stacks as the guest left them (spent on turning; END IT's seconds back), none gained until it is
             // over (its length, or its end's).
-            session.WithSeatRun(1, [&](rm::RunController& run) {
+            session.WithSeatRun(seat, [&](rm::RunController& run) {
                 const rm::CharmDef* c = run.TransformCharm();
                 const rm::FormMove* end = c ? c->transform.MoveOn(2) : nullptr;
                 const bool starts = use.move == online_specials::Move::Transform;
@@ -29350,27 +29401,31 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             rm::HealContext heal;
             heal.now = now;
             heal.amount = use.heal;
-            if (const auto hp = engine::ReadHp(combat.context.actors[1].object)) {
+            if (const auto hp = engine::ReadHp(combat.context.actors[seat].object)) {
                 heal.hp = std::max(0, hp->hp - static_cast<int>(use.heal));
                 heal.hp_max = hp->max;
             }
-            const auto healed = session.Healed(1, heal);
+            const auto healed = session.Healed(seat, heal);
             results = healed && healed->high_tier ? " its window opens" : " no window (not a big heal here)";
         }
         // The guest's character skill (2026-12-10): its charge spent on its seat, and what it does here.
         if (use.move == online_specials::Move::Skill && use.stacks == 1) results += HostAppliesGuestSkill(session, use, now);
         if (use.move == online_specials::Move::Skill && use.stacks == 2) results += HostFillsGuestSkill(session, now);
         // Josh's Call for Backup from the guest (desk josh-online): Sheva beside its player, her slot in the heartbeat.
-        if (use.move == online_specials::Move::Ally) results += HostAddsGuestAlly(now);
+        if (use.move == online_specials::Move::Ally) {
+            const auto result = HostAddsGuestAlly(seat, use.revision, now);
+            if (!result) break;  // leave the call pending, including its acknowledgement, on this link only
+            results += *result;
+        }
         // The guest's flash grenade, by its build (Flash Pouch, the Schoolgirl's; 2026-12-21).
         if (use.move == online_specials::Move::Flash)
-            session.WithSeatRun(1, [&](rm::RunController& run) { WatchFlash(run.state().character.build, 1, -1, now); });
+            session.WithSeatRun(seat, [&](rm::RunController& run) { WatchFlash(run.state().character.build, seat, -1, now); });
         // Those its hits threw or staggered (2026-11-30: "the burst doesn't do anything": the host's log says what reacted).
         if (reacted) results = " " + std::to_string(reacted) + " reacting;" + results;
         netprobe::GuestSpecialApplied(epoch, use.revision);
         combat.nextSnapshot = 0.0;  // the acknowledgement and the stacks go out at once
         if (logged++ < 40) {
-            RM_LOGI("online specials: seat 1 use %u (%s): %d applied, %d refused%s%s%s, %d killed%s%s%s", use.revision,
+            RM_LOGI("online specials: seat %d use %u (%s): %d applied, %d refused%s%s%s, %d killed%s%s%s", seat, use.revision,
                     SpecialsMoveName(use.move), applied, refused, refused ? " (" : "", why, refused ? ")" : "", kills,
                     held ? (", " + std::to_string(held) + " held").c_str() : "",
                     use.crits ? (", " + std::to_string(use.crits) + " sure crits").c_str() : "", results.c_str());
@@ -29384,7 +29439,10 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
 // 0.15 s while some wait, else once a second with the charms it carries) until the heartbeat acknowledges them.
 void DriveOnlineSpecials(double now) {
     if (auto* session = OnlineHostSpecialsSession()) {
-        ApplyGuestSpecials(*session, now);
+        for (int seat = 1; seat < session->Seats(); ++seat) {
+            netprobe::PeerScope select(seat - 1);
+            ApplyGuestSpecials(*session, now);
+        }
         return;
     }
     auto* shadow = OnlineGuestShadow(true);
@@ -29395,6 +29453,15 @@ void DriveOnlineSpecials(double now) {
     const bool active = hud && arena.hasSnapshot && !arena.snapshotStale && arena.snapshot.phase == netprobe::ArenaPhase::Active;
     const bool was = shadow->phase() == rm::Phase::ArenaActive;
     const int number = std::max(1, g->onlineWave.arenaNumber);
+    if (shadow->state().arena_index != number) {
+        // A lost final heartbeat can leave only the arena counter to signal the transition.
+        SettleGuestBackupAtEnd(*shadow, gs.out.epoch, true, now);
+    } else if (arena.hasSnapshot && !arena.snapshotStale && g_onlineStageStartup &&
+               arena.snapshot.epoch == g_onlineStageStartup->epoch) {
+        const auto phase = arena.snapshot.phase;
+        SettleGuestBackupAtEnd(*shadow, arena.snapshot.epoch,
+                               phase == netprobe::ArenaPhase::Cleared || phase == netprobe::ArenaPhase::Aborted, now);
+    }
     if (active != was || shadow->state().arena_index != number) {
         const auto mirrored = shadow->MirrorOnlineArena(number, active, now);  // a form ends with its arena
         if (active != was) {
@@ -29460,7 +29527,8 @@ void DriveOnlineSpecials(double now) {
         if (OnlineCharmPlays(charms[n]) && CountItem(static_cast<std::uint32_t>(charms[n].game_item)) > 0) carried |= static_cast<std::uint8_t>(1u << n);
     // How the guest's player looks goes with it, at once when it changes (2026-11-30: the host's copy of him in Uroboros).
     const wesker::Look look = WeskerLocalLook();
-    const bool looks = !(look == gs.lastLook) || !(g_skillCue == gs.lastCue);
+    const auto cue = SkillCueForArena(gs.out.epoch);
+    const bool looks = !(look == gs.lastLook) || !(cue == gs.lastCue);
     if (now >= gs.nextSend || looks) {
         const bool waiting = gs.out.count > 0;
         // Only the flame's uses waiting (held for minutes): sent again every 0.3 s, not every 0.15 (the second read, 2026-12-28).
@@ -29469,12 +29537,12 @@ void DriveOnlineSpecials(double now) {
             const std::size_t fresh = gs.out.sealed;  // the uses from here on go out for the first time
             auto message = gs.out.Build(carried);
             message.look = look;
-            message.cue = g_skillCue;  // what this player's last skill shows on the host's screen (2026-12-21)
+            message.cue = cue;  // what this player's last skill shows on the host's screen (2026-12-21)
             OnlineGuestBossSight(message.bossSeen, message.bossId);  // real bosses online: what this PC sees of the boss
             if (netprobe::SendSpecials(message)) {
                 gs.lastSent = now;
                 gs.lastLook = look;
-                gs.lastCue = g_skillCue;
+                gs.lastCue = cue;
                 static int told = 0;
                 for (std::size_t i = fresh; i < message.count && told < 40; ++i) {
                     if (message.actions[i].move == online_specials::Move::Flame) continue;  // the flame's own lines (QueueGuestFlame)
@@ -29499,7 +29567,6 @@ void DriveOnlineSpecials(double now) {
 bool FreezeEnemy(std::uintptr_t enemy, double seconds, double now) {
     if (!enemy || IsArenaBoss(enemy) || seconds <= 0.0) return false;
     g_elementStatus[enemy].frozenUntil = now + seconds;
-    if (g_procSeat >= 0) g_elementStatus[enemy].seat = g_procSeat;
     if (React(enemy, Reaction::Ice, now, true)) return true;
     const ClassReactions* cr = ReactionsOf(enemy);
     if ((cr == nullptr || cr->id[static_cast<std::size_t>(Reaction::Ice)] < 0) && CanReact(enemy)) {
@@ -29708,7 +29775,7 @@ void PlagueOnDeath(std::uintptr_t enemy, int maxHp, double now) {
     QueuedProc q;
     q.enemy = enemy;
     UnitPosition(enemy, q.at);
-    q.seat = st.seat;  // online: the seat whose Plague poisoned it (its cloud's poison and kills are that player's); solo -1
+    q.seat = st.owners.cloud;  // online: the seat whose Plague poisoned it (its cloud's poison and kills are that player's); solo -1
     q.proc.kind = rm::ProcKind::PoisonCloud;
     q.proc.source = "plague";
     q.proc.element = "toxic";
@@ -29790,9 +29857,11 @@ OnlineFlameLooksState g_onlineFlameLooks;
 
 // The guest's flame's look as this host shows it (ApplyGuestFlame): its kills fly off and a Shock one stuns, as solo's look;
 // none while its copy's flamethrower here has no look in place (the game's flame shows: its kills burn).
-std::optional<rm::Element> OnlinePartnerFlameLook() {
+std::optional<rm::Element> OnlinePartnerFlameLook(int seat, std::uintptr_t shooter) {
     const OnlineFlameLook& p = g_onlineFlameLooks.slot[flamestream::kPartnerSlot];
-    if (!g_onlineFlameLooks.active || !g_onlineFlameLooks.partnerLookOn || p.path.empty() || !p.flame) return std::nullopt;
+    const auto gun = g_onlineFlameLooks.partnerUnit;
+    if (!g_onlineFlameLooks.active || !g_onlineFlameLooks.partnerLookOn || p.path.empty() || !p.flame || !gun ||
+        !flamestream::UsesPartnerLook(seat, shooter, ReadOr<std::uintptr_t>(gun + 0x18, 0))) return std::nullopt;
     return p.flame->element;
 }
 
@@ -30026,10 +30095,13 @@ void GiveAheriAmmo(double bundles, const char* why) {
 void PaceAheri(std::uintptr_t boss, const rm::MapBoss& tune, double now, bool online);
 std::uintptr_t OnlineBossCopy();  // online_boss_runtime.inc: the guest's copy of the host's boss
 
-// Her rounds online (2026-12-22, the workshop's B: "Aheri drops ammo", from the user's 2026-12-04 "doesn't give enough ammo"):
-// each PC watches her slimes, tentacles and core breaks itself (the slimes are announced to the guest as any enemy, her
-// actions reach its copy by the game's own messages) and gives its own player solo's share: a slime's or a tentacle's when its
-// player is the nearer one, a metre to spare (online_bosses::OwnDrop); each break's to both. Every line begins "aheri:".
+// Pairs retain the original one-metre margin. In a group only the host selects the closest live
+// seat for a slime or tentacle. Each PC still grants its own ammo on a core break.
+online_bosses::AheriAwards g_aheriAwards;
+online_bosses::AheriReceipt g_aheriReceipt;
+std::array<std::uint16_t, 2> HostAheriAwards(std::uint64_t epoch, int recipient) {
+    return g_aheriAwards.ForGuest(epoch, recipient);
+}
 struct OnlineAheriRounds {
     int generation = -1;
     std::set<std::uintptr_t> alive, dropped;
@@ -30038,10 +30110,26 @@ struct OnlineAheriRounds {
 };
 OnlineAheriRounds g_onlineAheriRounds;
 
+// The human units in run order. Leave a missing copy empty and never count a summoned ally.
+std::array<std::uintptr_t, 4> OnlineGroupUnits(const online_roster::Group& group, std::uintptr_t local) {
+    std::array<std::uintptr_t, 4> units{};
+    if (group.localRunSeat < 0 || group.localRunSeat >= group.players) return units;
+    units[group.localRunSeat] = local;
+    for (const auto& actor : engine::ReadPlayers().players) {
+        const int seat = group.RunSeat(actor.number);
+        if (actor.object && actor.control == 2 && seat >= 0 && seat != group.localRunSeat && !IsBackupPartner(actor.object))
+            units[seat] = actor.object;
+    }
+    return units;
+}
+
 void DriveOnlineAheriRounds(double now) {
     (void)now;
     auto& r = g_onlineAheriRounds;
-    const rm::MapDef* map = g->match.inMatch && g->onlineWave.displayPhase == 1 ? OnlineBossMap() : nullptr;
+    const auto group = netprobe::CurrentGroup();
+    const bool active = g->onlineWave.displayPhase == 1;
+    const bool settling = !active && g->onlineWave.displayPhase == 2 && !group.Pair() && !g->onlineWave.isHost;
+    const rm::MapDef* map = g->match.inMatch && (active || settling) ? OnlineBossMap() : nullptr;
     if (!map || map->boss->unit_class != "uEm42" || r.generation != g->matchGeneration) {
         r = {};
         r.generation = g->matchGeneration;
@@ -30057,7 +30145,15 @@ void DriveOnlineAheriRounds(double now) {
         return std::sqrt((p[0] - q[0]) * (p[0] - q[0]) + (p[2] - q[2]) * (p[2] - q[2]));
     };
     const double slime = tune.Tuning("slime_ammo", 0.0), tentacle = tune.Tuning("tentacle_ammo", 0.0);
-    if (slime > 0.0 || tentacle > 0.0) {
+    const auto epoch = g_onlineStageStartup ? g_onlineStageStartup->epoch : 0;
+    if (!group.Pair() && !g->onlineWave.isHost) {
+        const auto exchange = netprobe::GetArenaExchangeStatus();
+        if (exchange.hasSnapshot && !exchange.snapshotStale && exchange.snapshot.epoch == epoch)
+            g_aheriReceipt.Apply(epoch, exchange.snapshot.aheri, [&](bool arm) {
+                GiveAheriAmmo(arm ? tentacle : slime, arm ? "a tentacle's death" : "a slime's death");
+            });
+        if (!active) return;
+    } else if (slime > 0.0 || tentacle > 0.0) {
         for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
             const std::string cls = engine::ClassName(e.object);
             const double share = cls == "uEm42Slime" ? slime : cls == "uEm42Tentacle" ? tentacle : 0.0;
@@ -30069,11 +30165,23 @@ void DriveOnlineAheriRounds(double now) {
             }
             if (!r.alive.count(e.object) || !r.dropped.insert(e.object).second) continue;
             r.alive.erase(e.object);
-            std::optional<float> partner;
-            const std::uintptr_t other = OnlinePartnerUnit();
-            if (const auto hp = other ? engine::ReadHp(other) : std::nullopt; hp && hp->hp > 0) partner = distanceTo(other, e.object);
-            const float mine = distanceTo(own, e.object);
-            if (!online_bosses::OwnDrop(mine, partner)) continue;
+            if (group.Pair()) {
+                std::optional<float> partner;
+                const std::uintptr_t other = OnlinePartnerUnit();
+                if (const auto hp = other ? engine::ReadHp(other) : std::nullopt; hp && hp->hp > 0) partner = distanceTo(other, e.object);
+                if (!online_bosses::OwnDrop(distanceTo(own, e.object), partner)) continue;
+            } else {
+                const auto units = OnlineGroupUnits(group, own);
+                std::array<std::optional<float>, 4> distances{};
+                for (int seat = 0; seat < group.players; ++seat) {
+                    if (!units[seat] || (g->onlineWave.downSeats & (1u << seat))) continue;
+                    if (const auto hp = engine::ReadHp(units[seat]); hp && hp->hp > 0)
+                        distances[seat] = distanceTo(units[seat], e.object);
+                }
+                const int winner = g_aheriAwards.Award(epoch, distances, cls == "uEm42Tentacle");
+                if (winner > 0) g_onlineStageCombat.nextSnapshot = 0.0;
+                if (winner != 0) continue;
+            }
             GiveAheriAmmo(share, cls == "uEm42Slime" ? "a slime's death" : "a tentacle's death");
         }
     }
@@ -30336,11 +30444,11 @@ struct FlameTally {
     int hits = 0, kills = 0;
     std::set<std::uintptr_t> enemies;
 };
-std::array<FlameTally, 2> g_flameTally;
+std::array<FlameTally, 4> g_flameTally;
 int g_flameTallyLines = 0, g_flameTallyGeneration = -1;
 
 void TallyFlame(int seat, std::uintptr_t enemy, int removed, bool killed, double multiplier, double now) {
-    if (seat < 0 || seat > 1) return;
+    if (seat < 0 || seat >= 4) return;
     if (g_flameTallyGeneration != g->matchGeneration) {
         g_flameTallyGeneration = g->matchGeneration;
         g_flameTallyLines = 0;
@@ -30756,7 +30864,7 @@ void DriveFlameStream(double now) {
 // (FlameDamage, FlameElements) in seat 1's run (its flamethrower's level, rarity, refine and perks), its kills and statuses seat
 // 1's. One that is dead, gone or no arena enemy here is left out. With its element's look in place of its flame (both PCs show
 // it, UpdateOnlineFlameLooks) its kills fly off and a Shock one stuns, as the host's own look's.
-FlameStreamState g_guestFlame;  // the guest's flame's chill and arcs here
+std::array<FlameStreamState, 4> g_guestFlame;  // the guest's flame's chill and arcs here
 void ApplyGuestFlame(online_run::HostSession& session, const online_specials::Action& use, double now) {
     auto& combat = g_onlineStageCombat;
     if (!combat.tracker) return;
@@ -30781,17 +30889,20 @@ void ApplyGuestFlame(online_run::HostSession& session, const online_specials::Ac
         }
         hits.push_back({*unit, online_specials::FlameSeconds(hit.damage)});
     }
-    if (refused && refusedLogs++ < 8) RM_LOGI("flamethrower: online, %d of seat 1's flame hits left out (%s)", refused, why);
+    if (refused && refusedLogs++ < 8) RM_LOGI("flamethrower: online, %d of a guest's flame hits left out (%s)", refused, why);
     if (hits.empty()) return;
-    auto& chill = g_guestFlame.chill;
+    const int seat = netprobe::CurrentPeer() + 1;
+    auto& chill = g_guestFlame[seat].chill;
     for (auto it = chill.begin(); it != chill.end();) {  // out of the flame a second: the chill is gone
         it = now - it->second.second > 1.0 ? chill.erase(it) : std::next(it);
     }
-    const std::uintptr_t guest = combat.context.actors[1].object;
-    session.WithSeatRun(1, [&](rm::RunController& run) {
-        const FlameShooterScope by(FlameShooter{&run, guest, 1, true});
-        FlameDamage(hits, 0, {}, OnlinePartnerFlameLook(), now);
-        FlameElements(g_guestFlame, hits, now);
+    const std::uintptr_t guest = combat.context.actors[seat].object;
+    session.WithSeatRun(seat, [&](rm::RunController& run) {
+        const FlameShooterScope by(FlameShooter{&run, guest, seat, true});
+        const auto reaction = session.Seats() > 2 ? flamestream::AttackingFlame(run.state().weapons)
+                                                   : OnlinePartnerFlameLook(seat, guest);
+        FlameDamage(hits, 0, {}, reaction, now);
+        FlameElements(g_guestFlame[seat], hits, now);
     });
 }
 
@@ -31180,39 +31291,31 @@ void DriveElements(double now) {
             it = g_elementStatus.erase(it);
             continue;
         }
+        const auto tick = [&](int seat, double amount, bool elemental, Reaction reaction) {
+            const double whole = st.owners.Whole(seat, amount);
+            if (whole < 1.0) return;
+            const ModDamageScope source(killcredit::ModDamage{std::string(), std::nullopt, elemental});
+            const int before = std::exchange(g_procSeat, seat);
+            DotDamage(it->first, whole, now, reaction);
+            g_procSeat = before;
+        };
         if (flame && now >= st.nextFlameTick) {
             st.nextFlameTick = now + kFlameBurnTick;
             const double dealt = std::min(st.flameBurnLeft, st.flameBurnDps * kFlameBurnTick);
             st.flameBurnLeft = std::max(0.0, st.flameBurnLeft - dealt);
             if (st.flameBurnLeft <= 0.0) st.flameBurnDps = 0.0;
-            st.owed += dealt;
-            const double whole = std::floor(st.owed);
-            if (whole >= 1.0) {
-                st.owed -= whole;
-                const ModDamageScope source(killcredit::ModDamage{std::string(), std::nullopt, st.flameBurnElement});  // the flame's Incendiary
-                DotDamage(it->first, whole, now, Reaction::Fire);
-            }
+            tick(st.owners.flame, dealt, st.flameBurnElement, Reaction::Fire);
         }
         if (stacked && now >= st.nextStackTick) {
             st.nextStackTick = now + kStackTick;
-            st.owed += st.stacks * st.stackDps * kStackTick;
-            const double whole = std::floor(st.owed);
-            if (whole >= 1.0) {
-                st.owed -= whole;
-                const ModDamageScope source(killcredit::ModDamage{std::string(), std::nullopt, st.stacksElement});  // the flame's Toxic
-                DotDamage(it->first, whole, now, kPoisonKillReaction);
-            }
+            tick(st.owners.stacks, st.stacks * st.stackDps * kStackTick, st.stacksElement, kPoisonKillReaction);
         }
         if ((burning || poisoned) && now >= st.nextTick) {
             st.nextTick = now + kElementTick;
-            st.owed += ((burning ? st.burnDps : 0.0) + (poisoned ? st.poisonDps : 0.0)) * kElementTick;
-            const double whole = std::floor(st.owed);
-            if (whole >= 1.0) {
-                st.owed -= whole;
-                const bool elemental = killcredit::TickElemental(burning, poisoned, now, st.burnElementUntil, st.poisonElementUntil);
-                const ModDamageScope source(killcredit::ModDamage{std::string(), std::nullopt, elemental});
-                DotDamage(it->first, whole, now, burning ? Reaction::Fire : kPoisonKillReaction);
-            }
+            st.owners.Timed(burning, poisoned, st.burnDps, st.poisonDps, [&](int seat, double dps, bool fire, bool toxic) {
+                const bool elemental = killcredit::TickElemental(fire, toxic, now, st.burnElementUntil, st.poisonElementUntil);
+                tick(seat, dps * kElementTick, elemental, fire ? Reaction::Fire : kPoisonKillReaction);
+            });
         }
         ++it;
     }
@@ -31455,6 +31558,7 @@ double LevelPerksOnHitIn(const OutgoingHit& hit, const rm::HitContext& ctx, doub
         HeadshotCheck c;
         c.enemy = hit.enemy;
         c.remoteItem = static_cast<std::uint16_t>(w->game_item);
+        c.seat = g_onlineStageCombat.context.SeatFor(hit.attacker);
         c.actionAtHit = engine::CurrentActionId(hit.enemy);
         c.part = hit.part;
         c.until = now + kHeadshotWindow;
@@ -32292,16 +32396,21 @@ struct PlayerSurgeTint {
     EnemyTint tint;
     double lastRunning = -100.0;  // when its surge was last seen running (online heals still on their way: SurgeHealing)
 };
-std::array<PlayerSurgeTint, 2> g_surgeTints;  // [0] this PC's player (solo and split screen: player slot 0), [1] the other
-// The partner's surge as their PC said it (its skill cue, skillcue::Kind::Surge: on each use and each second a kill added): until
-// then, from the cue's arrival.
-double g_partnerSurgeUntil = -1.0;
-int g_partnerSurgeGeneration = -1;
+std::array<PlayerSurgeTint, 4> g_surgeTints;
+struct RemoteSurge {
+    double until = -1.0;
+    int generation = -1;
+};
+std::array<RemoteSurge, 4> g_remoteSurges;
 
-// The players the glow can be on: online this PC's and the partner's; solo and split screen player slots 0 and 1.
-std::array<std::uintptr_t, 2> SurgeUnits() {
+std::array<std::uintptr_t, 4> SurgeUnits() {
     if (!g->match.inMatch) return {};
-    if (OnlineArenaOwnsMatch()) return {engine::LocalPlayer(), OnlinePartnerUnit()};
+    if (OnlineArenaOwnsMatch()) {
+        const auto group = netprobe::CurrentGroup();
+        if (!group.Pair()) return OnlineGroupUnits(group, engine::LocalPlayer());
+        return g->onlineWave.isHost ? std::array<std::uintptr_t, 4>{engine::LocalPlayer(), OnlinePartnerUnit()}
+                                    : std::array<std::uintptr_t, 4>{OnlinePartnerUnit(), engine::LocalPlayer()};
+    }
     return {engine::HumanPlayerInSlot(0), engine::HumanPlayerInSlot(1)};
 }
 
@@ -32312,17 +32421,22 @@ double SurgeLeftOn(std::uintptr_t unit, double now) {
     if (!unit || !g->match.inMatch) return 0.0;
     if (OnlineArenaOwnsMatch()) {
         const bool own = unit == engine::LocalPlayer();
+        const auto units = SurgeUnits();
+        const auto it = std::find(units.begin(), units.end(), unit);
+        if (it == units.end()) return 0.0;
+        const int seat = static_cast<int>(it - units.begin());
         if (g->onlineWave.isHost) {
             auto* session = OnlineHostSpecialsSession();
             double left = 0.0;
-            if (session) session->WithSeatRun(own ? 0 : 1, [&](rm::RunController& run) { left = run.SurgeLeft(now); });
+            if (session) session->WithSeatRun(seat, [&](rm::RunController& run) { left = run.SurgeLeft(now); });
             return left;
         }
         if (own) {
             const rm::RunController* shadow = OnlineGuestShadow(false);
             return shadow ? shadow->SurgeLeft(now) : 0.0;
         }
-        return g_partnerSurgeGeneration == g->matchGeneration && now < g_partnerSurgeUntil ? g_partnerSurgeUntil - now : 0.0;
+        const auto& remote = g_remoteSurges[seat];
+        return remote.generation == g->matchGeneration && now < remote.until ? remote.until - now : 0.0;
     }
     rm::RunController& run = *g->run;
     if (!run.HasActiveRun()) return 0.0;
@@ -32378,7 +32492,7 @@ void DriveSurgeTints(double now) {
             QueueGuestGetUp(now);
         }
     }
-    const std::array<std::uintptr_t, 2> units = SurgeUnits();
+    const auto units = SurgeUnits();
     for (std::size_t i = 0; i < g_surgeTints.size(); ++i) {
         PlayerSurgeTint& p = g_surgeTints[i];
         const std::uintptr_t unit = units[i];
@@ -32391,7 +32505,8 @@ void DriveSurgeTints(double now) {
         const double left = SurgeLeftOn(unit, now);
         if (left > 0.0) p.lastRunning = now;
         // This PC's player's surge to the partner's PC (its skill cue): as it starts and as each kill adds a second.
-        if (i == 0 && OnlineArenaOwnsMatch()) {
+        const bool mine = OnlineArenaOwnsMatch() ? unit == engine::LocalPlayer() : i == 0;
+        if (mine && OnlineArenaOwnsMatch()) {
             if (left <= 0.0) {
                 g_surgeCuedUntil = -1.0;
             } else if (now + left > g_surgeCuedUntil + 0.6) {
@@ -32405,12 +32520,12 @@ void DriveSurgeTints(double now) {
         if (want && p.tint.kind.empty()) {
             PutTint(unit, p.tint, "g_surge");
             static int told = 0;
-            if (told++ < 24) RM_LOGI("surge glow: on %s %08X (%s), %.1f s left, %zu materials", i == 0 ? "this PC's player" : "the other player",
+            if (told++ < 24) RM_LOGI("surge glow: on %s %08X (%s), %.1f s left, %zu materials", mine ? "this PC's player" : "the other player",
                                      static_cast<unsigned>(unit), engine::ClassName(unit).c_str(), left, p.tint.original.size());
         } else if (!want && !p.tint.kind.empty()) {
             PutBackPlayerTint(unit, p.tint);
             static int told = 0;
-            if (told++ < 24) RM_LOGI("surge glow: off %s %08X", i == 0 ? "this PC's player" : "the other player", static_cast<unsigned>(unit));
+            if (told++ < 24) RM_LOGI("surge glow: off %s %08X", mine ? "this PC's player" : "the other player", static_cast<unsigned>(unit));
         }
     }
 }
@@ -33389,6 +33504,11 @@ void DriveTraits(double now) {
 #include "project_bingo_runtime.inc"
 #include "online_bingo.inc"  // Project Bingo online (2026-12-25, desk project-bingo-online)
 #include "nightmare_drive.inc"  // Nightmare bosses (the Boss Alternative workshop)
+
+// Online the host's note of who held a rocket launcher when (solo's is LevelSeatState::rocketHeldAt).
+auto g_onlineRocketAt = online_combat::EmptyRocketTimes();
+static_assert(online_combat::EmptyRocketTimes().size() == online_roster::kMaxPlayers);
+
 #include "nemesis_fight.inc"  // Nemesis as a boss (desk nemesis-as-a-boss, 2026-12-25)
 
 // The guest's copies of the host's elites (M11b B6, 2026-11-30): each one the heartbeat lists (by its network id) is
@@ -33831,8 +33951,8 @@ void DriveLevelHits(double now) {
             }
         }
         if (head && it->remoteItem != 0) {
-            const bool refund = LevelChance(it->chance * 100.0, 1);
-            if (refund) NoteGuestRound(it->remoteItem);
+            const bool refund = it->seat > 0 && LevelChance(it->chance * 100.0, 1);
+            if (refund) NoteGuestRound(it->seat, it->remoteItem);
             if (LevelLog("headshot:guest")) {
                 RM_LOGI("level perks: the guest's %s headshot on %s (%s)%s", it->gun.c_str(), engine::ClassName(it->enemy).c_str(),
                         action.c_str(), refund ? ", its round back sent to its game" : "");
@@ -34268,15 +34388,20 @@ std::uint32_t TeamAmmoDrop(std::uint32_t id) {
     const bool online = OnlineArenaOwnsMatch();
     const bool partnerOut = AnyPartnerOut() && g->match.inMatch;
     if (online ? !g->onlineWave.isHost : !partnerOut) return 0;
-    std::vector<std::uint32_t> takes, gives;
-    AddGunAmmo(engine::LocalPlayer(), takes, gives);
+    std::array<std::uintptr_t, 4> units{engine::LocalPlayer()};
+    int count = 1;
     if (online) {
-        const std::uintptr_t copy = OnlinePartnerUnit();
-        if (!copy) return 0;  // the partner's guns not known: the game's pick stands
-        AddGunAmmo(copy, takes, gives);
+        const auto group = netprobe::CurrentGroup();
+        count = group.players;
+        if (group.Pair()) units[1] = OnlinePartnerUnit();
+        else units = OnlineGroupUnits(group, units[0]);
     }
     static std::atomic<unsigned> turn{0};
-    const std::uint32_t to = online_drops::TeamDrop(id, takes, gives, turn.load());
+    const auto to = online_drops::GroupDrop(id, count, turn.load(), [&](int seat, auto& takes, auto& gives) {
+        if (!units[seat]) return false;
+        AddGunAmmo(units[seat], takes, gives);
+        return true;
+    });
     if (to != 0) ++turn;
     return to;
 }
@@ -34351,6 +34476,8 @@ int BackupCallersForRun(const std::vector<rmre5::preloads::Player>& players) {
         if (p.build != nullptr && callsBackup(*p.build)) ++callers;
     }
     if (g->content && ((g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) || OnlineArenaOwnsMatch())) {
+        const int members = std::max(netprobe::GroupSize(), online_sessions::LobbyMembers());
+        if (members >= 3) return netprobe::BackupLoads(members, callers);
         const OnlinePick pick = OnlinePartnerPick();
         const rm::CharacterDef* c = pick.skin.empty() ? nullptr : g->content->FindCharacter(pick.character);
         const rm::SkinDef* skin = c != nullptr ? rm::FindSkin(*c, pick.skin) : nullptr;
@@ -34419,8 +34546,9 @@ std::uintptr_t AddPartner(int character, int costume, const char* why, std::uint
     }
     // A free slot: the Port stage's own Josh takes 2.
     const auto players = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
-    const auto slotFree = [players](int s) {
-        return players && ReadOr<std::uintptr_t>(players + re5::off::kSPlayerList + static_cast<std::size_t>(s) * 4, 1) == 0;
+    const auto group = online ? netprobe::CurrentGroup() : online_roster::Group{};
+    const auto slotFree = [players, &group](int s) {
+        return group.CanAddBackup(s) && players && ReadOr<std::uintptr_t>(players + re5::off::kSPlayerList + static_cast<std::size_t>(s) * 4, 1) == 0;
     };
     int slot = -1;
     if (slotWanted >= 0) {
@@ -34647,12 +34775,8 @@ struct OnlineAlly {
 OnlineAlly g_onlineAllies[2];  // as g_partners: 0 Sheva, 1 Jill
 
 // The guest's own call, waiting for the host's answer: whom it brings shows as a new slot in the heartbeat.
-struct GuestAllyCall {
-    std::uint64_t epoch = 0;
-    std::uint32_t revision = 0;  // its use
-    double calledAt = -1.0;      // -1: none waiting
+struct GuestAllyCall : netprobe::BackupTicket {
     double ackedAt = -1.0;       // when the host's heartbeat said it applied the use
-    int button = 0;              // the special's button, for its charge back
     std::array<std::uint8_t, 2> slotsBefore{};  // the heartbeat's slots up to the host's acknowledgement
     bool toldLate = false;       // "no answer yet" logged
 };
@@ -34667,7 +34791,7 @@ struct QueuedAllyCall {
     int button = 0;       // the host's own call's special button, for its charge back
     std::uint64_t epoch = 0;
 };
-std::array<QueuedAllyCall, 2> g_queuedAllyCalls;  // by seat
+QueuedAllyCall g_queuedHostCall;  // the guests wait in their own ordered inboxes
 constexpr double kAllyQueueWait = 3.0;
 constexpr const char* kAllyWaits = "WAITS";  // HostAddsAlly: queued, not refused
 constexpr int kAllyTries = 3;
@@ -34678,30 +34802,21 @@ constexpr double kAllyRetry = 2.0;
 // a bit for each seat in the heartbeat that flips with each of its refused calls, and the last one's seat and why. The
 // guest's PC says the host's own on its screen and in its log, and gives its own call's charge back at once with the
 // host's why (GuestFollowsAlly).
-struct BackupRefusals {
-    std::uint64_t epoch = 0;  // the online arena
-    std::array<std::uint8_t, 2> flips{};
-    std::uint8_t seat = 0, why = 0;
-};
-BackupRefusals g_backupRefusals;
+netprobe::BackupReplies g_backupReplies;
 void NoteBackupRefusal(int seat, const std::string& why) {
     if (!g->onlineWave.isHost || !g_onlineStageStartup) return;
-    BackupRefusals& r = g_backupRefusals;
-    if (r.epoch != g_onlineStageStartup->epoch) r = {g_onlineStageStartup->epoch, {}, 0, 0};
-    r.seat = static_cast<std::uint8_t>(seat == 1 ? 1 : 0);
-    r.flips[r.seat] ^= 1u;
-    r.why = netprobe::BackupWhyCode(why);
-    g_onlineStageCombat.nextSnapshot = 0.0;  // the guest's PC hears it at once
-    RM_LOGI("online backup: host: seat %d's call brought nobody (%s): the heartbeat tells the guest's PC (code %u, flip %u)", seat,
-            why.c_str(), r.why, r.flips[r.seat]);
+    g_backupReplies.Refused(g_onlineStageStartup->epoch, seat, netprobe::BackupWhyCode(why));
+    g_onlineStageCombat.nextSnapshot = 0.0;
+    RM_LOGI("online backup: host: seat %d's call brought nobody (%s)", seat, why.c_str());
 }
 void OnlineBackupRefusalsForHeartbeat(std::uint64_t epoch, netprobe::ArenaSpecials& specials) {
-    const BackupRefusals& r = g_backupRefusals;
-    if (epoch == 0 || r.epoch != epoch) return;
-    specials.refusedHost = r.flips[0];
-    specials.refusedGuest = r.flips[1];
-    specials.refusedSeat = r.seat;
-    specials.refusedWhy = r.why;
+    g_backupReplies.ForGuest(epoch, netprobe::CurrentPeer() + 1, specials);
+    if (netprobe::GroupSize() <= 2) return;
+    for (int which = 0; which < 2; ++which) {
+        const auto& ally = g_onlineAllies[which];
+        if ((which ? specials.ally2 : specials.ally) && ally.epoch == epoch && ally.seat >= 0)
+            specials.callers[which] = static_cast<std::uint8_t>(ally.seat);
+    }
 }
 
 int BackupIndexOf(std::uintptr_t unit) {
@@ -34715,8 +34830,10 @@ const char* BackupNameOf(std::uintptr_t unit) { return AllyName(std::max(0, Back
 
 // The other player's unit on this PC online (the network's, control 2), not a backup partner; 0 with none.
 std::uintptr_t OnlineOtherPlayer() {
+    const auto group = netprobe::CurrentGroup();
     for (const auto& p : engine::ReadPlayers().players) {
-        if (p.object && p.control == 2 && !IsBackupPartner(p.object)) return p.object;
+        if (p.object && p.control == 2 && !IsBackupPartner(p.object) &&
+            (group.Pair() || group.RunSeat(p.number) == group.RemoteSeat(netprobe::CurrentPeer()))) return p.object;
     }
     return 0;
 }
@@ -34731,10 +34848,11 @@ int OnlineAllySeatOf(std::uintptr_t unit) {
 // The host's heartbeat: each partner's player slot in the arena `epoch` (0: not out).
 std::array<std::uint8_t, 2> OnlineAllySlotsForHeartbeat(std::uint64_t epoch) {
     std::array<std::uint8_t, 2> slots{};
+    const auto group = netprobe::CurrentGroup();
     for (int which = 0; which < 2; ++which) {
         const OnlineAlly& a = g_onlineAllies[which];
         if (epoch != 0 && a.epoch == epoch && a.unit != 0 && a.unit == g_partners[which].unit && PartnerOut(which) &&
-            netprobe::ValidAllySlot(a.slot)) {
+            group.CanAddBackup(a.slot)) {
             slots[static_cast<std::size_t>(which)] = a.slot;
         }
     }
@@ -34747,10 +34865,12 @@ std::array<std::uint8_t, 2> OnlineAllySlotsForHeartbeat(std::uint64_t epoch) {
 std::string HostAddsAlly(int seat, double now, int& which) {
     which = -1;
     const auto& combat = g_onlineStageCombat;
-    if (!g_onlineStageStartup || seat < 0 || seat > 1) return "NO ONLINE ARENA";
+    if (!g_onlineStageStartup || !combat.context.HasSeat(seat)) return "NO ONLINE ARENA";
     if (!combat.started || combat.cleared || combat.aborted) return "THE ARENA IS NOT ON";
     const std::uintptr_t caller = combat.context.actors[static_cast<std::size_t>(seat)].object;
     if (!caller) return "THE CALLER IS NOT KNOWN HERE";
+    if (combat.context.players == 4 || (combat.context.players == 3 && (PartnerOut(0) || PartnerOut(1))))
+        return "NO FREE SLOT";
     const int next = !PartnerOut(0) ? 0 : !PartnerOut(1) ? 1 : -1;
     if (next < 0) return "BOTH ARE HERE";
     if (OtherPartnerSettingUp(next)) return kAllyWaits;
@@ -34764,9 +34884,6 @@ std::string HostAddsAlly(int seat, double now, int& which) {
     }
     if (!unit) return refused.empty() ? "THE GAME REFUSED" : refused;
     const int slot = g_partners[next].slot;
-    if (!netprobe::ValidAllySlot(static_cast<std::uint8_t>(slot))) {
-        RM_LOGW("online backup: host: %s took slot %d, which the heartbeat cannot name: the guest's PC will not see her", AllyName(next), slot);
-    }
     if (auto* session = OnlineHostSpecialsSession()) session->WithSeatRun(seat, [&](rm::RunController& run) { ArmBackupPartner(next, run); });
     OnlineAlly& a = g_onlineAllies[next];
     a = {};
@@ -34776,7 +34893,7 @@ std::string HostAddsAlly(int seat, double now, int& which) {
     a.slot = static_cast<std::uint8_t>(slot);
     g_onlineStageCombat.nextSnapshot = 0.0;  // her slot goes out at once
     which = next;
-    if (seat == 1) {
+    if (seat > 0) {
         g->notice = std::string(AllyCaps(next)) + " JOINS YOUR PARTNER";
         g->noticeUntil = now + 2.5;
     }
@@ -34787,17 +34904,21 @@ std::string HostAddsAlly(int seat, double now, int& which) {
 
 // The host's, for the guest's use (online_specials::Move::Ally): what the use's log line says. Refused: the guest's PC gives its
 // charge back once the heartbeat shows nobody came (GuestFollowsAlly); this screen says so too.
-std::string HostAddsGuestAlly(double now) {
-    int which = -1;
-    const std::string why = HostAddsAlly(1, now, which);
-    if (why.empty()) return std::string(" ") + AllyName(which) + " added in slot " + std::to_string(g_partners[which].slot);
-    if (why == kAllyWaits && g_onlineStageStartup) {
-        g_queuedAllyCalls[1] = {now, 0, g_onlineStageStartup->epoch};
-        RM_LOGI("online backup: host: the guest's call waits for the other partner to set up (up to %.0f s)", kAllyQueueWait);
-        return " waits for the other partner to set up";
-    }
-    RM_LOGW("online backup: host: the guest's call brings nobody: %s (its PC gives the charge back)", why.c_str());
-    NoteBackupRefusal(1, why);
+std::optional<std::string> HostAddsGuestAlly(int seat, std::uint32_t revision, double now) {
+    if (!g_onlineStageStartup || seat != netprobe::CurrentPeer() + 1) return std::nullopt;
+    const auto& startup = *g_onlineStageStartup;
+    const auto result = g_backupReplies.Try(startup.epoch, startup.groupPlayers, seat, revision, now,
+        [&](int caller) -> std::optional<std::uint8_t> {
+            int which = -1;
+            const auto why = HostAddsAlly(caller, now, which);
+            if (why == kAllyWaits) return std::nullopt;
+            if (why.empty() && which >= 0) return 0;
+            return netprobe::BackupWhyCode(why);
+        });
+    if (!result) return std::nullopt;
+    if (!*result) return std::string(" backup summoned");
+    const std::string why = netprobe::BackupWhyWords(*result);
+    RM_LOGW("online backup: host: P%d use %u refused (%s), charge returned on that PC", seat + 1, revision, why.c_str());
     g->notice = "YOUR PARTNER'S BACKUP CAN'T COME: " + why;
     g->noticeUntil = now + 2.5;
     return " refused: " + why;
@@ -34812,45 +34933,39 @@ void GiveBackBackup(rm::RunController& run, int button, double now, const std::s
     RM_LOGI("backup: %s: nobody comes (%s); the charge %s", who, why.c_str(), back.ok() ? "given back" : ("NOT given back: " + back.message).c_str());
 }
 
-// The host's, each tick: a call queued while the other partner set up (HostAddsAlly's kAllyWaits) tried again; she comes, or,
-// kAllyQueueWait on (or its arena over), nobody: the host's own call's charge back, the guest's PC giving its own back once
-// its heartbeat shows nobody came.
+// Resolve an outstanding charge before the guest shadow advances to the next arena.
+void SettleGuestBackupAtEnd(rm::RunController& shadow, std::uint64_t epoch, bool ended, double now) {
+    auto& call = g_guestAllyCall;
+    if (call.epoch != g_onlineGuest.out.epoch || !call.RefundAtEnd(epoch, ended)) return;
+    GiveBackBackup(shadow, call.button, now, "THE ARENA IS OVER", "online guest");
+}
+
+// Only the host's local button needs a separate queue. Guest calls retry from their own inbox until resolved.
 void StepQueuedAllyCalls(double now) {
-    for (int seat = 0; seat < 2; ++seat) {
-        QueuedAllyCall& q = g_queuedAllyCalls[static_cast<std::size_t>(seat)];
-        if (q.since < 0.0) continue;
-        const bool sameArena = g->onlineWave.isHost && g_onlineStageStartup && g_onlineStageStartup->epoch == q.epoch;
-        int which = -1;
-        const std::string why = sameArena ? HostAddsAlly(seat, now, which) : std::string("THE ARENA IS OVER");
-        if (why == kAllyWaits && now - q.since < kAllyQueueWait) continue;
-        const QueuedAllyCall call = q;
-        q = {};
-        if (why.empty()) {
-            RM_LOGI("online backup: host: seat %d's call waited %.1f s for the other partner to set up: %s comes", seat, now - call.since,
-                    AllyName(which));
-            if (seat == 0) {
-                g->notice = std::string(AllyCaps(which)) + " JOINS YOU";
-                g->noticeUntil = now + 2.5;
-            }
-            continue;
-        }
-        const std::string said = why == kAllyWaits ? std::string("NOT READY YET") : why;
-        RM_LOGW("online backup: host: seat %d's queued call brings nobody after %.1f s: %s", seat, now - call.since, said.c_str());
-        if (sameArena) NoteBackupRefusal(seat, said);
-        if (seat == 0 && sameArena) {
-            WithSpecialsRun([&] { GiveBackBackup(SpecialsRun(), call.button, now, said, "online host"); });
-        } else if (seat == 1) {
-            g->notice = "YOUR PARTNER'S BACKUP CAN'T COME: " + said;
-            g->noticeUntil = now + 2.5;
-        }
+    auto& q = g_queuedHostCall;
+    if (q.since < 0.0) return;
+    if (!g->onlineWave.isHost || !g_onlineStageStartup || g_onlineStageStartup->epoch != q.epoch) { q = {}; return; }
+    int which = -1;
+    const std::string why = HostAddsAlly(0, now, which);
+    if (why == kAllyWaits && now - q.since < kAllyQueueWait) return;
+    const int button = q.button;
+    q = {};
+    if (why.empty()) {
+        g->notice = std::string(AllyCaps(which)) + " JOINS YOU";
+        g->noticeUntil = now + 2.5;
+        return;
     }
+    const std::string said = why == kAllyWaits ? "NOT READY YET" : why;
+    NoteBackupRefusal(0, said);
+    WithSpecialsRun([&] { GiveBackBackup(SpecialsRun(), button, now, said, "online host"); });
 }
 
 // The guest's own call: a use for the host (nothing in it but the call), whoever is out here: the host decides (Sheva, Jill
 // while she is out, or nobody); GuestFollowsAlly watches the heartbeat for her and gives the charge back if nobody comes.
 bool GuestCallsAlly(int button, double now) {
     auto& gs = g_onlineGuest;
-    if (!OnlineGuestShadow(false) || !gs.out.epoch) return false;
+    if (!OnlineGuestShadow(false) || !gs.out.epoch ||
+        (g_guestAllyCall.calledAt >= 0.0 && g_guestAllyCall.epoch == gs.out.epoch)) return false;
     auto* use = gs.out.Open(online_specials::Move::Ally);
     if (!use) return false;
     if (gs.waitingSince < 0.0) gs.waitingSince = now;
@@ -34891,10 +35006,9 @@ void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& 
     const std::array<std::uint8_t, 2> slots = {specials.ally, specials.ally2};
     const std::uint32_t ack = specials.guestAck;
     GuestAllyCall& c = g_guestAllyCall;
-    if (c.calledAt >= 0.0 && c.epoch != epoch) {
-        RM_LOGW("online backup: guest: the arena ended before the host answered use %u; its charge stays spent", c.revision);
-        c = {};
-    }
+    if (c.epoch != epoch) c = {};
+    const auto group = netprobe::CurrentGroup();
+    const int ownSeat = group.Pair() ? 1 : group.localRunSeat;
     const bool waiting = c.calledAt >= 0.0;
     if (waiting && c.ackedAt < 0.0) {
         if (ack >= c.revision) {
@@ -34922,7 +35036,7 @@ void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& 
             if (PartnerOut(0)) RM_LOGW("online backup: second call: guest: the host called while Sheva is out: nobody came (%s)", why.c_str());
             g->notice = "YOUR PARTNER'S BACKUP CAN'T COME: " + why;
             g->noticeUntil = now + 2.5;
-        } else if (c.calledAt >= 0.0) {
+        } else if (c.calledAt >= 0.0 && c.ackedAt >= 0.0) {
             RM_LOGW("online backup: guest: the host's game says nobody comes for use %u: %s", c.revision, why.c_str());
             c.calledAt = -1.0;
             GiveBackBackup(shadow, c.button, now, why, "online guest");
@@ -34943,12 +35057,22 @@ void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& 
             a.epoch = epoch;
         }
         const std::uint8_t slot = slots[static_cast<std::size_t>(which)];
-        if (answered && slot != 0 && slot != c.slotsBefore[static_cast<std::size_t>(which)]) a.mine = true;  // this PC's call brought her
+        if (!group.Pair() && slot) {
+            a.seat = specials.callers[which];
+            a.mine = a.seat == ownSeat;
+        } else if (answered && specials.Joined(which, ownSeat, group.players, c.slotsBefore[which])) a.mine = true;
         if (slot != 0 && !PartnerOut(which) && a.tries < kAllyTries && now >= a.retryAt) {
             ++a.tries;
             a.retryAt = now + kAllyRetry;
             // Beside the player who called her: this PC's when its call brought her, else the host's (the network's player here).
-            const std::uintptr_t beside = a.mine ? 0 : OnlineOtherPlayer();
+            std::uintptr_t beside = 0;
+            if (!a.mine) {
+                if (group.Pair()) beside = OnlineOtherPlayer();
+                else for (const auto& actor : engine::ReadPlayers().players)
+                    if (actor.object && actor.control == 2 && !IsBackupPartner(actor.object) &&
+                        group.RunSeat(actor.number) == a.seat) beside = actor.object;
+                if (!beside) { --a.tries; continue; }
+            }
             const Ally& ally = AllyOf(which);
             std::string refused;
             if (const std::uintptr_t unit = AddPartner(ally.character, ally.costume, which == 1 ? "backup online, the host's Jill" : "backup online, the host's Sheva",
@@ -34970,8 +35094,7 @@ void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& 
     if (answered) {
         bool came = false;
         for (int which = 0; which < 2; ++which) {
-            const std::uint8_t slot = slots[static_cast<std::size_t>(which)];
-            if (slot != 0 && slot != c.slotsBefore[static_cast<std::size_t>(which)]) came = true;
+            if (specials.Joined(which, ownSeat, group.players, c.slotsBefore[which])) came = true;
         }
         if (came) {
             RM_LOGI("online backup: guest: the host answered use %u after %.1f s: she comes", c.revision, now - c.calledAt);
@@ -35026,13 +35149,10 @@ void ChargeGunHit(const EnemyHitResult& r) {
     ChargeSeat(seat, rocket ? "rocket_launcher" : *held, taken);
 }
 
-// Online the host's note of who held a rocket launcher when (solo's is LevelSeatState::rocketHeldAt).
-std::array<double, 2> g_onlineRocketAt{-100.0, -100.0};
-
 // The gun a seat's player holds, online, as the host knows it: the guest's as its own PC says it, this machine's copy of its
 // hands often holding none.
 const rm::WeaponBaseDef* OnlineGunOf(int seat, std::uintptr_t unit) {
-    if (const rm::WeaponBaseDef* gun = seat == 1 ? OnlineGuestGun() : nullptr) return gun;
+    if (const rm::WeaponBaseDef* gun = seat > 0 ? OnlineGuestGun(seat) : nullptr) return gun;
     const auto held = EquippedWeaponBaseIdOf(unit);
     return held ? g->content->FindWeapon(*held) : nullptr;
 }
@@ -35049,7 +35169,7 @@ void OnlineChargeSeat(online_run::HostSession& session, int seat, const std::str
     if (toll.naira > 0 && seat == 0) g_curseTolls[0].Touch(Now());
     if (toll.health > 0.0) {
         if (seat == 0) g_curseBlood[0].Add(toll.health);
-        else OnlineGuestOwes(toll.health);
+        else OnlineGuestOwes(seat, toll.health);
         session.ExpectToll(seat, toll.health, Now());  // the drop to come is no hit on them
     }
     if (toll.health > 0.0 || toll.naira > 0) LogGunToll("online: host: ", seat, gun, taken, toll, left);
@@ -35090,11 +35210,11 @@ void WatchOnlinePockets(double now) {
 // Online, the host: a hit of either player's landed (`taken`: what OnlineStageCombat credits them). The seat's run says what
 // it costs; the host's player pays here, the guest's on their own PC (the supply message's total, online_supply.h).
 void OnlineChargeGunHit(online_run::HostSession& session, int seat, std::uintptr_t attacker, int taken, int raw) {
-    if (seat < 0 || seat > 1 || taken <= 0) return;
+    if (seat < 0 || seat >= session.Seats() || taken <= 0) return;
     const rm::WeaponBaseDef* gun = OnlineGunOf(seat, attacker);
     // A rocket's blast, its launcher gone; or a guest's hit before its PC first said its gun: no kick, so a gun's.
     const bool rocket = cursetoll::RocketHit(Now() - g_onlineRocketAt[static_cast<std::size_t>(seat)] < kRocketHitWindow, gun, raw);
-    const bool unsaid = seat == 1 && gun == nullptr;
+    const bool unsaid = seat > 0 && gun == nullptr;
     if (!cursetoll::Costs(engine::InMeleeAction(attacker), gun, rocket || unsaid)) return;
     OnlineChargeSeat(session, seat, rocket ? "rocket_launcher" : gun ? gun->id : "gun", taken);
 }
@@ -35104,7 +35224,7 @@ void ChargeModShot(int taken) {
     if (g_modShot.payer < 0 || taken <= 0) return;
     if (OnlineArenaOwnsMatch()) {
         auto* session = OnlineHostSpecialsSession();
-        if (session != nullptr && g_modShot.payer < 2) OnlineChargeSeat(*session, g_modShot.payer, g_modShot.gun, taken);
+        if (session != nullptr && g_modShot.payer < session->Seats()) OnlineChargeSeat(*session, g_modShot.payer, g_modShot.gun, taken);
         return;
     }
     SeatTurn turn(g_modShot.payer);
@@ -35118,11 +35238,11 @@ void DriveCurseBlood(double now) {
         generation = g->matchGeneration;
         g_curseBlood = {};
         g_curseTolls = {};
-        g_onlineRocketAt = {-100.0, -100.0};
+        g_onlineRocketAt = online_combat::EmptyRocketTimes();
     }
     const bool online = OnlineArenaOwnsMatch();
     if (online && g->onlineWave.isHost) {
-        for (int seat = 0; seat < 2; ++seat) {
+        for (int seat = 0; seat < g_onlineStageCombat.context.players; ++seat) {
             const std::uintptr_t unit = g_onlineStageCombat.context.actors[static_cast<std::size_t>(seat)].object;
             const rm::WeaponBaseDef* gun = unit ? OnlineGunOf(seat, unit) : nullptr;
             if (gun != nullptr && gun->id == "rocket_launcher") g_onlineRocketAt[static_cast<std::size_t>(seat)] = now;
@@ -38206,8 +38326,34 @@ void StepPartnerMove(PartnerLookState& p, double now) {
     BeginPartnerStep(p, now);
 }
 
-void ShowPartnerSkill(const skillcue::Cue& cue, std::uintptr_t unit, double now);  // with the character skills, below
+void ShowPartnerSkill(const skillcue::Cue& cue, std::uintptr_t unit, int turn, double now);  // with the character skills, below
 void StepPartnerSkillBlasts(double now, bool fighting);
+// Group cues do not depend on the presence of P2's unit or the host's Wesker look.
+void StepGroupSkills(const OnlineExperimentalStartup& startup, double now) {
+    static skillcue::TeamCues seen;
+    const auto units = OnlineGroupUnits(netprobe::CurrentGroup(), engine::LocalPlayer());
+    const auto hud = startup.host ? std::nullopt : OnlineCombatHud();
+    for (int source = 0; source < startup.groupPlayers; ++source) {
+        if (source == startup.ownRunSeat) continue;
+        skillcue::Cue cue;
+        if (startup.host) {
+            if (!source) continue;
+            netprobe::PeerScope select(source - 1);
+            const auto heard = netprobe::TakeGuestSpecials(startup.epoch);
+            if (!heard) continue;
+            cue = heard->cue;
+        } else {
+            if (!hud) continue;
+            cue = source ? hud->guestCues[source - 1] : hud->cue;
+        }
+        // Ground effects survive the loss of the actor. A mist follows its caster whenever the copy is present.
+        if (!units[source] && cue.kind != skillcue::Kind::Zone && cue.kind != skillcue::Kind::Umbrella &&
+            cue.kind != skillcue::Kind::Demolition) continue;
+        if (seen.Take(startup.epoch, startup.groupPlayers, startup.ownRunSeat, source, cue))
+            ShowPartnerSkill(cue, units[source], skillcue::RemoteTurn(source), now);
+    }
+}
+
 void StepPartnerLook(double now) {
     PartnerLookState& p = g_partnerLook;
     const auto unit = OnlinePartnerUnit();
@@ -38221,13 +38367,16 @@ void StepPartnerLook(double now) {
     }
     // Between fights nothing of theirs goes off here, as on their PC, and what they last used is not shown when the next begins.
     const bool fighting = g->onlineWave.displayPhase == 1;
+    const bool groupSkills = g_onlineStageStartup && g_onlineStageStartup->groupPlayers > 2;
     StepPartnerSkillBlasts(now, fighting);
+    if (fighting && groupSkills) StepGroupSkills(*g_onlineStageStartup, now);
     if (!fighting) p.cueKnown = false;
     if (!unit) return;
     if (const auto all = PartnerLookHeard()) {
         const wesker::Look* const heard = &all->look;
-        if (fighting) {
-            if (skillcue::IsNew(p.cueKnown ? &p.lastCue : nullptr, all->cue)) ShowPartnerSkill(all->cue, unit, now);
+        if (fighting && !groupSkills) {
+            if (skillcue::IsNew(p.cueKnown ? &p.lastCue : nullptr, all->cue))
+                ShowPartnerSkill(all->cue, unit, skillcue::RemoteTurn(g->onlineWave.isHost ? 1 : 0), now);
             p.lastCue = all->cue;
             p.cueKnown = true;
         }
@@ -38830,11 +38979,10 @@ int MarkNearest(std::uintptr_t around, int count, double until) {
 }
 
 // The delayed blasts: Barry's charge, HUNK's three. Each rings the floor every half second until it goes off. The online
-// partner's (kPartnerBlast, 2026-12-21) are shown the same and hurt nobody: their PC's hits are the host's. The Skills Upgrade
+// partner's (skillcue::RemoteTurn, 2026-12-21) are shown the same and hurt nobody: their PC's hits are the host's. The Skills Upgrade
 // workshop (2026-12-27) adds a blow's shockwave (no explosion: a ring and the blow; Chris's, Josh's bowling, Claire's shotgun
 // blast), a blast that sets those it reaches burning (Barry's at Lv 3: on the host its copy of the guest's sets them burning,
 // the guest's own hits came as hits) and one whose ground burns after it (HUNK's napalm, SkillZone below).
-constexpr int kPartnerBlast = -2;  // SkillBlast::seat: the online partner's, only shown
 struct SkillBlast {
     float at[3] = {};
     double when = 0.0, nextPulse = 0.0;
@@ -38863,7 +39011,7 @@ struct SkillZone {
     double until = 0.0, nextTick = 0.0;
     std::uint8_t kind = skillcue::kMist;  // or skillcue::kNapalm
     std::uintptr_t follows = 0;           // the mist: her player here, or the partner's copy of her
-    int seat = 0;                         // whose (kPartnerBlast: the online partner's)
+    int seat = 0;                         // whose (skillcue::RemoteTurn: the online partner's)
     int generation = -1;
     double dps = 0.0;                     // the napalm's burn, the mist's poison, a second
     std::set<std::uintptr_t> poisoned;
@@ -38872,7 +39020,7 @@ std::vector<SkillZone> g_skillZones;
 constexpr double kZoneTick = 0.5;
 
 void AddSkillZone(const float at[3], std::uint8_t kind, float radius, double seconds, double dps, int seat, std::uintptr_t follows, double now) {
-    if (g_skillZones.size() >= 12) g_skillZones.erase(g_skillZones.begin());
+    if (g_skillZones.size() >= 24) g_skillZones.erase(g_skillZones.begin());
     SkillZone z;
     for (int k = 0; k < 3; ++k) z.at[k] = at[k];
     z.kind = kind;
@@ -38888,9 +39036,12 @@ void AddSkillZone(const float at[3], std::uint8_t kind, float radius, double sec
 
 int SkillHeal(std::uintptr_t unit, double share);  // with the character skills, below
 // The burns and poisons a skill sets: online the seat whose skill it was (its kills), solo the run's.
-int SkillProcSeat(int seat) { return !OnlineArenaOwnsMatch() ? -1 : seat == kPartnerBlast ? (g->onlineWave.isHost ? 1 : 0) : (g->onlineWave.isHost ? 0 : 1); }
+int SkillProcSeat(int seat) {
+    if (!OnlineArenaOwnsMatch() || !g_onlineStageStartup) return -1;
+    return skillcue::Owner(seat, g_onlineStageStartup->ownRunSeat);
+}
 
-// Each seat's turn: its zones (kPartnerBlast: the partner's, StepPartnerSkillBlasts).
+// Each seat's turn: its zones (skillcue::RemoteTurn: the partner's, StepPartnerSkillBlasts).
 void StepSkillZones(double now, int seat) {
     for (auto it = g_skillZones.begin(); it != g_skillZones.end();) {
         SkillZone& z = *it;
@@ -38902,6 +39053,8 @@ void StepSkillZones(double now, int seat) {
             ++it;
             continue;
         }
+        if (z.kind == skillcue::kMist && skillcue::IsRemote(z.seat) && netprobe::GroupSize() > 2)
+            z.follows = OnlineGroupUnits(netprobe::CurrentGroup(), engine::LocalPlayer())[skillcue::Owner(z.seat, 0)];
         if (z.follows) {
             if (const auto hp = engine::ReadHp(z.follows); hp && hp->hp > 0) UnitPosition(z.follows, z.at);
         }
@@ -38911,19 +39064,20 @@ void StepSkillZones(double now, int seat) {
         }
         z.nextTick = now + kZoneTick;
         AddFloorRing(z.at, now, z.radius, z.kind == skillcue::kNapalm ? kNapalmRing : kMistRing);
-        if (EnemiesAreOurs()) {
+        const auto effects = skillcue::Effects(z.kind, EnemiesAreOurs());
+        if (effects.burn || effects.poison) {
             const int before = std::exchange(g_procSeat, SkillProcSeat(z.seat));
             for (const auto& [enemy, d] : EnemiesNear(z.at, z.radius, 0)) {
                 (void)d;
                 float e[3];
                 UnitPosition(enemy, e);
                 if (std::fabs(e[1] - z.at[1]) > kMaxStep) continue;
-                if (z.kind == skillcue::kNapalm) Ignite(enemy, z.dps, 1.5, now);
+                if (effects.burn) Ignite(enemy, z.dps, 1.5, now);
                 else if (z.poisoned.insert(enemy).second) PoisonEnemy(enemy, z.dps, kMistPoisonSeconds, now);
             }
             g_procSeat = before;
         }
-        if (z.kind == skillcue::kMist) {
+        if (effects.healHere) {
             // Each PC its own players: here both of a split screen's, online this one's.
             std::vector<std::uintptr_t> players;
             if (OnlineArenaOwnsMatch() || g->run->SeatCount() < 2) {
@@ -38948,12 +39102,12 @@ void LandSkillBlast(const SkillBlast& b, double now) {
     const bool shown = b.boom && RealBlast(b.at, std::max(0, b.seat), b.what, now);
     AddFloorRing(b.at, now, b.radius, b.ring);
     if (b.napalm) AddSkillZone(b.at, skillcue::kNapalm, b.radius, kNapalmSeconds, b.burnDps, b.seat, 0, now);
-    if (b.seat == kPartnerBlast) {
+    if (skillcue::IsRemote(b.seat)) {
         g_specialsMove = before;
         // The host's copy of the guest's: its fire is the host's to set (the hits came from the guest's PC).
         int lit = 0;
         if (b.burn && EnemiesAreOurs() && b.burnDps > 0.0) {
-            const int seatBefore = std::exchange(g_procSeat, SkillProcSeat(kPartnerBlast));
+            const int seatBefore = std::exchange(g_procSeat, SkillProcSeat(b.seat));
             for (const auto& [enemy, d] : EnemiesNear(b.at, b.radius, 0)) {
                 (void)d;
                 Ignite(enemy, b.burnDps, kSkillBurnSeconds, now);
@@ -38996,7 +39150,7 @@ void AddShockwave(const float at[3], double delay, int damage, float radius, int
     for (int k = 0; k < 3; ++k) b.at[k] = at[k];
     b.when = now + delay;
     b.nextPulse = now + 1.0e9;  // no warning rings: it is the blow's own
-    b.damage = std::max(seat == kPartnerBlast ? 0 : 1, damage);
+    b.damage = std::max(skillcue::IsRemote(seat) ? 0 : 1, damage);
     b.radius = radius;
     b.seat = seat;
     b.generation = g->matchGeneration;
@@ -39081,7 +39235,7 @@ void AddDemolitionBlast(const float at[3], double when, int damage, int seat, do
     b.damage = damage;
     b.radius = level >= 1 ? kDemolitionWide : kDemolitionRadius;
     b.burn = level >= 2;
-    b.burnDps = seat == kPartnerBlast ? kPartnerBurnDps : damage * kSkillBurnShare;
+    b.burnDps = skillcue::IsRemote(seat) ? kPartnerBurnDps : damage * kSkillBurnShare;
     b.seat = seat;
     b.generation = g->matchGeneration;
     b.what = "Demolition Charge";
@@ -39103,8 +39257,8 @@ void AddUmbrellaBlasts(const float spot[3], float yaw, double first, int damage,
         b.nextPulse = n == 0 ? now : b.when;  // the first rings the spot until they come
         b.damage = damage;
         b.radius = kUmbrellaRadius;
-        b.napalm = level >= 2;
-        b.burnDps = seat == kPartnerBlast ? kPartnerBurnDps : std::max(20.0, damage * kNapalmShare);
+        b.napalm = skillcue::LeavesNapalm(level);
+        b.burnDps = skillcue::IsRemote(seat) ? kPartnerBurnDps : std::max(20.0, damage * kNapalmShare);
         b.seat = seat;
         b.generation = g->matchGeneration;
         b.what = "Umbrella Strike";
@@ -39117,23 +39271,25 @@ void AddUmbrellaBlasts(const float spot[3], float yaw, double first, int damage,
 void ShowSkillToPartner(skillcue::Kind kind, const float at[3], float yaw, double seconds, int amount, int level = 0, std::uint8_t flags = 0) {
     if (!SpecialsOnline()) return;
     if (kind == skillcue::Kind::Blast || kind == skillcue::Kind::Zone) amount = static_cast<int>(std::lround(amount / 10.0));
+    if (!g_onlineStageStartup) return;
+    g_skillCueEpoch = g_onlineStageStartup->epoch;
     g_skillCue = skillcue::Next(g_skillCue, kind, at, yaw, seconds, amount, level, flags);
     if (g_specialsSide == SpecialsSide::OnlineHost) g_onlineStageCombat.nextSnapshot = 0.0;  // the next heartbeat at once
 }
 
 // The partner's skill on this screen: the same rings and explosions where it lands, Piers's bolt from their copy, Sheva's marks
 // (the host has marked its enemies already as it applied the guest's use: HostAppliesGuestSkill), their level's tricks.
-void ShowPartnerSkill(const skillcue::Cue& cue, std::uintptr_t unit, double now) {
+void ShowPartnerSkill(const skillcue::Cue& cue, std::uintptr_t unit, int turn, double now) {
     const float* at = cue.at.data();
     std::string what;
     switch (cue.kind) {
         case skillcue::Kind::Demolition:
             // (Its damage only for the fire the host sets: the guest's hits were its own.)
-            AddDemolitionBlast(at, now + cue.Seconds(), 0, kPartnerBlast, now, cue.level);
+            AddDemolitionBlast(at, now + cue.Seconds(), 0, turn, now, cue.level);
             what = "Demolition Charge";
             break;
         case skillcue::Kind::Umbrella:
-            AddUmbrellaBlasts(at, cue.Yaw(), now + cue.Seconds(), 0, kPartnerBlast, now, cue.level);
+            AddUmbrellaBlasts(at, cue.Yaw(), now + cue.Seconds(), 0, turn, now, cue.level);
             what = "Umbrella Strike";
             break;
         case skillcue::Kind::Bolt: {
@@ -39176,31 +39332,32 @@ void ShowPartnerSkill(const skillcue::Cue& cue, std::uintptr_t unit, double now)
             break;
         }
         case skillcue::Kind::Blast:
-            AddShockwave(at, cue.Seconds(), 0, cue.Radius(), kPartnerBlast, "the partner's blow", now, (cue.flags & skillcue::kBoom) != 0);
+            AddShockwave(at, cue.Seconds(), 0, cue.Radius(), turn, "the partner's blow", now, (cue.flags & skillcue::kBoom) != 0);
             what = (cue.flags & skillcue::kBoom) ? "a blast" : "a shockwave";
             break;
         case skillcue::Kind::Zone:
             // The mist follows their copy here; the napalm stays where it fell.
-            AddSkillZone(at, cue.flags, cue.Radius(), cue.Seconds(), cue.flags == skillcue::kNapalm ? kPartnerBurnDps : kMistPoisonDps, kPartnerBlast,
+            AddSkillZone(at, cue.flags, cue.Radius(), cue.Seconds(), cue.flags == skillcue::kNapalm ? kPartnerBurnDps : kMistPoisonDps, turn,
                          cue.flags == skillcue::kMist ? unit : 0, now);
             what = cue.flags == skillcue::kNapalm ? "napalm" : "the green mist";
             break;
         case skillcue::Kind::Surge:
             // Their G-Virus Surge (the Sherry surge rework, 2026-12-27): red on their copy here for its seconds (DriveSurgeTints).
-            g_partnerSurgeUntil = now + cue.Seconds();
-            g_partnerSurgeGeneration = g->matchGeneration;
+            g_remoteSurges[skillcue::Owner(turn, 0)] = {now + cue.Seconds(), g->matchGeneration};
             what = "G-Virus Surge, " + std::to_string(static_cast<int>(std::lround(cue.Seconds()))) + " s";
             break;
         case skillcue::Kind::None: return;
     }
     static int told = 0;
-    if (told++ < 40) RM_LOGI("partner look: their skill shown here: %s, Lv %d (cue %u)", what.c_str(), cue.level + 1, static_cast<unsigned>(cue.serial));
+    if (told++ < 40) RM_LOGI("partner look: their skill shown here: %s, Lv %d (cue %u, P%d)", what.c_str(), cue.level + 1,
+                             static_cast<unsigned>(cue.serial), skillcue::Owner(turn, 0) + 1);
 }
 void StepPartnerSkillBlasts(double now, bool fighting) {
-    if (fighting) StepSkillBlasts(now, kPartnerBlast);
-    else {
-        std::erase_if(g_skillBlasts, [](const SkillBlast& b) { return b.seat == kPartnerBlast; });
-        std::erase_if(g_skillZones, [](const SkillZone& z) { return z.seat == kPartnerBlast; });
+    if (fighting) {
+        for (int source = 0; source < 4; ++source) StepSkillBlasts(now, skillcue::RemoteTurn(source));
+    } else {
+        std::erase_if(g_skillBlasts, [](const SkillBlast& b) { return skillcue::IsRemote(b.seat); });
+        std::erase_if(g_skillZones, [](const SkillZone& z) { return skillcue::IsRemote(z.seat); });
     }
 }
 
@@ -39585,16 +39742,12 @@ void ClearPlayerAilments(int onlySeat = -1) {
     }
 }
 
-// Online, the host's Field Surgery's heals of the guest (the heartbeat's ArenaSkills: counted on, the last one's percent).
+// Field Surgery from the host or a teammate. Each recipient sees its own sequence and recent casts.
 // The count starts again with each arena (its epoch), so a heal at the arena's first moment reaches the guest too, and none
 // of the last arena's comes again.
-struct SkillPartnerHeal {
-    std::uint8_t serial = 0, percent = 0;  // the host's, sent
-    std::uint64_t epoch = 0;               // the host's: the arena the count is of
-    std::uint8_t seen = 0;                 // the guest's, the last applied
-};
-SkillPartnerHeal g_skillPartnerHeal;
-void ForgetPartnerHeals() { g_skillPartnerHeal.seen = 0; }
+netprobe::FieldSurgery g_fieldSurgery;
+netprobe::SurgeryReceipt g_surgeryReceipt;
+void ForgetPartnerHeals() { g_surgeryReceipt = {}; }
 std::uint64_t HostHealEpoch() { return g_onlineStageStartup ? g_onlineStageStartup->epoch : 0; }
 
 // Piers's bolt on the button: along where he aims, through everyone on its line.
@@ -39711,13 +39864,8 @@ void StartSkillEffect(double now, const rm::SkinSpecial& sp, std::uintptr_t loca
             }
         }
         if (g_specialsSide == SpecialsSide::OnlineHost) {
-            if (g_skillPartnerHeal.epoch != HostHealEpoch()) {
-                g_skillPartnerHeal.epoch = HostHealEpoch();
-                g_skillPartnerHeal.serial = 0;
-            }
-            ++g_skillPartnerHeal.serial;
-            if (g_skillPartnerHeal.serial == 0) g_skillPartnerHeal.serial = 1;  // 0 is "none yet"
-            g_skillPartnerHeal.percent = static_cast<std::uint8_t>(healPercent | (level >= 1 ? netprobe::ArenaSkills::kHealGuards : 0));
+            g_fieldSurgery.Cast(HostHealEpoch(), netprobe::GroupSize(), 0, healPercent, level >= 1);
+            g_onlineStageCombat.nextSnapshot = 0.0;
         }
         // Lv 2 (the Skills Upgrade workshop, 2026-12-27): both untouchable 5 s after it (her own the core's; a split screen's
         // partner here; online the partner's PC, the heal's word).
@@ -39765,13 +39913,14 @@ void StartSkillEffect(double now, const rm::SkinSpecial& sp, std::uintptr_t loca
 // most as many an arena as the seat has get-ups (the guest counts its own: OnlineIncoming).
 std::string HostFillsGuestSkill(online_run::HostSession& session, double now) {
     static std::uint64_t epoch = 0;
-    static int filledHere = 0;
+    static std::array<int, 4> fills{};
+    auto& filledHere = fills[netprobe::CurrentPeer() + 1];
     if (epoch != HostHealEpoch()) {
         epoch = HostHealEpoch();
-        filledHere = 0;
+        fills = {};
     }
     std::string out = " get-up: nothing to fill";
-    session.WithSeatRun(1, [&](rm::RunController& run) {
+    session.WithSeatRun(netprobe::CurrentPeer() + 1, [&](rm::RunController& run) {
         if (!run.GetUpFillsSkill()) return;
         if (filledHere >= run.MakeIncomingProfile().cheat_deaths_left) {
             out = " get-up: refused (its get-ups this arena are spent)";
@@ -39801,7 +39950,7 @@ std::string HostAppliesGuestSkill(online_run::HostSession& session, const online
     bool spent = false;
     int marks = 0, level = 0;
     double seconds = 0.0;
-    session.WithSeatRun(1, [&](rm::RunController& run) {
+    session.WithSeatRun(netprobe::CurrentPeer() + 1, [&](rm::RunController& run) {
         const int slot = run.SkillSlot();
         if (slot < 0) return;
         const rm::SkinSpecial& sp = run.state().character.build.Special(slot);
@@ -39818,16 +39967,19 @@ std::string HostAppliesGuestSkill(online_run::HostSession& session, const online
     std::string out = " skill " + (kind.empty() ? std::string("none") : kind) + " Lv " + std::to_string(level + 1) + (spent ? "" : " (nothing to spend here)");
     if (kind == "scout_mark") {
         // The marks the host's hits read (OnlineHostOutgoing): the nearest around the guest's player here.
-        const auto guest = g_onlineStageCombat.context.actors[1].object;
+        const auto guest = g_onlineStageCombat.context.actors[netprobe::CurrentPeer() + 1].object;
         if (guest) out += ", " + std::to_string(MarkNearest(guest, marks, now + seconds)) + " marked";
         if (level >= 2) g_skillMarksJumpUntil = std::max(g_skillMarksJumpUntil, now + seconds);
     }
-    // Field Surgery at Lv 2: this player untouchable 5 s too.
-    if (use.flags & online_specials::kGuards) {
+    // The guest already healed itself. Apply to the host here and relay to the other guests only.
+    if (kind == "field_surgery" && use.heal > 0)
+        g_fieldSurgery.Cast(HostHealEpoch(), session.Seats(), netprobe::CurrentPeer() + 1, use.heal,
+                            (use.flags & online_specials::kGuards) != 0);
+    if (kind == "field_surgery" && use.heal > 0 && (use.flags & online_specials::kGuards)) {
         session.WithSeatRun(0, [&](rm::RunController& run) { run.GuardUntil(now + kGuardSeconds); });
         out += ", this player untouchable 5 s";
     }
-    if (use.heal > 0) {
+    if (kind == "field_surgery" && use.heal > 0) {
         const int healed = SkillHeal(engine::LocalPlayer(), use.heal / 100.0);
         ClearPlayerAilments();
         out += ", this player +" + std::to_string(healed);
@@ -39840,9 +39992,9 @@ std::string HostAppliesGuestSkill(online_run::HostSession& session, const online
 // The host's heartbeat: the guest's skill as its seat counts it, and the host's own heals of the guest.
 std::optional<netprobe::ArenaSkills> HostGuestSkills(online_run::HostSession& session, double now) {
     netprobe::ArenaSkills s;
-    const std::uint8_t heals = g_skillPartnerHeal.epoch == HostHealEpoch() ? g_skillPartnerHeal.serial : 0;  // this arena's
-    bool any = heals != 0;
-    session.WithSeatRun(1, [&](rm::RunController& run) {
+    const int recipient = netprobe::CurrentPeer() + 1;
+    bool any = g_fieldSurgery.ForGuest(HostHealEpoch(), recipient, s);
+    session.WithSeatRun(recipient, [&](rm::RunController& run) {
         // Each of its moves' levels (the Skills Upgrade workshop, 2026-12-27): its shop is the host's, its moves its own PC's.
         s.moveLevels = run.PackedMoveLevels();
         if (s.moveLevels) any = true;
@@ -39858,9 +40010,6 @@ std::optional<netprobe::ArenaSkills> HostGuestSkills(online_run::HostSession& se
         // the host counts it (each kill in it adds a second from Lv 2; the Sherry surge rework, 2026-12-27).
         if (st.kind == "g_surge") s.longLeft = static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::lround(run.SurgeLeft(now) * 10.0)), 0, 255));
     });
-    s.healSerial = heals;
-    s.healPercent = heals ? static_cast<std::uint8_t>(std::max(1, g_skillPartnerHeal.percent & 0x7F) | (g_skillPartnerHeal.percent & netprobe::ArenaSkills::kHealGuards))
-                          : 0;
     if (!any) return std::nullopt;
     return s;
 }
@@ -39879,16 +40028,16 @@ void GuestMirrorsSkill(rm::RunController& shadow, const netprobe::ArenaSkills& s
     if (shadow.SkillSlot() >= 0) shadow.MirrorSkill(now, s.charges, s.fill / 255.0, s.level, s.longLeft, pending);
     if (const int slot = shadow.SkillSlot(); slot >= 0 && shadow.state().character.build.Special(slot).kind == "g_surge" && s.longLeft > 0)
         shadow.MirrorSurge(now, s.longLeft / 10.0);  // its kills there added seconds (the Sherry surge rework)
-    SkillPartnerHeal& h = g_skillPartnerHeal;
-    if (s.healSerial == h.seen) return;  // the arena's count (0 at its start, ForgetPartnerHeals)
-    h.seen = s.healSerial;
-    const int healed = SkillHeal(engine::LocalPlayer(), s.HealShare() / 100.0);
+    int healed = 0, share = 0;
+    if (!g_surgeryReceipt.Apply(s, now, shadow, [&](int percent) {
+            share += percent;
+            healed += SkillHeal(engine::LocalPlayer(), percent / 100.0);
+        })) return;
     ClearPlayerAilments();
-    const bool guards = (s.healPercent & netprobe::ArenaSkills::kHealGuards) != 0;  // Field Surgery at Lv 2
-    if (guards) shadow.GuardUntil(now + kGuardSeconds);
-    g->notice = "FIELD SURGERY   +" + std::to_string(s.HealShare()) + "%" + (guards ? "   UNTOUCHABLE" : "");
+    const bool guards = g_surgeryReceipt.guarded;
+    g->notice = "FIELD SURGERY   +" + std::to_string(share) + "%" + (guards ? "   UNTOUCHABLE" : "");
     g->noticeUntil = now + 1.8;
-    RM_LOGI("skill: the host's Field Surgery heals this player +%d (%d%%), burns and chills cleared%s", healed, s.HealShare(),
+    RM_LOGI("skill: the host's Field Surgery heals this player +%d (%d%%), burns and chills cleared%s", healed, share,
             guards ? ", untouchable 5 s" : "");
 }
 
@@ -40291,7 +40440,7 @@ void StartSpecial(double now, int slot, const char* source) {
                 return;
             }
             if (why == kAllyWaits && g_onlineStageStartup) {
-                g_queuedAllyCalls[0] = {now, slot, g_onlineStageStartup->epoch};
+                g_queuedHostCall = {now, slot, g_onlineStageStartup->epoch};
                 g->notice = "BACKUP CALLED";
                 g->noticeUntil = now + 2.0;
                 RM_LOGI("special: backup used online: waits for the other partner to set up (up to %.0f s) [%s]", kAllyQueueWait, source);
@@ -42631,7 +42780,7 @@ void UpdateMatchStatus() {
                 percents = true;
                 hud.center = (digits ? std::string() : std::to_string(boss->percent) + " PERCENT ") + boss->name;
             }
-            if (wave.fallenSeats) hud.notice = (wave.fallenSeats & (wave.isHost ? 1 : 2))
+            if (wave.fallenSeats) hud.notice = (wave.fallenSeats & netprobe::LocalSeatBit(wave.isHost))
                 ? "YOU ARE DOWN   BACK NEXT ARENA" : "PARTNER DOWN   CLEAR THE ARENA TO REVIVE";
             if (Now() < wave.pickupNoticeUntil) hud.notice = wave.pickupNotice;
             if (!CombatIntelEnabled()) {
@@ -47197,7 +47346,7 @@ private:
         DriveTestGuide(now);  // test builds: the proofs, the guide's strip, what the run's questions are about (test_guide.inc)
         const bool onlineHold = BindOnlineDeathPair();
         SetCoopDeathHold(onlineHold || (g->run->HasActiveRun() && g->run->SeatCount() > 1));
-        if (!onlineHold) SetOnlineDeathPair(0, -1, 0, -1, false);
+        if (!onlineHold) SetOnlineDeathGroup({});
         // A fallen player must remain hidden through results, rewards, the shop and route voting.
         // Release the game's death flow only when we actually ask it to end this match; otherwise
         // its game-over check can divert the next-stage load after the surviving player chose a route.
@@ -49254,9 +49403,14 @@ void DrawTauntWheel() {
 
 // The partner's taunt's name over their head a moment (the Taunts workshop's qp-partner).
 void DrawPartnerTauntTag() {
-    if (g_partnerTauntTag.name.empty() || Now() > g_partnerTauntTag.until || !g->match.inMatch) return;
-    const std::uintptr_t unit = OnlinePartnerUnit();
-    if (!unit) return;
+    if (!g->match.inMatch || !OnlineArenaOwnsMatch()) return;
+    const auto now = Now();
+    if (std::none_of(g_partnerTauntTags.begin(), g_partnerTauntTags.end(),
+                     [now](const auto& tag) { return tag.actor && tag.until >= now; })) return;
+    const auto group = netprobe::CurrentGroup();
+    std::array<std::uintptr_t, 4> units{};
+    if (group.Pair()) units[g->onlineWave.isHost ? 1 : 0] = OnlinePartnerUnit();
+    else units = OnlineGroupUnits(group, engine::LocalPlayer());
     const auto views = engine::ReadCameraViews();
     if (views.empty()) return;
     const engine::CameraView& cam = views.front();
@@ -49264,20 +49418,25 @@ void DrawPartnerTauntTag() {
     const rm::screenfx::Mat4 viewProj =
         rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
                                rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
-    float pos[3];
-    UnitPosition(unit, pos);
-    const float head[3] = {pos[0], pos[1] + 215.0f, pos[2]};
-    const auto p = rm::screenfx::Project(viewProj, head, display.x, display.y);
-    if (!p || p->x < 40.0f || p->x > display.x - 40.0f || p->y < 30.0f || p->y > display.y - 10.0f) return;
-    ImDrawList* list = ImGui::GetBackgroundDrawList();
-    const float px = arenalook::DisplayScale() * arenatags::TextScale(HudTextSize());
-    ImFont* font = arenalook::Display(16.0f * px);
-    const float tw = arenalook::Width(font, 16.0f * px, g_partnerTauntTag.name.c_str());
-    const arenatags::Box b{p->x - tw * 0.5f - 12.0f * px, p->y - 14.0f * px, p->x + tw * 0.5f + 12.0f * px, p->y + 14.0f * px};
-    const float fade = static_cast<float>(std::clamp((g_partnerTauntTag.until - Now()) / 0.4, 0.0, 1.0));
-    arenalook::Slab(list, b, arenalook::Fade(arenalook::kPanel, fade), 6.0f * px);
-    arenalook::SlabFrame(list, b, arenalook::Fade(arenalook::kGold, fade), 6.0f * px, 1.5f);
-    arenalook::CentredIn(list, font, 16.0f * px, b, arenalook::kPaper, g_partnerTauntTag.name.c_str(), fade);
+    for (int seat = 0; seat < group.players; ++seat) {
+        const auto& tag = g_partnerTauntTags[seat];
+        const auto unit = units[seat];
+        if (!tag.Shows(unit, now)) continue;
+        float pos[3];
+        UnitPosition(unit, pos);
+        const float head[3] = {pos[0], pos[1] + 215.0f, pos[2]};
+        const auto p = rm::screenfx::Project(viewProj, head, display.x, display.y);
+        if (!p || p->x < 40.0f || p->x > display.x - 40.0f || p->y < 30.0f || p->y > display.y - 10.0f) continue;
+        ImDrawList* list = ImGui::GetBackgroundDrawList();
+        const float px = arenalook::DisplayScale() * arenatags::TextScale(HudTextSize());
+        ImFont* font = arenalook::Display(16.0f * px);
+        const float tw = arenalook::Width(font, 16.0f * px, tag.name.c_str());
+        const arenatags::Box b{p->x - tw * 0.5f - 12.0f * px, p->y - 14.0f * px, p->x + tw * 0.5f + 12.0f * px, p->y + 14.0f * px};
+        const float fade = static_cast<float>(std::clamp((tag.until - now) / 0.4, 0.0, 1.0));
+        arenalook::Slab(list, b, arenalook::Fade(arenalook::kPanel, fade), 6.0f * px);
+        arenalook::SlabFrame(list, b, arenalook::Fade(arenalook::kGold, fade), 6.0f * px, 1.5f);
+        arenalook::CentredIn(list, font, 16.0f * px, b, arenalook::kPaper, tag.name.c_str(), fade);
+    }
 }
 
 void DrawLastEnemyMarkers() {

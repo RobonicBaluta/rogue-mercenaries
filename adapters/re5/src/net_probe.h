@@ -5,6 +5,7 @@
 #include <string>
 
 #include "drone_flight.h"
+#include "online_match_roster.h"
 #include "drone_view.h"
 #include "online_identity.h"
 #include "online_arena_codec.h"
@@ -23,6 +24,33 @@
 #include "taunt_set.h"
 
 namespace rmre5::netprobe {
+
+// A group is fixed for the handshake lifetime. The host addresses one independent stream per guest.
+// The receive hook can interrupt a send, so selection is scoped on its thread and restored on exit.
+online_roster::Group CurrentGroup();
+int GroupSize();
+int LocalLobbySeat();
+inline unsigned LocalSeatBit(bool host) {
+    const auto group = CurrentGroup();
+    if (group.Pair()) return host ? 1u : 2u;
+    return group.localRunSeat >= 0 && group.localRunSeat < 4 ? 1u << group.localRunSeat : 0;
+}
+inline int& PeerIndex() {
+    static thread_local int peer = 0;
+    return peer;
+}
+inline int CurrentPeer() { return PeerIndex(); }
+class PeerScope {
+public:
+    explicit PeerScope(int peer) : previous_(CurrentPeer()) {
+        if (peer >= 0 && peer < online_roster::kMaxPeers) PeerIndex() = peer;
+    }
+    ~PeerScope() { PeerIndex() = previous_; }
+    PeerScope(const PeerScope&) = delete;
+    PeerScope& operator=(const PeerScope&) = delete;
+private:
+    int previous_;
+};
 
 struct Status {
     bool hookInstalled = false;
@@ -90,8 +118,21 @@ struct ArenaExchangeStatus {
     std::uint64_t peerReturnEpoch = 0;
     // What the partner's PC said it holds of the new enemies (its last readiness pulse's; 2026-12-23, desk new-enemies-online).
     std::optional<online_new_enemies::Extras> peerLoads;
-    // How many pulses carried them so far (the host trusts them for an arena from the first one after its start).
-    std::uint32_t peerLoadsSerial = 0;
+    // The host needs one pulse from every guest after the arena opens. Their counters need not be in sync.
+    using LoadSerials = std::array<std::uint32_t, online_roster::kMaxPeers>;
+    LoadSerials loadSerials{};
+    int loadPeers = 1;
+    bool FreshLoadsSince(const LoadSerials& before) const {
+        if (!peerLoads) return false;
+        for (int p = 0; p < loadPeers; ++p)
+            if (!loadSerials[p] || loadSerials[p] == before[p]) return false;
+        return true;
+    }
+    void IncludeLoads(const ArenaExchangeStatus& other, int peer) {
+        loadSerials[peer] = other.loadSerials[peer];
+        if (peerLoads && other.peerLoads) peerLoads = online_new_enemies::Both(*peerLoads, *other.peerLoads);
+        else peerLoads.reset();
+    }
 };
 inline std::optional<ArenaHud> ActiveHud(const ArenaExchangeStatus& status, std::uint64_t epoch, int stage) {
     if (!status.armed || !status.localReady || !status.peerReady || !status.hasSnapshot || status.snapshotStale ||
@@ -109,8 +150,9 @@ bool ArmArenaExchange(bool localIsHost);
 bool PublishArenaReadiness(bool resourcesReady, std::uint64_t returnEpoch = 0);
 // Host sends monotonically sequenced snapshots every second within an arena.
 bool PublishArenaSnapshot(const ArenaSnapshot& snapshot);
-// Host has resolved both votes in its run. The guest only stages this packet
-// after sending its own route vote and adopts it on the game thread.
+bool PublishPeerSnapshot(const ArenaSnapshot& snapshot);
+// Keep the old intermission alive until every link has queued its Chosen view.
+bool CanPublishNextArena(std::uint64_t epoch, int stage, int players);
 bool PublishNextArena(const ArenaSnapshot& preparing);
 std::optional<ArenaSnapshot> AdoptNextArena(std::uint64_t clearedEpoch);
 ArenaExchangeStatus GetArenaExchangeStatus();
@@ -172,20 +214,21 @@ std::optional<online_supply::Message> LatestSupply(std::uint64_t epoch);
 // The downed player's pings (desk drone-view; drone_view.h, "RMD1"), bound as the supply crates' are: the downed PC sends its
 // newest for a second; the partner's newest of this arena, peeked on the game thread (its sequence tells a new one).
 bool SendDronePing(const droneview::Ping& ping);
-std::optional<droneview::Ping> LatestDronePing(std::uint64_t epoch);
+std::optional<droneview::Ping> LatestDronePing(std::uint64_t epoch, int seat);
 
 // The taunt a provoke plays (the Taunts workshop, 2026-12-29; taunt_set.h, "RMB1"), bound as the pings are: sent as this PC's
 // player's provoke starts; the partner's newest of this arena with how many seconds ago it came (their copy's provoke here
 // plays it).
 bool SendTaunt(const tauntset::Taunt& taunt);
-std::optional<tauntset::Taunt> LatestTaunt(std::uint64_t epoch, double* secondsAgo);
+std::optional<tauntset::Taunt> LatestTaunt(std::uint64_t epoch, int seat, double* secondsAgo);
 
 // The downed player's drone (desk drone-flight-modes-and-a-drone-you-can-s; drone_flight.h, "RMD3"), bound as the pings are:
 // the flying PC sends where it is about 15 times a second, but only while RE5's queue to the partner is nearly empty (it is a
 // look; the fight's messages come first); the partner's newest of this arena, peeked on the game thread with how many seconds
 // ago it came.
 bool SendDronePose(const dronefly::Pose& pose);
-std::optional<dronefly::Pose> LatestDronePose(std::uint64_t epoch, double* age = nullptr);
+void FlushDroneRelays(std::uint64_t epoch);
+std::optional<dronefly::Pose> LatestDronePose(std::uint64_t epoch, int seat, double* age = nullptr);
 
 // Nemesis' fight (desk nemesis-as-a-boss; online_nemesis.h, "RMN1"), bound as the supply crates' are: the host sends his acts,
 // his rocket's laser and blasts and his hunt about three times a second while his arena runs; the guest peeks the host's newest

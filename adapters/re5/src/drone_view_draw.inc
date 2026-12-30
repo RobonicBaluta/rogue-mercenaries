@@ -176,10 +176,10 @@ void DrawDroneOsd(const HudCanvas& c, float px, double now) {
     // The blast's charge, top right.
     {
         char bomb[24];
-        const bool ready = df::BlastReady(g_fly.flight, g_fly.lastBlast, now);
+        const bool ready = df::BlastReady(g_fly.flight, g_fly.lastBlast, now, netprobe::GroupSize());
         if (ready && g_fly.blastOff) std::snprintf(bomb, sizeof(bomb), "BOMB OFF");  // a guest whose hits have no way to the host
         else if (ready) std::snprintf(bomb, sizeof(bomb), "BOMB READY");
-        else std::snprintf(bomb, sizeof(bomb), "BOMB %d", static_cast<int>(std::ceil(df::BlastLeft(g_fly.lastBlast, now))));
+        else std::snprintf(bomb, sizeof(bomb), "BOMB %d", static_cast<int>(std::ceil(df::BlastLeft(g_fly.lastBlast, now, netprobe::GroupSize()))));
         const float bw = arenalook::Width(title, titlePx, bomb);
         const ImVec2 at(display.x - inset - bw, inset);
         list->AddText(title, titlePx, ImVec2(at.x + 2.0f, at.y + 2.0f), IM_COL32(0, 0, 0, 170), bomb);
@@ -283,7 +283,7 @@ void DrawDroneView(double now) {
     if (!g->match.inMatch || !OnlineArenaOwnsMatch() || matchui::IsOpen() || matchui::PauseMenuOpen() || mapeditor::Open()) return;
     const bool on = DroneViewOn();
     const std::uint64_t epoch = g_onlineStageStartup ? g_onlineStageStartup->epoch : 0;
-    const bool heard = !on && epoch && g_drone.heardEpoch == epoch && dv::PingShown(g_drone.heardAt, now);
+    const bool heard = g_drone.heard.Visible(epoch, now);
     const bool mine = on && dv::PingShown(g_drone.sentAt, now);
     if (epoch && g_fly.epoch == epoch) DrawDroneNotes(now);
     if (!on && !heard) return;
@@ -301,9 +301,15 @@ void DrawDroneView(double now) {
                 label = (g_drone.partnerName.empty() ? std::string("PARTNER") : g_drone.partnerName) + " ";
                 marks.push_back({{at[0], at[1] + 200.0f, at[2]}, kPartnerSupplyBlue, label.c_str()});
             }
-        } else {
-            marks.push_back({{g_drone.heardMark[0], g_drone.heardMark[1] + 80.0f, g_drone.heardMark[2]}, kDronePingRed, ""});
-            if (const auto player = engine::LocalPlayer()) UnitPosition(player, from);
+        } else if (const auto player = engine::LocalPlayer()) UnitPosition(player, from);
+        if (heard) {
+            static constexpr const char* labels[] = {"P1 ", "P2 ", "P3 ", "P4 "};
+            for (std::size_t seat = 0; seat < g_drone.heard.marks.size(); ++seat) {
+                const auto& mark = g_drone.heard.marks[seat];
+                if (!dv::PingShown(mark.since, now)) continue;
+                marks.push_back({{mark.at[0], mark.at[1] + 80.0f, mark.at[2]}, kDronePingRed,
+                                 netprobe::GroupSize() > 2 ? labels[seat] : ""});
+            }
         }
         if (!marks.empty()) DrawPointMarkersIn(cam, 0.0f, 0.0f, display.x, display.y, marks, from);
     }

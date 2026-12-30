@@ -3,6 +3,7 @@
 // Engine hooks. Detours translate raw engine calls into the plain structs
 // below and forward them to a single HookSink owned by the mod layer.
 
+#include <array>
 #include <vector>
 #include <cstdint>
 #include <functional>
@@ -169,13 +170,15 @@ unsigned long XInputPolls(int user);
 /// M10 local co-op: while on, a human player's death (the death camera that ends the match) is held
 /// back as long as another human player has health left.
 void SetCoopDeathHold(bool on);
-// The exact owner and peer bound to a managed online arena. Zero clears it.
-// With it, the trip's state (online_maps::TravelEndPasses): this PC hosts, a trip is armed (the next arena, an arena loading
-// again, the way back to the menus), this PC asked its match's end.
-void SetOnlineDeathPair(std::uintptr_t owner, int ownerSlot, std::uintptr_t peer, int peerSlot, bool host = false,
-                        bool travelArmed = false, bool travelEnding = false);
-/// The online pair the last tick set (SetOnlineDeathPair), as it is now: `listed` both its players still in the game's list
-/// in their slots, `hidden` a fall hidden (one down, the other standing). online_maps::EndFallHold reads it as a trip ends.
+// Exact actors of a managed online arena, local player first. Empty clears the guard.
+struct OnlineDeathBinding {
+    std::array<std::uintptr_t, 4> actors{};
+    std::array<int, 4> slots{};
+    int players = 0;
+    bool operator==(const OnlineDeathBinding&) const = default;
+};
+void SetOnlineDeathGroup(const OnlineDeathBinding& group, bool host = false, bool travelArmed = false, bool travelEnding = false);
+// The last binding, even during map travel while the old stage still has its players.
 struct OnlinePairNow {
     bool listed = false, hidden = false;
 };

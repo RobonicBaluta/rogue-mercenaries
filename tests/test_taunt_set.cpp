@@ -130,3 +130,37 @@ TEST_CASE("the taunt's message: both directions, bound to the session and the ar
     CHECK(tauntset::PartnerTaunt(heard, 5.0, 10.0, TauntSet{"", "pose-wag", "", ""}) == "pose-wag");
     CHECK(tauntset::PartnerTaunt(std::nullopt, 0.0, 10.0, TauntSet{}) == "own");
 }
+
+TEST_CASE("the host relays P3's Taunt to P4 independently of its own sequence", "[taunts][online]") {
+    const tauntset::Binding hostForP3{4, 7, 345, 777, 21}, p3{7, 4, 777, 345, 21};
+    tauntset::Taunt sent{21, 1, false, "pose-dusthands"}, relay, received;
+    tauntset::Packet packet{};
+    REQUIRE(tauntset::Encode(p3, sent, packet));
+    REQUIRE(tauntset::Decode(hostForP3, packet, relay));
+    relay.relayedSeat = 2;
+    CHECK_FALSE(tauntset::Encode(p3, relay, packet));
+    relay.fromHost = true;
+    REQUIRE(tauntset::Encode(kHost, relay, packet));
+    REQUIRE(tauntset::Decode(kGuest, packet, received));
+    CHECK(received == relay);
+    std::array<tauntset::Inbox, 4> incoming{};
+    REQUIRE(incoming[received.relayedSeat].Accept(received));
+    CHECK_FALSE(incoming[received.relayedSeat].Accept(received));
+    sent.fromHost = true;
+    REQUIRE(tauntset::Encode(kHost, sent, packet));
+    REQUIRE(tauntset::Decode(kGuest, packet, received));
+    CHECK(incoming[received.relayedSeat].Accept(received));
+    CHECK(incoming[2].latest == relay);
+    // The host and the receiving guest each have their own actor addresses for P3.
+    for (std::uintptr_t base : {1000u, 2000u}) {
+        std::array<tauntset::Tag, 4> tags{};
+        const auto& action = base == 1000u ? relay : incoming[2].latest;
+        tags[action.relayedSeat] = {action.id, 12.0, base + 300};
+        CHECK(tags[2].Shows(base + 300, 11.0));
+        CHECK_FALSE(tags[2].Shows(base + 200, 11.0));
+        CHECK_FALSE(tags[2].Shows(base + 100, 11.0));
+        CHECK_FALSE(tags[1].Shows(base + 200, 11.0));
+        CHECK_FALSE(tags[2].Shows(base + 300, 13.0));
+    }
+    CHECK(incoming[0].latest == sent);
+}

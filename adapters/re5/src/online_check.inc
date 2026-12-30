@@ -27,7 +27,9 @@ std::vector<online_check::Row> LookAtOnlineCheck(const OnlineExperimentalStartup
         }
         return have;
     };
-    online_check::Have mine = health(engine::LocalPlayer(), g_onlineMaxHealth[0]);
+    const int own = startup.ownRunSeat;
+    if (own < 0 || own >= startup.groupPlayers || startup.groupPlayers > 4) return {{"Player seat unavailable", ""}};
+    online_check::Have mine = health(engine::LocalPlayer(), g_onlineMaxHealth[own]);
     const bool newRun = startup.startAt == 0 && startup.continuedArena == 0 && g->onlineWave.arenaNumber == 1;
     if (!newRun) {
         // Later arenas: the health the host's run gives (its outfit, perks and gains); the bags came over checked already.
@@ -42,35 +44,36 @@ std::vector<online_check::Row> LookAtOnlineCheck(const OnlineExperimentalStartup
         return context ? online_check::WantOf(g->content, *context, startup.bridge->SharedCapabilities(), selection.character, selection.skin, startGun)
                        : std::nullopt;
     };
-    const auto perks = [&](int seat) {
-        std::optional<std::set<std::string>> out;
-        if (auto* session = startup.bridge->Session())
-            (void)session->WithSeatRun(seat, [&](rm::RunController& run) {
-                out.emplace();
-                for (const auto& [id, stacks] : run.state().perks)
-                    if (stacks > 0) out->insert(id);
-            });
-        return out;
-    };
-    const std::uint32_t startGun = g->settings.devOnlineTestHydra ? 0 : g_onlineSoloStartGun;
-    if (const auto want = wanted(startup.bridge->LocalSelection(), startup.host, startGun)) {
-        OnlineInventoryLocalView view;
-        if (startGun && ReadOnlineInventoryLocal(startup.owner, view)) {
-            mine.guns.emplace();
-            for (const auto& cell : view.cells)
-                if (cell.item) mine.guns->push_back(cell.item);
+    const auto group = netprobe::CurrentGroup();
+    auto units = OnlineGroupUnits(group, engine::LocalPlayer());
+    if (startup.groupPlayers == 2) units[1 - own] = OnlineOtherPlayer();
+    online_check::StartupSeats(*startup.bridge, startup.groupPlayers, own, [&](int seat, const auto* selection) {
+        const bool local = seat == own;
+        const std::string who = local ? "" : online_roster::PlayerLabel(seat) + ": ";
+        const auto startGun = local && !g->settings.devOnlineTestHydra ? g_onlineSoloStartGun : 0u;
+        auto want = selection ? wanted(*selection, seat % 2 == 0, startGun) : std::nullopt;
+        if (!want) {
+            rows.push_back({who + "Startup selection unavailable", ""});
+            return;
         }
-        if (startup.host) mine.perks = perks(0);
-        add(online_check::Differences(*g->content, *want, mine));
-    }
-    // The host's PC knows the partner's perks and has their copy: the guest's own card says the rest.
-    if (const auto* peer = startup.host ? startup.bridge->PeerSelection() : nullptr) {
-        if (const auto want = wanted(*peer, false, 0)) {
-            online_check::Have theirs = health(OnlineOtherPlayer(), g_onlineMaxHealth[1]);
-            theirs.perks = perks(1);
-            add(online_check::Differences(*g->content, *want, theirs, OrcPartnerName() + ": "));
+        auto have = local ? mine : health(units[seat], g_onlineMaxHealth[seat]);
+        if (startGun) {
+            OnlineInventoryLocalView view;
+            if (ReadOnlineInventoryLocal(startup.owner, view)) {
+                have.guns.emplace();
+                for (const auto& cell : view.cells)
+                    if (cell.item) have.guns->push_back(cell.item);
+            }
         }
-    }
+        if (startup.host) {
+            if (auto* session = startup.bridge->Session())
+                (void)session->WithSeatRun(seat, [&](rm::RunController& run) { have.perks = online_check::PlayedPerks(run, *want); });
+        } else if (const auto* shadow = OnlineGuestShadow(false)) {
+            have.perks = online_check::PlayedPerks(*shadow, *want);
+        }
+        if (!have.perks) rows.push_back({who + "Perks unavailable", "check startup"});
+        add(online_check::Differences(*g->content, *want, have, who));
+    });
     return rows;
 }
 

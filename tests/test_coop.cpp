@@ -357,7 +357,7 @@ TEST_CASE("co-op: each group size's starting Naira is split between its players"
         return rc.state().supplies.balance() - loadout;
     };
     CHECK(purse(2) == start / 2);
-    CHECK(purse(3) == start / 3);
+    CHECK(purse(3) == (start + 2) / 3);
     CHECK(purse(4) == start / 4);
 }
 

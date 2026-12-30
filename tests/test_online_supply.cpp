@@ -122,14 +122,24 @@ TEST_CASE("online supply: a message that is not one whole is refused", "[online-
     p[52] = 2;
     REQUIRE(supply::Decode(kHost, p, out));
     CHECK(out.flareCrate);
-    // The guest's rounds: the guest's alone, within two bytes; a count's bytes without its flag are refused.
+    // Every legal bag fits. Its high byte belongs to the guest only when a count is present.
     supply::Message hostCounted = HostMessage();
     hostCounted.rounds = 12;
     CHECK_FALSE(supply::Encode(kHost, hostCounted, p));
-    supply::Message tooMany = GuestMessage();
-    tooMany.rounds = 0x10000;
-    CHECK_FALSE(supply::Encode(kGuest, tooMany, p));
+    auto counted = GuestMessage();
+    for (int rounds : {65535, 65536, 72000, 89991}) {
+        counted.rounds = rounds;
+        REQUIRE(supply::Encode(kGuest, counted, p));
+        REQUIRE(supply::Decode(kHost, p, out));
+        CHECK(out.rounds == rounds);
+        CHECK(p[61] == (rounds >> 16));
+    }
+    counted.rounds = supply::kMaxBagRounds + 1;
+    CHECK_FALSE(supply::Encode(kGuest, counted, p));
     REQUIRE(supply::Encode(kGuest, GuestMessage(), p));
+    p[61] = 1;
+    CHECK_FALSE(supply::Decode(kHost, p, out));
+    p[61] = 0;
     p[62] = 5;
     CHECK_FALSE(supply::Decode(kHost, p, out));
     // The host's message always says the guest's take.

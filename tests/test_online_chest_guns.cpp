@@ -56,6 +56,7 @@ ContentSources Sources(const json& chests, const json& refine = json()) {
                                                             json{{"id", "beta_card"}, {"name", "Card"}, {"costume_index", 1},
                                                                  {"build", {{"charms", {kCard}}}}}});
         economy["keys"] = {{"enabled", false}};
+        economy["coop"]["max_players"] = 4;
         economy["chests"] = chests;
         if (!refine.is_null()) economy["refine"] = refine;
     });
@@ -85,8 +86,8 @@ std::size_t Guns(HostSession& host, int seat) {
 }
 
 // The chest's state as the host sends it after the guest's Open, through the wire to the guest.
-chest::State Wired(const chest::State& s) {
-    const chest::Binding host{0, 1, 0x1111, 0x2222, s.epoch}, guest{1, 0, 0x2222, 0x1111, s.epoch};
+chest::State Wired(const chest::State& s, std::uint8_t peer = 1) {
+    const chest::Binding host{0, peer, 0x1111, 0x2222, s.epoch}, guest{peer, 0, 0x2222, 0x1111, s.epoch};
     chest::Packet packet{};
     REQUIRE(chest::Encode(host, s, packet));
     chest::State out;
@@ -269,7 +270,9 @@ TEST_CASE("Online chests: with own wallets a chest gun with no room is sold into
     const auto loot = host.OpenChestSite(seat, 8, 50);
     REQUIRE(chest::Gun(loot.item));
     const std::int64_t mine = host.SeatSupplies(seat), theirs = host.SeatSupplies(1 - seat);
-    CHECK((mine - mine0) + (theirs - theirs0) == loot.supplies);  // the chest's Naira: the team's
+    CHECK((mine - mine0) + (theirs - theirs0) == 10);  // the chest's Naira: the team's
+    CHECK(loot.supplies == mine - mine0);
+    CHECK(Wired(Said(loot, 8, 1)).supplies == 5);
     std::int64_t sale = 0;
     host.WithSeatRun(seat, [&](RunController& run) { sale = run.SaleValue(loot.item, 1); });
     REQUIRE(sale > 0);
@@ -497,4 +500,38 @@ TEST_CASE("Online chests: a chest is its opener's, though the host's PC breaks t
     // Once opened, a late Open of the same chest is the partner's already (each chest once).
     CHECK(host.OpenChestSite(0, 2, 42.0).outcome == chest::Outcome::AlreadyOpened);
     CHECK(host.OpenChestSite(1, 3, 42.0).outcome == chest::Outcome::AlreadyOpened);
+}
+
+TEST_CASE("an online chest card shows the opener's actual purse credit", "[online][online_chest][coop]") {
+    auto options = Chests(0.0);
+    options["supplies_base"] = 800;
+    const auto content = test::Load(Sources(options));
+    for (const int players : {2, 3, 4}) {
+        for (const bool own : {false, true}) {
+            CAPTURE(players, own);
+            HostSession host(content, {}, Capabilities::All());
+            REQUIRE(host.SetOwnWallets(own).ok());
+            using rmre5::online_run::Player;
+            std::vector<Player> guests(static_cast<std::size_t>(players - 1), Player{"beta", ""});
+            REQUIRE(host.StartGroup({"alpha", ""}, guests, 7, 0, 1.0).ok());
+            for (int seat = 0; seat < players; ++seat) {
+                CAPTURE(seat);
+                const auto before = host.SeatSupplies(seat);
+                const auto site = static_cast<unsigned>(seat);
+                const auto loot = host.OpenChestSite(seat, site, 40.0 + seat);
+                REQUIRE(loot.outcome == chest::Outcome::Opened);
+                const auto credited = host.SeatSupplies(seat) - before;
+                CHECK(credited == (own ? 800 / players + 800 % players : 800));
+                CHECK(loot.supplies == credited);
+                const auto receipt = Said(loot, site, 1);
+                const auto shown = seat ? Wired(receipt, static_cast<std::uint8_t>(seat)) : receipt;
+                CHECK(shown.supplies == credited);
+                const auto card = chest::Card(*content, chest::ContentsOf(shown), 0, shown.supplies, false);
+                REQUIRE_FALSE(card.parts.empty());
+                CHECK(card.parts.back().name == rm::NairaText(credited));
+                CHECK(host.OpenChestSite(seat, site, 41.0 + seat).outcome == chest::Outcome::AlreadyOpened);
+                CHECK(host.SeatSupplies(seat) == before + credited);
+            }
+        }
+    }
 }

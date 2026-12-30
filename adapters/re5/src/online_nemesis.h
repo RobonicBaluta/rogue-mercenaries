@@ -32,7 +32,7 @@ enum class State : std::uint8_t { None, Aiming, Locked };
 
 struct Aim {
     State state = State::None;
-    std::uint8_t seat = 0;           // whom it is on: 0 the host's player, 1 the guest's
+    std::uint8_t seat = 0;           // target run seat, host first
     std::array<float, 3> from{};     // his gun
     std::array<float, 3> to{};       // where the line points
     bool operator==(const Aim&) const = default;
@@ -51,6 +51,7 @@ struct Message {
     std::uint8_t blastSeat = 0;        // ... whom it was aimed at
     std::uint8_t hunts = 0;            // the times he came back behind a player this arena (255 is followed by 1: NextHunt)
     std::uint8_t huntSeat = 0;         // ... the last one's player
+    std::uint8_t players = 2;
     bool operator==(const Message&) const = default;
 };
 
@@ -80,20 +81,21 @@ inline float Float(std::uint32_t b) {
 }
 }  // namespace detail
 
-inline bool Valid(const Aim& a) {
-    if (a.state > State::Locked || a.seat > 1 || !detail::Finite(a.from) || !detail::Finite(a.to)) return false;
+inline bool Valid(const Aim& a, int players = 2) {
+    if (a.state > State::Locked || a.seat >= players || !detail::Finite(a.from) || !detail::Finite(a.to)) return false;
     return a.state != State::None || (a.seat == 0 && detail::Zero(a.from) && detail::Zero(a.to));
 }
 
 inline bool Valid(const Message& m) {
-    if (!m.epoch || !m.sequence || !m.fromHost) return false;
+    if (!m.epoch || !m.sequence || !m.fromHost || m.players < 2 || m.players > 4) return false;
     if (m.act == kNoFight) {
         Message none;
         none.epoch = m.epoch;
         none.sequence = m.sequence;
+        none.players = m.players;
         return m == none;
     }
-    if (m.act > kLastAct || !Valid(m.aim) || m.blastSeat > 1 || m.huntSeat > 1 || !detail::Finite(m.blastAt)) return false;
+    if (m.act > kLastAct || !Valid(m.aim, m.players) || m.blastSeat >= m.players || m.huntSeat >= m.players || !detail::Finite(m.blastAt)) return false;
     if (m.blast == 0 && (m.blastSeat != 0 || !detail::Zero(m.blastAt))) return false;
     return m.hunts != 0 || m.huntSeat == 0;
 }
@@ -114,11 +116,16 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     Write32(p.data() + 32, m.sequence);
     p[36] = 1;
     p[37] = m.act;
-    p[38] = static_cast<std::uint8_t>((m.down ? 1 : 0) | (static_cast<std::uint8_t>(m.aim.state) << 1) | (m.aim.seat << 3) |
-                                      (m.blastSeat << 4) | (m.huntSeat << 5) | (m.nightmare ? 64 : 0));
+    p[38] = static_cast<std::uint8_t>((m.down ? 1 : 0) | (static_cast<std::uint8_t>(m.aim.state) << 1) | ((m.aim.seat & 1) << 3) |
+                                      ((m.blastSeat & 1) << 4) | ((m.huntSeat & 1) << 5) | (m.nightmare ? 64 : 0));
     p[39] = m.hunts;
     p[40] = static_cast<std::uint8_t>(m.blast & 0xFFu);
     p[41] = static_cast<std::uint8_t>(m.blast >> 8);
+    if (m.players > 2) {
+        // The three high seat bits and roster size use the two spare bytes. Pairs retain their original encoding.
+        p[42] = static_cast<std::uint8_t>((m.aim.seat >> 1) | (m.blastSeat & 2) | ((m.huntSeat & 2) << 1));
+        p[43] = m.players;
+    }
     for (std::size_t i = 0; i < 3; ++i) {
         Write32(p.data() + 44 + i * 4, detail::Bits(m.aim.from[i]));
         Write32(p.data() + 56 + i * 4, detail::Bits(m.aim.to[i]));
@@ -142,6 +149,10 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
     m.aim.seat = static_cast<std::uint8_t>((p[38] >> 3) & 1);
     m.blastSeat = static_cast<std::uint8_t>((p[38] >> 4) & 1);
     m.huntSeat = static_cast<std::uint8_t>((p[38] >> 5) & 1);
+    m.players = p[43] ? p[43] : 2;
+    m.aim.seat |= static_cast<std::uint8_t>((p[42] & 1) << 1);
+    m.blastSeat |= static_cast<std::uint8_t>(p[42] & 2);
+    m.huntSeat |= static_cast<std::uint8_t>((p[42] & 4) >> 1);
     m.nightmare = (p[38] & 64) != 0;
     m.hunts = p[39];
     m.blast = static_cast<std::uint16_t>(p[40] | (p[41] << 8));

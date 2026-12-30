@@ -33,21 +33,21 @@ struct OnlineStageCombat {
     online_combat::Context context{};
     online_stage_combat::CountdownWatch countdown;
     std::unordered_map<std::uint64_t, Watch> watches;
-    std::array<online_combat::PersonalCombatStats, 2> personal;
+    std::array<online_combat::PersonalCombatStats, 4> personal;
     // Each player's kills by kind this arena (2026-12-21, the "Online: the same run as solo" workshop's L), as solo's
     // NoteAchievementKill counts its own: the clear sends them, each PC's CAREER counts its player's.
-    std::array<netprobe::ArenaSeatKills, 2> seatKills{};
+    std::array<netprobe::ArenaSeatKills, 4> seatKills{};
     // Five for One online (every achievement online, 2026-12-28): each player's blast kills a second apart at most, as one (the
     // first's time and how many): their best is seatKills' bestBlast.
-    std::array<double, 2> blastAt{-1.0, -1.0};
-    std::array<int, 2> blastKills{};
+    std::array<double, 4> blastAt{-1.0, -1.0, -1.0, -1.0};
+    std::array<int, 4> blastKills{};
     // The clear's feats as its first Cleared publish found them (every achievement online, 2026-12-28): the clear is sent again
     // every second through the results, the shop and the route vote, and the wire refuses a result that changes, so a gun
     // upgraded in the shop, a stat bought or the next route's par (its half-par time) must not change what it says.
     struct ClearFeats {
         int arena = -1;
         bool halfPar = false;
-        std::array<netprobe::ArenaSeatKills, 2> seats{};  // bestBlast, bossKnife, bossOther, statsFull, topLevel
+        std::array<netprobe::ArenaSeatKills, 4> seats{};  // bestBlast, bossKnife, bossOther, statsFull, topLevel
     };
     std::optional<ClearFeats> clearFeats;
     bool waitingForEnemies = false;
@@ -153,9 +153,8 @@ struct OnlineStageCombat {
         }
         // Both standing players watch: the host through its camera, the guest by its facing (its camera is its machine's).
         Watchers watchers;
-        std::uintptr_t guest = 0;
-        std::array<double, 3> guestAt{};
-        for (int seat = 0; seat < 2; ++seat) {
+
+        for (int seat = 0; seat < context.players; ++seat) {
             const auto unit = context.actors[seat].object;
             const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
             if (!hp || hp->hp <= 0 || (falls.mask & (1u << seat))) continue;
@@ -163,14 +162,15 @@ struct OnlineStageCombat {
                                            ReadOr<float>(unit + re5::off::kUnitPosition + 8, 0.0f)};
             watchers.players.push_back(at);
             watchers.units.push_back(unit);
-            if (seat == 1) {
-                guest = unit;
-                guestAt = at;
-            }
         }
         if (watchers.players.empty()) return;
         watchers.views = engine::ReadCameraViews();
-        const auto maySee = [&](const float pos[3]) { return AnyoneMaySee(watchers, pos) || (guest && PlayerMaySee(guest, guestAt, pos)); };
+        const auto maySee = [&](const float pos[3]) {
+            if (AnyoneMaySee(watchers, pos)) return true;
+            for (std::size_t i = 0; i < watchers.units.size(); ++i)
+                if (watchers.units[i] != context.actors[0].object && PlayerMaySee(watchers.units[i], watchers.players[i], pos)) return true;
+            return false;
+        };
         // Where the map's floor ends: an enemy far under it fell out of the map (stuck_enemies.h, as offline's RescueFallen).
         double floorY = 0.0;
         const auto* points = session.MapPoints();
@@ -328,9 +328,15 @@ struct OnlineStageCombat {
     void RetargetFromFallen(double now) {
         if (!tracker || now < nextRetarget) return;
         nextRetarget = now + 0.5;
-        const auto one = context.actors[0].object, two = context.actors[1].object;
-        const bool oneDown = (falls.mask & 1u) != 0, twoDown = (falls.mask & 2u) != 0;
-        if (oneDown == twoDown || !one || !two) return;
+        if (!falls.mask || falls.Wiped()) return;
+        int standing = -1;
+        for (int i = 0; i < context.players; ++i) {
+            if (falls.mask & (1u << i)) continue;
+            const auto hp = engine::ReadHp(context.actors[i].object);
+            if (hp && hp->hp > 0) { standing = i; break; }
+        }
+        if (standing < 0) return;
+        const auto instead = context.actors[standing].object;
         std::vector<std::uintptr_t> units;
         for (const auto& [unit, enemy] : tracker->live()) units.push_back(unit);
         if (championUnit && std::find(units.begin(), units.end(), championUnit) == units.end()) units.push_back(championUnit);
@@ -338,12 +344,12 @@ struct OnlineStageCombat {
             const auto hp = engine::ReadHp(unit);
             if (!hp || hp->hp <= 0) continue;
             const auto target = ReadOr<std::uintptr_t>(unit + re5::off::kEnemyTarget, 0);
-            const std::uintptr_t instead = StandingInstead(target, one, oneDown, two, twoDown);
-            if (!instead || HoldsFallenPlayer(unit, target)) continue;
+            const int down = context.SeatFor(target);
+            if (down < 0 || !(falls.mask & (1u << down)) || HoldsFallenPlayer(unit, target)) continue;
             if (!SafeStore<std::uintptr_t>(unit + re5::off::kEnemyTarget, instead)) continue;
             if (retargetLogs++ < 24) {
                 RM_LOGI("online combat: %s (%s) left the fallen player %d for player %d", engine::ClassName(unit).c_str(),
-                        engine::CurrentActionName(unit).c_str(), oneDown ? 1 : 2, oneDown ? 2 : 1);
+                        engine::CurrentActionName(unit).c_str(), down + 1, standing + 1);
             }
         }
     }
@@ -351,14 +357,20 @@ struct OnlineStageCombat {
     bool Actors(const netprobe::ArenaExchangeStatus& exchange, online_combat::Context& out) const {
         if (!exchange.armed || !exchange.localIsHost || exchange.localSlot >= 16 || exchange.peerSlot >= 16 ||
             exchange.localSlot == exchange.peerSlot) return false;
+        const auto group = netprobe::CurrentGroup();
+        if (!group.Pair() && (!group.Host() || group.members[0] != exchange.localSlot || group.members[1] != exchange.peerSlot))
+            return false;
         const auto players = engine::ReadPlayers();
-        int local = 0, peer = 0;
+        out.players = group.players;
+        out.actors = {};
         for (const auto& p : players.players) {
-            if (!p.object || IsBackupPartner(p.object)) continue;  // Josh's Sheva (desk josh-online): neither player
-            if (p.control == 0) { ++local; out.actors[0] = {p.object, exchange.localSlot, 0}; }
-            else if (p.control == 2) { ++peer; out.actors[1] = {p.object, exchange.peerSlot, 2}; }
+            if (!p.object || IsBackupPartner(p.object)) continue;
+            const int seat = group.Pair() ? (p.control == 0 ? 0 : p.control == 2 ? 1 : -1) : group.RunSeat(p.number);
+            if (seat < 0 || out.actors[seat].object || p.control != (seat ? 2 : 0)) return false;
+            const auto member = group.Pair() ? (seat ? exchange.peerSlot : exchange.localSlot) : group.members[seat];
+            out.actors[seat] = {p.object, member, p.control};
         }
-        if (local != 1 || peer != 1 || engine::LocalPlayer() != out.actors[0].object) return false;
+        if (engine::LocalPlayer() != out.actors[0].object) return false;
         out.hostSlot = out.localSlot = exchange.localSlot;
         out.guestSlot = exchange.peerSlot;
         out.sessionVerified = out.actorMappingVerified = true;
@@ -379,13 +391,13 @@ struct OnlineStageCombat {
         current.epoch = context.epoch;
         current.generation = context.generation;
         if (!Actors(ex, current) || current.hostSlot != context.hostSlot || current.guestSlot != context.guestSlot ||
-            current.actors[0].object != context.actors[0].object || current.actors[1].object != context.actors[1].object)
+            current.players != context.players || current.actors != context.actors)
             return "The native player binding changed.";
         return nullptr;
     }
 
     void ObserveFalls(online_run::HostSession& session, double now) {
-        for (int seat = 0; seat < 2; ++seat) {
+        for (int seat = 0; seat < context.players; ++seat) {
             const auto unit = context.actors[seat].object;
             const auto hp = engine::ReadHp(unit);
             if (!hp || hp->max <= 0) continue;
@@ -405,25 +417,40 @@ struct OnlineStageCombat {
     bool Publish(OnlineExperimentalStartup& startup, netprobe::ArenaPhase phase, int remaining) {
         if (!startup.epoch || startup.sequence == UINT32_MAX || remaining < 0 ||
             static_cast<std::uint32_t>(remaining) > startup.budget) return false;
-        netprobe::ArenaSnapshot snapshot{startup.epoch, ++startup.sequence, startup.budget,
+        ++startup.sequence;
+        bool sent = true;
+        const int count = netprobe::GroupSize();
+        for (int seat = 1; seat < count; ++seat) {
+            netprobe::PeerScope select(seat - 1);
+            sent &= PublishFor(startup, phase, remaining, seat);
+        }
+        return sent;
+    }
+
+    // One sequence across the group. The two personal blocks are the host and this recipient.
+    bool PublishFor(OnlineExperimentalStartup& startup, netprobe::ArenaPhase phase, int remaining, int recipient) {
+        const std::array<int, 2> seats{0, recipient};
+        netprobe::ArenaSnapshot snapshot{startup.epoch, startup.sequence, startup.budget,
                                         static_cast<std::uint32_t>(remaining), phase, startup.stage, playerDied};
         if (const auto* session = startup.bridge ? startup.bridge->Session() : nullptr) snapshot.look = session->ArenaLook();
+        snapshot.players = static_cast<std::uint8_t>(netprobe::GroupSize());
         if (phase == netprobe::ArenaPhase::Aborted) snapshot.wipe = wipe;
         if ((phase == netprobe::ArenaPhase::Active || phase == netprobe::ArenaPhase::Cleared) && startup.bridge) {
-            if (const auto* session = startup.bridge->Session()) snapshot.earnedHealHp = session->EarnedHealHp();
+            if (const auto* session = startup.bridge->Session()) snapshot.earnedHealHp = session->EarnedHealHp(recipient);
+            if (snapshot.players > 2) snapshot.aheri = HostAheriAwards(startup.epoch, recipient);
         }
         snapshot.fallenSeats = static_cast<std::uint8_t>(falls.mask | (phase == netprobe::ArenaPhase::Cleared ? clearRecovery : 0));
         if (phase == netprobe::ArenaPhase::Active && startup.bridge) {
             const double now = Now();
             auto* session = startup.bridge->Session();
-            if (session) snapshot.hud = session->CombatHud(now);
+            if (session) snapshot.hud = session->CombatHud(now, recipient);
             if (snapshot.hud) {
-                for (std::size_t i = 0; i < personal.size(); ++i) snapshot.hud->seats[i].offense = personal[i].Snapshot(now);
+                for (std::size_t i = 0; i < seats.size(); ++i) snapshot.hud->seats[i].offense = personal[seats[i]].Snapshot(now);
                 // M11b B6: each seat's charm stacks (the guest's shadow run mirrors its own) and the guest's last applied use.
                 netprobe::ArenaSpecials specials;
-                for (int seat = 0; seat < 2; ++seat) {
-                    session->WithSeatRun(seat, [&](rm::RunController& run) {
-                        specials.stacks[static_cast<std::size_t>(seat)] = static_cast<std::uint8_t>(std::clamp(run.CharmStacks(), 0, 255));
+                for (std::size_t i = 0; i < seats.size(); ++i) {
+                    session->WithSeatRun(seats[i], [&](rm::RunController& run) {
+                        specials.stacks[i] = static_cast<std::uint8_t>(std::clamp(run.CharmStacks(), 0, 255));
                     });
                 }
                 if (const auto guest = netprobe::TakeGuestSpecials(startup.epoch)) specials.guestAck = guest->applied;
@@ -435,16 +462,16 @@ struct OnlineStageCombat {
                 snapshot.hud->specials = specials;
                 // o-looks (2026-12-20): each seat's named guns, for both PCs to dress them in their mods' models. A seat
                 // whose run can't be read this tick keeps its last mask (g_hostNamedMasks), so no look comes off for one tick.
-                for (int seat = 0; seat < 2; ++seat) {
+                for (const int seat : seats) {
                     auto& mask = g_hostNamedMasks[static_cast<std::size_t>(seat)];
                     (void)session->WithSeatRun(seat, [&](rm::RunController& run) {
                         mask = online_gun_looks::Mask(*g->content, run.state().weapons);
                     });
                 }
-                snapshot.hud->named = g_hostNamedMasks;
+                snapshot.hud->named = {g_hostNamedMasks[0], g_hostNamedMasks[recipient]};
                 // The guest's perks at work, for the icons beside its health (the Custom UI workshop, 2026-12-20).
-                (void)session->WithSeatRun(1, [&](rm::RunController& run) {
-                    const auto hp = engine::ReadHp(context.actors[1].object);
+                (void)session->WithSeatRun(recipient, [&](rm::RunController& run) {
+                    const auto hp = engine::ReadHp(context.actors[recipient].object);
                     const auto share = hp && hp->max > 0 ? std::optional<double>(static_cast<double>(std::max(0, hp->hp)) / hp->max) : std::nullopt;
                     snapshot.hud->perks = ownhud::PerksToWire(*g->content, run.ActivePerks(now, share));
                 });
@@ -452,7 +479,15 @@ struct OnlineStageCombat {
                 if (auto statuses = OnlineElementStatuses(now); statuses.count) snapshot.hud->statuses = statuses;
                 // How the host's own player looks, for the guest's copy of him (2026-11-30: his Uroboros, his moves, his bursts).
                 snapshot.hud->look = WeskerLocalLook();
-                snapshot.hud->cue = g_skillCue;  // ... and what its last skill shows there (2026-12-21)
+                snapshot.hud->cue = SkillCueForArena(startup.epoch);
+                if (snapshot.players > 2) {
+                    for (int source = 1; source < snapshot.players; ++source) {
+                        if (source == recipient) continue;
+                        netprobe::PeerScope select(source - 1);
+                        if (const auto guest = netprobe::TakeGuestSpecials(startup.epoch))
+                            snapshot.hud->guestCues[source - 1] = guest->cue;
+                    }
+                }
                 // The arrows the guest has earned here (Krauser's, 2026-11-30): its game adds the new ones to its bow.
                 snapshot.hud->guestArrows = HostGuestArrows(*session, startup.epoch);
                 // The guest's rounds back from its headshots (M11b B3, 2026-11-30): its game adds the new ones to its magazine.
@@ -481,12 +516,13 @@ struct OnlineStageCombat {
                 snapshot.result = netprobe::ArenaClear{r.rating, static_cast<std::uint32_t>(r.time_seconds),
                     static_cast<std::uint32_t>(r.kills), static_cast<std::uint32_t>(std::ceil(r.damage_taken)),
                     r.supplies_awarded, r.credits_accrued};
+                snapshot.result->groupContinues = snapshot.players > 2 && r.arena < session->controller()->state().arena_count;
                 snapshot.result->cut = r.cut;  // END THIS ARENA online (2026-12-09): the guest's earnings say so too
                 if (session->controller()->state().own_wallets) {  // each player's part of the Naira
                     const auto part = [&](std::size_t seat) {
                         return static_cast<std::uint32_t>(std::clamp<std::int64_t>(r.seat_supplies[seat], 0, UINT32_MAX));
                     };
-                    snapshot.result->own = {{part(0), part(1)}};
+                    snapshot.result->own = {{part(0), part(recipient)}};
                 }
                 if (r.score > 0) {
                     const auto u32 = [](std::int64_t v) { return static_cast<std::uint32_t>(std::clamp<std::int64_t>(v, 0, UINT32_MAX)); };
@@ -499,6 +535,8 @@ struct OnlineStageCombat {
                 if (r.bonus_given > 0) {
                     snapshot.result->bonus = netprobe::ArenaClearBonus{few(r.bonus_given), few(r.bonus_done), few(r.bonus_missed),
                                                                        paid(r.bonus_points), paid(r.bonus_naira)};
+                    if (snapshot.result->own)
+                        snapshot.result->bonus->credits = netprobe::WalletPartsFor(r.bonus_credits, r.bonus_naira, snapshot.players, recipient);
                 }
                 // The stage's end as solo's (2026-12-21, the "Online: the same run as solo" workshop's V): its best chain, hits
                 // taken, deaths and the stop's contract, for WHAT YOU DID and the CONTRACT line on both screens.
@@ -516,14 +554,13 @@ struct OnlineStageCombat {
                     detail.contractTarget = u16(r.contract_target);
                     detail.contractNaira = paid(r.contract_naira);
                     detail.contractDeposit = paid(r.contract_deposit);
+                    if (snapshot.result->own)
+                        detail.deposits = netprobe::WalletPartsFor(r.seat_deposits, r.contract_deposit, snapshot.players, recipient);
                     if (const auto tier = rm::ParseRarity(r.contract_reward))
                         detail.contractReward = static_cast<std::uint8_t>(rm::RarityIndex(*tier) + 1);
                 } else if (r.round_pay > 0) {  // the Quartermaster's Bet (2026-12-22, card E): THE BET line on both screens
-                    detail.contract = netprobe::kBetDetail;
-                    detail.contractTarget = u16(std::max(0, r.rounds_kept));
-                    detail.contractDeposit = paid(r.round_pay);
-                    detail.contractNaira = r.rounds_naira > 0 ? static_cast<std::uint32_t>(detail.contractTarget) * detail.contractDeposit : 0;
-                    RM_LOGI("bet: online host: arena %d's clear: %d rounds kept by both, %lld Naira a round: %lld Naira%s", r.arena,
+                    netprobe::SetBetClear(detail, r.rounds_kept, r.round_pay, r.rounds_naira);
+                    RM_LOGI("bet: online host: arena %d's clear: %d rounds kept by the team, %lld Naira a round: %lld Naira%s", r.arena,
                             r.rounds_kept, static_cast<long long>(r.round_pay), static_cast<long long>(r.rounds_naira),
                             r.rounds_naira > 0 ? "" : " (ended early or none kept)");
                 } else if (const std::uint8_t rule = online_rule::Wire(weaponsrule::Parse(r.rule)); rule != 0) {
@@ -552,13 +589,13 @@ struct OnlineStageCombat {
                 }
                 // Each player's kills by kind and whether they were hit (the workshop's L): their CAREER's counts and the run's
                 // end's feats on their own PC.
-                detail.seats = seatKills;
+                detail.seats = {seatKills[0], seatKills[recipient]};
                 for (auto& k : detail.seats)  // none above the result's own count (a kill told on its card alone)
                     for (std::uint16_t* n : {&k.headshots, &k.melee, &k.explosive, &k.handgun}) *n = std::min(*n, u16(r.kills));
                 if (const auto* run = session->controller()) {
                     for (const auto& a : run->state().arenas)
                         if (a.arena == r.arena)
-                            for (std::size_t i = 0; i < detail.seats.size(); ++i) detail.seats[i].hit = a.seat_damage_taken[i] > 0.0;
+                            for (std::size_t i = 0; i < detail.seats.size(); ++i) detail.seats[i].hit = a.seat_damage_taken[seats[i]] > 0.0;
                 }
                 // Every achievement online (2026-12-28, desk next-things-for-online's A), read once at the first publish (ClearFeats):
                 // Blitz the team's, as solo's par; each player's blast and boss hits; and each player's build at this clear, for All
@@ -568,12 +605,12 @@ struct OnlineStageCombat {
                     f.arena = r.arena;
                     const auto* run = session->controller();
                     f.halfPar = run != nullptr && !r.cut && run->ArenaHalfPar(r.time_seconds);
-                    for (int seat = 0; seat < 2; ++seat) {
+                    for (int seat = 0; seat < context.players; ++seat) {
                         const auto build = session->SeatBuildFeats(seat);
                         auto& k = f.seats[static_cast<std::size_t>(seat)];
-                        k.bestBlast = detail.seats[static_cast<std::size_t>(seat)].bestBlast;
-                        k.bossKnife = detail.seats[static_cast<std::size_t>(seat)].bossKnife;
-                        k.bossOther = detail.seats[static_cast<std::size_t>(seat)].bossOther;
+                        k.bestBlast = seatKills[static_cast<std::size_t>(seat)].bestBlast;
+                        k.bossKnife = seatKills[static_cast<std::size_t>(seat)].bossKnife;
+                        k.bossOther = seatKills[static_cast<std::size_t>(seat)].bossOther;
                         k.statsFull = build.stats_full;
                         k.topLevel = static_cast<std::uint8_t>(std::clamp(build.top_level, 0, 255));
                     }
@@ -581,7 +618,7 @@ struct OnlineStageCombat {
                 }
                 detail.halfPar = clearFeats->halfPar;
                 for (std::size_t i = 0; i < detail.seats.size(); ++i) {
-                    const auto& k = clearFeats->seats[i];
+                    const auto& k = clearFeats->seats[seats[i]];
                     detail.seats[i].bestBlast = k.bestBlast;
                     detail.seats[i].bossKnife = k.bossKnife;
                     detail.seats[i].bossOther = k.bossOther;
@@ -593,8 +630,9 @@ struct OnlineStageCombat {
                 if (const std::uint8_t riders = OnlineGiantRiders()) {
                     const auto slots = OnlineSeatSlots();
                     const online_bingo::Climbers c = OnlineGiantClimbers();
-                    detail.seats[0].climbed = c.host;
-                    detail.seats[1].climbed = c.guest;
+                    const auto group = netprobe::CurrentGroup();
+                    detail.seats[0].climbed = group.Pair() ? c.host : (riders & (1u << group.seats[0])) != 0;
+                    detail.seats[1].climbed = group.Pair() ? c.guest : (riders & (1u << group.seats[recipient])) != 0;
                     RM_LOGI("online bingo: host: El Gigante was climbed by players %02X this arena (RE5's slots: the host's %d, the guest's %d): %s",
                             static_cast<unsigned>(riders), slots ? slots->first : -1, slots ? slots->second : -1,
                             c.host && c.guest ? "both" : c.host ? "the host" : c.guest ? "the guest" : "neither, by these slots");
@@ -602,7 +640,7 @@ struct OnlineStageCombat {
                 snapshot.result->detail = detail;
             }
         }
-        if (netprobe::PublishArenaSnapshot(snapshot)) return true;
+        if (netprobe::PublishPeerSnapshot(snapshot)) return true;
         LogRefusedFrame(snapshot);
         return false;
     }
@@ -641,7 +679,7 @@ struct OnlineStageCombat {
         error = reason ? reason : "Online arena stopped.";
         const auto* session = startup.bridge ? startup.bridge->Session() : nullptr;
         const auto* run = session ? session->controller() : nullptr;
-        if (playerDied && falls.mask == 3 && run && run->phase() == rm::Phase::RunFailed && !run->state().arenas.empty()) {
+        if (playerDied && falls.Wiped() && run && run->phase() == rm::Phase::RunFailed && !run->state().arenas.empty()) {
             const auto& a = run->state().arenas.back();
             // Its time for the boards' unfinished arena (2026-12-21): from its start to now (the wipe ends it here).
             const double went = std::max(0.0, (a.end_time > a.start_time ? a.end_time : Now()) - a.start_time);
@@ -679,6 +717,7 @@ struct OnlineStageCombat {
         if (!OnlineWaveConditions(now, host, spots) || !host || !exchange.localReady || !exchange.peerReady ||
             !exchange.hasSnapshot || exchange.snapshotStale || exchange.snapshot.epoch != startup.epoch ||
             exchange.snapshot.phase != netprobe::ArenaPhase::Preparing || !Actors(exchange, context)) return false;
+        falls.players = context.players;
         tracker = std::make_unique<online_stage_combat::Tracker>(context, true);
         if (!tracker->valid() || !Publish(startup, netprobe::ArenaPhase::Active, static_cast<int>(startup.budget))) {
             Stop(startup, "Combat could not be activated."); return false;
@@ -703,7 +742,7 @@ struct OnlineStageCombat {
                     static_cast<unsigned long long>(context.epoch), kWonStartSeconds);
             return true;
         }
-        for (int seat = 0; seat < 2; ++seat) {
+        for (int seat = 0; seat < context.players; ++seat) {
             const auto hp = engine::ReadHp(context.actors[seat].object);
             if (!hp || hp->max <= 0 || hp->hp < 0 || hp->hp > hp->max) {
                 Stop(startup, "Could not verify the players' starting health."); return false;
@@ -743,7 +782,7 @@ struct OnlineStageCombat {
 
     // `seat`'s hit took `amount` of `unit`'s health (Tag Team's two hands on one enemy; Double Trouble's share of a boss).
     void NoteHurt(online_run::HostSession& session, std::uintptr_t unit, int seat, int amount, int max, double now) {
-        const auto* enemy = tracker && seat >= 0 && seat < 2 && amount > 0 ? tracker->Find(unit) : nullptr;
+        const auto* enemy = tracker && seat >= 0 && seat < context.players && amount > 0 ? tracker->Find(unit) : nullptr;
         if (!enemy) return;
         auto& watch = watches[enemy->ticket];
         watch.hurtBy |= 1u << seat;
@@ -760,7 +799,7 @@ struct OnlineStageCombat {
         float at[3], p[3];
         UnitPosition(unit, at);
         double best = 1.0e18;
-        for (int seat = 0; seat < 2; ++seat) {
+        for (int seat = 0; seat < context.players; ++seat) {
             if (!context.actors[seat].object) continue;
             UnitPosition(context.actors[seat].object, p);
             const double d = std::hypot(p[0] - at[0], p[2] - at[2]);
@@ -830,7 +869,7 @@ struct OnlineStageCombat {
                 std::uintptr_t attacker = 0;
                 const char* evidence = "native health";
                 if (const auto credit = g_onlineSpecialCredit.find(enemy.object); credit != g_onlineSpecialCredit.end() &&
-                    now - credit->second.second < kSpecialKillCredit && credit->second.first >= 0 && credit->second.first < 2) {
+                    now - credit->second.second < kSpecialKillCredit && credit->second.first >= 0 && credit->second.first < context.players) {
                     attacker = context.actors[static_cast<std::size_t>(credit->second.first)].object;
                     evidence = "a special";
                 }
@@ -926,9 +965,9 @@ struct OnlineStageCombat {
             Stop(startup, problem); return;
         }
         ObserveFalls(*session, now);
-        if (falls.mask == 3) {
+        if (falls.Wiped()) {
             playerDied = true;
-            Stop(startup, "Both players fell. The Rogue run is over."); return;
+            Stop(startup, online_survivors::WipeReason(falls.players)); return;
         }
         if (spots.empty()) {
             // Both actors are still bound. Give RE5 its normal dying/rescue interval.
@@ -1446,18 +1485,24 @@ struct OnlineStageCombat {
         WakeUroborosUnit(boss.unit);
         DriveBossPhases(startup, session, hp->hp, hp->max, now);
         if (aborted || cleared || !boss.unit) return;
-        if (boss.sight.verdict() != online_bosses::Verdict::Waiting) return;
-        const auto guest = netprobe::TakeGuestSpecials(startup.epoch);
-        const auto seen = guest && guest->bossSeen <= 2 ? static_cast<online_bosses::Seen>(guest->bossSeen) : online_bosses::Seen::None;
-        const auto verdict = boss.sight.Observe(now, seen, guest ? guest->bossId : 0);
-        if (verdict == online_bosses::Verdict::Seen) {
-            RM_LOGI("online boss: host: the guest's PC sees the %s %.1f s after its spawn (%s); the real fight goes on", boss.name.c_str(),
-                    now - boss.spawnedAt, online_bosses::SeenText(boss.sight.last()));
-        } else if (verdict == online_bosses::Verdict::FallBack) {
-            const std::string why = std::string("the guest's PC did not see it ") +
-                                    (online_bosses::StandsStill(boss.cls) ? "within " : "move within ") + std::to_string(static_cast<int>(online_bosses::kSightSeconds)) +
-                                    " s; its last report: " + online_bosses::SeenText(boss.sight.last());
-            BossFallBack(startup, session, now, why.c_str());
+        for (int p = 0; p < context.players - 1; ++p) {
+            auto& sight = p ? boss.extraSight[p - 1] : boss.sight;
+            if (sight.verdict() != online_bosses::Verdict::Waiting) continue;
+            netprobe::PeerScope select(p);
+            const auto guest = netprobe::TakeGuestSpecials(startup.epoch);
+            const auto seen = guest && guest->bossSeen <= 2 ? static_cast<online_bosses::Seen>(guest->bossSeen) : online_bosses::Seen::None;
+            const auto verdict = sight.Observe(now, seen, guest ? guest->bossId : 0);
+            if (verdict == online_bosses::Verdict::Seen) {
+                RM_LOGI("online boss: P%d sees the %s %.1f s after its spawn (%s)", p + 2, boss.name.c_str(),
+                        now - boss.spawnedAt, online_bosses::SeenText(sight.last()));
+            } else if (verdict == online_bosses::Verdict::FallBack) {
+                const std::string why = "P" + std::to_string(p + 2) + " did not see it " +
+                                        (online_bosses::StandsStill(boss.cls) ? "within " : "move within ") +
+                                        std::to_string(static_cast<int>(online_bosses::kSightSeconds)) +
+                                        " s, last report " + online_bosses::SeenText(sight.last());
+                BossFallBack(startup, session, now, why.c_str());
+                return;
+            }
         }
     }
 
@@ -1733,9 +1778,9 @@ struct OnlineStageCombat {
     // standing go down by the game's own death, counting for nothing, as END THIS ARENA's do (CutOnlineArena).
     void EndTimedFight(OnlineExperimentalStartup& startup, online_run::HostSession& session, double now) {
         ObserveFalls(session, now);
-        if (falls.mask == 3) {
+        if (falls.Wiped()) {
             playerDied = true;
-            Stop(startup, "Both players fell. The Rogue run is over.");
+            Stop(startup, online_survivors::WipeReason(falls.players));
             return;
         }
         const auto* stop = session.ArenaStop();
@@ -1743,7 +1788,7 @@ struct OnlineStageCombat {
         const bool hold = stop && stop->fight == "hold";  // the Signal Flare's ring held to the end (online_flare.h)
         const auto& arena = session.controller()->state().arenas.back();
         std::uint8_t incapacitated = 0;  // as CountDeath's clear: a player at zero health goes into the next arena's recovery
-        for (int seat = 0; seat < 2; ++seat) {
+        for (int seat = 0; seat < context.players; ++seat) {
             const auto hp = engine::ReadHp(context.actors[static_cast<std::size_t>(seat)].object);
             if (hp && hp->max > 0 && hp->hp <= 0) incapacitated |= static_cast<std::uint8_t>(1u << seat);
         }
@@ -1798,8 +1843,7 @@ struct OnlineStageCombat {
             (ReadOr<std::uint32_t>(hit.enemy + 0xD80, 0) & 0xFFFFu) != enemy.networkId) return;
         const int removed = watches[enemy.ticket].accountedHealth.Observe(hit.hpBefore, hit.hpAfter, hit.appliedDamage);
         if (removed && hit.attackerIsPlayer) {
-            for (std::size_t i = 0; i < personal.size(); ++i)
-                if (hit.attacker == context.actors[i].object) personal[i].Damage(removed, now);
+            if (const int seat = context.SeatFor(hit.attacker); seat >= 0) personal[seat].Damage(removed, now);
         }
         // Josh's backup partner (desk josh-online): a third player this game runs, neither seat's actor; what she hurts and
         // kills is the seat's that called her (an unknown player's kill stops the arena: the tracker wants a seat's slot).
@@ -1807,8 +1851,7 @@ struct OnlineStageCombat {
         // A thrown grenade's or a bomb's hit names the grenade: its thrower's.
         const int thrower = hit.attackerIsPlayer || hit.attacker == 0 ? -1 : OnlineGrenadeThrower(*session, engine::ClassName(hit.attacker));
         if (removed) {
-            const int seat = !hit.attackerIsPlayer ? thrower : allySeat >= 0 ? allySeat : hit.attacker == context.actors[0].object ? 0 :
-                             hit.attacker == context.actors[1].object ? 1 : -1;
+            const int seat = !hit.attackerIsPlayer ? thrower : allySeat >= 0 ? allySeat : context.SeatFor(hit.attacker);
             NoteHurt(*session, hit.enemy, seat, removed, hit.maxHp, now);
             // Frailty online (the Frailty Rework workshop, "each player pays for their own shots"); Sheva's hits are no one's gun.
             if (hit.attackerIsPlayer && allySeat < 0) OnlineChargeGunHit(*session, seat, hit.attacker, removed, hit.rawDamage);
@@ -1871,7 +1914,7 @@ struct OnlineStageCombat {
         const auto* card = event.card ? &*event.card : nullptr;
         const bool grenade = event.grenade || (card && card->grenade);
         if (seat < 0 && card && (card->melee || card->grenade)) seat = card->seat;
-        if (seat < 0 || seat > 1) return;
+        if (seat < 0 || seat >= context.players) return;
         auto& k = seatKills[static_cast<std::size_t>(seat)];
         const auto bump = [](std::uint16_t& n) { if (n < 65535) ++n; };
         const std::optional<std::string>& weapon = event.weapon_id ? event.weapon_id : card ? card->weapon_id : event.weapon_id;
@@ -1895,7 +1938,7 @@ struct OnlineStageCombat {
         // As solo's NoteAchievementKill (a kill of no gun, a skill's, a burn's or the backup partner's, counts as neither), but a
         // guest's hit whose gun is not known here is another gun: the guest's handgun feat only for kills known to be a handgun's.
         if (!melee) {
-            if (blast || (gun ? gun->category != rm::WeaponCategory::Handgun : seat == 1 && hit)) k.other = true;
+            if (blast || (gun ? gun->category != rm::WeaponCategory::Handgun : seat != 0 && hit)) k.other = true;
             else if (gun) bump(k.handgun);
         }
     }
@@ -1982,8 +2025,8 @@ struct OnlineStageCombat {
         observation.enemy = enemy;
         observation.source = attackerIsPlayer ? online_combat::Source::DirectPlayer : online_combat::Source::Unknown;
         observation.attacker = attacker;
-        observation.attackerSlot = attacker == context.actors[0].object ? context.hostSlot :
-                                   attacker == context.actors[1].object ? context.guestSlot : 0xFF;
+        const int attackerSeat = context.SeatFor(attacker);
+        observation.attackerSlot = attackerSeat >= 0 ? context.actors[attackerSeat].networkSlot : 0xFF;
         observation.killed = observation.spawnProvenanceVerified = observation.liveMappingVerified = true;
         const auto decision = tracker->Inspect(observation);
         if (decision.decision != online_combat::KillDecision::Eligible || !tracker->Reserve(observation)) {
@@ -2053,15 +2096,15 @@ struct OnlineStageCombat {
         }
         if (result.arena_complete) {
             ObserveFalls(session, event.now);
-            if (falls.mask == 3) {
+            if (falls.Wiped()) {
                 playerDied = true;
-                Stop(startup, "Both players fell. The Rogue run is over."); return;
+                Stop(startup, online_survivors::WipeReason(falls.players)); return;
             }
             // A confirmed kill can arrive in the frame a partner starts dying.
             // Carry a zero-HP owner into the replay without charging a death
             // to someone whose rescue window hadn't expired when combat ended.
             std::uint8_t incapacitated = 0;
-            for (int seat = 0; seat < 2; ++seat) {
+            for (int seat = 0; seat < context.players; ++seat) {
                 const auto hp = engine::ReadHp(context.actors[seat].object);
                 if (hp && hp->max > 0 && hp->hp <= 0) incapacitated |= static_cast<std::uint8_t>(1u << seat);
             }

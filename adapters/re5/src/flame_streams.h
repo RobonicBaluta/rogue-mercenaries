@@ -64,6 +64,23 @@ inline int SeatOfSlot(bool host, int slot) {
     return slot == kOwnSlot ? own : 1 - own;
 }
 
+// The native flame hook has only one remote replacement. The host can apply its hit reaction
+// only to the same seat and gun owner. Other shooters keep their own elemental damage rules.
+inline bool UsesPartnerLook(int seat, std::uintptr_t shooter, std::uintptr_t owner) {
+    return seat == SeatOfSlot(true, kPartnerSlot) && shooter && shooter == owner;
+}
+
+// Group damage uses the first flamethrower in the attacker's run, like FlameGunInstance.
+// The host has only one remote stream slot, so a rendered copy cannot identify this shooter.
+inline std::optional<rm::Element> AttackingFlame(const std::vector<rm::WeaponInstance>& weapons) {
+    for (const auto& gun : weapons) {
+        if (gun.base_id != "flamethrower") continue;
+        if (gun.elements.empty()) return std::nullopt;
+        return gun.elements.front();
+    }
+    return std::nullopt;
+}
+
 /// A seat's flamethrower with an element.
 struct SeatFlame {
     rm::Element element = rm::Element::Incendiary;

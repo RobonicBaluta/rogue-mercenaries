@@ -53,12 +53,7 @@ struct DroneViewState {
     double sentAt = -100.0, resendAt = 0.0;
     std::uintptr_t sentUnit = 0;
     dv::Vec3 sentMark{};
-    // The partner's ping (this PC's player standing).
-    std::uint64_t heardEpoch = 0;
-    std::uint32_t heardSequence = 0;
-    double heardAt = -100.0;
-    std::uintptr_t heardUnit = 0;
-    dv::Vec3 heardMark{};
+    dv::TeamMarks heard;
 };
 DroneViewState g_drone;
 
@@ -271,20 +266,12 @@ void EndDroneView(const char* why, double now) {
         RM_LOGI("drone view: off after %.1f s (%s)%s", now - g_drone.since, why,
                 g_drone.scene ? Fmt("; the picture kept level (the game's camera's up would have tilted it up to %.0f degrees)", roll).c_str() : "");
     }
-    const auto heardEpoch = g_drone.heardEpoch;
-    const auto heardSequence = g_drone.heardSequence;
-    const auto heardAt = g_drone.heardAt;
-    const auto heardUnit = g_drone.heardUnit;
-    const auto heardMark = g_drone.heardMark;
+    const auto heard = g_drone.heard;
     const auto padAt = g_drone.padAt, keysAt = g_drone.keysAt;
     const auto sequence = g_drone.sequence;  // the pings' count goes on (the partner keeps only newer ones in an arena)
     g_drone = {};
     g_drone.sequence = sequence;
-    g_drone.heardEpoch = heardEpoch;
-    g_drone.heardSequence = heardSequence;
-    g_drone.heardAt = heardAt;
-    g_drone.heardUnit = heardUnit;
-    g_drone.heardMark = heardMark;
+    g_drone.heard = heard;
     g_drone.padAt = padAt;
     g_drone.keysAt = keysAt;
 }
@@ -339,18 +326,20 @@ void DronePing(std::uint64_t epoch, bool host, double now) {
 
 // The partner's ping, as it comes: the enemy within 2 m of it followed, the cue and the notice.
 void HearDronePing(std::uint64_t epoch, double now) {
-    if (g_drone.heardEpoch != epoch) {
-        g_drone.heardEpoch = epoch;
-        g_drone.heardSequence = 0;
-        g_drone.heardAt = -100.0;
-        g_drone.heardUnit = 0;
-    }
-    const auto ping = netprobe::LatestDronePing(epoch);
-    if (ping && ping->sequence != g_drone.heardSequence) {
-        g_drone.heardSequence = ping->sequence;
-        g_drone.heardAt = now;
-        g_drone.heardMark = ping->at;
-        g_drone.heardUnit = 0;
+    g_drone.heard.Begin(epoch);
+    const auto group = netprobe::CurrentGroup();
+    const bool host = g->onlineWave.isHost;
+    const int own = group.Pair() ? (host ? 0 : 1) : group.localRunSeat;
+    for (int seat = 0; seat < group.players; ++seat) {
+        if (seat == own) continue;
+        auto ping = netprobe::LatestDronePing(epoch, seat);
+        if (!ping || !g_drone.heard.Hear(seat, *ping, now)) continue;
+        auto& mark = g_drone.heard.marks[seat];
+        if (host && !group.Pair()) {
+            ping->fromHost = true;
+            ping->relayedSeat = static_cast<std::uint8_t>(seat);
+            netprobe::SendDronePing(*ping);
+        }
         std::string what = ping->kind == dv::PingKind::Enemy ? "an enemy" : "a spot";
         if (ping->kind == dv::PingKind::Enemy) {
             const std::vector<DroneEnemy> enemies = DroneEnemies();
@@ -358,20 +347,21 @@ void HearDronePing(std::uint64_t epoch, double now) {
             for (const DroneEnemy& e : enemies) chests.push_back(e.chest);
             const int closest = dv::Snap(ping->at, chests);
             if (closest >= 0) {
-                g_drone.heardUnit = enemies[static_cast<std::size_t>(closest)].unit;
-                g_drone.heardMark = chests[static_cast<std::size_t>(closest)];
-                what += " (" + engine::ClassName(g_drone.heardUnit) + Fmt(", %.1f m from the ping)", dv::Length(dv::Sub(chests[static_cast<std::size_t>(closest)], ping->at)) / 100.0f);
+                mark.unit = enemies[static_cast<std::size_t>(closest)].unit;
+                mark.at = chests[static_cast<std::size_t>(closest)];
+                what += " (" + engine::ClassName(mark.unit) + Fmt(", %.1f m from the ping)", dv::Length(dv::Sub(chests[static_cast<std::size_t>(closest)], ping->at)) / 100.0f);
             } else {
                 what += " (none here within 2 m: the spot)";
             }
         }
-        const std::string name = Upper(online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), "PARTNER"));
+        const std::string name = group.Pair() ? Upper(online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), "PARTNER"))
+                                              : "P" + std::to_string(seat + 1);
         PlayCueOnce(rm::soundmix::Cue::LastEnemy, now);
         OnlinePickupNotice(name + " PINGED", now);
         float here[3] = {};
         if (const auto local = engine::LocalPlayer()) UnitPosition(local, here);
         RM_LOGI("drone view: the partner's ping %u heard: %s, %.0f m from this player", ping->sequence, what.c_str(),
-                std::hypot(g_drone.heardMark[0] - here[0], g_drone.heardMark[2] - here[2]) / 100.0f);
+                std::hypot(mark.at[0] - here[0], mark.at[2] - here[2]) / 100.0f);
     }
 }
 
@@ -409,10 +399,12 @@ void DriveDroneView(double now) {
     if (g_fly.epoch != epoch) NewDroneArena(epoch);
     DriveDroneBody(epoch, wave.isHost, now);
     SendDronePoses(epoch, wave.isHost, now);
+    if (wave.isHost && netprobe::GroupSize() > 2) netprobe::FlushDroneRelays(epoch);
     DriveDroneStats(now);
-    if (g_drone.heardUnit && dv::PingShown(g_drone.heardAt, now)) FollowDroneMark(g_drone.heardUnit, g_drone.heardMark);
+    for (auto& mark : g_drone.heard.marks)
+        if (mark.unit && dv::PingShown(mark.since, now)) FollowDroneMark(mark.unit, mark.at);
 
-    bool down = (wave.downSeats & (wave.isHost ? 1u : 2u)) != 0;
+    bool down = (wave.downSeats & netprobe::LocalSeatBit(wave.isHost)) != 0;
     if (down && wave.displayPhase == 2) {
         // The clear counts a player dying as it came (at zero health) down till the next arena; one the partner got up in
         // time stands, and has their own camera back.
@@ -422,7 +414,18 @@ void DriveDroneView(double now) {
     }
     if (DroneViewOn() && g_drone.epoch != epoch) EndDroneView("the next arena", now);
     if (!down && !DroneViewOn()) return;
-    const std::uintptr_t partner = OnlinePartnerUnit();
+    const auto group = netprobe::CurrentGroup();
+    std::uintptr_t partner = group.Pair() ? OnlinePartnerUnit() : 0;
+    if (!group.Pair()) {
+        for (const auto& actor : engine::ReadPlayers().players) {
+            if (!actor.object || actor.control != 2 || IsBackupPartner(actor.object)) continue;
+            const int seat = group.RunSeat(actor.number);
+            if (seat < 0 || (wave.downSeats & (1u << seat))) continue;
+            partner = actor.object;
+            g_drone.partnerName = "P" + std::to_string(seat + 1);
+            break;
+        }
+    }
     if (partner) g_drone.partnerSeenAt = now;
     const bool partnerHere = partner != 0 || (DroneViewOn() && now - g_drone.partnerSeenAt < 1.0);
     const dv::Input in = DroneInput(now);
@@ -438,7 +441,7 @@ void DriveDroneView(double now) {
     if (before == dv::Mode::Off) {
         g_drone.epoch = epoch;
         g_drone.since = now;
-        g_drone.partnerName = Upper(online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), "PARTNER"));
+        if (group.Pair()) g_drone.partnerName = Upper(online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), "PARTNER"));
         if (g_drone.padAt < 0.0 && g_drone.keysAt < 0.0) g_drone.padAt = XInputConnected(PrimaryPadUser()) ? now : -50.0;
         engine::CameraView view;
         if (engine::ReadCameraView(view)) {

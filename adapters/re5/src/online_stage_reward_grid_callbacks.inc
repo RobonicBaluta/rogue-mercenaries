@@ -18,9 +18,11 @@ bool OnlineRewardGridGuard(void* opaque, std::uint64_t epoch, std::uint32_t revi
         !player || engine::LocalPlayer() != player || engine::HumanPlayerSlot(player) < 0 ||
         ReadOr<std::int32_t>(player + re5::off::kPlayerControl, -1) != 0 || !ReadMercTimer().recent ||
         !OnlineRemoteCachesDisjoint(player)) return false;
+    const auto group = netprobe::CurrentGroup();
+    const int peer = group.Pair() ? ctx->peer : online_roster::Destination(group, netprobe::CurrentPeer());
     const auto arena = netprobe::GetArenaExchangeStatus();
     return arena.armed && arena.localIsHost == ctx->host && arena.localSlot == ctx->local &&
-        arena.peerSlot == ctx->peer && arena.localReady && arena.peerReady && arena.hasSnapshot &&
+        arena.peerSlot == peer && arena.localReady && arena.peerReady && arena.hasSnapshot &&
         !arena.snapshotStale && arena.snapshot.epoch == epoch && arena.snapshot.phase == netprobe::ArenaPhase::Cleared &&
         netprobe::GetHandshakeStatus().compatibility == netprobe::Compatibility::Compatible;
 }
@@ -74,7 +76,7 @@ online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGrid
         // Chosen; or chosen with the Signal Flare's crate's pick next (2026-12-22, card E: the core's NextPickOrShop offers it
         // at once, on the shop's screen online).
         // A Nightmare's pick of run-only perks next the same way (NIGHTMARE online, 2026-12-23).
-        if (seat < 0 || seat > 1 || (!selected.reward_chosen && !selected.crate_pick && !selected.nightmare_pick)) return false;
+        if (seat < 0 || seat >= netprobe::GroupSize() || (!selected.reward_chosen && !selected.crate_pick && !selected.nightmare_pick)) return false;
         // The stock run can queue an item from a perk or arena clear before
         // the reward is chosen. Those items use the same owner delivery as
         // the reward's own item and must stay in the pending batch until ACK.
@@ -102,12 +104,12 @@ online_stage::RewardGridCallbacks MakeOnlineRewardGridCallbacks(OnlineRewardGrid
         -> online_stage::RewardPlanningResult {
         using online_stage::RewardOwnerApply;
         const auto player = engine::LocalPlayer();
-        if (!ctx || !ctx->host || seat < 0 || seat > 1 ||
+        if (!ctx || !ctx->host || seat < 0 || seat >= netprobe::GroupSize() ||
             !OnlineRewardGridGuard(ctx, ctx->epoch, 2, ctx->generation, player)) {
             RM_LOGW("online reward: seat %d planning guard refused", seat);
             return {};
         }
-        const OnlineGuestStacks stacks(seat == 1);  // the guest's slots hold what its own build makes them hold
+        const OnlineGuestStacks stacks(seat != 0);  // the guest's slots hold what its own build makes them hold
         OnlineInventoryLocalView view;
         if (seat == 0) {
             if (!ReadOnlineInventoryLocal(player, view) || view.cells != grid)

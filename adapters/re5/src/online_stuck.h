@@ -5,10 +5,9 @@
 // itself. If it sticks again, the host chooses: ANOTHER ARENA, TRY AGAIN, or STOP AND KEEP THE RUN. No choice in 20 seconds
 // takes another arena." The guest sees that the host is choosing.
 //
-// The host decides everything here (Watch): its clock runs while both players are in the match and the arena has not started.
-// Its word goes to the guest as a state about twice a second (protocol 24, "RMQ1"), bound to the two games' handshake and not
-// to an arena, since an arena that sticks may never have had a number; the guest answers that its game is ready to load. The
-// load itself is the map travel's own (RE5's Duo replay), and a run past its first arena goes on from the save both games made
+// The host's clock runs while the party is in the match and the arena has not started. It repeats its decision over each
+// guest's handshake (protocol 24, "RMQ1"), since an arena that sticks may never have had a number. Each guest answers once
+// its game is ready. The load uses the map travel's own replay and a run past its first arena goes on from the save everyone made
 // on the way there. Here: the host's clock, which arena takes a stuck one's place, the save changed to it, the words on both
 // screens and the message. No game or network calls; the game's side is online_stuck.inc.
 #include <algorithm>
@@ -274,6 +273,7 @@ struct Note {
     int stuck = -1;            // the arena that would not start (its online key)
     int stage = -1;            // Reload: the arena both load now
     std::uint16_t leftTenths = 0;  // Choosing: the host's time left
+    bool committed = false;  // groups: all guests answered and any host save succeeded
     bool operator==(const Note&) const = default;
 };
 /// Guest -> host: the note it answers and whether its game is ready to load.
@@ -290,6 +290,32 @@ struct Message {
     bool operator==(const Message&) const = default;
 };
 
+// Peer indices match the transport's independent guest links. Repeat even when one link misses a send.
+template<class Send>
+inline void TellGuests(int players, const Message& m, Send send) {
+    for (int p = 0; p < players - 1; ++p) send(p, m);
+}
+
+enum class Replies { Waiting, Ready, Refused, TimedOut };
+inline constexpr double kAnswerSeconds = 8.0;
+template<class Latest>
+inline Replies CheckReplies(int players, std::uint16_t serial, double elapsed, Latest latest) {
+    if (!serial || players < 2 || players > 4) return Replies::Refused;
+    bool all = true;
+    for (int p = 0; p < players - 1; ++p) {
+        const auto m = latest(p);
+        if (!m || m->fromHost || m->answer.serial != serial) all = false;
+        else if (!m->answer.ready) return Replies::Refused;
+    }
+    if (all) return Replies::Ready;
+    return elapsed > kAnswerSeconds ? Replies::TimedOut : Replies::Waiting;
+}
+
+// A pair retains the original fallback. In a group a quick guest must not end the match before slower guests answer.
+inline bool CanEnd(int players, std::uint16_t serial, const std::optional<Message>& m) {
+    return players == 2 || (m && m->fromHost && m->note.act == Act::Reload && m->note.serial == serial && m->note.committed);
+}
+
 inline constexpr std::uint16_t kProtocol = 24;
 inline constexpr std::size_t kPacketSize = 64;
 inline constexpr std::uint64_t kBindingEpoch = 1;  // the handshake's own: no arena's
@@ -298,6 +324,7 @@ using online_inventory::Binding;
 
 inline bool Valid(const Note& n) {
     if (n.serial == 0 || n.act == Act::None || n.act > Act::Stop || !online_maps::Supported(n.stuck)) return false;
+    if (n.committed && n.act != Act::Reload) return false;
     if (n.act == Act::Reload ? !online_maps::Supported(n.stage) : n.stage != -1) return false;
     return n.act == Act::Choosing ? n.leftTenths <= static_cast<std::uint16_t>(kChooseSeconds * 10.0) : n.leftTenths == 0;
 }
@@ -308,7 +335,7 @@ inline bool Valid(const Message& m) {
 
 /// The wire: 15, the slot, protocol 24, 0, "RMQ1", the two challenges, the binding's number, the sequence; the direction (1 the
 /// host's, 2 the guest's), then the host's act, serial, the stuck arena, the one to load and the tenths left, or the guest's
-/// serial and whether it is ready. Every other byte is 0 (Decode encodes again and compares).
+/// serial and whether it is ready. Byte 50 releases a group reload. Every other byte is 0 (Decode encodes again and compares).
 inline bool Encode(const Binding& b, const Message& m, Packet& p) {
     using namespace online_inventory;
     if (!online_inventory::Valid(b) || b.epoch != kBindingEpoch || !Valid(m)) return false;
@@ -327,6 +354,7 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
         Write32(p.data() + 40, static_cast<std::uint32_t>(online_maps::PartnerKey(m.note.stuck)));
         Write32(p.data() + 44, static_cast<std::uint32_t>(online_maps::PartnerKey(m.note.stage)));
         Write16(p.data() + 48, m.note.leftTenths);
+        p[50] = m.note.committed ? 1 : 0;
     } else {
         p[37] = m.answer.ready ? 1 : 2;
         Write16(p.data() + 38, m.answer.serial);
@@ -348,6 +376,7 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
         m.note.stuck = online_maps::FromPartnerKey(static_cast<int>(Read32(p.data() + 40)));
         m.note.stage = online_maps::FromPartnerKey(static_cast<int>(Read32(p.data() + 44)));
         m.note.leftTenths = Read16(p.data() + 48);
+        m.note.committed = p[50] == 1;
     } else {
         m.answer.ready = p[37] == 1;
         m.answer.serial = Read16(p.data() + 38);

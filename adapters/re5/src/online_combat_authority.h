@@ -19,6 +19,7 @@ enum class DamageAuthority { Unverified, Host, AttackerOwner };
 enum class EventPath { Unknown, Authoritative, Replicated };
 enum class Source { Unknown, DirectPlayer, Grenade, Trap, Environment };
 struct Actor {
+    bool operator==(const Actor&) const = default;
     std::uintptr_t object = 0;
     std::uint8_t networkSlot = 0xFF;
     int control = -1; // verified on this client: 0 local, 2 remote
@@ -29,23 +30,46 @@ struct Context {
     std::uint8_t hostSlot = 0xFF;
     std::uint8_t guestSlot = 0xFF;
     std::uint8_t localSlot = 0xFF;
-    std::array<Actor, 2> actors{}; // [0] host seat, [1] guest seat
+    std::array<Actor, 4> actors{}; // run order, host first
     bool sessionVerified = false;
     bool actorMappingVerified = false;
     bool damagePolicyAgreed = false;
     DamageAuthority damageAuthority = DamageAuthority::Unverified;
+    int players = 2;
+    bool HasSeat(int seat) const { return players >= 2 && players <= 4 && seat >= 0 && seat < players; }
+    // A thrown blast invalidates its owner's knife-only feat. An unclaimed barrel invalidates everyone's.
+    unsigned BossBlastSeats(int thrower) const {
+        if (players < 2 || players > 4) return 0;
+        return HasSeat(thrower) ? 1u << thrower : (1u << players) - 1;
+    }
+    int SeatFor(std::uintptr_t object) const {
+        if (object && players >= 2 && players <= 4)
+            for (int i = 0; i < players; ++i) if (actors[i].object == object) return i;
+        return -1;
+    }
 };
+// Both the Nemesis knee check and Frailty look back at the same run seat after a launcher disappears.
+inline constexpr auto EmptyRocketTimes() {
+    std::array<double, Context{}.actors.size()> times{};
+    times.fill(-100.0);
+    return times;
+}
+
 inline bool Valid(const Context& c) {
     if (!c.sessionVerified || !c.actorMappingVerified || !c.epoch || c.generation < 0 ||
-        c.hostSlot >= 16 || c.guestSlot >= 16 || c.hostSlot == c.guestSlot ||
-        (c.localSlot != c.hostSlot && c.localSlot != c.guestSlot)) return false;
+        c.players < 2 || c.players > 4 || c.actors[0].networkSlot != c.hostSlot ||
+        c.actors[1].networkSlot != c.guestSlot) return false;
     if (c.damageAuthority != DamageAuthority::Unverified && c.damageAuthority != DamageAuthority::Host &&
         c.damageAuthority != DamageAuthority::AttackerOwner) return false;
-    if (!c.actors[0].object || !c.actors[1].object || c.actors[0].object == c.actors[1].object ||
-        c.actors[0].networkSlot != c.hostSlot || c.actors[1].networkSlot != c.guestSlot) return false;
-    for (const auto& a : c.actors)
-        if (a.control != (a.networkSlot == c.localSlot ? 0 : 2)) return false;
-    return true;
+    bool local = false;
+    for (int i = 0; i < c.players; ++i) {
+        const auto& a = c.actors[i];
+        if (!a.object || a.networkSlot >= 16 || a.control != (a.networkSlot == c.localSlot ? 0 : 2)) return false;
+        for (int j = 0; j < i; ++j)
+            if (a.object == c.actors[j].object || a.networkSlot == c.actors[j].networkSlot) return false;
+        local |= a.networkSlot == c.localSlot;
+    }
+    return local;
 }
 struct Enemy {
     std::uintptr_t object = 0;
@@ -187,7 +211,7 @@ private:
     }
     int Seat(const Observation& o) const {
         if (o.source != Source::DirectPlayer || !o.attacker || o.attackerSlot >= 16) return -1;
-        for (std::size_t i = 0; i < context_.actors.size(); ++i)
+        for (int i = 0; i < context_.players; ++i)
             if (context_.actors[i].object == o.attacker && context_.actors[i].networkSlot == o.attackerSlot)
                 return static_cast<int>(i);
         return -1;

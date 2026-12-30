@@ -25,10 +25,14 @@ rm::DailyPlan OnlineDailyPlan(const std::string& day) {
     return day.empty() || !g->run ? rm::DailyPlan{} : g->run->Daily(day);
 }
 
+bool FirstOnlineDailySeat(bool host) {
+    return online_daily::FirstPick(host, host ? 0 : netprobe::LocalLobbySeat());
+}
+
 // This PC's seat in its lobby's co-op daily (none outside one).
 std::optional<OnlinePick> OnlineDailySeat(bool host) {
     const std::string day = OnlineDailyHere(host);
-    return day.empty() ? std::nullopt : online_daily::SeatOf(OnlineDailyPlan(day), host);
+    return day.empty() ? std::nullopt : online_daily::SeatOf(OnlineDailyPlan(day), FirstOnlineDailySeat(host));
 }
 
 // A saved co-op daily going on (CONTINUE ONLINE RUN, a rejoin): this PC's saved seat, its character and outfit as the saved
@@ -147,9 +151,10 @@ void FillSeatCard(nativemenu::LobbyCard& card, const OnlinePick& seat, const std
 // The lobby card for this PC's seat of the day; MODEL MISSING when its outfit is a mod's whose files are not here (the Daily
 // Run with Modded Characters workshop's "online=same": that player plays it anyway, in the costume slot's own model).
 void FillDailyCard(nativemenu::LobbyCard& card, const rm::DailyPlan& plan, bool host) {
-    const auto seat = online_daily::SeatOf(plan, host);
+    const bool first = FirstOnlineDailySeat(host);
+    const auto seat = online_daily::SeatOf(plan, first);
     if (!seat) return;
-    FillSeatCard(card, *seat, &online_daily::SeatPerks(plan, host));
+    FillSeatCard(card, *seat, &online_daily::SeatPerks(plan, first));
     const rm::CharacterDef* c = g->content->FindCharacter(seat->character);
     const rm::SkinDef* skin = c != nullptr ? rm::FindSkin(*c, seat->skin) : nullptr;
     if (const auto gap = skin != nullptr ? MissingModelOf(*c, *skin) : std::nullopt) {

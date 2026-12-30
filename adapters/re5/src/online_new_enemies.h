@@ -157,13 +157,6 @@ Extras Held(const rm::Content& content, ClassLoaded classLoaded, ArmLoaded armLo
     return e;
 }
 
-// What both PCs hold: the classes, variants, Project Bingo's parts and Kijuju looks each holds (the mod is each PC's own look:
-// the host's).
-inline Extras Both(const Extras& host, const Extras& guest) {
-    return {host.classes & guest.classes, static_cast<std::uint8_t>(host.variants & guest.variants), host.mod,
-            static_cast<std::uint8_t>(host.bingo & guest.bingo), static_cast<std::uint8_t>(host.looks & guest.looks)};
-}
-
 // Whether the host may make a spawn as the director asked for it online. `both`: what both PCs hold (Both); nullopt while the
 // partner's PC has said nothing yet (an older pulse, or none). `stageClasses`: the loaded map's own classes, which both PCs load
 // with the stage as before. A class of Classes() from elsewhere needs both PCs to hold it; a carrier's plaga its form; a

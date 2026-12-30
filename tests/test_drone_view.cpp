@@ -570,3 +570,48 @@ TEST_CASE("drone view: the partner keeps the newest ping of the arena", "[drone-
     CHECK(in.epoch == 22);
     CHECK(in.sequence == 1);
 }
+
+TEST_CASE("the host relays P3's Ping to P4 independently of its own sequence", "[drone-view][online]") {
+    const dv::Binding hostForP3{4, 7, 345, 777, 21}, p3{7, 4, 777, 345, 21};
+    dv::Ping sent{21, 1, false, dv::PingKind::Enemy, {100, 50, 25}}, relay, received;
+    dv::Packet packet{};
+    REQUIRE(dv::Encode(p3, sent, packet));
+    REQUIRE(dv::Decode(hostForP3, packet, relay));
+    relay.relayedSeat = 2;
+    CHECK_FALSE(dv::Encode(p3, relay, packet));
+    relay.fromHost = true;
+    REQUIRE(dv::Encode(kHost, relay, packet));
+    REQUIRE(dv::Decode(kGuest, packet, received));
+    CHECK(received == relay);
+    std::array<dv::Inbox, 4> incoming{};
+    REQUIRE(incoming[received.relayedSeat].Accept(received));
+    CHECK_FALSE(incoming[received.relayedSeat].Accept(received));
+    sent.fromHost = true;
+    REQUIRE(dv::Encode(kHost, sent, packet));
+    REQUIRE(dv::Decode(kGuest, packet, received));
+    CHECK(incoming[received.relayedSeat].Accept(received));
+    CHECK(incoming[2].latest == relay);
+    CHECK(incoming[0].latest == sent);
+}
+
+TEST_CASE("P2 and P3 ping different enemies on one tick and their marks expire separately", "[drone-view][online]") {
+    dv::TeamMarks display;
+    display.Begin(21);
+    for (const int seat : {1, 2}) {
+        dv::Ping sent{21, 1, true, dv::PingKind::Enemy, {100.0f * seat, 10, 5}, static_cast<std::uint8_t>(seat)};
+        dv::Packet packet{};
+        REQUIRE(dv::Encode(kHost, sent, packet));
+        dv::Ping received;
+        REQUIRE(dv::Decode(kGuest, packet, received));
+        REQUIRE(display.Hear(received.relayedSeat, received, 10.0));
+        CHECK_FALSE(display.Hear(received.relayedSeat, received, 11.0));
+    }
+    CHECK(display.marks[1].at[0] == 100.0f);
+    CHECK(display.marks[2].at[0] == 200.0f);
+    CHECK(display.Visible(21, 14.9));
+    CHECK(display.Hear(2, {21, 2, true, dv::PingKind::Spot, {300, 10, 5}, 2}, 14.0));
+    CHECK_FALSE(dv::PingShown(display.marks[1].since, 15.0));
+    CHECK(dv::PingShown(display.marks[2].since, 15.0));
+    display.Begin(22);
+    CHECK_FALSE(display.Visible(22, 15.0));
+}

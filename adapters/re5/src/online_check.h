@@ -85,7 +85,7 @@ inline std::optional<Want> WantOf(const std::shared_ptr<const rm::Content>& cont
 struct Have {
     int baseMax = 0, max = 0;  // the game's own maximum, this player's now (0: not read)
     std::optional<std::vector<std::uint32_t>> guns;  // the bag's records (anything in it)
-    std::optional<std::set<std::string>> perks;      // the host's alone: what its run plays for the player
+    std::optional<std::set<std::string>> perks;      // observed in the host session or guest's local shadow
 };
 
 struct Row {
@@ -129,8 +129,35 @@ inline std::vector<Row> Differences(const rm::Content& content, const Want& want
             const rm::PerkDef* perk = content.FindPerk(id);
             rows.push_back({who + (perk != nullptr ? perk->name : id) + " missing", "equipped in PERKS"});
         }
+        for (const std::string& id : *have.perks) {
+            if (want.perks.count(id)) continue;
+            const auto* perk = content.FindPerk(id);
+            rows.push_back({who + (perk ? perk->name : id), "not equipped in solo"});
+        }
     }
     return rows;
+}
+
+// A host checks its session and every guest. A guest owns only its local shadow.
+template <class Bridge, class Inspect>
+inline void StartupSeats(const Bridge& bridge, int players, int own, Inspect inspect) {
+    if (own < 0 || own >= players || players > 4) return;
+    inspect(own, &bridge.LocalSelection());
+    if (own == 0)
+        for (int seat = 1; seat < players; ++seat) inspect(seat, bridge.PeerSelection(seat - 1));
+}
+
+// The selection does not equip a Cursed start. Compare against this seat's startup grant,
+// whether kept from a previous run or rolled from the run seed, in addition to its loadout.
+inline std::set<std::string> PlayedPerks(const rm::RunController& run, Want& want) {
+    if (run.Ascension().cursed_start) {
+        for (const auto& [id, note] : run.state().curse_notes)
+            if (note.source == "ascension") want.perks.insert(id);
+    }
+    std::set<std::string> out;
+    for (const auto& [id, stacks] : run.state().perks)
+        if (stacks > 0) out.insert(id);
+    return out;
 }
 
 /// For the log and the desk: "Health 1,000 (should be 1,500); Px4 missing (MP5 instead)".

@@ -10,6 +10,7 @@
 // No game memory here: net_probe.cpp's SendToPartner is the one place that sends.
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace rmre5::online_wire {
 
@@ -26,18 +27,26 @@ constexpr bool Fits(std::size_t size) { return size > 0 && size <= kMostMessage;
 inline constexpr std::size_t kQueued = 7 + 1;
 inline constexpr std::size_t kGamesShare = 0x400;
 inline constexpr std::size_t kLastShare = 0x100;
+constexpr std::size_t QueuedBytes(std::size_t size, std::size_t count = 1) {
+    constexpr std::size_t max = std::numeric_limits<std::size_t>::max();
+    if (size > max - kQueued) return max;
+    const std::size_t each = size + kQueued;
+    return count > max / each ? max : count * each;
+}
 constexpr bool RoomFor(std::size_t used, std::size_t capacity, std::size_t size, std::size_t count = 1,
                        std::size_t left = kGamesShare) {
-    return used <= capacity && used + count * (size + kQueued) + left <= capacity;
+    constexpr std::size_t max = std::numeric_limits<std::size_t>::max();
+    if (used > capacity || left > capacity - used || size > max - kQueued) return false;
+    const std::size_t each = size + kQueued;
+    return count <= (capacity - used - left) / each;
 }
 
 // Again: said again by its sender until it is answered or outdated. Pulse: the pair's own word each second (the arena's
 // snapshot and readiness: 5 seconds without one and the pair is lost; the handshake: 12). Last: said once (the match stopped,
 // this PC no longer ready).
 enum class Say { Again, Pulse, Last };
-// Room for a snapshot and a readiness (the arena heartbeat's 652 bytes since the Nightmare block, 2026-12-23; 640 with the new
-// enemies' units, 540 before).
-inline constexpr std::size_t kPulseShare = 2 * (652 + kQueued);
+// Keep space for readiness and the largest HUD, including uneven deposits in a pair.
+inline constexpr std::size_t kPulseShare = (652 + kQueued) + (720 + kQueued);
 
 // What goes into the queue now. Messages that only say something together (the shop's 8, a reward's parts) go in all at once or
 // not at all. While such a group waits for room the others leave it theirs, or on a bad link they would fill each gap; but a
@@ -49,9 +58,12 @@ public:
         if (say == Say::Last) return RoomFor(used, capacity, size, count, kLastShare);
         if (say == Say::Pulse) return RoomFor(used, capacity, size, count);
         if (group_ && nowMs - askedAt_ > kForgetMs) group_ = 0;  // its sender no longer asks
-        if (count == 1) return RoomFor(used + group_, capacity, size, 1, kGamesShare + kPulseShare);
+        if (count == 1) {
+            if (used > capacity || group_ > capacity - used) return false;
+            return RoomFor(used + group_, capacity, size, 1, kGamesShare + kPulseShare);
+        }
         const bool room = RoomFor(used, capacity, size, count);
-        const std::size_t bytes = count * (size + kQueued);
+        const std::size_t bytes = QueuedBytes(size, count);
         if (bytes >= group_) {
             group_ = room ? 0 : bytes;
             askedAt_ = nowMs;

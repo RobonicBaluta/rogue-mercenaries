@@ -79,7 +79,7 @@ struct ArenaClearScore {
 // game answered with nobody this arena (two seats refused in one tick are both seen), and the last refusal's seat and why
 // (BackupWhyCode); the block's byte 0 beside its flag (bit 0): bit 1 the host's, 2 the guest's, 3 the seat, 4-7 the why.
 struct ArenaSpecials {
-    static constexpr std::uint8_t kFirstAllySlot = 2, kLastAllySlot = 3;  // slots 0 and 1 are the two players'
+    static constexpr std::uint8_t kFirstAllySlot = 1, kLastAllySlot = 3;  // 0 means absent. The roster checks occupancy.
     std::array<std::uint8_t, 2> stacks{};
     std::uint32_t guestAck = 0;
     std::uint8_t ally = 0;
@@ -88,6 +88,13 @@ struct ArenaSpecials {
     std::uint8_t refusedGuest = 0;  // 0/1, the same for the guest's
     std::uint8_t refusedSeat = 0;   // the last refusal's: 0 the host's own call, 1 the guest's
     std::uint8_t refusedWhy = 0;    // the last refusal's, 0..15 (BackupWhyCode)
+    // With three humans a free actor slot can hold one ally. The upper two bits of each slot nibble
+    // identify who called her, so an arrival in someone else's receipt never consumes a waiting charge.
+    std::array<std::uint8_t, 2> callers{};
+    bool Joined(int which, int seat, int players, std::uint8_t previous) const {
+        const auto slot = which ? ally2 : ally;
+        return slot && slot != previous && (players == 2 || callers[which] == seat);
+    }
     bool operator==(const ArenaSpecials&) const = default;
 };
 inline bool ValidAllySlot(std::uint8_t slot) {
@@ -97,6 +104,17 @@ inline bool ValidAllies(std::uint8_t ally, std::uint8_t ally2) {
     return ValidAllySlot(ally) && ValidAllySlot(ally2) && (ally == 0 || ally != ally2);
 }
 inline std::uint8_t AlliesByte(std::uint8_t ally, std::uint8_t ally2) { return static_cast<std::uint8_t>((ally & 0x0F) | (ally2 << 4)); }
+// During preload a third player's build may not yet be visible on this PC. Reserve the only
+// available ally class on every PC in a trio. Four human players occupy all native slots.
+inline int BackupLoads(int players, int knownCallers) {
+    return players == 3 ? 1 : players == 4 ? 0 : knownCallers;
+}
+inline bool ValidBackup(const ArenaSpecials& s, int players) {
+    if (players == 2) return ValidAllies(s.ally, s.ally2) && !s.callers[0] && !s.callers[1];
+    if (players < 3 || players > 4 || (s.ally && s.ally2) || (players == 4 && (s.ally || s.ally2))) return false;
+    return s.ally < 4 && s.ally2 < 4 && s.callers[0] < players && s.callers[1] < players &&
+           (s.ally || !s.callers[0]) && (s.ally2 || !s.callers[1]);
+}
 inline bool ValidRefusals(const ArenaSpecials& s) {
     return s.refusedHost <= 1 && s.refusedGuest <= 1 && s.refusedSeat <= 1 && s.refusedWhy <= 15;
 }
@@ -128,6 +146,64 @@ inline std::uint8_t BackupWhyCode(std::string_view words) {
 inline const char* BackupWhyWords(std::uint8_t code) {
     return code > 0 && code < kBackupWhy.size() ? kBackupWhy[code] : "THE HOST'S GAME REFUSED";
 }
+// Only a summon or an explicit refusal advances a guest's ordered action stream. A busy native
+// add remains at the head of that guest's inbox. Retrying the same completed request is harmless.
+struct BackupReplies {
+    struct Call {
+        std::uint32_t revision = 0;
+        double since = 0.0;
+        std::optional<std::uint8_t> result;  // empty while waiting, 0 summoned, otherwise BackupWhyCode
+    };
+    std::uint64_t epoch = 0;
+    std::array<Call, 4> calls{};
+    std::array<std::uint8_t, 4> flips{}, reasons{};
+    int last = 0;
+
+    void Refused(std::uint64_t arena, int seat, std::uint8_t code) {
+        if (!arena || seat < 0 || seat >= 4) return;
+        if (epoch != arena) { *this = {}; epoch = arena; }
+        flips[seat] ^= 1u;
+        reasons[seat] = code;
+        last = seat;
+    }
+    template<class Summon>
+    std::optional<std::uint8_t> Try(std::uint64_t arena, int players, int seat, std::uint32_t revision,
+                                    double now, Summon&& summon) {
+        if (!arena || !revision || players < 2 || players > 4 || seat < 1 || seat >= players) return std::nullopt;
+        if (epoch != arena) { *this = {}; epoch = arena; }
+        auto& call = calls[seat];
+        if (revision < call.revision) return std::nullopt;
+        if (revision != call.revision) call = {revision, now, {}};
+        if (call.result) return call.result;
+        if (players == 4) call.result = BackupWhyCode("NO FREE SLOT");
+        else call.result = summon(seat);
+        if (!call.result && now - call.since < 3.0) return std::nullopt;
+        if (!call.result) call.result = BackupWhyCode("NOT READY YET");
+        if (*call.result) Refused(arena, seat, *call.result);
+        return call.result;
+    }
+    void ForGuest(std::uint64_t arena, int seat, ArenaSpecials& view) const {
+        if (!arena || epoch != arena || seat < 1 || seat >= 4) return;
+        view.refusedHost = flips[0];
+        view.refusedGuest = flips[seat];
+        view.refusedSeat = last == seat || (last != 0 && reasons[seat]) ? 1 : 0;
+        view.refusedWhy = reasons[view.refusedSeat ? seat : 0];
+    }
+};
+
+struct BackupTicket {
+    std::uint64_t epoch = 0;
+    std::uint32_t revision = 0;
+    int button = 0;
+    double calledAt = -1.0;
+    // Resolve against the old shadow arena, before MirrorOnlineArena replaces its charge state.
+    bool RefundAtEnd(std::uint64_t arena, bool ended) {
+        if (calledAt < 0.0 || !arena || (epoch == arena && !ended)) return false;
+        calledAt = -1.0;
+        return true;
+    }
+};
+
 // A champion fight (2026-11-29, the user's pick for online runs until bosses are seen there): the champion (its index in
 // economy.json's champions), its phase of its phases, and its health on the host.
 // The online boss probe's boss (M11b B8, 2026-12-06) is no class of that list: this kind, named from the guest's probe.
@@ -235,6 +311,8 @@ struct ArenaSkills {
     std::uint8_t healPercent = 0;   // 1..100 once there was one; + kHealGuards: the heal keeps the guest untouchable 5 s too
     // Each move's level (the Skills Upgrade workshop, 2026-12-27): two bits a button, 0..2 (RunController::PackedMoveLevels).
     std::uint8_t moveLevels = 0;
+    // Up to three teammates can cast between two heartbeats. Keep each share and guard separately.
+    std::array<std::uint8_t, 2> previousHeals{};  // newest first, group packets only
     bool operator==(const ArenaSkills&) const = default;
     static constexpr std::uint8_t kHealGuards = 0x80;  // Field Surgery at Lv 2
     [[nodiscard]] std::uint8_t HealShare() const { return static_cast<std::uint8_t>(healPercent & 0x7F); }
@@ -245,19 +323,89 @@ inline bool MoveLevelsValid(std::uint8_t packed) {
     return true;
 }
 inline bool ValidSkills(const ArenaSkills& s) {
+    if (s.previousHeals[1] && !s.previousHeals[0]) return false;
+    for (const auto heal : s.previousHeals) {
+        if (heal && (!s.healSerial || !(heal & 0x7f) || (heal & 0x7f) > 100)) return false;
+    }
     return s.level <= 2 && s.charges <= 9 && s.HealShare() <= 100 && (s.healSerial == 0 || s.HealShare() > 0) &&
            (s.healPercent & ArenaSkills::kHealGuards ? s.healSerial != 0 : true) && MoveLevelsValid(s.moveLevels);
 }
+// Each guest has its own heal counter. The caster already applied the move locally.
+struct FieldSurgery {
+    std::uint64_t epoch = 0;
+    std::array<std::uint8_t, 4> serial{}, amount{};
+    std::array<std::array<std::uint8_t, 2>, 4> previous{};
+    void Cast(std::uint64_t arena, int players, int caster, int percent, bool guard) {
+        if (!arena || players < 2 || players > 4 || caster < 0 || caster >= players || percent < 1 || percent > 100) return;
+        if (arena != epoch) { *this = {}; epoch = arena; }
+        for (int seat = 1; seat < players; ++seat) {
+            if (seat == caster) continue;
+            if (players > 2) previous[seat] = {amount[seat], previous[seat][0]};
+            if (++serial[seat] == 0) ++serial[seat];
+            amount[seat] = static_cast<std::uint8_t>(percent | (guard ? ArenaSkills::kHealGuards : 0));
+        }
+    }
+    bool ForGuest(std::uint64_t arena, int seat, ArenaSkills& view) const {
+        if (!arena || arena != epoch || seat < 1 || seat >= 4 || !serial[seat]) return false;
+        view.healSerial = serial[seat];
+        view.healPercent = amount[seat];
+        view.previousHeals = previous[seat];
+        return true;
+    }
+};
+
+struct SurgeryReceipt {
+    std::uint8_t seen = 0;
+    static constexpr double kGuardSeconds = 5.0;
+    bool guarded = false;
+    template<class Shadow, class Heal>
+    bool Apply(const ArenaSkills& view, double now, Shadow& shadow, Heal&& heal) {
+        if (!ValidSkills(view) || !view.healSerial || view.healSerial == seen) return false;
+        // A nonzero counter wraps 255 -> 1. Old heartbeats must not renew the five-second guard.
+        const int distance = seen ? (view.healSerial + 255 - seen) % 255 : view.healSerial;
+        if (seen && distance > 127) return false;
+        seen = view.healSerial;
+        guarded = false;
+        // Apply only the unseen suffix, including earlier casts when a heartbeat was lost.
+        for (int back = std::min(distance - 1, 2); back >= 0; --back) {
+            const auto effect = back ? view.previousHeals[back - 1] : view.healPercent;
+            if (!effect) continue;
+            heal(effect & 0x7f);
+            guarded |= (effect & ArenaSkills::kHealGuards) != 0;
+        }
+        if (guarded) shadow.GuardUntil(now + kGuardSeconds);
+        return true;
+    }
+};
+
 // The "?" stops online (2026-12-20, the Online: Next Moves workshop, "the other 8 '?' stops online"): the arena's stop fight
 // (its kind, its time limit and the time left when sent: the host's clock ends it on both PCs), its contract (the team's melee
 // kills toward the target, or a no-hit one lost), Hunted's big one in, and each seat's max health as a share of the game's
 // (per mille: a stop's Uroboros Strain), which each PC sets on its own player. The Executioner's Promise (2026-12-22, card E)
 // rides in the contract's place, which its arena never has: kGuards, the count his men left (standing or still to come; 0
 // once they are down and he falls to one hit), the target his men in all. So does the Quartermaster's Bet (2026-12-22, card E):
-// kRounds, the count the team's rounds kept at the host's last count (both PCs' bags), the target the Naira a round pays; its
+// kRounds, the count the team's rounds kept at the host's last count (all bags), the target the Naira a round pays; its
 // drops off in the flags (8 no ammo, 16 no herbs), which each PC keeps out of its own ground items.
+using WalletParts = std::array<std::uint32_t, 2>;  // host and addressed guest
+
+inline std::optional<WalletParts> WalletPartsFor(const std::array<std::int64_t, 4>& paid, std::int64_t total,
+                                                 int players, int recipient) {
+    if (players < 2 || players > 4 || recipient < 1 || recipient >= players || total <= 0) return std::nullopt;
+    std::int64_t sum = 0;
+    for (int i = 0; i < players; ++i) {
+        if (paid[i] < 0 || paid[i] > INT32_MAX) return std::nullopt;
+        sum += paid[i];
+    }
+    if (sum != total || (players == 2 && paid[0] == paid[1])) return std::nullopt;  // old saves or a normal even pair
+    return WalletParts{static_cast<std::uint32_t>(paid[0]), static_cast<std::uint32_t>(paid[recipient])};
+}
+
 struct ArenaStop {
     static constexpr std::uint16_t kFullHealth = 1000;
+    static constexpr std::uint16_t kMaxRoundPay = 1000;  // stops.json round_pay limit in the content loader
+    // A bet uses 10 bits for the rate. Its other 6 bits carry the high part of the team's count.
+    static constexpr int kMaxRounds = (1 << 22) - 1;
+    static_assert(kMaxRoundPay < (1 << 10) && kMaxRounds <= UINT32_MAX / kMaxRoundPay);
     enum Fight : std::uint8_t { kNoFight = 0, kAmbush = 1, kChampion = 2, kSwarm = 3, kHold = 4 };
     // kFlare (the Signal Flare, 2026-12-22, card E; online_flare.h): in a hold (kHold) contractTarget is the ring's spot
     // (online_flare::SpotCode, 0 none known) and contractCount 1 while someone stands in it; with no fight, contractTarget is
@@ -271,7 +419,7 @@ struct ArenaStop {
     bool gift = false;                   // a boss arena's gift came with it (the soldier you helped; its text is stops.json's)
     std::uint16_t timeLimit = 0;         // seconds; a timed fight's (an ambush, a swarm; the flare's hold: its clock in all)
     std::uint16_t timeLeftTenths = 0;    // its time left when sent
-    std::uint16_t contractCount = 0;     // a melee contract: both players' melee kills so far; kGuards: his men left; kRounds: rounds kept
+    int contractCount = 0;               // kMelee: team kills, kGuards: men left, kRounds: all bags combined
     std::uint16_t contractTarget = 0;    // ... and its target; kGuards: his men in all; kRounds: Naira a round
     std::array<std::uint16_t, 2> maxHealth{kFullHealth, kFullHealth};
     bool noAmmo = false;                 // the Quartermaster's Bet: no ammo drops in this arena
@@ -280,13 +428,16 @@ struct ArenaStop {
     // A stop's supply drop came with this arena (Josh on the Radio, 2026-12-28, Online: the next batch: each player's in their
     // bag at its start, the host's HostSession::TakeGifts): each PC says so. The flag byte's 128.
     bool drop = false;
+    std::optional<WalletParts> deposits;
     bool operator==(const ArenaStop&) const = default;
 };
 inline bool ValidStop(const ArenaStop& s) {
     const bool timed = s.fight == ArenaStop::kAmbush || s.fight == ArenaStop::kSwarm || s.fight == ArenaStop::kHold;
     if (s.fight > ArenaStop::kHold || s.contract > ArenaStop::kFlare || timed != (s.timeLimit > 0) || s.timeLimit > 600 ||
         s.timeLeftTenths > s.timeLimit * 10u || s.rule > 2) return false;
-    const bool counted = s.contract == ArenaStop::kMelee || s.contract == ArenaStop::kGuards || s.contract == ArenaStop::kRounds;
+    if (s.contractCount < 0 || s.contractCount > ArenaStop::kMaxRounds) return false;
+    const bool bet = s.contract == ArenaStop::kRounds;
+    const bool counted = s.contract == ArenaStop::kMelee || s.contract == ArenaStop::kGuards || bet;
     if (s.contract == ArenaStop::kFlare) {
         // The flare's (online_flare.h): a hold's ring and whether someone stands in it, the crate's spot and state, or the
         // blinding's count.
@@ -294,7 +445,8 @@ inline bool ValidStop(const ArenaStop& s) {
             (s.fight == ArenaStop::kHold ? s.contractCount > 1
                                          : s.fight != ArenaStop::kNoFight || s.contractCount > (s.contractTarget > 0 ? 3 : 1000)))
             return false;
-    } else if (s.fight == ArenaStop::kHold || counted != (s.contractTarget > 0) || s.contractTarget > 500 || s.contractCount > 1000 ||
+    } else if (s.fight == ArenaStop::kHold || counted != (s.contractTarget > 0) ||
+               s.contractTarget > (bet ? ArenaStop::kMaxRoundPay : 500) || (!bet && s.contractCount > 1000) ||
                (!counted && s.contractCount) || (s.contractLost && s.contract != ArenaStop::kNoHit)) {
         return false;  // a hold always says its ring (kFlare)
     }
@@ -375,6 +527,20 @@ inline bool ValidUnits(const ArenaUnits& s) {
     return true;
 }
 
+// Use the same share for live stop terms and the stage summary. A shared purse shows the whole team's terms.
+inline std::uint32_t WalletShares(bool own, int players) {
+    return own ? static_cast<std::uint32_t>(std::clamp(players, 2, 4)) : 1u;
+}
+
+// The host finishes the arena in seat zero. CreditTeam gives that seat the remainder of each clear payment.
+template<class Amount>
+inline Amount ClearPayment(Amount total, std::uint32_t shares, bool host) {
+    return total / shares + (host ? total % shares : 0);
+}
+inline std::int64_t ContractDeposit(std::int64_t total, std::uint32_t shares, bool host, const std::optional<WalletParts>& paid) {
+    return paid && shares > 1 ? (*paid)[host ? 0 : 1] : total / shares;
+}
+
 struct ArenaHud {
     std::int64_t supplies = 0, creditsPending = 0;
     // 2026-12-21: with own wallets the guest's Naira (`supplies` is the host's then); none: `supplies` is both players' purse.
@@ -413,6 +579,8 @@ struct ArenaHud {
     std::optional<ArenaTraits> traits;
     // 2026-12-21: what the host's player's last skill shows on the guest's screen (skill_cues.h; none yet: Kind::None).
     skillcue::Cue cue{};
+    // RMA3 active group frames only. Entry i comes from guest seat i+1, never the recipient's own cast.
+    std::array<skillcue::Cue, 3> guestCues{};
     // 2026-12-23 (desk new-enemies-online): the host's variants, mod enemies and break-ins (ArenaUnits).
     std::optional<ArenaUnits> units;
     // 2026-12-23 (NIGHTMARE online): the host's Nightmare boss fight (ArenaNightmare).
@@ -425,6 +593,7 @@ struct ArenaHud {
 struct ArenaClearBonus {
     std::uint8_t given = 0, done = 0, missed = 0;
     std::uint32_t points = 0, naira = 0;
+    std::optional<WalletParts> credits;  // the sum of individual cards, each rounded separately
     bool operator==(const ArenaClearBonus&) const = default;
 };
 
@@ -448,7 +617,7 @@ struct ArenaSeatKills {
 };
 // The Quartermaster's Bet on the stage's end (2026-12-22, card E) rides in the contract's place, which its arena never has:
 // contract 3, contractTarget the team's rounds kept, contractNaira what they paid (0 for an arena ended early), contractDeposit
-// the Naira a round (so ClearFor's own-wallet half is this player's half of each).
+// the Naira a round (ClearFor shows this player's share of each).
 inline constexpr std::uint8_t kBetDetail = 3;
 // Wesker's Test on the stage's end (2026-12-22, card E), in the contract's place too: contract 4, contractTarget its rule
 // (online_rule::Wire: 1 the knife, 2 handguns), contractDone passed (the arena not ended early), contractNaira what its clear
@@ -464,13 +633,21 @@ struct ArenaClearDetail {
     std::uint8_t contract = 0;  // 0 none, 1 "melee", 2 "no_hit", 3 the Quartermaster's Bet (kBetDetail), 4 Wesker's Test (kRuleDetail),
                                 // 5 the Signal Flare (kFlareDetail)
     bool contractDone = false, contractPick = false;
-    std::uint16_t contractTarget = 0;
+    std::uint32_t contractTarget = 0;  // the bet's count can exceed 16 bits
     std::uint8_t contractReward = 0;  // its pick's rm::Rarity plus one (0: none)
     std::uint32_t contractNaira = 0, contractDeposit = 0;
     std::array<ArenaSeatKills, 2> seats{};  // the host's, the guest's
     bool halfPar = false;  // cleared in half its par time or less (Blitz, the team's; 2026-12-28)
+    std::optional<WalletParts> deposits;
     bool operator==(const ArenaClearDetail&) const = default;
 };
+
+inline void SetBetClear(ArenaClearDetail& detail, int rounds, std::int64_t rate, std::int64_t paid) {
+    detail.contract = kBetDetail;
+    detail.contractTarget = static_cast<std::uint32_t>(std::clamp(rounds, 0, ArenaStop::kMaxRounds));
+    detail.contractDeposit = static_cast<std::uint32_t>(std::clamp<std::int64_t>(rate, 0, ArenaStop::kMaxRoundPay));
+    detail.contractNaira = static_cast<std::uint32_t>(std::clamp<std::int64_t>(paid, 0, UINT32_MAX));
+}
 
 struct ArenaClear {
     rm::Rating rating = rm::Rating::C;
@@ -484,18 +661,24 @@ struct ArenaClear {
     std::optional<ArenaClearDetail> detail;  // bytes 132..175 (arena_wire::kClearDetailAt), zero until 2026-12-21
     // With own wallets: each player's part of `supplies` (bytes 176..184, arena_wire::kClearOwnAt), zero until 2026-12-21.
     std::optional<std::array<std::uint32_t, 2>> own;
+    bool groupContinues = false;  // the live run has another arena, even if the finale extended the lobby length
     bool operator==(const ArenaClear&) const = default;
 };
 
 // The clear as this PC's player sees it: with own wallets its Naira is their part (the arena's, Bonus Time's cards' and a
 // contract's pay: each was split as it was earned).
-inline ArenaClear ClearFor(ArenaClear clear, bool host) {
+inline ArenaClear ClearFor(ArenaClear clear, bool host, int players = 2) {
     if (!clear.own) return clear;
+    const auto shares = WalletShares(true, players);
     clear.supplies = (*clear.own)[host ? 0 : 1];
-    if (clear.bonus) clear.bonus->naira /= 2;
+    if (clear.bonus) {
+        auto& b = *clear.bonus;
+        b.naira = b.credits ? (*b.credits)[host ? 0 : 1] : b.naira / shares;
+    }
     if (clear.detail) {
-        clear.detail->contractNaira /= 2;
-        clear.detail->contractDeposit /= 2;
+        auto& d = *clear.detail;
+        d.contractNaira = ClearPayment(d.contractNaira, shares, host);
+        d.contractDeposit = static_cast<std::uint32_t>(ContractDeposit(d.contractDeposit, shares, host, d.deposits));
     }
     return clear;
 }
@@ -526,6 +709,11 @@ struct ArenaSnapshot {
     // economy.json's map_looks from 1 (scenelook::CodeOf; the file is in the handshake's content hash); 0: the map as it
     // is, or not known yet while the arena is prepared. Byte 95, zero until 2026-12-15.
     std::uint8_t look = 0;
+    // Byte 94 keeps the pair's original low bits. The high nibble counts the additional players.
+    std::uint8_t players = 2;
+    std::array<std::uint16_t, 2> aheri{};  // this recipient's cumulative slime and tentacle awards
+    unsigned SeatMask() const { return players >= 2 && players <= 4 ? (1u << players) - 1 : 0; }
+    bool AllDown() const { return fallenSeats && fallenSeats == SeatMask(); }
 };
 
 namespace arena_wire {
@@ -533,6 +721,7 @@ constexpr std::size_t kIncomingAt = 132;  // 132 bytes until 2026-11-29; then th
 constexpr std::size_t kIncomingSize = 64;  // flags 4, base, bonus, leave, explosion 16, low health 2 x 4 x 4, heals 12
 constexpr std::size_t kScoreAt = kIncomingAt + kIncomingSize;  // 196 until 2026-11-29; then Score climb's block:
 constexpr std::size_t kScoreSize = 28;  // flags, marks, chain, S+ 4; three numbers 12; live: 2 clean, gain, serial 8; clear: 2 more 8
+constexpr std::size_t kAheriAt = kScoreAt + 24;  // group packets use the score block's reserved tail, including on clear
 constexpr std::size_t kSpecialsAt = kScoreAt + kScoreSize;  // 224 until 2026-11-29; then the specials' block (M11b B6):
 constexpr std::size_t kSpecialsSize = 8;                    // flag, two seats' stacks, the backup partner's slot (0 until 2026-12-20); the guest's applied use 4
 constexpr std::size_t kChampionAt = kSpecialsAt + kSpecialsSize;  // 232 until 2026-11-29; then a champion fight's block:
@@ -548,6 +737,8 @@ constexpr std::size_t kRoundsAt = kArrowsAt + kArrowsSize;  // 320 until 2026-11
 constexpr std::size_t kRoundsSize = 4 + ArenaRounds::kMax * 4;  // flag, count, 0, 0; each gun's item 2, its total 2
 constexpr std::size_t kElitesAt = kRoundsAt + kRoundsSize;  // 340 until 2026-11-30; then the host's elites (M11b B6):
 constexpr std::size_t kElitesSize = 4 + ArenaElites::kMax * 6;  // flag, count, 0, 0; each enemy 2, kind, health, armor, 0 (6 until 2026-12-20)
+// Group heartbeats use the two reserved bytes in the elite header, including when there are no elites.
+constexpr std::size_t kEarlierHealsAt = kElitesAt + 2;
 constexpr std::size_t kSkillsAt = kElitesAt + kElitesSize;  // 380 until 2026-12-10 (440 since sixteen elites); then the guest's skill:
 constexpr std::size_t kSkillsSize = 8;                      // flag, charges, fill, level, long seconds, heal serial, percent, move levels
 constexpr std::size_t kStopAt = kSkillsAt + kSkillsSize;    // 388 until 2026-12-20 (448 since sixteen elites); then the stop (ArenaStop):
@@ -581,7 +772,8 @@ constexpr std::size_t kClearDetailSize = kClearSeatsAt + 2 * kClearSeatSize;
 // Each player's part of a clear's Naira (own wallets): one, then the host's and the guest's.
 constexpr std::size_t kClearOwnAt = kClearDetailAt + kClearDetailSize;
 constexpr std::size_t kClearOwnSize = 9;
-static_assert(kClearOwnAt + kClearOwnSize <= kScoreAt);
+constexpr std::size_t kClearDepositsAt = kClearOwnAt + kClearOwnSize;
+static_assert(kClearDepositsAt + 8 <= kScoreAt);
 // The heartbeat's flag byte (92): own wallets, so the purse's eight bytes are the host's four and the guest's four.
 constexpr std::uint8_t kOwnWallets = 32;
 constexpr std::int64_t kMostOwnNaira = INT32_MAX;
@@ -593,6 +785,9 @@ constexpr std::uint32_t kMaxEnemies = 1000;
 // the user's Aheri arena at 15:42:15, two kills after the champion's stand-in came).
 constexpr std::uint32_t kMostAddKills = kMaxEnemies;
 using Packet = std::array<std::uint8_t, kPacketSize>;
+constexpr std::size_t kGroupDepositsAt = kPacketSize + 3 * skillcue::kSize;
+constexpr std::size_t kGroupPacketSize = kGroupDepositsAt + 8;
+using GroupPacket = std::array<std::uint8_t, kGroupPacketSize>;
 
 struct Message {
     std::uint8_t slot = 0xFF;
@@ -656,6 +851,19 @@ inline bool SaysLook(const ArenaSnapshot& s, std::uint64_t known) {
     return s.epoch != known && s.phase == ArenaPhase::Active;
 }
 
+// Both fields zero means no breakdown. Add one to each amount so two real zeros survive.
+inline void WriteWalletParts(std::uint8_t* p, const WalletParts& paid) {
+    Write32(p, paid[0] + 1);
+    Write32(p + 4, paid[1] + 1);
+}
+inline WalletParts ReadWalletParts(const std::uint8_t* p) {
+    return {Read32(p) - 1u, Read32(p + 4) - 1u};
+}
+inline bool ValidDeposits(const WalletParts& paid, int players, bool own, int contract) {
+    return players >= 2 && own && (contract == ArenaStop::kMelee || contract == ArenaStop::kNoHit) &&
+           paid[0] <= kMostOwnNaira && paid[1] <= kMostOwnNaira;
+}
+
 inline bool Valid(const Message& m) {
     const auto& s = m.snapshot;
     if (s.hud && s.hud->guestIncoming && !ValidIncoming(*s.hud->guestIncoming)) return false;
@@ -668,23 +876,29 @@ inline bool Valid(const Message& m) {
     const std::uint64_t mostInAll = static_cast<std::uint64_t>(s.target) + kMostAddKills;
     if (hp && ((s.phase != ArenaPhase::Active && s.phase != ArenaPhase::Cleared) ||
                s.remaining > s.target || hp > mostKills * INT16_MAX)) return false;
-    if (s.wipe && (s.phase != ArenaPhase::Aborted || !s.playerDied || s.fallenSeats != 3 ||
+    if (s.wipe && (s.phase != ArenaPhase::Aborted || !s.playerDied || !s.AllDown() ||
                    s.wipe->kills > mostInAll || s.wipe->credits < 0)) return false;
+    if (s.result && s.result->groupContinues && s.players <= 2) return false;
     if (s.result && (s.phase != ArenaPhase::Cleared || s.result->rating < rm::Rating::S ||
         s.result->rating > rm::Rating::C || s.result->kills > mostInAll ||
         s.result->credits < 0 || s.result->supplies < 0 || (s.result->cut && s.result->rating != rm::Rating::C))) return false;
     if (s.result && s.result->bonus) {
         const ArenaClearBonus& b = *s.result->bonus;
+        if (b.credits && (!s.result->own || !b.naira || (*b.credits)[0] > kMostOwnNaira || (*b.credits)[1] > kMostOwnNaira ||
+                          (*b.credits)[0] + (*b.credits)[1] > b.naira)) return false;
         if (!b.given || b.done + b.missed > b.given || (!b.done && (b.points || b.naira))) return false;
     }
     if (s.result && s.result->detail) {  // the stage's end's details (2026-12-21): a contract's numbers only with a contract
         const ArenaClearDetail& d = *s.result->detail;
+        if (d.deposits && (!ValidDeposits(*d.deposits, s.players, s.result->own.has_value(), d.contract) ||
+                           (*d.deposits)[0] + (*d.deposits)[1] > d.contractDeposit)) return false;
         if (d.contract > kFlareDetail || d.contractReward > rm::kRarityCount ||
+            d.contractTarget > static_cast<std::uint32_t>(d.contract == kBetDetail ? ArenaStop::kMaxRounds : UINT16_MAX) ||
             (!d.contract && (d.contractDone || d.contractPick || d.contractTarget || d.contractReward || d.contractNaira ||
                              d.contractDeposit))) return false;
         // The bet's: its rounds, their pay and the Naira a round; nothing of a contract's (no pick, no "done").
         if (d.contract == kBetDetail &&
-            (d.contractDone || d.contractPick || d.contractReward || !d.contractDeposit ||
+            (d.contractDone || d.contractPick || d.contractReward || !d.contractDeposit || d.contractDeposit > ArenaStop::kMaxRoundPay ||
              (d.contractNaira != 0 && d.contractNaira != static_cast<std::uint64_t>(d.contractTarget) * d.contractDeposit))) return false;
         // The rule's: which one, passed or not, its Naira only when passed; nothing of a contract's pick or deposit.
         if (d.contract == kRuleDetail && (d.contractTarget < 1 || d.contractTarget > 2 || d.contractPick || d.contractReward ||
@@ -697,8 +911,11 @@ inline bool Valid(const Message& m) {
             if (k.headshots > s.result->kills || k.melee > s.result->kills || k.explosive > s.result->kills ||
                 k.handgun > s.result->kills) return false;
     }
-    if (s.fallenSeats > 3 || (s.fallenSeats && (s.phase == ArenaPhase::Ready || s.phase == ArenaPhase::Preparing)) ||
-        (s.fallenSeats == 3 && s.phase != ArenaPhase::Cleared && (!s.playerDied || s.phase != ArenaPhase::Aborted))) return false;
+    if ((s.aheri[0] || s.aheri[1]) &&
+        (s.players <= 2 || (s.phase != ArenaPhase::Active && s.phase != ArenaPhase::Cleared))) return false;
+    if (!s.SeatMask() || (s.phase == ArenaPhase::Ready && s.players != 2) ||
+        s.fallenSeats > s.SeatMask() || (s.fallenSeats && (s.phase == ArenaPhase::Ready || s.phase == ArenaPhase::Preparing)) ||
+        (s.AllDown() && s.phase != ArenaPhase::Cleared && (!s.playerDied || s.phase != ArenaPhase::Aborted))) return false;
     if (s.hud) {
         const auto& h = *s.hud;
         for (const auto& seat : h.seats) {
@@ -713,14 +930,20 @@ inline bool Valid(const Message& m) {
                            (h.champion->affixes & ~online_champion::kAllAffixes) || (h.champion->state & ~online_champion::kAllStates))) return false;
         if (h.statuses && !ValidStatuses(*h.statuses)) return false;
         if (h.elites && !ValidElites(*h.elites)) return false;
-        if (h.skills && !ValidSkills(*h.skills)) return false;
+        if (h.skills && (!ValidSkills(*h.skills) || (s.players == 2 && h.skills->previousHeals[0]))) return false;
         if (h.stop && !ValidStop(*h.stop)) return false;
+        if (h.stop && h.stop->deposits && !ValidDeposits(*h.stop->deposits, s.players, h.guestSupplies.has_value(), h.stop->contract))
+            return false;
         if (!ValidPerks(h.perks)) return false;
         if (h.traits && !ValidTraits(*h.traits)) return false;
         if (h.units && !ValidUnits(*h.units)) return false;
-        if (h.specials && (!ValidAllies(h.specials->ally, h.specials->ally2) || !ValidRefusals(*h.specials))) return false;
+        if (h.specials && (!ValidBackup(*h.specials, s.players) || !ValidRefusals(*h.specials))) return false;
         if (h.look && !wesker::Valid(*h.look)) return false;
         if (!skillcue::Valid(h.cue)) return false;
+        for (std::size_t i = 0; i < h.guestCues.size(); ++i) {
+            if (!skillcue::Valid(h.guestCues[i])) return false;
+            if ((s.players <= 2 || i + 1 >= s.players) && h.guestCues[i].kind != skillcue::Kind::None) return false;
+        }
         if (h.nightmare && !ValidNightmare(*h.nightmare)) return false;
         if (h.guestSupplies && (*h.guestSupplies < 0 || *h.guestSupplies > kMostOwnNaira || h.supplies > kMostOwnNaira)) return false;
         if (s.phase != ArenaPhase::Active || h.keys < 0 || h.supplies < 0 || h.creditsPending < 0 ||
@@ -753,8 +976,14 @@ inline bool Fresh(bool value, std::uint32_t at, std::uint32_t now, std::uint32_t
     return value && now - at <= timeout;
 }
 
-inline bool Encode(const Message& m, Packet& out) {
+template <std::size_t Size>
+inline bool Encode(const Message& m, std::array<std::uint8_t, Size>& out) {
+    static_assert(Size == kPacketSize || Size == kGroupPacketSize);
     if (!Valid(m)) return false;
+    if constexpr (Size == kGroupPacketSize) {
+        if (!m.snapshot.hud || (m.snapshot.players <= 2 && !(m.snapshot.hud->stop && m.snapshot.hud->stop->deposits))) return false;
+    } else if (m.snapshot.hud && (m.snapshot.hud->guestCues != std::array<skillcue::Cue, 3>{} ||
+                                  (m.snapshot.hud->stop && m.snapshot.hud->stop->deposits))) return false;
     out.fill(0);
     out[0] = 15; out[1] = m.slot; out[2] = 4;
     out[4] = 'R'; out[5] = 'M'; out[6] = 'A'; out[7] = '2';
@@ -768,8 +997,10 @@ inline bool Encode(const Message& m, Packet& out) {
     out[45] = static_cast<std::uint8_t>((m.senderIsHost ? 1 : 0) | (m.resourcesReady ? 2 : 0) | (m.returning ? 4 : 0));
     out[46] = online_maps::WireCode(m.snapshot.stage);
     out[47] = m.snapshot.playerDied ? 1 : 0;
-    out[94] = m.snapshot.fallenSeats;
+    out[94] = static_cast<std::uint8_t>(m.snapshot.fallenSeats | ((m.snapshot.players - 2) << 4));
     out[95] = m.snapshot.look;
+    Write16(out.data() + kAheriAt, m.snapshot.aheri[0]);
+    Write16(out.data() + kAheriAt + 2, m.snapshot.aheri[1]);
     Write32(out.data() + 124, m.snapshot.earnedHealHp[0]);
     Write32(out.data() + 128, m.snapshot.earnedHealHp[1]);
     if (m.snapshot.hud) {
@@ -821,7 +1052,8 @@ inline bool Encode(const Message& m, Packet& out) {
             p[0] = SpecialsFlagByte(*h.specials);
             p[1] = h.specials->stacks[0];
             p[2] = h.specials->stacks[1];
-            p[3] = AlliesByte(h.specials->ally, h.specials->ally2);
+            p[3] = static_cast<std::uint8_t>(AlliesByte(h.specials->ally, h.specials->ally2) |
+                                             (h.specials->callers[0] << 2) | (h.specials->callers[1] << 6));
             Write32(p + 4, h.specials->guestAck);
         }
         if (h.champion) {
@@ -880,6 +1112,8 @@ inline bool Encode(const Message& m, Packet& out) {
             p[5] = h.skills->healSerial;
             p[6] = h.skills->healPercent;
             p[7] = h.skills->moveLevels;
+            out[kEarlierHealsAt] = h.skills->previousHeals[0];
+            out[kEarlierHealsAt + 1] = h.skills->previousHeals[1];
         }
         if (h.stop) {
             const ArenaStop& st = *h.stop;
@@ -892,8 +1126,10 @@ inline bool Encode(const Message& m, Packet& out) {
                                              (st.drop ? 128 : 0));
             Write16(p + 4, st.timeLimit);
             Write16(p + 6, st.timeLeftTenths);
-            Write16(p + 8, st.contractCount);
-            Write16(p + 10, st.contractTarget);
+            Write16(p + 8, static_cast<std::uint16_t>(st.contractCount));
+            // Counts through 65535 keep their original bytes for every contract.
+            const int high = st.contract == ArenaStop::kRounds ? (st.contractCount >> 16) << 10 : 0;
+            Write16(p + 10, static_cast<std::uint16_t>(st.contractTarget | high));
             Write16(p + 12, st.maxHealth[0]);
             Write16(p + 14, st.maxHealth[1]);
         }
@@ -921,6 +1157,12 @@ inline bool Encode(const Message& m, Packet& out) {
             }
         }
         skillcue::Write(out.data() + kCueAt, h.cue);
+        if constexpr (Size == kGroupPacketSize) {
+            out[7] = '3';
+            if (h.stop && h.stop->deposits) WriteWalletParts(out.data() + kGroupDepositsAt, *h.stop->deposits);
+            for (std::size_t i = 0; i < h.guestCues.size(); ++i)
+                skillcue::Write(out.data() + kPacketSize + i * skillcue::kSize, h.guestCues[i]);
+        }
         if (h.units) {
             auto* p = out.data() + kUnitsAt;
             p[0] = 1;
@@ -985,6 +1227,7 @@ inline bool Encode(const Message& m, Packet& out) {
         Write32(out.data() + 64, r.seconds);
         Write32(out.data() + 68, r.kills);
         Write32(out.data() + 72, r.damage);
+        out[88] = r.groupContinues ? 1 : 0;
         out[76] = r.cut ? 1 : 0;  // END THIS ARENA online (2026-12-09)
         if (r.bonus) {
             out[77] = r.bonus->given;
@@ -992,6 +1235,8 @@ inline bool Encode(const Message& m, Packet& out) {
             out[79] = r.bonus->missed;
             Write32(out.data() + 80, r.bonus->points);
             Write32(out.data() + 84, r.bonus->naira);
+            // The live specials block is free on a clear.
+            if (r.bonus->credits) WriteWalletParts(out.data() + kSpecialsAt, *r.bonus->credits);
         }
         if (r.own) {
             out[kClearOwnAt] = 1;
@@ -1008,10 +1253,12 @@ inline bool Encode(const Message& m, Packet& out) {
             Write16(p + 4, d.bestChain);
             Write16(p + 6, d.hits);
             Write16(p + 8, d.meleeKills);
-            Write16(p + 10, d.contractTarget);
+            Write16(p + 10, static_cast<std::uint16_t>(d.contractTarget));
+            if (d.contract == kBetDetail) p[15] = static_cast<std::uint8_t>(d.contractTarget >> 16);
             p[12] = d.contractReward;
             Write32(p + 16, d.contractNaira);
             Write32(p + 20, d.contractDeposit);
+            if (d.deposits) WriteWalletParts(out.data() + kClearDepositsAt, *d.deposits);
             if (d.halfPar) p[3] |= 4;
             p[13] = d.seats[0].bestBlast;
             p[14] = d.seats[1].bestBlast;
@@ -1053,11 +1300,13 @@ inline bool Encode(const Message& m, Packet& out) {
 }
 
 inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
-    if (!bytes || size != kPacketSize || bytes[0] != 15 || bytes[2] != 4 || bytes[3] != 0 ||
-        bytes[4] != 'R' || bytes[5] != 'M' || bytes[6] != 'A' || bytes[7] != '2' ||
+    const bool extended = size == kGroupPacketSize;
+    if (!bytes || (!extended && size != kPacketSize) || bytes[0] != 15 || bytes[2] != 4 || bytes[3] != 0 ||
+        bytes[4] != 'R' || bytes[5] != 'M' || bytes[6] != 'A' || bytes[7] != (extended ? '3' : '2') ||
+        (extended && (!(bytes[92] & 1u) || (!(bytes[94] >> 4) && !Read64(bytes + kGroupDepositsAt)))) ||
         (bytes[45] & 0xF8) != 0 || bytes[47] > 1 ||
         ((bytes[92] & ~(7u | kOwnWallets)) && bytes[92] != 8 && bytes[92] != 16) || ((bytes[92] & kOwnWallets) && !(bytes[92] & 1u)) || bytes[93] > 4 ||
-        bytes[94] > 3) return false;
+        (bytes[94] >> 4) > 2) return false;  // low bits are checked against the declared group in Valid
     Message value;
     value.slot = bytes[1];
     value.senderIsHost = (bytes[45] & 1) != 0;
@@ -1072,16 +1321,18 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
     value.snapshot.phase = static_cast<ArenaPhase>(bytes[44]);
     value.snapshot.stage = online_maps::FromWire(bytes[46]);
     value.snapshot.playerDied = bytes[47] != 0;
-    value.snapshot.fallenSeats = bytes[94];
+    value.snapshot.fallenSeats = bytes[94] & 15u;
+    value.snapshot.players = static_cast<std::uint8_t>(2 + (bytes[94] >> 4));
     value.snapshot.look = bytes[95];
+    value.snapshot.aheri = {Read16(bytes + kAheriAt), Read16(bytes + kAheriAt + 2)};
     value.snapshot.earnedHealHp = {Read32(bytes + 124), Read32(bytes + 128)};
     {
         // Score climb's block: live with the HUD (flag 1), the clear's with a result (flag 2), else zero.
         const auto* p = bytes + kScoreAt;
         const bool live = p[0] == 1 && (bytes[92] & 1u), clear = p[0] == 2 && bytes[92] == 8;
         if (!live && !clear) {
-            for (std::size_t i = kScoreAt; i < kSpecialsAt; ++i) if (bytes[i]) return false;
-        } else if (p[24] || p[25] || p[26] || p[27] || (live && (p[3] || p[1] > 5)) || (clear && (p[1] || p[2] || p[3] > 1))) {
+            for (std::size_t i = kScoreAt; i < kAheriAt; ++i) if (bytes[i]) return false;
+        } else if ((live && (p[3] || p[1] > 5)) || (clear && (p[1] || p[2] || p[3] > 1))) {
             return false;
         }
     }
@@ -1091,8 +1342,10 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         const bool detail = bytes[92] == 8 && bytes[kClearDetailAt] == 1;
         const bool own = bytes[92] == 8 && bytes[kClearOwnAt] == 1;
         for (std::size_t i = detail ? kClearOwnAt : kIncomingAt; i < kScoreAt; ++i)
-            if (bytes[i] && !(own && i >= kClearOwnAt && i < kClearOwnAt + kClearOwnSize)) return false;
-        for (std::size_t i = kSpecialsAt; i < kPacketSize; ++i) if (bytes[i]) return false;  // the specials' block is the HUD's
+            if (bytes[i] && !(own && i >= kClearOwnAt && i < kClearDepositsAt) &&
+                !(own && detail && i >= kClearDepositsAt && i < kClearDepositsAt + 8)) return false;
+        const bool bonusParts = own && bytes[77];
+        for (std::size_t i = kSpecialsAt + (bonusParts ? 8 : 0); i < kPacketSize; ++i) if (bytes[i]) return false;
     }
     if (bytes[92] & 1u) {
         auto& h = value.snapshot.hud.emplace();
@@ -1114,12 +1367,13 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             h.seats[i].offense = {Read32(p), Read32(p + 4), Read16(p + 8), Read16(p + 10), Read16(p + 12)};
         }
         if (bytes[93]) h.rating = static_cast<rm::Rating>(bytes[93] - 1);
-        if (const auto* sp = bytes + kSpecialsAt;
-            (sp[0] & 1u) && ValidAllies(static_cast<std::uint8_t>(sp[3] & 0x0F), static_cast<std::uint8_t>(sp[3] >> 4))) {
-            h.specials = ArenaSpecials{{sp[1], sp[2]}, Read32(sp + 4), static_cast<std::uint8_t>(sp[3] & 0x0F),
-                                       static_cast<std::uint8_t>(sp[3] >> 4), static_cast<std::uint8_t>(sp[0] >> 1 & 1u),
+        if (const auto* sp = bytes + kSpecialsAt; sp[0] & 1u) {
+            h.specials = ArenaSpecials{{sp[1], sp[2]}, Read32(sp + 4), static_cast<std::uint8_t>(sp[3] & 3u),
+                                       static_cast<std::uint8_t>((sp[3] >> 4) & 3u), static_cast<std::uint8_t>(sp[0] >> 1 & 1u),
                                        static_cast<std::uint8_t>(sp[0] >> 2 & 1u), static_cast<std::uint8_t>(sp[0] >> 3 & 1u),
-                                       static_cast<std::uint8_t>(sp[0] >> 4)};
+                                       static_cast<std::uint8_t>(sp[0] >> 4),
+                                       {static_cast<std::uint8_t>((sp[3] >> 2) & 3u), static_cast<std::uint8_t>(sp[3] >> 6)}};
+            if (!ValidBackup(*h.specials, value.snapshot.players)) return false;
         } else if (sp[0] || sp[1] || sp[2] || sp[3] || Read32(sp + 4)) {
             return false;
         }
@@ -1157,7 +1411,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         } else if (std::any_of(rp, rp + kRoundsSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
-        if (const auto* ep = bytes + kElitesAt; ep[0] == 1 && !ep[2] && !ep[3] && ep[1] <= ArenaElites::kMax) {
+        if (const auto* ep = bytes + kElitesAt; ep[0] == 1 && ep[1] <= ArenaElites::kMax) {
             auto& elites = h.elites.emplace();
             elites.count = ep[1];
             for (std::size_t i = 0; i < ArenaElites::kMax; ++i) {
@@ -1166,19 +1420,25 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
                 elites.list[i] = ArenaElite{Read16(q), q[2], q[3], q[4]};
             }
             if (!ValidElites(elites)) return false;
-        } else if (std::any_of(ep, ep + kElitesSize, [](std::uint8_t b) { return b != 0; })) {
+        } else if (ep[0] || ep[1] || std::any_of(ep + 4, ep + kElitesSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
         if (const auto* kp = bytes + kSkillsAt; kp[0] == 1) {
-            h.skills = ArenaSkills{kp[1], kp[2], kp[3], kp[4], kp[5], kp[6], kp[7]};
+            h.skills = ArenaSkills{kp[1], kp[2], kp[3], kp[4], kp[5], kp[6], kp[7],
+                                   {bytes[kEarlierHealsAt], bytes[kEarlierHealsAt + 1]}};
             if (!ValidSkills(*h.skills)) return false;
-        } else if (std::any_of(kp, kp + kSkillsSize, [](std::uint8_t b) { return b != 0; })) {
+        } else if (bytes[kEarlierHealsAt] || bytes[kEarlierHealsAt + 1] ||
+                   std::any_of(kp, kp + kSkillsSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
         }
         if (const auto* tp = bytes + kStopAt; tp[0] == 1 && (tp[3] & 96) != 96) {
             h.stop = ArenaStop{tp[1], tp[2], (tp[3] & 1) != 0, (tp[3] & 2) != 0, (tp[3] & 4) != 0, Read16(tp + 4), Read16(tp + 6),
                                Read16(tp + 8), Read16(tp + 10), {Read16(tp + 12), Read16(tp + 14)}, (tp[3] & 8) != 0, (tp[3] & 16) != 0,
                                static_cast<std::uint8_t>((tp[3] & 32) ? 1 : (tp[3] & 64) ? 2 : 0), (tp[3] & 128) != 0};
+            if (h.stop->contract == ArenaStop::kRounds) {
+                h.stop->contractCount |= (h.stop->contractTarget >> 10) << 16;
+                h.stop->contractTarget &= 0x03FF;
+            }
             if (!ValidStop(*h.stop)) return false;
         } else if (std::any_of(tp, tp + kStopSize, [](std::uint8_t b) { return b != 0; })) {
             return false;
@@ -1205,6 +1465,13 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             return false;
         }
         if (!skillcue::Read(bytes + kCueAt, h.cue)) return false;
+        if (extended && Read64(bytes + kGroupDepositsAt)) {
+            if (!h.stop) return false;
+            h.stop->deposits = ReadWalletParts(bytes + kGroupDepositsAt);
+        }
+        if (extended)
+            for (std::size_t i = 0; i < h.guestCues.size(); ++i)
+                if (!skillcue::Read(bytes + kPacketSize + i * skillcue::kSize, h.guestCues[i])) return false;
         if (const auto* up = bytes + kUnitsAt; up[0] == 1 && !up[2] && !up[3] && up[1] <= ArenaUnits::kMax) {
             auto& units = h.units.emplace();
             units.count = up[1];
@@ -1269,19 +1536,24 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
     } else if (bytes[92] == 8) {
         const auto supplies = Read64(bytes + 48), credits = Read64(bytes + 56);
         if (!bytes[93] || supplies > INT64_MAX || credits > INT64_MAX) return false;
-        if (bytes[76] > 1) return false;
-        for (std::size_t i = bytes[77] ? 88 : 77; i < 92; ++i) if (bytes[i]) return false;
+        if (bytes[76] > 1 || bytes[88] > 1) return false;
+        for (std::size_t i = bytes[77] ? 88 : 77; i < 92; ++i) if (i != 88 && bytes[i]) return false;
         value.snapshot.result = ArenaClear{static_cast<rm::Rating>(bytes[93] - 1), Read32(bytes + 64),
             Read32(bytes + 68), Read32(bytes + 72), static_cast<std::int64_t>(supplies), static_cast<std::int64_t>(credits)};
+        value.snapshot.result->groupContinues = bytes[88] == 1;
         value.snapshot.result->cut = bytes[76] == 1;  // END THIS ARENA online (2026-12-09)
-        if (bytes[77]) value.snapshot.result->bonus = ArenaClearBonus{bytes[77], bytes[78], bytes[79], Read32(bytes + 80), Read32(bytes + 84)};
+        if (bytes[77]) {
+            auto& bonus = value.snapshot.result->bonus;
+            bonus = ArenaClearBonus{bytes[77], bytes[78], bytes[79], Read32(bytes + 80), Read32(bytes + 84)};
+            if (Read64(bytes + kSpecialsAt)) bonus->credits = ReadWalletParts(bytes + kSpecialsAt);
+        }
         if (const auto* sp = bytes + kScoreAt; sp[0] == 2) {
             value.snapshot.result->score = ArenaClearScore{Read32(sp + 4), Read32(sp + 8), Read32(sp + 12), Read32(sp + 16),
                                                            Read32(sp + 20), sp[3] != 0};
         }
         if (const auto* p = bytes + kClearDetailAt; p[0] == 1) {
             // Its kind and flags known, the pick's tier one of the content's, no contract's numbers without one.
-            if (p[2] > kFlareDetail || (p[3] & ~7u) || p[12] > rm::kRarityCount || p[15] ||
+            if (p[2] > kFlareDetail || (p[3] & ~7u) || p[12] > rm::kRarityCount || (p[15] && p[2] != kBetDetail) ||
                 (!p[2] && ((p[3] & 3) || Read16(p + 10) || p[12] || Read32(p + 16) || Read32(p + 20)))) return false;
             ArenaClearDetail d;
             d.deaths = p[1];
@@ -1291,10 +1563,11 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             d.bestChain = Read16(p + 4);
             d.hits = Read16(p + 6);
             d.meleeKills = Read16(p + 8);
-            d.contractTarget = Read16(p + 10);
+            d.contractTarget = Read16(p + 10) | (static_cast<std::uint32_t>(p[15]) << 16);
             d.contractReward = p[12];
             d.contractNaira = Read32(p + 16);
             d.contractDeposit = Read32(p + 20);
+            if (Read64(bytes + kClearDepositsAt)) d.deposits = ReadWalletParts(bytes + kClearDepositsAt);
             d.halfPar = (p[3] & 4) != 0;
             for (std::size_t i = 0; i < d.seats.size(); ++i) {
                 const auto* q = p + kClearSeatsAt + i * kClearSeatSize;
@@ -1333,7 +1606,7 @@ struct ReplayWindow {
     ArenaSnapshot lastSnapshot{};
     bool HasFreshWipe(std::uint32_t at, std::uint32_t now, std::uint32_t timeout) const {
         return Fresh(hasSnapshot, at, now, timeout) && lastSnapshot.phase == ArenaPhase::Aborted &&
-               lastSnapshot.playerDied && lastSnapshot.fallenSeats == 3 && lastSnapshot.wipe.has_value();
+               lastSnapshot.playerDied && lastSnapshot.AllDown() && lastSnapshot.wipe.has_value();
     }
     bool CanReturn(std::uint64_t epoch) const {
         return epoch && hasSnapshot && lastSnapshot.epoch == epoch && lastSnapshot.phase == ArenaPhase::Cleared;
@@ -1342,7 +1615,7 @@ struct ReplayWindow {
         const auto& s = m.snapshot;
         if (!hasSnapshot || lastSnapshot.phase != ArenaPhase::Cleared || !Valid(m) ||
             s.phase != ArenaPhase::Preparing || lastSnapshot.epoch == UINT64_MAX ||
-            s.epoch != lastSnapshot.epoch + 1 || s.stage != lastSnapshot.stage) return false;
+            s.epoch != lastSnapshot.epoch + 1 || s.stage != lastSnapshot.stage || s.players != lastSnapshot.players) return false;
         lastSnapshot = s;
         return true;
     }
@@ -1377,7 +1650,7 @@ struct ReplayWindow {
                         after.offense.bestChain < before.offense.bestChain) return false;
                 }
             }
-            if (s.epoch != prev.epoch || s.stage != prev.stage || s.sequence <= prev.sequence || s.target != prev.target ||
+            if (s.epoch != prev.epoch || s.players != prev.players || s.stage != prev.stage || s.sequence <= prev.sequence || s.target != prev.target ||
                 s.remaining > prev.remaining || (s.fallenSeats & prev.fallenSeats) != prev.fallenSeats) return false;
             if (prev.phase == ArenaPhase::Preparing) {
                 if (s.phase != ArenaPhase::Preparing && s.phase != ArenaPhase::Active && s.phase != ArenaPhase::Aborted) return false;

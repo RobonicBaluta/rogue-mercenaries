@@ -194,6 +194,14 @@ inline double BlastShare(const Tuning& t, const std::array<float, 3>& blast, con
 }
 
 // ---- the hunt -----------------------------------------------------------------------------------------------------------
+// A normal camera covers this PC. Every standing remote player's facing covers their own view.
+template <class Visible>
+inline bool SeenByGuest(const std::vector<std::uintptr_t>& units, std::uintptr_t local, Visible visible) {
+    for (std::size_t i = 0; i < units.size(); ++i)
+        if (units[i] && units[i] != local && visible(i)) return true;
+    return false;
+}
+
 struct Hunt {
     double lostSince = -1.0;  // out of everyone's sight since (-1: seen)
     double lastAt = -1.0e9;   // he came back last

@@ -272,3 +272,37 @@ TEST_CASE("online nemesis: the counters never come back to none", "[online_nemes
     m.blast = 1;
     CHECK(nem::NewBlast(0xFFFF, m));
 }
+
+TEST_CASE("every guest sees the actual Nemesis target for each event", "[online_nemesis][online]") {
+    for (std::uint8_t players = 2; players <= 4; ++players) {
+        for (std::uint8_t seat = 1; seat < players; ++seat) {
+            const nem::Binding host{0, seat, 345, 678, 12}, guest{seat, 0, 678, 345, 12};
+            auto sent = Fight();
+            sent.players = players;
+            nem::Packet packet{};
+            nem::Inbox inbox;
+            for (std::uint8_t target = 0; target < players; ++target) {
+                ++sent.sequence;
+                sent.aim.seat = target;
+                sent.huntSeat = static_cast<std::uint8_t>((target + 1) % players);
+                sent.blastSeat = static_cast<std::uint8_t>((target + 2) % players);
+                REQUIRE(nem::Encode(host, sent, packet));
+                if (players == 2) {
+                    CHECK(packet[42] == 0);
+                    CHECK(packet[43] == 0);
+                }
+                nem::Message got;
+                REQUIRE(nem::Decode(guest, packet, got));
+                REQUIRE(inbox.Accept(got));
+                CHECK(inbox.latest == sent);
+                CHECK((got.aim.seat == seat) == (target == seat));
+                CHECK((got.huntSeat == seat) == (sent.huntSeat == seat));
+                auto stale = got;
+                --stale.sequence;
+                CHECK_FALSE(inbox.Accept(stale));
+            }
+            sent.huntSeat = players;
+            CHECK_FALSE(nem::Encode(host, sent, packet));
+        }
+    }
+}

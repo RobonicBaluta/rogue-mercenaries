@@ -180,7 +180,10 @@ struct MissionContext {
     double boss_hp = 1.0;
     bool melee_reaches = true;
     bool grenades = false;
-    int players = 1;  // standing in the arena (the run fills it in): the cards for two need two
+    int players = 1;  // standing in the arena
+    int team_size = 0;  // includes downed seats. Zero when the caller supplied only the standing count.
+    bool TeamCards() const { return !style && players >= 2; }
+    bool PairCards() const { return TeamCards() && players == 2 && (!team_size || team_size == 2); }
 };
 
 /// One kill as a mission sees it.
@@ -264,7 +267,8 @@ int SlotsIn(const MissionsConfig& c, double stage_seconds);
 /// kills; none for a boss's; one for a High Five: it needs an enemy still alive).
 int KillsNeeded(const MissionDef& m, int count);
 /// Whether `m` can be finished in `ctx`: a boss's missions only in a boss's arena (`ctx.boss`) and no other there; elsewhere
-/// never one that needs more kills than `ctx.enemies_left`; one for two only with two players in the arena of a normal run.
+/// never one that needs more kills than `ctx.enemies_left`. Tag Team needs two standing players in a normal
+/// run. The other pair cards count exactly two seats and need a two-player run.
 bool Possible(const MissionsConfig& c, const MissionDef& m, const MissionContext& ctx);
 /// The mission for a slot: by `seed` and the slot, among the possible ones but `previous` (weights), and for a Category
 /// one its gun type (`category`). Null when none is possible. With two players, one of those for two BonusTimeConfig's

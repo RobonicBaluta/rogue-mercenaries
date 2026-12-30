@@ -59,12 +59,8 @@ std::array<tauntset::Wheel, 4> g_tauntWheels{};
 std::array<unsigned short, 4> g_tauntPadWas{};
 std::array<bool, 4> g_tauntDigitsWas{};
 std::uint32_t g_tauntSent = 0;  // the message's sequence
-// The partner's taunt over their head (qp-partner): its name, until when.
-struct PartnerTauntTag {
-    std::string name;
-    double until = 0.0;
-};
-PartnerTauntTag g_partnerTauntTag;
+// Match the tag to the actor that actually played this taunt, even across a seat replacement.
+std::array<tauntset::Tag, 4> g_partnerTauntTags{};
 
 int BindPoseList(std::uintptr_t unit, const rm::crates::Pose& pose, std::string* why);  // clear_pose_borrowed.inc
 
@@ -162,18 +158,18 @@ std::string OwnTauntFor(std::uintptr_t unit, double now) {
 }
 
 // The partner's copy entered its provoke at `entered`: the taunt it plays (their message, their set's top one, their own).
-std::string PartnerTauntFor(double entered, double now) {
+std::string PartnerTauntFor(int seat, double entered, double now) {
     if (!g_onlineStageStartup) return rm::crates::kOwnTaunt;
     double ago = 0.0;
-    const auto heard = netprobe::LatestTaunt(g_onlineStageStartup->epoch, &ago);
-    return tauntset::PartnerTaunt(heard, now - ago, entered, CrateWorn(true).taunts);
+    const auto heard = netprobe::LatestTaunt(g_onlineStageStartup->epoch, seat, &ago);
+    return tauntset::PartnerTaunt(heard, now - ago, entered, netprobe::GroupSize() > 2 ? rm::crates::TauntSet{} : CrateWorn(true).taunts);
 }
 
 void DriveWeskerTaunts(double now) {
     if (g_weskerTauntGeneration != g->matchGeneration) {
         g_weskerTaunts = {};
         g_tauntAsks = {};
-        g_partnerTauntTag = {};
+        g_partnerTauntTags = {};
         g_weskerTauntGeneration = g->matchGeneration;
     }
     if (!g->match.inMatch || !engine::Caps().motions) return;
@@ -181,11 +177,33 @@ void DriveWeskerTaunts(double now) {
     for (WeskerTauntWatch& w : g_weskerTaunts) {  // a player gone: its watch freed
         if (w.unit && std::none_of(players.players.begin(), players.players.end(), [&w](const auto& p) { return p.object == w.unit; })) w = {};
     }
-    const std::uintptr_t partner = OnlinePartnerUnit();
+    const auto group = netprobe::CurrentGroup();
+    const bool team = !group.Pair() && OnlineArenaOwnsMatch();
+    const std::uintptr_t partner = team ? 0 : OnlinePartnerUnit();
     const bool live = TauntSetLive();
+    if (team && group.Host() && g_onlineStageStartup) {
+        // Forward from the game thread, even if the native provoke hasn't reached the host yet.
+        static std::uint64_t epoch = 0;
+        static std::array<std::uint32_t, 4> sent{};
+        if (epoch != g_onlineStageStartup->epoch) {
+            epoch = g_onlineStageStartup->epoch;
+            sent = {};
+        }
+        for (int seat = 1; seat < group.players; ++seat) {
+            double ago = 0;
+            auto signal = netprobe::LatestTaunt(epoch, seat, &ago);
+            if (!signal || signal->sequence == sent[seat] || ago > tauntset::kAskedFor) continue;
+            signal->fromHost = true;
+            signal->relayedSeat = static_cast<std::uint8_t>(seat);
+            if (netprobe::SendTaunt(*signal)) sent[seat] = signal->sequence;
+        }
+    }
     for (const auto& p : players.players) {
         const std::uintptr_t unit = p.object;
         if (!unit) continue;
+        const int seat = team ? group.RunSeat(p.number) : (g->onlineWave.isHost ? 1 : 0);
+        if (team && seat < 0) continue;
+        const bool remote = team ? seat != group.localRunSeat : unit == partner;
         const bool wesker = engine::CharacterIdForClass(engine::ClassName(unit)) == "wesker";
         if (!wesker && !live) continue;
         WeskerTauntWatch* w = nullptr;
@@ -217,7 +235,7 @@ void DriveWeskerTaunts(double now) {
             ++w->taunts;
             w->taunt.clear();
             // This PC's player: the taunt asked for (or the set's top one), told to the partner's PC at once (their copy plays it).
-            if (live && unit != partner && !WornFormOf(unit)) {
+            if (live && !remote && !WornFormOf(unit)) {
                 w->taunt = OwnTauntFor(unit, now);
                 if (OnlineArenaOwnsMatch() && g_onlineStageStartup) {
                     tauntset::Taunt t;
@@ -236,7 +254,7 @@ void DriveWeskerTaunts(double now) {
             // Our motion past its length (or its cut) and he is still in it: the provoke let go of, on his own PC.
             if (w->endsAt > 0.0 && now > w->endsAt) {
                 w->endsAt = 0.0;
-                if (body && body->id == w->played && unit != partner) {
+                if (body && body->id == w->played && !remote) {
                     const bool relaxed = engine::StartAction(unit, re5::off::kPlActRelax, "cPlAction_pl_act_relax");
                     static int told = 0;
                     if (told++ < 60)
@@ -249,25 +267,25 @@ void DriveWeskerTaunts(double now) {
         const int dust = kTauntList << 8 | kTauntDust;
         if (body && body->id != dust && (body->id == kTauntBeckon || body->frame < kTauntFreshFrames)) {
             w->waiting = false;
-            if (live && unit == partner && !WornFormOf(unit)) w->taunt = PartnerTauntFor(w->enteredAt, now);
+            if (live && remote && !WornFormOf(unit)) w->taunt = PartnerTauntFor(seat, w->enteredAt, now);
             std::string played, why;
             const bool own = w->taunt.empty() || w->taunt == rm::crates::kOwnTaunt;
             if (!own && !WornFormOf(unit)) {
                 why = PlaySetTaunt(unit, *w, w->taunt, now);
                 if (why.empty()) {
                     played = w->taunt;
-                    if (unit == partner) g_partnerTauntTag = {TauntName(w->taunt), now + 1.5};
+                    if (remote) g_partnerTauntTags[seat] = {TauntName(w->taunt), now + 1.5, unit};
                 }
             }
             if (played.empty() && wesker) played = PlayWeskerTaunt(unit, *w, now);
             static int told = 0;
             if (told++ < 60) {
                 RM_LOGI("%s: %s's taunt %d%s (the provoke's motion %04X): %s%s%s", wesker ? "wesker taunt" : "taunts", engine::ClassName(unit).c_str(),
-                        w->taunts, unit == partner ? " (the partner's copy)" : "", body->id, played.empty() ? "left as it is" : played.c_str(),
+                        w->taunts, remote ? " (the partner's copy)" : "", body->id, played.empty() ? "left as it is" : played.c_str(),
                         why.empty() ? "" : "; the set's not played: ", why.empty() ? "" : (w->taunt + " (" + why + ")").c_str());
             }
             // A live enemy near: the chain kept (solo here; online the host's, online_arena_bonus.inc).
-            if (unit != partner && !OnlineArenaOwnsMatch() && g->run->HasActiveRun()) {
+            if (!remote && !OnlineArenaOwnsMatch() && g->run->HasActiveRun()) {
                 float at[3];
                 UnitPosition(unit, at);
                 const float meters = NearestEnemyMeters(at);

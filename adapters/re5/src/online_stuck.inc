@@ -1,7 +1,7 @@
 // An online arena that does not start, the game's side (online_stuck.h: the rules, the words and the message; the Online: what
 // broke workshop's A1, 2026-12-20: "After 20 seconds the arena loads again by itself. If it sticks again, the host chooses").
-// The host's clock runs while both players are in the match and nothing has begun; what it decides goes to the guest (RMQ1), the
-// guest says its game is ready, and both load through the Duo replay a map travel uses. The new match then starts the arena from
+// The host tells every guest what it decides (RMQ1). Once each has answered that its game is ready, the party loads through
+// the same replay as a map travel. The new match then starts the arena from
 // the beginning: a new run, or the saved one as CONTINUE ONLINE RUN would. Included by online_stage_engine_runtime.inc after
 // StopOnlineStage.
 
@@ -26,7 +26,6 @@ struct OnlineStuckDesk {
 };
 OnlineStuckDesk g_onlineStuck;
 constexpr double kStuckSendSeconds = 0.35;
-constexpr double kStuckAnswerSeconds = 8.0;   // the guest's word that its game can load
 constexpr double kStuckHeardSeconds = 5.0;    // the host's word, at most this old
 
 /// The run as it would go on after a load of the arena that sticks.
@@ -118,8 +117,7 @@ bool SaveStuckRun(const OnlineStuckRun& run, bool host, const std::string& resum
     return ArmOnlineContinue(*g->run, *g->run->profile().online_run, &own, true);
 }
 
-// Both PCs: the arena loads again (`stage` the one that stuck, or another in its place). The guest's save goes to the new arena
-// here, the host's once the guest is ready (TickOnlineReload), as a map travel's. Null when it is on its way, else why not.
+// Each guest saves the replacement here. The host writes last, once all guests answer (TickOnlineReload). Null when it is on its way, else why not.
 const char* BeginOnlineReload(bool host, int stuck, int stage, double now) {
     const auto live = netprobe::LiveSessionHandle();
     if (!live) return "no live Duo session";
@@ -148,7 +146,7 @@ const char* BeginOnlineReload(bool host, int stuck, int stage, double now) {
                 host ? "host" : "guest");
     }
     g_onlineMapRematch.reset();
-    SetOnlineReload(OnlineReload{{live, g->matchGeneration, stage, now + 95.0, host::OnlineStageKey(), host::MatchSetups()}, host, stuck, now});
+    SetOnlineReload(OnlineReload{{live, g->matchGeneration, stage, now + 95.0, host::OnlineStageKey(), host::MatchSetups()}, host, stuck, now, netprobe::GroupSize()});
     g_onlineReload->id = run->going ? run->id : 0;
     if (host && own) {
         g_onlineReload->resume = std::move(resume);
@@ -193,7 +191,10 @@ void SendStuckNote(double now) {
     m.sequence = ++s.sequence;
     m.fromHost = true;
     m.note = *s.note;
-    (void)netprobe::SendStuck(m);
+    online_stuck::TellGuests(netprobe::GroupSize(), m, [](int peer, const online_stuck::Message& note) {
+        netprobe::PeerScope select(peer);
+        (void)netprobe::SendStuck(note);
+    });
 }
 void SendStuckAnswer(double now) {
     auto& s = g_onlineStuck;
@@ -375,7 +376,11 @@ bool TickOnlineReload(double now) {
         }
         // The partner's game has to answer in the new match too, or this player would be left alone in it.
         if (!g->onlineHandshakeRunning || netprobe::GetHandshakeStatus().compatibility != netprobe::Compatibility::Compatible) return true;
-        RM_LOGI("online stuck: %s: both players are in %s again (%.1f s)", who, name, now - r.armedAt);
+        if (netprobe::GroupSize() != r.players) {
+            StopOnlineStage("The party changed while loading the arena again.");
+            return true;
+        }
+        RM_LOGI("online stuck: %s: all %d players are in %s again (%.1f s)", who, r.players, name, now - r.armedAt);
         g_onlineReloadBack = {g->matchGeneration, r.host, r.id};
         SetOnlineReload(std::nullopt);
         s.keepWatch = true;
@@ -397,19 +402,19 @@ bool TickOnlineReload(double now) {
     if (r.host) {
         SendStuckNote(now);
         if (r.readyAt < 0.0) {
-            const auto m = netprobe::LatestStuck();
-            const bool answered = m && !m->fromHost && s.note && m->answer.serial == s.note->serial;
-            if (answered && !m->answer.ready) {
-                RM_LOGW("online stuck: the guest's game cannot load %s", name);
+            using online_stuck::Replies;
+            const auto replies = online_stuck::CheckReplies(r.players, s.note ? s.note->serial : std::uint16_t{}, now - r.armedAt, [](int peer) {
+                netprobe::PeerScope select(peer);
+                return netprobe::LatestStuck();
+            });
+            if (replies == Replies::Waiting) return true;
+            if (replies != Replies::Ready || netprobe::GroupSize() != r.players) {
+                RM_LOGW("online stuck: %s loading %s", replies == Replies::TimedOut ? "missing answer" : "party cannot proceed", name);
                 SayStuckNote(online_stuck::Act::Stop, r.stuck, -1, now);
                 s.stopAt = now + 1.0;
                 return true;
             }
-            if (!answered) {
-                if (now - r.armedAt > kStuckAnswerSeconds) StopOnlineStage("The other player's game did not answer.");
-                return true;
-            }
-            if (r.own) {  // the guest has saved its part: the host's follows (a host ahead of its guest could not go on)
+            if (r.own) {  // all guests saved their parts first
                 const auto& cp = g->run->profile().online_run;
                 OnlineStuckRun run{true, r.id, cp ? cp->partner : std::string(), {}, {}};
                 if (!SaveStuckRun(run, true, *r.resume, *r.own)) {
@@ -419,16 +424,24 @@ bool TickOnlineReload(double now) {
                 }
             }
             r.readyAt = now;
+            if (r.players > 2) {
+                s.note->committed = true;
+                s.nextSend = 0.0;
+                SendStuckNote(now);
+            }
         }
-        if (now - r.readyAt < 0.8) return true;  // the guest is ready: its game follows this one's end
+        if (now - r.readyAt < 0.8) return true;
     } else {
-        if (const auto m = netprobe::LatestStuck(); m && m->fromHost && m->note.act == online_stuck::Act::Stop) {
+        const auto m = netprobe::LatestStuck();
+        if (m && m->fromHost && m->note.act == online_stuck::Act::Stop) {
             s.done = m->note.serial;
             StopStuckOnline(r.id != 0, std::string(online_maps::Name(r.stuck)) + " would not start: your host stopped here.");
             return true;
         }
         SendStuckAnswer(now);
-        if (now - r.armedAt < 3.0) return true;  // the host's end leads; this one closes a countdown left alone
+        if (!online_stuck::CanEnd(r.players, s.answer.serial, m)) return true;
+        if (r.readyAt < 0.0) r.readyAt = r.players == 2 ? r.armedAt : now;
+        if (now - r.readyAt < 3.0) return true;  // close a countdown left running after the host's end
     }
     r.ending = true;
     if (g_onlineStageUiHost.SuppressNormalUi()) g_onlineStageUiHost.RequestClose();

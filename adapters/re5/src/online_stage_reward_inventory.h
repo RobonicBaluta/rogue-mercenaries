@@ -185,22 +185,23 @@ public:
     // caller also enforces the same live match and actor checks on every call.
     bool Tick(double now) {
         if (failed_ || !epoch_ || !std::isfinite(now)) return false;
+        auto& remote = peers_[netprobe::CurrentPeer()];
         const auto status = port_.Status();
         // M11b A2 (2026-11-30): the guest may refuse the reward's command with nothing written; the exchange goes on
         // past it (the host pays those items as Naira, Poll; the shop's commands follow it). Any other refusal is the end.
-        const bool refusedClean = status.rejected && (host_ ? commandStarted_ || guestRefused_ : guestRefusedClean_);
+        const bool refusedClean = status.rejected && (host_ ? remote.commandStarted || remote.refused : guestRefusedClean_);
         if (!status.armed || status.localIsHost != host_ || status.epoch != epoch_ ||
             (status.rejected && !refusedClean) || status.snapshotRejected) return Fail("inventory exchange is not ready");
-        if (host_ && status.rejected && !guestRefused_) {
-            guestRefused_ = true;
-            commandStarted_ = false;  // answered: nothing more to send
+        if (host_ && status.rejected && !remote.refused) {
+            remote.refused = true;
+            remote.commandStarted = false;  // answered: nothing more to send
         }
         if (host_) {
             if (const auto snapshot = port_.PendingSnapshot()) {
-                if (snapshot->revision != 3 || peerGrid_ ||
+                if (snapshot->revision != 3 || remote.grid ||
                     !online_inventory::ValidateInventoryShape(snapshot->inventory) ||
                     !port_.ResolveSnapshot(snapshot->revision, true)) return Fail("guest reward snapshot was refused");
-                peerGrid_ = snapshot->inventory;
+                remote.grid = snapshot->inventory;
             }
         } else {
             // The preceding starting-grid ACK may still be in flight after the
@@ -234,11 +235,11 @@ public:
                 }
             }
         }
-        if (now >= nextSend_) {
-            nextSend_ = now + 1.0;
+        if (now >= remote.nextSend) {
+            remote.nextSend = now + 1.0;
             if (host_) {
-                if (peerGrid_) port_.SendSnapshotAcknowledgement();
-                if (commandStarted_) port_.SendCommand();
+                if (remote.grid) port_.SendSnapshotAcknowledgement();
+                if (remote.commandStarted) port_.SendCommand();
             } else {
                 if (status.snapshotPending) port_.SendSnapshot();
                 if (status.settled >= 2) port_.SendAcknowledgement();  // the reward's answer, either way
@@ -252,30 +253,32 @@ public:
             [](const online_reward::Offer& offer) { return online_reward::OnRewardScreen(offer.kind); },
             [this](int seat, const online_reward::Offer& offer, const rm::RunSnapshot& selected, const std::optional<online_run::GrantBatch>& grants,
                    std::uint32_t& revision) {
-                if (!host_ || failed_ || seat < 0 || seat > 1 || selected_[seat] ||
+                if (!host_ || failed_ || seat < 0 || seat > 3 || selected_[seat] ||
                     !callbacks_.makePlan || !callbacks_.verifyEffects) return false;
                 offers_[seat] = offer; selected_[seat] = selected; grants_[seat] = grants; revision = 2;
                 return true;
             },
             [this](int seat, std::uint32_t revision) { return Poll(seat, revision); },
             [this](int seat, std::uint32_t revision) -> std::vector<int> {
-                if (seat < 0 || seat > 1 || revision != 2 || !confirmed_[seat] || !plans_[seat]) return {};
+                if (seat < 0 || seat > 3 || revision != 2 || !confirmed_[seat] || !plans_[seat]) return {};
                 return plans_[seat]->overflowCounts;
             },
             [this](int seat, std::uint32_t revision) {
-                return seat >= 0 && seat <= 1 && revision == 2 && !confirmed_[seat] && unapplied_[seat];
+                return seat >= 0 && seat <= 3 && revision == 2 && !confirmed_[seat] && unapplied_[seat];
             }
         };
     }
 private:
     Delivery Poll(int seat, std::uint32_t revision) {
-        if (failed_ || !host_ || seat < 0 || seat > 1 || revision != 2 || !selected_[seat]) return Delivery::Failed;
+        if (failed_ || !host_ || seat < 0 || seat > 3 || revision != 2 || !selected_[seat]) return Delivery::Failed;
         if (confirmed_[seat]) return Delivery::Confirmed;
+        netprobe::PeerScope select(seat ? seat - 1 : 0);
+        auto& remote = peers_[netprobe::CurrentPeer()];
         if (!callbacks_.verifyEffects(seat, offers_[seat], *selected_[seat], grants_[seat])) return Delivery::Failed;
         if (!started_[seat]) {
             std::optional<online_inventory::Inventory> grid;
             if (seat == 0 && callbacks_.readOwn) grid = callbacks_.readOwn();
-            if (seat == 1) grid = peerGrid_;
+            if (seat != 0) grid = remote.grid;
             if (!grid) return Delivery::Pending;
             const auto result = callbacks_.makePlan(seat, *grid, *selected_[seat], grants_[seat]);
             if (result.status == RewardOwnerApply::Pending) return Delivery::Pending;
@@ -293,7 +296,7 @@ private:
             }
             if (!port_.BeginCommand(plan.target)) return Unapplied(seat);  // never sent
             plans_[seat] = plan;
-            commandStarted_ = true;
+            remote.commandStarted = true;
             started_[seat] = true;
         }
         const auto status = port_.Status();
@@ -316,18 +319,22 @@ private:
         return false;
     }
     std::uint64_t epoch_ = 0;
-    bool host_ = false, failed_ = false, commandStarted_ = false;
-    double nextSend_ = 0.0;
+    bool host_ = false, failed_ = false;
+    struct Remote {
+        std::optional<online_inventory::Inventory> grid;
+        double nextSend = 0.0;
+        bool commandStarted = false, refused = false;
+    };
+    std::array<Remote, online_roster::kMaxPeers> peers_{};
     RewardGridCallbacks callbacks_;
     Port port_;
     std::optional<double> snapshotSince_, commandSince_;
-    std::optional<online_inventory::Inventory> ownGrid_, peerGrid_;
-    std::array<online_reward::Offer, 2> offers_{};
-    std::array<std::optional<rm::RunSnapshot>, 2> selected_{};
-    std::array<std::optional<online_run::GrantBatch>, 2> grants_{};
-    std::array<std::optional<RewardGridPlan>, 2> plans_{};
-    std::array<bool, 2> started_{}, confirmed_{}, unapplied_{};
-    bool guestRefused_ = false;       // the host: the guest refused its command (nothing written)
+    std::optional<online_inventory::Inventory> ownGrid_;
+    std::array<online_reward::Offer, 4> offers_{};
+    std::array<std::optional<rm::RunSnapshot>, 4> selected_{};
+    std::array<std::optional<online_run::GrantBatch>, 4> grants_{};
+    std::array<std::optional<RewardGridPlan>, 4> plans_{};
+    std::array<bool, 4> started_{}, confirmed_{}, unapplied_{};
     bool guestRefusedClean_ = false;  // the guest: it refused the command with nothing written
 };
 using RewardGridDelivery = BasicRewardGridDelivery<>;

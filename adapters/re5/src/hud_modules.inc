@@ -1170,7 +1170,7 @@ void DrawHudModules(const PanelReading& s, double now) {
         if (s.split && !s.bonusCard) m.x += (seat == 0 ? -0.55f : 0.55f) * m.width;
         if (!s.styleOn && m.anchor == hudlayout::Anchor::TopCenter) m.y = UnderCounter(m.y);  // a Bonus Time card: under the counter
         // Online both screens show the same card, marked whose hourglass it was (the Hourglasses online workshop, "look" same).
-        const char* bonus = !s.online ? "BONUS TIME" : s.bonusOwner == s.owner ? "BONUS TIME   YOURS" : "BONUS TIME   YOUR PARTNER'S";
+        const char* bonus = !s.online ? "BONUS TIME" : online_bonus::CardTitle(s.bonusOwner, s.bonusViewer);
         DrawMissionCard(c, m, s, seat, s.bonusCard ? bonus : s.split ? (seat == 0 ? "P1 ORDER" : "P2 ORDER") : "ORDER", now);
     }
 

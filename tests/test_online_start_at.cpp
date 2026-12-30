@@ -546,6 +546,14 @@ TEST_CASE("An add left standing after its champion's or boss's fall is taken awa
     CHECK(ob::TakeStuckAdd(0.0, 60.0));
     // A slime's or a tentacle's rounds: this PC's player's when nearer, or within a metre of the partner; a partner down or not
     // there takes nothing.
+    CHECK(ob::FightSeats(false, 4, 3) == 3u);  // offline slots unchanged
+    CHECK(ob::FightSeats(true, 3, 3) == 4u);   // Jill faces P3 when P1 and P2 fall
+    CHECK(ob::FightSeats(true, 4, 7) == 8u);
+    CHECK(ob::FightSeats(true, 4, 0) == 15u);
+    CHECK(ob::NearestDropSeat({500.0f, 1000.0f, 100.0f, std::nullopt}) == 2);
+    CHECK(ob::NearestDropSeat({500.0f, 1000.0f, std::nullopt, 100.0f}) == 3);
+    CHECK(ob::NearestDropSeat({500.0f, 1000.0f, 500.0f, 900.0f}) == 0);
+    CHECK(ob::NearestDropSeat({}) == -1);
     CHECK(ob::OwnDrop(500.0f, 900.0f));
     CHECK_FALSE(ob::OwnDrop(900.0f, 500.0f));
     CHECK(ob::OwnDrop(550.0f, 500.0f));                     // half a metre farther: both views give it

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -69,6 +70,7 @@ online_reward::Packet Whole(std::size_t used, std::uint8_t seed) {
 
 TEST_CASE("Online messages: each one fits the smallest datagram RE5 builds", "[online][online_wire]") {
     CHECK(online_wire::Fits(netprobe::arena_wire::kPacketSize));
+    CHECK(online_wire::Fits(netprobe::arena_wire::kGroupPacketSize));
     CHECK(online_wire::Fits(netprobe::wire::kPacketSize));
     CHECK(online_wire::Fits(online_bonus::kPacketSize));
     CHECK(online_wire::Fits(online_chest::Packet{}.size()));
@@ -146,6 +148,21 @@ TEST_CASE("Online messages: a queue near its end takes no more of ours", "[onlin
     CHECK(unchecked.dropped);
 }
 
+TEST_CASE("Online messages: queue reservations reject arithmetic overflow", "[online][online_wire]") {
+    using online_wire::Gate;
+    using online_wire::RoomFor;
+    constexpr std::size_t max = std::numeric_limits<std::size_t>::max();
+
+    CHECK_FALSE(RoomFor(0, 0x2000, max));  // adding the queue header to size must not wrap to a small packet
+    CHECK_FALSE(RoomFor(0, 0x2000, 1, max));  // count times the queued size must not wrap
+    CHECK_FALSE(RoomFor(max, max, 1));
+
+    Gate gate;
+    CHECK_FALSE(gate.Takes(0, 0x2000, max, 2, 100));  // oversized atomic group reserves a saturated byte count
+    CHECK_FALSE(gate.Takes(1, 0x2000, 1, 1, 101));    // that reservation must not wrap into free room
+    CHECK(gate.Takes(0, 0x2000, 1, 1, 2101));         // stale reservation clears after the existing timeout
+}
+
 TEST_CASE("Online messages: the host's shop on good and bad links: the view comes, the arena's word too, nobody is dropped", "[online][online_wire]") {
     using online_wire::Say;
     constexpr std::size_t view = online_intermission::wire::kPacketSize, chunks = online_intermission::wire::kViewChunks;
@@ -208,7 +225,7 @@ TEST_CASE("Online messages: a waiting view is left its room, the pair's pulses w
     using online_wire::Gate;
     using online_wire::Say;
     constexpr std::size_t view = online_intermission::wire::kPacketSize, chunks = online_intermission::wire::kViewChunks;
-    CHECK(online_wire::kPulseShare == 2 * (netprobe::arena_wire::kPacketSize + online_wire::kQueued));
+    CHECK(online_wire::kPulseShare == netprobe::arena_wire::kPacketSize + netprobe::arena_wire::kGroupPacketSize + 2 * online_wire::kQueued);
     Gate gate;
     CHECK(gate.Takes(3000, 0x2000, 464, 1, 1000));
     CHECK_FALSE(gate.Takes(3000, 0x2000, view, chunks, 1000));
@@ -225,15 +242,28 @@ TEST_CASE("Online messages: a waiting view is left its room, the pair's pulses w
     CHECK_FALSE(gate.Takes(3000, 0x2000, view, chunks, 11000));
     CHECK(gate.Takes(3000, 0x2000, 524, 2, 11010));
     CHECK_FALSE(gate.Takes(3000, 0x2000, 464, 1, 11020));
-    // Near the end: the others stop first, then the pulses, then the last word; the queue's very end is the game's. (The
-    // arena's messages are 652 bytes since 2026-12-23, the new enemies' units and the Nightmare block: the marks 224 bytes lower
-    // than with 540.)
-    CHECK(gate.Takes(5376, 0x2000, 464, 1, 20000));
-    CHECK_FALSE(gate.Takes(5377, 0x2000, 464, 1, 20000));
+    // Near the end a retryable message must still leave room for both pulses.
+    CHECK(gate.Takes(5308, 0x2000, 464, 1, 20000));
+    CHECK_FALSE(gate.Takes(5309, 0x2000, 464, 1, 20000));
     CHECK(gate.Takes(6508, 0x2000, 652, 1, 20000, Say::Pulse));
     CHECK_FALSE(gate.Takes(6509, 0x2000, 652, 1, 20000, Say::Pulse));
     CHECK(gate.Takes(7276, 0x2000, 652, 1, 20000, Say::Last));
     CHECK_FALSE(gate.Takes(7277, 0x2000, 652, 1, 20000, Say::Last));
+}
+
+TEST_CASE("the queue reserves readiness and an extended heartbeat together", "[online][online_wire]") {
+    using online_wire::Say;
+    constexpr auto ready = netprobe::arena_wire::kPacketSize, hud = netprobe::arena_wire::kGroupPacketSize;
+    for (std::size_t used : {5708u, 5709u, 5776u}) {
+        online_wire::Gate gate;
+        const bool sent = gate.Takes(used, 8192, online_supply::kPacketSize, 1, 100, Say::Again);
+        CHECK(sent == (used == 5708));
+        if (sent) used += online_supply::kPacketSize + online_wire::kQueued;
+        REQUIRE(gate.Takes(used, 8192, ready, 1, 101, Say::Pulse));
+        used += ready + online_wire::kQueued;
+        CHECK(gate.Takes(used, 8192, hud, 1, 102, Say::Pulse));
+        CHECK(used + hud + online_wire::kQueued + online_wire::kGamesShare <= 8192);
+    }
 }
 
 TEST_CASE("Online messages: something long goes at once after a change, then every 3 seconds", "[online][online_wire]") {
@@ -353,4 +383,65 @@ TEST_CASE("Online reward parts: a real offer and its answers cross in them", "[o
     const auto results = cross(*ready.Pending(), atHost, count);  // the message the user's runs stopped at
     CHECK(count == 1);
     CHECK(results.type == Type::ResultsReady);
+}
+
+
+TEST_CASE("a same-map stop waits for every queued Chosen view, even after the pair save grace period", "[online][online_wire]") {
+    namespace im = online_intermission;
+    namespace iw = im::wire;
+    const auto players = static_cast<std::uint8_t>(GENERATE(2, 3, 4));
+    const std::uint8_t slow = players == 2 ? 1 : 2;
+    const std::optional<im::Action> vote = im::Action{99, 2, 1, im::Kind::VoteStop, 0, 1};
+    std::array<std::optional<im::View>, 4> queued;
+    std::vector<iw::ViewInbox> received(players);
+    std::array<online_wire::Gate, 4> gates;
+    std::array<online_wire::Repeat, 4> repeats;
+    const auto ready = [&] {
+        for (int seat = 1; seat < players; ++seat)
+            if (!im::QueuedForContinuation(vote, queued[seat], 99, 0, players, seat)) return false;
+        return true;
+    };
+    const auto send = [&](std::uint8_t seat, std::size_t used, std::uint32_t ms) {
+        const double now = ms / 1000.0;
+        REQUIRE(repeats[seat].Due(now));
+        const auto challenge = static_cast<std::uint64_t>(100 + seat);
+        const online_inventory::Binding host{0, seat, 100, challenge, 99}, guest{seat, 0, challenge, 100, 99};
+        im::View view;
+        view.epoch = 99;
+        view.revision = 3;
+        view.players = players;
+        view.recipient = players == 2 ? std::uint8_t{0} : seat;
+        view.phase = im::Phase::Chosen;
+        view.destination = 0;  // Public Assembly again, for the Executioner's Promise
+        view.acknowledged = vote->request;
+        view.receipt = im::Receipt::Accepted;
+        iw::ViewPackets packets{};
+        REQUIRE(iw::EncodeView(host, view, packets));
+        const bool sent = gates[seat].Takes(used, 8192, iw::kPacketSize, packets.size(), ms);
+        repeats[seat].Said(now, sent);
+        if (!im::RecordSentView(queued[seat], view, sent)) return;
+        for (const auto& packet : packets) REQUIRE(received[seat].Accept(guest, packet));
+    };
+    for (std::uint8_t seat = 1; seat < players; ++seat) send(seat, seat == slow ? 3000 : 0, 1000);
+    CHECK_FALSE(ready());
+    CHECK_FALSE(im::VotedForContinuation(vote, received[slow].Latest(), 99, 0));
+    CHECK_FALSE(repeats[slow].Due(1.49));
+    send(slow, 3000, 5500);
+    CHECK_FALSE(ready());
+    CHECK_FALSE(queued[slow]);
+    queued[slow].emplace();
+    queued[slow]->revision = 2;
+    send(slow, 3000, 6000);
+    REQUIRE(queued[slow]);
+    CHECK(queued[slow]->revision == 2u);
+    CHECK_FALSE(ready());
+    send(slow, 0, 6500);
+    REQUIRE(ready());
+    for (int seat = 1; seat < players; ++seat)
+        REQUIRE(im::VotedForContinuation(vote, received[seat].Latest(), 99, 0));
+    CHECK_FALSE(im::QueuedForContinuation(vote, queued[slow], 98, 0, players, slow));
+    CHECK_FALSE(im::QueuedForContinuation(vote, queued[slow], 99, 1, players, slow));
+    if (players > 2) CHECK_FALSE(im::QueuedForContinuation(vote, queued[slow], 99, 0, players, 1));
+    queued[slow]->acknowledged++;
+    CHECK_FALSE(ready());
 }

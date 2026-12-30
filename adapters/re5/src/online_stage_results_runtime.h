@@ -38,10 +38,11 @@ public:
     bool Arm(std::uint64_t epoch) override { return netprobe::ArmRewardExchange(epoch); }
     bool Supports(const online_reward::Offer& offer) override { return callbacks_.supports && callbacks_.supports(offer); }
     bool AckResults(std::uint64_t intent) override {
-        if (readyIntent_ && readyIntent_ != intent) return false;
-        if (!readyIntent_) {
+        auto& ready = readyIntent_[netprobe::CurrentPeer()];
+        if (ready && ready != intent) return false;
+        if (!ready) {
             if (!netprobe::ResolveResultsReady(intent)) return false;
-            readyIntent_ = intent;
+            ready = intent;
         }
         netprobe::SendResultsReadyAcknowledgement(); // retry is independent of the commit
         return true;
@@ -68,7 +69,7 @@ public:
     }
 private:
     DeliveryCallbacks callbacks_;
-    std::uint64_t readyIntent_ = 0;
+    std::array<std::uint64_t, online_roster::kMaxPeers> readyIntent_{};
 };
 
 class ResultsRuntime {
@@ -120,7 +121,10 @@ public:
                 net_.Live(epoch_, local_, peer_)) {
                 nextSend_ = now + 3.0;
                 if (finished_) finishedSaid_.Said(now, SendFinished());
-                else netprobe::SendRewardResponse();
+                else for (int seat = 1; seat < gate_->Seats(); ++seat) {
+                    netprobe::PeerScope select(seat - 1);
+                    netprobe::SendRewardResponse();
+                }
             }
             return;
         }
@@ -150,7 +154,8 @@ private:
         failed_ = true;
         if (reason.empty() && bridge_ && bridge_->failed()) reason = bridge_->failure();
         failure_ = reason.empty() ? "THE ONLINE RESULTS EXCHANGE STOPPED" : std::move(reason);
-        if (host_) {
+        if (host_ && gate_) for (int seat = 1; seat < gate_->Seats(); ++seat) {
+            netprobe::PeerScope select(seat - 1);
             if (const auto choice = netprobe::PendingRewardChoice()) {
                 if (netprobe::ResolveRewardChoice(choice->offerId, choice->intentId, false)) netprobe::SendRewardResponse();
             }
@@ -162,7 +167,10 @@ private:
     void TickHost(double now, const std::optional<online_stage_ui::Action>& action) {
         if (gate_->phase() == Phase::Results) {
             if (action && action->kind == online_stage_ui::ActionKind::ResultsReady && !bridge_->Ready(0)) { Fail(); return; }
-            if (const auto ready = netprobe::PendingResultsReady(); ready && !bridge_->Ready(1, ready->intentId)) { Fail(); return; }
+            for (int seat = 1; seat < gate_->Seats(); ++seat) {
+                netprobe::PeerScope select(seat - 1);
+                if (const auto ready = netprobe::PendingResultsReady(); ready && !bridge_->Ready(seat, ready->intentId)) { Fail(); return; }
+            }
         }
         if (gate_->phase() == Phase::Results || gate_->phase() == Phase::Rewards || gate_->phase() == Phase::RewardDelivery) {
             if (bridge_->runFinished()) {
@@ -170,10 +178,19 @@ private:
                     finishedView_.epoch = epoch_;
                     finishedView_.revision = 1;
                     finishedView_.phase = online_intermission::Phase::Finished;
-                    finishedView_.status = "Both players cleared the final Rogue arena.";
-                    finishedView_.runEnd = bridge_->RunEndOf(now);  // solo's run end on both PCs (2026-12-21)
-                    online_intermission::wire::FitScreens(finishedView_);
-                    if (!netprobe::ArmIntermissionExchange(epoch_) || !ShowFinished(finishedView_)) { Fail(); return; }
+                    finishedView_.players = static_cast<std::uint8_t>(gate_->Seats());
+                    finishedView_.status = "Everyone cleared the final Rogue arena.";
+                    for (int seat = 1; seat < gate_->Seats(); ++seat) {
+                        auto& view = finishedGuests_[seat - 1];
+                        view = finishedView_;
+                        if (gate_->Seats() > 2) view.recipient = static_cast<std::uint8_t>(seat);
+                        view.runEnd = bridge_->RunEndOf(now, seat);
+                        online_intermission::wire::FitScreens(view);
+                        netprobe::PeerScope select(seat - 1);
+                        if (!netprobe::ArmIntermissionExchange(epoch_)) { Fail(); return; }
+                    }
+                    finishedView_.runEnd = finishedGuests_[0].runEnd;
+                    if (!ShowFinished(finishedView_)) { Fail(); return; }
                     finishedSaid_.Changed();
                 }
                 if (finishedSaid_.Due(now)) finishedSaid_.Said(now, SendFinished());
@@ -182,17 +199,24 @@ private:
             if (!bridge_->PublishOffers(now)) { Fail(); return; }
             if (action && action->kind == online_stage_ui::ActionKind::ChooseReward &&
                 !bridge_->Choose(0, action->choice, 0, now)) { Fail(); return; }
-            if (const auto choice = netprobe::PendingRewardChoice(); choice &&
-                !bridge_->Choose(1, choice->choice, choice->intentId, now)) { Fail(); return; }
+            for (int seat = 1; seat < gate_->Seats(); ++seat) {
+                netprobe::PeerScope select(seat - 1);
+                if (const auto choice = netprobe::PendingRewardChoice(); choice &&
+                    !bridge_->Choose(seat, choice->choice, choice->intentId, now)) { Fail(); return; }
+            }
         }
         if (!finished_ && gate_->phase() != Phase::Complete && !bridge_->ServiceDelivery()) { Fail(); return; }
         if (now >= nextSend_) {
-            // Once the guest's reward is settled only its last answers go again, and rarely: the shop's view needs the room.
-            const auto said = netprobe::GetRewardExchangeStatus();
-            const bool acknowledged = netprobe::SendResultsReadyAcknowledgement();
-            netprobe::SendRewardOffer();
-            const bool answered = netprobe::SendRewardResponse();
-            nextSend_ = now + (said.accepted && !said.hasOffer && acknowledged && answered ? 3.0 : 1.0);
+            bool settled = true;
+            for (int seat = 1; seat < gate_->Seats(); ++seat) {
+                netprobe::PeerScope select(seat - 1);
+                const auto said = netprobe::GetRewardExchangeStatus();
+                const bool acknowledged = netprobe::SendResultsReadyAcknowledgement();
+                netprobe::SendRewardOffer();
+                const bool answered = netprobe::SendRewardResponse();
+                settled &= said.accepted && !said.hasOffer && acknowledged && answered;
+            }
+            nextSend_ = now + (settled ? 3.0 : 1.0);
         }
     }
     void TickGuest(double now, const std::optional<online_stage_ui::Action>& action) {
@@ -245,10 +269,16 @@ private:
         return true;
     }
     bool SendFinished() {
-        netprobe::SendResultsReadyAcknowledgement();
-        return netprobe::SendIntermissionView(finishedView_);
+        bool sent = true;
+        for (int seat = 1; seat < gate_->Seats(); ++seat) {
+            netprobe::PeerScope select(seat - 1);
+            netprobe::SendResultsReadyAcknowledgement();
+            sent &= netprobe::SendIntermissionView(finishedGuests_[seat - 1]);
+        }
+        return sent;
     }
     online_intermission::View finishedView_;
+    std::array<online_intermission::View, online_roster::kMaxPeers> finishedGuests_{};
     bool finished_ = false;
     online_stage_ui::HostCoordinator& ui_;
     NetProbeResultsTransport net_;

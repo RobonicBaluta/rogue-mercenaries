@@ -91,3 +91,21 @@ TEST_CASE("A grenade launcher's every round counts as the team's, its loaded one
     CHECK(TeamDrop(kMagnumAmmo, takes, gives, 0) == kAcidRounds);
     CHECK(TeamDrop(kMagnumAmmo, takes, gives, 1) == kShells);
 }
+
+TEST_CASE("the host keeps ammunition that only P3 or P4 can use", "[online][drops]") {
+    constexpr std::uint32_t kRifleAmmo = 0x0204;
+    const auto guns = [=](int seat, auto& takes, auto& gives) {
+        const auto ammo = seat == 3 ? kShells : seat == 2 ? kRifleAmmo : kHandgunAmmo;
+        takes.push_back(ammo);
+        gives.push_back(ammo);
+        return true;
+    };
+    using rmre5::online_drops::GroupDrop;
+    CHECK(GroupDrop(kRifleAmmo, 2, 0, guns) == kHandgunAmmo);
+    CHECK(GroupDrop(kRifleAmmo, 3, 0, guns) == 0);
+    CHECK(GroupDrop(kShells, 4, 0, guns) == 0);
+    CHECK(GroupDrop(kMagnumAmmo, 4, 2, guns) == kShells);
+    CHECK(GroupDrop(kMagnumAmmo, 4, 2, [&](int seat, auto& takes, auto& gives) {
+        return seat != 2 && guns(seat, takes, gives);
+    }) == 0);
+}

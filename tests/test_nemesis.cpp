@@ -448,6 +448,27 @@ TEST_CASE("Nemesis' fight: a rocket aims 2 s, the last 0.6 s locked, every 10 s,
     CHECK(nem::BlastShare(t, {0, 0, 0}, {100, 260, 0}) == 0.0);
 }
 
+TEST_CASE("a guest watching Nemesis or a landing spot counts even when a later guest looks away", "[nemesis][online]") {
+    const auto tuning = nem::TuningOf(Cfg().boss);
+    const int players = GENERATE(2, 3, 4);
+    std::vector<std::uintptr_t> units{10, 20, 30, 40};
+    units.resize(players);
+    for (int watcher = 1; watcher < players; ++watcher) {
+        const auto seen = [&](int looking) {
+            return nem::SeenByGuest(units, 10, [&](std::size_t index) { return index == static_cast<std::size_t>(looking); });
+        };
+        CHECK_FALSE(seen(0)); // host camera checked separately
+        nem::Hunt hunt;
+        REQUIRE(seen(watcher));
+        CHECK_FALSE(nem::HuntDue(hunt, tuning, 2, true, false, false, 1000, 0));
+        CHECK_FALSE(nem::HuntDue(hunt, tuning, 2, true, false, seen(watcher), 1000, 6));
+        CHECK_FALSE(nem::HuntDue(hunt, tuning, 2, true, false, false, 1000, 7));
+        CHECK(nem::HuntDue(hunt, tuning, 2, true, false, false, 1000, 13));
+        const std::vector<std::array<double, 3>> points{{0, 0, -1000}, {700, 0, -700}};
+        CHECK(nem::BehindPoint(tuning, points, {0, 0, 0}, 0, 1, {!seen(watcher), true}) == 1);
+    }
+}
+
 TEST_CASE("Nemesis' fight: lost 6 s or 20 m away in his hunt, he comes back behind a player out of view, once in 15 s", "[nemesis]") {
     const nem::Tuning t = nem::TuningOf(Cfg().boss);
     nem::Hunt h;

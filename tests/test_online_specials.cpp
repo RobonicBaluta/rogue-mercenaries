@@ -3,6 +3,7 @@
 #include <catch_amalgamated.hpp>
 
 #include "../adapters/re5/src/online_arena_codec.h"
+#include "../adapters/re5/src/online_match_roster.h"
 #include "../adapters/re5/src/online_run_session.h"
 #include "../adapters/re5/src/online_specials_codec.h"
 #include "rm/content.h"
@@ -384,10 +385,9 @@ TEST_CASE("the heartbeat carries both seats' charm stacks and the guest's applie
     REQUIRE(copy.snapshot.hud->specials);
     CHECK(*copy.snapshot.hud->specials == *hud.specials);
     auto stray = packet;
-    stray[aw::kSpecialsAt + 3] = 1;
+    stray[aw::kSpecialsAt + 3] = 5;  // pair with stray group caller bits
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
-    // Josh's backup partner's player slot on the host's field (desk josh-online): 2 or 3 cross in byte 3; 1 (a player's)
-    // and 4 do not.
+    // Conventional pair with players in slots 0 and 1. The occupied slots are checked against the roster.
     hud.specials->ally = 2;
     m.snapshot.hud = hud;
     REQUIRE(aw::Encode(m, packet));
@@ -403,7 +403,7 @@ TEST_CASE("the heartbeat carries both seats' charm stacks and the guest's applie
     stray[aw::kSpecialsAt + 3] = 4;
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
     // Two Joshes (2026-12-23): the second backup partner's slot in byte 3's high half, beside the first's; the same slot twice,
-    // or a player's, does not cross.
+    // or one outside the slot range, does not cross.
     hud.specials->ally = 2;
     hud.specials->ally2 = 3;
     m.snapshot.hud = hud;
@@ -426,13 +426,13 @@ TEST_CASE("the heartbeat carries both seats' charm stacks and the guest's applie
     CHECK(copy.snapshot.hud->specials->ally2 == 3);
     stray[aw::kSpecialsAt + 3] = 0x33;
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
-    stray[aw::kSpecialsAt + 3] = 0x12;
+    stray[aw::kSpecialsAt + 3] = 0x42;
     CHECK_FALSE(aw::Decode(stray.data(), stray.size(), copy));
     hud.specials->ally2 = 2;  // the same slot as the first: the host never sends it
     m.snapshot.hud = hud;
     CHECK_FALSE(aw::Encode(m, packet));
     hud.specials->ally2 = 0;
-    hud.specials->ally = 1;
+    hud.specials->ally = 4;
     m.snapshot.hud = hud;
     CHECK_FALSE(aw::Encode(m, packet));
     // Without it the block is zero, and a block on a frame with no HUD is refused.
@@ -571,6 +571,125 @@ TEST_CASE("a guest's Call for Backup crosses as a use of its own, the call alone
     bad.actions[0].stacks = 1;
     CHECK_FALSE(sp::Valid(bad));
     CHECK(sp::kLastMove == sp::Move::Flame);  // the flash grenade's throw, Claire's charge (2026-12-21), the guest's flame (2026-12-28)
+}
+
+TEST_CASE("P3 Backup waits for a real summon and only the caller sees an acknowledgement", "[online][online_specials]") {
+    namespace np = rmre5::netprobe;
+    CHECK(np::BackupLoads(2, 0) == 0);
+    CHECK(np::BackupLoads(2, 2) == 2);
+    CHECK(np::BackupLoads(3, 0) == 1);  // P3 is Josh, unseen in P1's and P2's preload picks
+    CHECK(np::BackupLoads(4, 1) == 0);
+    sp::Outbox out;
+    out.Reset(77);
+    REQUIRE(out.Open(sp::Move::Ally));
+    const Binding p3{2, 0, 0x3333, 0x1111, 77}, host{0, 2, 0x1111, 0x3333, 77};
+    sp::Packet request{};
+    REQUIRE(sp::Encode(p3, out.Build(0), request));
+    sp::Message decoded;
+    CHECK_FALSE(sp::Decode(kHost, request, decoded));  // P2's link cannot accept P3's action
+    REQUIRE(sp::Decode(host, request, decoded));
+    sp::Inbox in;
+    REQUIRE(in.Accept(decoded));
+    REQUIRE(in.Next());
+    REQUIRE(in.Next()->move == sp::Move::Ally);
+    const auto rev = in.Next()->revision;
+    np::BackupReplies replies;
+    int attempts = 0, joined = -1;
+    const auto summon = [&](int caller) -> std::optional<std::uint8_t> {
+        if (++attempts == 1) return std::nullopt;  // game still placing a unit
+        joined = caller;
+        return 0;
+    };
+    if (replies.Try(77, 3, 2, rev, 10.0, summon)) in.Applied(rev);
+    CHECK(in.applied == 0);
+    CHECK(joined == -1);
+    REQUIRE(in.Accept(decoded));
+    REQUIRE(in.Next());
+    const auto result = replies.Try(77, 3, 2, in.Next()->revision, 10.5, summon);
+    REQUIRE(result);
+    REQUIRE(*result == 0);
+    CHECK(joined == 2);
+    in.Applied(rev);
+    CHECK(in.Accept(decoded));
+    CHECK_FALSE(in.Next());
+    CHECK(replies.Try(77, 3, 2, rev, 11.0, summon) == result);
+    CHECK(attempts == 2);
+
+    for (int recipient : {1, 2}) {
+        auto frame = ActiveArena();
+        frame.snapshot.players = 3;
+        frame.snapshot.epoch = 77;
+        auto& view = frame.snapshot.hud.emplace().specials.emplace();
+        view.guestAck = recipient == 2 ? in.applied : 0;
+        view.ally = 3;
+        view.callers[0] = static_cast<std::uint8_t>(joined);
+        replies.ForGuest(77, recipient, view);
+        aw::Packet packet{};
+        REQUIRE(aw::Encode(frame, packet));
+        aw::Message copy;
+        REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+        REQUIRE(copy.snapshot.players == 3);
+        REQUIRE(copy.snapshot.hud);
+        REQUIRE(copy.snapshot.hud->specials);
+        const auto& seen = *copy.snapshot.hud->specials;
+        CHECK(seen.ally == 3);
+        CHECK(seen.Joined(0, recipient, 3, 0) == (recipient == 2));
+        CHECK_FALSE(seen.Joined(0, recipient, 3, 3));
+        CHECK(seen.refusedGuest == 0);
+        out.Acknowledged(seen.guestAck);
+        CHECK(out.count == (recipient == 2 ? 0 : 1));
+        packet[aw::kSpecialsAt + 3] = 3 | (3 << 2);  // P4 is absent
+        CHECK_FALSE(aw::Decode(packet.data(), packet.size(), copy));
+    }
+}
+
+TEST_CASE("a busy or full arena refuses only the requesting guest and never duplicates the refund", "[online][online_specials]") {
+    namespace np = rmre5::netprobe;
+    np::BackupReplies replies;
+    int attempts = 0;
+    const auto busy = [&](int) -> std::optional<std::uint8_t> { ++attempts; return std::nullopt; };
+    CHECK_FALSE(replies.Try(77, 3, 2, 1, 10.0, busy));
+    CHECK_FALSE(replies.Try(77, 3, 2, 1, 12.9, busy));
+    CHECK(replies.Try(77, 3, 2, 1, 13.0, busy) == np::BackupWhyCode("NOT READY YET"));
+    CHECK(replies.Try(78, 4, 2, 1, 14.0, busy) == np::BackupWhyCode("NO FREE SLOT"));
+    CHECK(replies.Try(78, 4, 2, 1, 15.0, busy) == np::BackupWhyCode("NO FREE SLOT"));
+    CHECK(attempts == 3);
+    for (int recipient : {1, 2, 3}) {
+        auto frame = ActiveArena();
+        frame.snapshot.players = 4;
+        frame.snapshot.epoch = 78;
+        auto& view = frame.snapshot.hud.emplace().specials.emplace();
+        replies.ForGuest(78, recipient, view);
+        aw::Packet packet{};
+        REQUIRE(aw::Encode(frame, packet));
+        aw::Message copy;
+        REQUIRE(aw::Decode(packet.data(), packet.size(), copy));
+        REQUIRE(copy.snapshot.hud);
+        REQUIRE(copy.snapshot.hud->specials);
+        const auto& seen = *copy.snapshot.hud->specials;
+        CHECK(seen.refusedGuest == (recipient == 2));
+        CHECK(seen.refusedWhy == (recipient == 2 ? np::BackupWhyCode("NO FREE SLOT") : 0));
+        CHECK(seen.ally == 0);
+    }
+}
+
+TEST_CASE("P3 keeps Josh's charge when the arena ends before the host answers", "[online][online_specials]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    auto shadow = Shadow(loaded.content, "josh", "josh_bsaa");
+    REQUIRE(shadow->MirrorOnlineArena(1, true).ok());
+    const int slot = shadow->MoveSlotOf("backup");
+    REQUIRE(slot >= 0);
+    REQUIRE(shadow->UseSpecial(10.0, 1.0, slot).ok());
+    CHECK_FALSE(shadow->Special(10.1, slot).ready);
+    rmre5::netprobe::BackupTicket ticket{77, 1, slot, 10.0};
+    CHECK_FALSE(ticket.RefundAtEnd(77, false));
+    SECTION("the last heartbeat arrives") { REQUIRE(ticket.RefundAtEnd(77, true)); }
+    SECTION("the first heartbeat of the next arena arrives instead") { REQUIRE(ticket.RefundAtEnd(78, false)); }
+    REQUIRE(shadow->GiveBackSpecial(11.0, ticket.button).ok());
+    CHECK_FALSE(ticket.RefundAtEnd(78, true));
+    REQUIRE(shadow->MirrorOnlineArena(2, true).ok());
+    CHECK(shadow->Special(12.0, slot).ready);
 }
 
 TEST_CASE("an online guest's shadow run plays its own specials in the host's arena", "[online][online_specials]") {
@@ -779,4 +898,49 @@ TEST_CASE("a guest's big heal crosses the wire and opens its seat's window on th
     CHECK(mine->multiplier == Catch::Approx(1.0));  // the host's own hits are not hers
     hit.now = 16.0;  // past its 12 s
     CHECK(host.Outgoing(1, hit)->multiplier == Catch::Approx(before->multiplier));
+}
+
+TEST_CASE("Josh's backup reaches a pair occupying native slots 2 and 3", "[online][online_specials][combat_hud]") {
+    namespace roster = rmre5::online_roster;
+    rmre5::match_check::View native;
+    native.seatState.fill(0);
+    native.seatState[2] = native.seatState[3] = 2;
+    native.seatByte[9] = 0x82;
+    native.seatByte[1] = 0x83;
+    native.own = 9;
+    const auto host = roster::Match(native, 2, 2);
+    native.own = 1;
+    const auto guest = roster::Match(native, 2, 3);
+    REQUIRE(host);
+    REQUIRE(guest);
+    REQUIRE(host->Pair());
+    REQUIRE(guest->Pair());
+    REQUIRE(host->CanAddBackup(1));
+    CHECK_FALSE(host->CanAddBackup(0));
+    CHECK_FALSE(host->CanAddBackup(2));
+    CHECK_FALSE(guest->CanAddBackup(3));
+    auto m = ActiveArena();
+    m.slot = 9;
+    auto& backup = m.snapshot.hud.emplace().specials.emplace();
+    backup.guestAck = 7;
+    backup.ally = 1;
+    aw::Packet packet{};
+    aw::Message received;
+    REQUIRE(aw::Encode(m, packet));
+    CHECK(packet[aw::kSpecialsAt + 3] == 1);
+    REQUIRE(aw::Decode(packet.data(), packet.size(), received));
+    REQUIRE(aw::MatchesPeer(received, false, 1, 9, 42, 21));
+    REQUIRE(received.snapshot.hud);
+    REQUIRE(received.snapshot.hud->specials);
+    const auto& seen = *received.snapshot.hud->specials;
+    CHECK(seen.guestAck == 7);
+    REQUIRE(seen.ally == 1);
+    CHECK(guest->CanAddBackup(seen.ally));
+    CHECK(seen.Joined(0, 1, guest->players, 0));
+    // Slot 1 is still forbidden when a conventional pair occupies it, even if an actor temporarily vanishes.
+    auto conventional = *guest;
+    conventional.seats = {0, 1, -1, -1};
+    CHECK_FALSE(conventional.CanAddBackup(seen.ally));
+    CHECK(conventional.CanAddBackup(2));
+    CHECK(conventional.CanAddBackup(3));
 }

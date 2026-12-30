@@ -6,29 +6,36 @@
 
 struct OnlineStartupCatalog {
     std::vector<std::string> perks;
-    std::vector<std::string> weapons;
+    std::vector<std::string> weapons, packs;
     online_selection::Digest digest{};
 };
 
-std::optional<OnlineStartupCatalog> OnlineBuildStartupCatalog() {
+std::optional<OnlineStartupCatalog> OnlineBuildStartupCatalog(bool group) {
     if (!g || !g->content) return std::nullopt;
     OnlineStartupCatalog catalog;
     for (const auto& perk : g->content->perks()) if (perk.unlock_cost_credits > 0) catalog.perks.push_back(perk.id);
     for (const auto& weapon : g->content->weapons()) if (weapon.unlock_cost_credits > 0) catalog.weapons.push_back(weapon.id);
+    if (group) {
+        for (const auto& gun : g->content->named_weapons())
+            if (gun.needs_mod && !gun.custom) catalog.packs.push_back(gun.id);
+        std::sort(catalog.packs.begin(), catalog.packs.end());
+    }
     std::sort(catalog.perks.begin(), catalog.perks.end());
     std::sort(catalog.weapons.begin(), catalog.weapons.end());
     std::vector<std::uint8_t> bytes;
-    if (!online_selection::CatalogBytes(catalog.perks, catalog.weapons, bytes)) return std::nullopt;
+    if (!online_selection::CatalogBytes(catalog.perks, catalog.weapons, bytes, catalog.packs)) return std::nullopt;
     const auto digest = online::HashCatalog(bytes);
     if (!digest) return std::nullopt;
     catalog.digest = *digest;
     return catalog;
 }
 
-// A complete, unambiguous scan, rather than ReadPlayers' fallback/partial
-// snapshot. Network slot numbers are deliberately not treated as player slots.
+// Resolve a group actor through the roster's player slot. Transport member numbers
+// are independent. Keep the pair's original local/remote scan.
 std::optional<std::uintptr_t> OnlineStartupActor(bool peer) {
     std::uintptr_t manager = 0, local = 0, remote = 0;
+    const auto group = netprobe::CurrentGroup();
+    unsigned seen = 0;
     if (!engine::Caps().players || !SafeRead(re5::addr::kSPlayerInstance, manager) || !manager) return std::nullopt;
     for (int i = 0; i < 4; ++i) {
         std::uintptr_t object = 0;
@@ -37,10 +44,17 @@ std::optional<std::uintptr_t> OnlineStartupActor(bool peer) {
         if (!engine::IsKindOf(object, re5::addr::kDtiUPlayer)) return std::nullopt;
         std::int32_t control = -1;
         if (!SafeRead(object + re5::off::kPlayerControl, control)) return std::nullopt;
+        if (!group.Pair()) {
+            const int seat = group.RunSeat(ReadOr<std::uint8_t>(object + re5::off::kPlayerNumber, 0xFF));
+            if (seat < 0 || (seen & (1u << seat)) || control != (seat == group.localRunSeat ? 0 : 2)) return std::nullopt;
+            seen |= 1u << seat;
+            if (control == 2 && group.RemoteSeat(netprobe::CurrentPeer()) != seat) continue;
+        }
         if (control == 0) { if (local) return std::nullopt; local = object; }
         else if (control == 2) { if (remote) return std::nullopt; remote = object; }
         else return std::nullopt;
     }
+    if (!group.Pair() && seen != (1u << group.players) - 1) return std::nullopt;
     if (!local || !remote || engine::LocalPlayer() != local) return std::nullopt;
     return peer ? remote : local;
 }
@@ -63,7 +77,7 @@ bool OnlineStartupActorMatches(const online_selection::Selection& selection, boo
 
 std::optional<rm::OnlineSeatContext> OnlineStartupSeatContext(const online_selection::Selection& selection,
                                                               const OnlineStartupCatalog& catalog) {
-    if (!online_selection::MatchesCatalog(selection, catalog.digest, catalog.perks.size(), catalog.weapons.size())) return std::nullopt;
+    if (!online_selection::MatchesCatalog(selection, catalog.digest, catalog.perks.size(), catalog.weapons.size() + catalog.packs.size())) return std::nullopt;
     rm::OnlineSeatContext context;
     context.equipped = selection.equipped;
     for (std::size_t i = 0; i < catalog.perks.size(); ++i)
@@ -194,7 +208,8 @@ std::optional<online_selection::Selection> OnlineCaptureStartupSelection(const O
     const std::vector<std::string> unlockedPerks(profile.unlocked_perks.begin(), profile.unlocked_perks.end());
     const std::vector<std::string> unlockedWeapons(profile.unlocked_weapons.begin(), profile.unlocked_weapons.end());
     if (!online_selection::BuildBits(catalog.perks, unlockedPerks, selection.unlockedPerks) ||
-        !online_selection::BuildBits(catalog.weapons, unlockedWeapons, selection.unlockedWeapons)) return std::nullopt;
+        !online_selection::BuildBits(catalog.weapons, unlockedWeapons, selection.unlockedWeapons) ||
+        !online_selection::PutPacks(selection, catalog.packs, g->run->installed_mod_weapons())) return std::nullopt;
     if (const auto found = profile.equipped_perks.find(selection.character); found != profile.equipped_perks.end() && !dailySeat) {
         for (const auto& id : found->second) {
             const auto* perk = g->content->FindPerk(id);

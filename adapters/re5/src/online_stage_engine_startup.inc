@@ -14,6 +14,7 @@ struct OnlineExperimentalStartup {
     // guest's perks earned is counted from here on both PCs, so a game started again leaves neither with counts of its own.
     std::uint64_t sittingEpoch = 0;
     int checkpointArena = 0;
+    int groupPlayers = 2, ownRunSeat = -1;
     // Achievements, the guest: its own kills this arena from the host's last HUD block (sent while the arena is active
     // only; the clear's snapshot has none), for the epoch it came with (-1 none seen).
     int guestOwnKills = -1;
@@ -32,6 +33,7 @@ struct OnlineExperimentalStartup {
     // kept under it (RecordOnlineEarnings); a new one's try counted once its first arena starts (CountCoopDaily).
     std::string daily;
     bool dailyToCount = false;
+    bool firstDailySeat = true;  // P1 and P3 share the first daily character
     bool dailyOpen = false;  // counted, its first arena not over yet (EndDailyTry)
     // RANDOM drew this player's character in the lobby (Roll the Dice, Wheel of Fortune at the run's end; every achievement
     // online, 2026-12-28). A saved run going on: not known, so not.
@@ -42,7 +44,7 @@ struct OnlineExperimentalStartup {
     int generation = -1;
     int stage = 0;  // the loaded map's online key (online_maps.h)
     std::uintptr_t owner = 0;
-    std::uintptr_t deathPeer = 0;
+    OnlineDeathBinding deathGroup;
     int deathGeneration = -1;
     bool host = false;
     double nextHeartbeat = 0.0;
@@ -130,7 +132,10 @@ struct OnlineExperimentalStartup {
         // at its first arena, at no Ascension, each PC playing its seat of the day.
         const std::string dailyHere = going ? std::string() : OnlineDailyHere(arena.localIsHost);
         const rm::DailyPlan dailyPlan = OnlineDailyPlan(dailyHere);
-        const auto dailySeat = online_daily::SeatOf(dailyPlan, arena.localIsHost);
+        const auto group = netprobe::CurrentGroup();
+        if (!group.Pair() && (group.localRunSeat < 0 || group.Host() != arena.localIsHost)) return false;
+        firstDailySeat = group.Pair() ? arena.localIsHost : group.localRunSeat % 2 == 0;
+        const auto dailySeat = online_daily::SeatOf(dailyPlan, firstDailySeat);
         // A saved co-op daily going on: its saved seat, lent as the day's was (this profile may not have it open).
         const auto savedDailySeat = going ? OnlineSavedDailySeat() : std::nullopt;
         const int opensAt = going || !dailyHere.empty() ? 0 : OnlineStartAtHere(arena.localIsHost, loadedStage);
@@ -146,10 +151,10 @@ struct OnlineExperimentalStartup {
             ascension = arena.localIsHost ? g->run->AscensionPick() : online_sessions::HostLobbyAscension();
         } else if (arena.localIsHost) {
             ascension = dailyHere.empty() ? g->run->AscensionPick() : 0;  // a daily plays at none
-            expectedBudget = online_startup::FirstCoopBudget(*g->content, ascension);
+            expectedBudget = online_startup::FirstCoopBudget(*g->content, ascension, group.players);
         } else if (arena.hasSnapshot && !arena.snapshotStale && arena.snapshot.phase == netprobe::ArenaPhase::Preparing) {
             const int lobby = online_sessions::HostLobbyAscension();
-            if (const auto level = online_startup::FirstCoopAscension(*g->content, arena.snapshot.target, lobby)) {
+            if (const auto level = online_startup::FirstCoopAscension(*g->content, arena.snapshot.target, lobby, group.players)) {
                 ascension = *level;
                 expectedBudget = arena.snapshot.target;
                 if (*level != lobby && loggedBudget != arena.snapshot.target) {
@@ -164,7 +169,7 @@ struct OnlineExperimentalStartup {
                 onlinetry::Note("the host's first arena (" + std::to_string(arena.snapshot.target) + " enemies) fits no Ascension level here");
             }
         }
-        const auto builtCatalog = OnlineBuildStartupCatalog();
+        const auto builtCatalog = OnlineBuildStartupCatalog(!group.Pair());
         if (!arena.armed || !arena.localReady || !arena.peerReady || !expectedBudget || !builtCatalog) return false;
         bool actualHost = false;
         std::vector<rm::PlayerSpot> spots;
@@ -182,6 +187,13 @@ struct OnlineExperimentalStartup {
             message = going->host != host ? (going->host ? "Your saved online run goes on with you as its host."
                                                          : "Your saved online run goes on with your partner as its host.")
                                           : "Your saved online run's items could not be read.";
+            return false;
+        }
+        groupPlayers = group.players;
+        ownRunSeat = group.Pair() ? (host ? 0 : 1) : group.localRunSeat;
+        if (going && !online_roster::SavedSeatMatches(group, host, ownInt("players", 2), ownInt("run_seat", group.Pair() ? (host ? 0 : 1) : -1))) {
+            refused = true;
+            message = "Rejoin this saved run in your original player slot with the same group size.";
             return false;
         }
         if (going && ownInt("stage", -1) != loadedStage) {
@@ -241,8 +253,9 @@ struct OnlineExperimentalStartup {
             RM_LOGI("online daily: %s: refused, this PC has played the co-op daily of %s", host ? "host" : "guest", dailyHere.c_str());
             return false;
         }
-        const auto localSelection = OnlineCaptureStartupSelection(catalog, localCaps, dailySeat ? &*dailySeat : savedDailySeat ? &*savedDailySeat : nullptr);
+        auto localSelection = OnlineCaptureStartupSelection(catalog, localCaps, dailySeat ? &*dailySeat : savedDailySeat ? &*savedDailySeat : nullptr);
         if (!localSelection) { message = "Local character, outfit or capabilities are unsupported."; return false; }
+        if (going && !group.Pair()) localSelection->savedOwner = static_cast<std::uint8_t>(ownRunSeat + 1);
         if (host) {
             // Caller must generate a fresh session-specific nonzero epoch and
             // ensure no legacy arena snapshot has already been sent.
@@ -254,6 +267,7 @@ struct OnlineExperimentalStartup {
             epoch = arena.snapshot.epoch;
         }
         online_startup::Callbacks callbacks;
+        callbacks.players = group.players;
         callbacks.validateSelection = [this](const auto& selection, bool peer, const rm::Capabilities& shared) {
             return OnlineValidateStartupSelection(selection, peer, catalog, shared);
         };
@@ -283,8 +297,9 @@ struct OnlineExperimentalStartup {
         callbacks.nemesisTest = g->settings.testNemesis;  // START AT arena 4 can be Nemesis (desk nemesis-as-a-boss)
         // Project Bingo's parts both PCs run, by their lobby words (2026-12-25, desk project-bingo-online: "only what both PCs run").
         if (host) callbacks.bingoParts = OnlineBingoParts();
-        // Each seat's pack guns by its own PC's lobby word (desk next-things-for-online, G, 2026-12-28): its offers hold only those.
-        if (host) callbacks.seatPacks = OnlineSeatPacks();
+        // The lobby exposes one partner. In groups each owner's selection carries its own installed pack bits.
+        if (host && group.Pair()) callbacks.pairPacks = OnlinePairPacks();
+        if (host && !group.Pair()) callbacks.packCatalog = catalog.packs;
         callbacks.bingoTest = host && g->settings.testProjectBingo;  // solo's test switch: the cult at 2, the Sisters at 3
         callbacks.ascension = ascension;  // the first arena's Ascension level (FirstCoopBudget), as reckoned above
         // Real bosses online (2026-12-09, the Online: What's Next workshop, q-bosses "first", N1 "own"): with Settings::onlineBosses
@@ -320,7 +335,7 @@ struct OnlineExperimentalStartup {
         SetOnlineStartingGridCallbacks(callbacks, epoch, generation, &OnlineExperimentalStartup::Guard, this,
                                        going ? start_items::StartHands{}
                                              : OnlineStartHandsOf(*localSelection, catalog, localCaps,
-                                                                  dailySeat ? &online_daily::SeatPerks(dailyPlan, host) : nullptr));
+                                                                  dailySeat ? &online_daily::SeatPerks(dailyPlan, firstDailySeat) : nullptr));
         if (going) {
             callbacks.continued = true;
             // From the host's fight kept in that arena (online_fight_keep.h): the session plays the arena again from it.
@@ -362,7 +377,7 @@ struct OnlineExperimentalStartup {
         dailyToCount = !dailyHere.empty();
         if (dailyToCount)
             RM_LOGI("online daily: %s: the run is the co-op daily of %s, played as %s (%s) with %zu perks of the day", host ? "host" : "guest",
-                    dailyHere.c_str(), dailySeat->character.c_str(), dailySeat->skin.c_str(), online_daily::SeatPerks(dailyPlan, host).size());
+                    dailyHere.c_str(), dailySeat->character.c_str(), dailySeat->skin.c_str(), online_daily::SeatPerks(dailyPlan, firstDailySeat).size());
         if (going) {
             // A saved co-op daily goes on under its own day (its checkpoint's), its try counted when it began.
             if (const auto& cp = g->run->profile().online_run; cp && cp->first_epoch == going->id && !cp->daily_date.empty()) {
@@ -412,7 +427,7 @@ struct OnlineExperimentalStartup {
                     host ? "host" : "guest", opensAt, online_maps::Name(stage), map && map->boss ? map->boss->name.c_str() : "?",
                     opensNightmare ? " as its Nightmare" : "", budget,
                     rm::StartAtGunLevel(g->content->economy()),
-                    static_cast<long long>(rm::StartAtNaira(g->content->economy(), 2)));
+                    static_cast<long long>(rm::StartAtNaira(g->content->economy(), group.players)));
         }
         // M11b B9: an online run kept to go on together, while another one starts, is banked first (its checkpoint would
         // keep the new run's earnings out).
@@ -437,7 +452,7 @@ struct OnlineExperimentalStartup {
     void CountDailyTry() {
         if (!dailyToCount) return;
         dailyToCount = false;
-        const auto counted = g->run->CountCoopDaily(daily, host ? 0 : 1);
+        const auto counted = g->run->CountCoopDaily(daily, firstDailySeat ? 0 : 1);
         dailyOpen = counted.ok();
         if (counted.ok()) RM_LOGI("online daily: %s: today's co-op daily (%s) counted: one try, used once arena 1 is over", host ? "host" : "guest", daily.c_str());
         else RM_LOGW("online daily: %s: the co-op daily's try could not be counted: %s", host ? "host" : "guest", counted.message.c_str());

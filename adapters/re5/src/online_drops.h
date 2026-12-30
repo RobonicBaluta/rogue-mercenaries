@@ -47,4 +47,13 @@ inline std::uint32_t TeamDrop(std::uint32_t dropped, const std::vector<std::uint
     return kinds[turn % kinds.size()];
 }
 
+// Leave the native pick alone until every human player's guns are known.
+template<class ReadSeat>
+inline std::uint32_t GroupDrop(std::uint32_t dropped, int players, unsigned turn, ReadSeat&& read) {
+    std::vector<std::uint32_t> takes, gives;
+    for (int seat = 0; seat < players; ++seat)
+        if (!read(seat, takes, gives)) return 0;
+    return TeamDrop(dropped, takes, gives, turn);
+}
+
 }  // namespace rmre5::online_drops

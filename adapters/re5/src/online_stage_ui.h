@@ -405,6 +405,7 @@ public:
         intermissionRequest_ = 0; intermissionRefused_ = false;
         declinedPurchase_.reset();
         displayedIntermissionRevision_ = 0;
+        pickingRecipient_ = false;
         standInKey_ = standInVoteKey_ = 0;
         standInTries_ = {};
         standInSends_ = 0;
@@ -663,6 +664,8 @@ public:
         if (view.gifts < giftsSeen_) giftsSeen_ = 0;  // another session's count
         gifts_ += view.gifts - giftsSeen_;
         giftsSeen_ = view.gifts;
+        if (!before || before->players != view.players || before->recipient != view.recipient ||
+            view.phase != online_intermission::Phase::Shop || !GiveRow(view)) pickingRecipient_ = false;
         intermissionView_ = view;
         if (view.phase != online_intermission::Phase::Shop) organizer_ = {};
         if (intermissionPending_ && view.acknowledged == intermissionPending_->request && view.receipt != Receipt::None) {
@@ -836,6 +839,21 @@ public:
     nativemenu::Decision Decide(nativemenu::ScreenId, int index) override {
         std::lock_guard lock(mutex_);
         using nativemenu::Outcome;
+        if (phase_ == Phase::Done && pickingRecipient_) {
+            if (index < 0) { pickingRecipient_ = false; return {Outcome::Refresh}; }
+            if (!intermissionView_ || intermissionPending_) return {Outcome::Denied};
+            const auto& view = *intermissionView_;
+            if (view.revision != displayedIntermissionRevision_) return {Outcome::Refresh};
+            const auto* row = GiveRow(view);
+            if (!row || !row->enabled || index >= view.players - 1 ||
+                intermissionRequest_ == std::numeric_limits<std::uint32_t>::max()) return {Outcome::Denied};
+            const auto to = static_cast<std::uint8_t>(index + 1 + (index >= view.recipient));
+            if (!view.GiveTo(to)) return {Outcome::Denied};
+            intermissionPending_ = online_intermission::Action{epoch_, view.revision, ++intermissionRequest_, row->kind, to, 0};
+            intermissionRefused_ = pickingRecipient_ = false;
+            declinedPurchase_.reset();
+            return {Outcome::Refresh};
+        }
         if (phase_ == Phase::Done && organizer_.open) {
             const auto decision = organizer_.Decide(index);
             if (organizer_.sellRequest) {
@@ -974,6 +992,10 @@ public:
             if (index >= view.count || !view.rows[index].enabled ||
                 intermissionRequest_ == std::numeric_limits<std::uint32_t>::max()) return {Outcome::Denied};
             const auto& row = view.rows[index];
+            if (row.kind == online_intermission::Kind::Give && view.players > 2) {
+                pickingRecipient_ = true;
+                return {Outcome::Refresh};
+            }
             // At full health the heal would all be lost (the QoL Ideas workshop: "Can't heal when you are full health"): this
             // PC's own health, nothing sent.
             if (row.kind == online_intermission::Kind::BuyHeal && !row.purchased && health_ && health_().share >= 1.0f) return {Outcome::Denied};
@@ -1080,6 +1102,11 @@ private:
         return o;
     }
 
+    static const online_intermission::Row* GiveRow(const online_intermission::View& view) {
+        for (std::size_t i = 0; i < view.count && i < view.rows.size(); ++i)
+            if (view.rows[i].kind == online_intermission::Kind::Give) return &view.rows[i];
+        return nullptr;
+    }
     void BuildShop(nativemenu::Screen& screen, const online_intermission::View& view) const {
         using online_intermission::Kind;
         // A stop's loan still owed (Irving's Loan online, 2026-12-28), under each offer as solo's: the shop it is due at takes it
@@ -1183,7 +1210,7 @@ private:
                 if (view.ownCount) item.detail = std::to_string(view.ownCount) + " IN STORAGE";
                 item.key = "shop:organize";
                 item.icon = "box";
-                item.button = "Y";
+                if (view.players == 2 || !GiveRow(view)) item.button = "Y";
                 screen.items.push_back(std::move(item));
                 continue;
             }
@@ -1277,7 +1304,10 @@ private:
                 item.key = "shop:give";
                 item.icon = "supplies";
                 item.detail = rm::NairaText(row.price);
-                item.help = "Gives your partner " + rm::NairaText(row.price) + " of yours each time. They have " + rm::NairaText(view.partnerSupplies) + " now.";
+                if (view.players > 2) {
+                    item.button = "Y";
+                    item.help = "Choose a teammate to receive " + rm::NairaText(row.price) + ".";
+                } else item.help = "Gives your partner " + rm::NairaText(row.price) + " of yours each time. They have " + rm::NairaText(view.partnerSupplies) + " now.";
                 if (view.supplies < row.price) item.help += "\nYou have less than that.";
             } else if (row.kind == Kind::LeaveShop) {
                 item.key = "shop:leave";
@@ -1308,6 +1338,20 @@ private:
         }
         const auto& view = *intermissionView_;
         if (!view.owner.empty()) screen.owner = view.owner;
+        if (pickingRecipient_ && GiveRow(view)) {
+            const auto& row = *GiveRow(view);
+            screen.panel = nativemenu::Panel::Reward;
+            screen.header = "GIVE " + rm::NairaText(row.price);
+            screen.money = view.supplies;
+            for (int i = 0; i < view.players; ++i) {
+                if (i == view.recipient) continue;
+                Item item{"PLAYER " + std::to_string(i + 1), "Send " + rm::NairaText(row.price) + " to this player.", !row.enabled};
+                item.key = "give/" + std::to_string(i + 1);
+                item.icon = "supplies";
+                screen.items.push_back(std::move(item));
+            }
+            return;
+        }
         if (organizer_.open) {
             organizer_.SetBox(view);  // the box shown is the one a choice is made from
             screen = organizer_.Build(view.owner);
@@ -1388,6 +1432,7 @@ private:
         return rm::OnlineVersion(stops[view.stop.index - 1u]);
     }
     int LocalSeat(const online_intermission::View& view) const {
+        if (view.players > 2) return view.recipient;
         return view.owner.size() > 1 && view.owner[0] == 'P' && view.owner[1] == '2' ? 1 : 0;
     }
     void BuildStop(nativemenu::Screen& screen, const online_intermission::View& view) const {
@@ -1408,7 +1453,7 @@ private:
             item.key = "stop/" + std::to_string(view.stop.index) + "/" + std::to_string(row.choice);
             item.locked = !row.enabled || intermissionPending_.has_value();
             item.detail = Upper(row.detail);
-            for (int seat = 0; seat < 2; ++seat) {
+            for (int seat = 0; seat < view.players; ++seat) {
                 if (view.stop.votes[static_cast<std::size_t>(seat)] == row.choice + 1)
                     item.detail += std::string(item.detail.empty() ? "" : "   ") + (seat == local ? "YOUR VOTE" : "P" + std::to_string(seat + 1) + " VOTED");
             }
@@ -1572,6 +1617,7 @@ private:
     bool intermissionEnabled_ = false, intermissionRefused_ = false;
     std::uint32_t intermissionRequest_ = 0;
     std::optional<std::pair<std::uint8_t, std::string>> declinedPurchase_;
+    bool pickingRecipient_ = false;
     std::uint32_t displayedIntermissionRevision_ = 0;
     // The online stand-in (StandInTurn): the screen it last saw and since when; the vote it waits on and since when.
     std::uint64_t standInKey_ = 0, standInVoteKey_ = 0;

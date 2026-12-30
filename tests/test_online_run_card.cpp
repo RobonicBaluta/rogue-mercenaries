@@ -207,7 +207,7 @@ TEST_CASE("The run card's message refuses unused bytes", "[online-run-card]") {
     card::Message out;
     card::Packet p{};
     REQUIRE(card::Encode(kHost, HostMessage(), p));
-    for (const std::size_t i : {std::size_t{3}, std::size_t{62}, std::size_t{63}, std::size_t{69}, std::size_t{70}, std::size_t{79}}) {
+    for (const std::size_t i : {std::size_t{3}, std::size_t{62}, std::size_t{63}, std::size_t{69}, std::size_t{70}, std::size_t{71}, std::size_t{79}}) {
         CAPTURE(i);
         card::Packet bad = p;
         bad[i] = 1;
@@ -578,4 +578,200 @@ TEST_CASE("The arena frame carries END THIS ARENA's cut to the guest's earnings"
     m.snapshot.result->cut = true;
     m.snapshot.result->rating = Rating::B;
     CHECK_FALSE(aw::Encode(m, packet));
+}
+
+TEST_CASE("A group waits for every answer and echoes each guest's own request", "[online-run-card]") {
+    card::HostDesk host;
+    host.SetPlayers(4);
+    card::GuestDesk p2, p3, p4;
+    p3.Ask(card::Kind::EndArena, false);
+    host.Take(p3.Request(), 1, true, false, false, 2);
+    REQUIRE(host.ask().asker == 2);
+    CHECK(host.View(1, 0, 0, 0, 2).asker == 1);
+    CHECK(host.View(1, 0, 0, 0, 1).asker == 0);
+    CHECK(host.View(1, 0, 0, 0, 3).guestAsk == 0);
+    CHECK_FALSE(host.AnswerLocal(1, true, 2));
+    p2.Ask(card::Kind::EndArena, false);
+    host.Take(p2.Request(), 3, true, false, false, 1);
+    host.Take(p2.Request(), 4, true, false, false, 1);
+    CHECK(host.ask().status == card::Status::Waiting);
+    CHECK(host.TakeAgreed() == card::Kind::None);
+    SECTION("late refusal") {
+        p4.Answer(1, false);
+        host.Take(p4.Request(), 5, true, false, false, 3);
+        CHECK(host.ask().status == card::Status::Refused);
+        CHECK(host.TakeAgreed() == card::Kind::None);
+    }
+    SECTION("last seat agrees") {
+        p4.Answer(1, true);
+        host.Take(p4.Request(), 5, true, false, false, 3);
+        CHECK(host.TakeAgreed() == card::Kind::EndArena);
+        CHECK(host.TakeAgreed() == card::Kind::None);
+        for (int seat = 1; seat <= 3; ++seat) {
+            CHECK_FALSE(host.GuestSaw(1));
+            card::GuestDesk observer;
+            REQUIRE(observer.Observe(host.View(6, 0, 0, 0, seat)));
+            host.Take(observer.Request(), 7, true, false, false, seat);
+        }
+        CHECK(host.GuestSaw(1));
+    }
+}
+
+TEST_CASE("the host sends each group voter their own pending decision and names the actual veto", "[online][online-run-card]") {
+    using card::Kind;
+    using card::Taken;
+    using card::Status;
+    const auto kind = GENERATE(Kind::SaveAndLeave, Kind::EndArena);
+    const int players = GENERATE(3, 4);
+    card::HostDesk host;
+    host.SetPlayers(players);
+    std::array<card::GuestDesk, 4> desks;
+    std::uint32_t sequence = 0;
+    double now = 2;
+    const auto carry = [&](std::uint8_t seat, bool fromHost) {
+        const auto challenge = static_cast<std::uint64_t>(0x1111 + seat);
+        const Binding local{0, seat, 0x1111, challenge, 77}, peer{seat, 0, challenge, 0x1111, 77};
+        card::Message m;
+        m.epoch = 77;
+        m.sequence = ++sequence;
+        m.fromHost = fromHost;
+        if (fromHost) m.host = host.View(now, 0, 0, 0, seat);
+        else m.guest = desks[seat].Request();
+        const auto got = fromHost ? Carry(local, peer, m) : Carry(peer, local, m);
+        REQUIRE(got);
+        if (fromHost) desks[seat].Observe(got->host);
+        else host.Take(got->guest, now, true, false, true, seat);
+    };
+    const auto verifyVeto = [&](int by) {
+        const auto notice = [&](const card::AskView& q) {
+            REQUIRE(q.status == Status::Refused);
+            CHECK(card::Outcome(q.kind, q.status, false, "Your team", q.refusedBy) == "P" + std::to_string(by) + " SAID NO");
+        };
+        notice(card::ViewOf(host.ask()));
+        CHECK(host.TakeAgreed() == Kind::None);
+        for (std::uint8_t seat = 1; seat < players; ++seat) {
+            carry(seat, true);
+            notice(card::ViewOf(desks[seat].View()));
+            CHECK_FALSE(desks[seat].CanAnswer());
+        }
+    };
+    auto& p2 = desks[1];
+    auto& p3 = desks[2];
+    SECTION("simultaneous requests count once, including while the receipt is in flight") {
+        REQUIRE(host.AskLocal(kind, 1, true) == Taken::Opened);
+        p2.Ask(kind, false);
+        carry(1, true);  // P1's open question arrives before the request reaches the host
+        CHECK(p2.AskPending());
+        CHECK(p2.WaitingForTeam());
+        CHECK_FALSE(p2.CanAnswer());
+        carry(1, false);
+        carry(1, false);
+        carry(1, true);
+        REQUIRE(p2.AskTaken() == Taken::Joined);
+        CHECK(p2.WaitingForTeam());
+        CHECK_FALSE(p2.CanAnswer());
+        p2.Answer(1, false);  // even a stray input cannot put a veto on the wire
+        CHECK(p2.Request().answer == 0);
+        CHECK(host.WaitingForTeam());
+        carry(2, true);
+        REQUIRE(p3.CanAnswer());
+        SECTION("only the remaining voters can complete the decision") {
+            if (players == 4) {
+                carry(3, true);
+                REQUIRE(desks[3].CanAnswer());
+                desks[3].Answer(1, true);
+                carry(3, false);
+            }
+            CHECK(host.TakeAgreed() == Kind::None);
+            p3.Answer(1, true);
+            carry(2, false);
+            CHECK(host.TakeAgreed() == kind);
+            CHECK(host.TakeAgreed() == Kind::None);
+        }
+        SECTION("an old Joined receipt never answers a new question") {
+            p3.Answer(1, false);
+            carry(2, false);
+            verifyVeto(3);
+            now = 3;
+            REQUIRE(host.AskLocal(kind, now, true) == Taken::Opened);
+            carry(1, true);
+            CHECK(p2.AskTaken() == Taken::Joined);
+            CHECK(p2.View().serial == 2);
+            CHECK(p2.View().refusedBy == 0);
+            CHECK(p2.CanAnswer());
+        }
+    }
+    SECTION("P2 agreed but P3 vetoed") {
+        REQUIRE(host.AskLocal(kind, 1, true) == Taken::Opened);
+        carry(1, true);
+        REQUIRE(p2.CanAnswer());
+        p2.Answer(1, true);
+        CHECK_FALSE(p2.CanAnswer());
+        carry(1, false);
+        carry(1, true);
+        CHECK(p2.WaitingForTeam());
+        carry(2, true);
+        p3.Answer(1, false);
+        carry(2, false);
+        verifyVeto(3);
+    }
+    SECTION("a guest asks and the host vetoes") {
+        p3.Ask(kind, false);
+        carry(2, false);
+        CHECK_FALSE(host.WaitingForTeam());
+        now = 3;
+        REQUIRE(host.AnswerLocal(1, false, now));
+        verifyVeto(1);
+    }
+    SECTION("the host can also join a guest's request") {
+        p3.Ask(kind, false);
+        carry(2, false);
+        now = 3;
+        REQUIRE(host.AskLocal(kind, now, true) == Taken::Joined);
+        CHECK(host.WaitingForTeam());
+        carry(1, true);
+        CHECK(p2.CanAnswer());
+        carry(2, true);
+        CHECK_FALSE(p3.CanAnswer());
+    }
+    CHECK(card::AnswerLine(Kind::SaveAndLeave, 20.0, 3, players) == "Everyone leaves. CONTINUE ONLINE RUN starts arena 3 again. 20 s to answer.");
+}
+
+TEST_CASE("a delayed P3 save cannot strand P2 ahead of the host", "[online][run_card]") {
+    using card::GroupSaveStep;
+    using card::SaveStep;
+    const int reward = rmre5::savemark::Of(3, true);
+    // A guest may rotate from 3 to its reward only once before the host confirms that reward.
+    // If P3's bag cannot be read, P2 must keep 3 rather than making a second rotation to 4.
+    const int stillAtStart = card::CommonSaveMark({reward, 3, 0}, 2);
+    CHECK(GroupSaveStep(reward, stillAtStart, 3, false, 4.1) == SaveStep::Wait);
+    CHECK(GroupSaveStep(reward, stillAtStart, 3, false, 18) == SaveStep::Stop);
+    CHECK(GroupSaveStep(reward, reward, 3, false, 5) == SaveStep::WriteHost);
+    CHECK(GroupSaveStep(reward, reward, 0, true, 6) == SaveStep::Wait);
+    CHECK(GroupSaveStep(reward, reward, reward, true, 7) == SaveStep::Ready);
+    // P2 has 4 plus the previous reward. P3 still has the reward, so there is no common mark.
+    const Binding p3{2, 0, 0x3333, 0x1111, 77}, host3{0, 2, 0x1111, 0x3333, 77};
+    auto message = GuestMessage();
+    message.kept = 4;
+    const auto early = Carry(kGuest, kHost, message);
+    REQUIRE(early);
+    message.kept = static_cast<std::uint16_t>(reward);
+    const auto delayed = Carry(p3, host3, message);
+    REQUIRE(delayed);
+    const int split = card::CommonSaveMark({early->kept, delayed->kept, 0}, 2);
+    CHECK(split == 0);
+    CHECK(GroupSaveStep(4, split, reward, false, 4.1) == SaveStep::Wait);
+    ++message.sequence;
+    message.kept = 4;
+    const auto saved = Carry(p3, host3, message);
+    REQUIRE(saved);
+    const int matched = card::CommonSaveMark({early->kept, saved->kept, 0}, 2);
+    CHECK(matched == 4);
+    CHECK(card::CommonSaveMark({early->kept, saved->kept, 0}, 3) == 0);
+    CHECK(GroupSaveStep(4, reward, reward, false, 5) == SaveStep::Wait);
+    CHECK(GroupSaveStep(4, matched, reward, false, 6) == SaveStep::WriteHost);
+    CHECK(GroupSaveStep(4, 4, 0, true, 7) == SaveStep::Wait);  // host's profile write pending
+    CHECK(GroupSaveStep(4, 4, 4, true, 8) == SaveStep::Ready);
+    CHECK(GroupSaveStep(4, 0, reward, false, 18) == SaveStep::Stop);
+    CHECK(GroupSaveStep(4, 4, 0, true, 18) == SaveStep::Stop);
 }

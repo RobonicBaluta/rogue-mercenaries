@@ -22,7 +22,7 @@ struct OnlineGunWireState {
     std::uint64_t sentEpoch = 0;
     std::uint32_t sequence = 0;
     double sentAt = -1.0;
-    online_gunwire::Message sent;
+    std::array<online_gunwire::Message, 3> sent{};
     bool eventsDue = false;
     int sendFails = 0;
     // The guest's.
@@ -198,37 +198,45 @@ void DriveOnlineGunWire(OnlineExperimentalStartup& startup, double now) {
     if (g->onlineWave.isHost) {
         auto* session = startup.bridge ? startup.bridge->Session() : nullptr;
         if (!session || !session->active()) return;
-        std::array<std::vector<online_gunwire::Gun>, 2> seats;
-        int left = 0;
-        for (int seat = 0; seat < 2; ++seat) {
+        if (now - s.sentAt < 0.25 && s.sentEpoch == startup.epoch) return;
+        std::array<std::vector<online_gunwire::Gun>, 4> guns;
+        for (int seat = 0; seat < session->Seats(); ++seat) {
             session->WithSeatRun(seat, [&](rm::RunController& r) {
-                seats[static_cast<std::size_t>(seat)] = online_gunwire::SeatGuns(*g->content, r.state().weapons, &left);
+                int left = 0;
+                guns[seat] = online_gunwire::SeatGuns(*g->content, r.state().weapons, &left);
             });
         }
-        if (!s.known || seats != s.seats) {
-            RM_LOGI("online guns: host: element guns now: host %s; guest %s%s", OnlineGunWireText(seats[0]).c_str(), OnlineGunWireText(seats[1]).c_str(),
-                    left ? Fmt(" (%d more than the message carries left out)", left).c_str() : "");
-            s.seats = seats;
+        if (!s.known || s.seats[0] != guns[0] || s.seats[1] != guns[1]) {
+            s.seats = {guns[0], guns[1]};
             s.known = true;
         }
+        bool sent = true, attempted = false;
+        const auto sequence = s.sentEpoch == startup.epoch ? s.sequence + 1 : 1;
         online_gunwire::Message m;
-        m.epoch = startup.epoch;
-        online_gunwire::PutGuns(m, 0, seats[0]);
-        online_gunwire::PutGuns(m, 1, seats[1]);
-        s.events.Put(m, now);
-        const bool changed = s.sentEpoch != startup.epoch || m.guns != s.sent.guns || m.gunCount != s.sent.gunCount || s.eventsDue;
-        if (!changed && now - s.sentAt < 1.0) return;
-        if (now - s.sentAt < 0.25 && s.sentEpoch == startup.epoch) return;  // at most four a second (RE5's 8 KB queue a partner)
-        m.sequence = s.sentEpoch == startup.epoch ? s.sequence + 1 : 1;
-        if (netprobe::SendGunWire(m)) {
-            s.sequence = m.sequence;
+        for (int seat = 1; seat < session->Seats(); ++seat) {
+            netprobe::PeerScope select(seat - 1);
+            auto& previous = s.sent[seat - 1];
+            m = {};
+            m.epoch = startup.epoch;
+            m.sequence = sequence;
+            online_gunwire::PutGuns(m, 0, guns[0]);
+            online_gunwire::PutGuns(m, 1, guns[seat]);
+            s.events.Put(m, now);
+            const bool changed = previous.epoch != m.epoch || m.guns != previous.guns || m.gunCount != previous.gunCount || s.eventsDue;
+            if (!changed && now - s.sentAt < 1.0) continue;
+            attempted = true;
+            if (netprobe::SendGunWire(m)) previous = m;
+            else {
+                sent = false;
+                if (s.sendFails++ < 6) RM_LOGW("online guns: host: message %u for P%d not sent", sequence, seat + 1);
+            }
+        }
+        if (attempted) {
+            s.sequence = sequence;
             s.sentEpoch = startup.epoch;
-            s.sent = m;
             s.sentAt = now;
-            s.events.Sent(m);
-            s.eventsDue = s.events.Unsent(now);  // more than six at once: the rest in the next message
-        } else if (s.sendFails++ < 6) {
-            RM_LOGW("online guns: host: message %u not sent (no arena binding yet, or RE5's queue full); again next tick", m.sequence);
+            if (sent) s.events.Sent(m);
+            s.eventsDue = !sent || s.events.Unsent(now);
         }
         return;
     }
@@ -260,9 +268,9 @@ std::string OnlinePacksText(const rm::StringSet& ids) {
     return s.empty() ? std::string("none") : s;
 }
 
-// The host's: each seat's pack guns for its session's offers (online_stage_startup.h seatPacks): this PC's own for its player,
+// The host's: each seat's pack guns for its session's offers (online_stage_startup.h pairPacks): this PC's own for its player,
 // the partner's lobby word for the guest's (none when not read, or an older build's: no pack gun for the guest).
-std::array<rm::StringSet, 2> OnlineSeatPacks() {
+std::array<rm::StringSet, 2> OnlinePairPacks() {
     std::array<rm::StringSet, 2> seats;
     if (!g->content) return seats;
     seats[0] = OnlinePacksHere();

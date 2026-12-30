@@ -38,8 +38,33 @@ inline std::string DateOf(std::uint64_t value) {
     return rm::ValidDailyDate(date) ? date : std::string();
 }
 
-// The seat a PC plays in the day's run: the host the day's own character and outfit, the guest the partner's; none for a
-// day with no partner.
+// P1 and P3 share the first pick. A guest without an assigned seat previews the second pick.
+inline bool FirstPick(bool host, int runSeat) { return host || runSeat == 2; }
+
+// An arrival or departure before READY can change a guest's pick without changing the day or role.
+struct LobbySkinKey {
+    std::string day;
+    bool host = false;
+    std::uint64_t continuation = 0;
+    bool first = false;
+    bool operator==(const LobbySkinKey&) const = default;
+};
+class LobbySkinCache {
+public:
+    template<class Load>
+    const std::string& Get(const LobbySkinKey& pick, Load load) {
+        if (!key_ || *key_ != pick) {
+            skin_ = load(pick.first);
+            key_ = pick;
+        }
+        return skin_;
+    }
+private:
+    std::optional<LobbySkinKey> key_;
+    std::string skin_;
+};
+
+// The seat a PC plays in the day's run. No pick on a day without a partner.
 inline std::optional<OnlinePick> SeatOf(const rm::DailyPlan& plan, bool host) {
     if (!plan.has_partner()) return std::nullopt;
     return host ? OnlinePick{plan.character_id, plan.skin_id} : OnlinePick{plan.partner_character_id, plan.partner_skin_id};

@@ -543,6 +543,29 @@ TEST_CASE("own wallets: the shop's screen says whose Naira it is and what the pa
         if (row.kind == im::Kind::Give) row.enabled = next.supplies >= static_cast<std::uint64_t>(kGiveNaira);
     next.revision = 3;
     REQUIRE(next.supplies >= static_cast<std::uint64_t>(kGiveNaira));
+    if (GENERATE(false, true)) {  // P2 picks a recipient from the other three players
+        next.players = 4;
+        next.recipient = 1;
+        next.partnerSupplies = 0;
+        REQUIRE(ui.ShowIntermission(10, 1, next));
+        const auto menu = ui.Build(nativemenu::ScreenId::MatchResults);
+        const auto row = std::find_if(menu.items.begin(), menu.items.end(), [](const auto& i) { return i.key == "shop:give"; });
+        REQUIRE(row != menu.items.end());
+        REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, static_cast<int>(row - menu.items.begin())).outcome == nativemenu::Outcome::Refresh);
+        CHECK_FALSE(ui.PendingIntermissionAction());
+        const auto pick = ui.Build(nativemenu::ScreenId::MatchResults);
+        REQUIRE(pick.items.size() == 3);
+        CHECK(pick.items[0].key == "give/1");
+        CHECK(pick.items[1].key == "give/3");
+        CHECK(pick.items[2].key == "give/4");
+        REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 2).outcome == nativemenu::Outcome::Refresh);
+        const auto action = ui.PendingIntermissionAction();
+        REQUIRE(action);
+        CHECK(action->kind == im::Kind::Give);
+        CHECK(action->choice == 4);
+        CHECK(im::AllowsAction(next, *action));
+        return;
+    }
     REQUIRE(ui.ShowIntermission(10, 1, next));
     {
         const auto now = ui.Build(nativemenu::ScreenId::MatchResults);

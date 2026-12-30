@@ -1,6 +1,6 @@
 #pragma once
 
-// Unwired startup bridge for an experimental online stage. The caller owns
+// Startup bridge for one host and one to three guests. The caller owns
 // network/game-thread scheduling, fresh pre-combat epoch/snapshot, native spawn
 // and clock gates, bounded retry/cleanup, and the callback implementations.
 // It cannot authenticate a peer or make unsupported game writes safe.
@@ -164,9 +164,8 @@ struct Callbacks {
     bool nemesisTest = false;          // adapter.json test_nemesis (HostSession::SetNemesisTest)
     rm::StringSet bingoParts;  // Project Bingo's parts both PCs run (HostSession::SetProjectBingo, 2026-12-25)
     bool bingoTest = false;    // the host's "test_project_bingo" (HostSession::SetProjectBingoTest)
-    // Each seat's pack guns (weapons.json "named" with needs_mod) by its own PC's lobby word (desk next-things-for-online, G,
-    // 2026-12-28): rm::OnlineSeatContext::installed_named, the seat's offers. The host's; empty on the guest.
-    std::array<rm::StringSet, 2> seatPacks;
+    std::array<rm::StringSet, 2> pairPacks;   // the original two-PC lobby
+    std::vector<std::string> packCatalog;      // group selection's weapon suffix, covered by the catalog digest
     // The Ascension level a new run's first arena plays at (FirstCoopBudget): the host's pick (its session's profile is the
     // host's, OnlineRunProfile), on the guest the level that makes the host's advertised budget (FirstCoopAscension).
     int ascension = 0;
@@ -185,6 +184,10 @@ struct Callbacks {
     // DAILY FOR TWO (online_daily_two.h): the day a new run plays as the co-op daily ("" a normal run); the host's session
     // starts it with the day's pair, seed, length and perks (HostSession::SetDaily).
     std::string daily;
+    int players = 2;  // frozen on both sides by the match handshake
+    // Additional guests need only their own target. The host bag is planned and applied once.
+    std::function<std::optional<online_inventory::Inventory>(online_run::HostSession&, int,
+        const online_inventory::Inventory&, const std::optional<online_run::GrantBatch>&)> makeGuestTarget;
 };
 
 // Transport supplies the identically named methods used below. Tests can use
@@ -197,7 +200,7 @@ public:
     bool Begin(std::shared_ptr<const rm::Content> content, rm::Capabilities caps,
                online_selection::Selection local, std::uint64_t epoch, std::uint32_t expectedBudget,
                double now, int loadedStage = 0, bool nativeRematch = false) {
-        if (phase_ != Phase::Idle || !content || !epoch || !expectedBudget || expectedBudget > 1000 ||
+        if (callbacks_.players < 2 || callbacks_.players > 4 || phase_ != Phase::Idle || !content || !epoch || !expectedBudget || expectedBudget > 1000 ||
             !std::isfinite(now) || now < 0 || !online_selection::Valid(local) || !callbacks_.validateSelection ||
             !callbacks_.readOwnGrid || !callbacks_.applyOwn || local.capabilities != CapabilityMask(caps) ||
             !callbacks_.validateSelection(local, false, caps)) return false;
@@ -206,10 +209,13 @@ public:
                                 ? std::optional<std::uint32_t>(online_nightmare::StartBudget(
                                       content->economy().nightmare, startMap && startMap->boss ? startMap->boss->unit_class : std::string(),
                                       callbacks_.startAtNightmare))
-                                : FirstCoopBudget(*content, callbacks_.ascension);
+                                : FirstCoopBudget(*content, callbacks_.ascension, callbacks_.players);
         if ((!callbacks_.continued && (!budget || *budget != expectedBudget)) || !online_maps::Supported(loadedStage)) return false;
         const auto arena = wire_.Arena();
         if (callbacks_.continued && arena.localIsHost && callbacks_.resume.empty()) return false;
+        if (callbacks_.continued && callbacks_.players > 2) {
+            if (arena.localIsHost ? local.savedOwner != 1 : (local.savedOwner < 2 || local.savedOwner > callbacks_.players)) return false;
+        } else if (local.savedOwner) return false;
         if (!arena.armed || !arena.hasSnapshot || arena.snapshotStale || arena.snapshot.epoch != epoch ||
             arena.snapshot.stage != loadedStage || arena.snapshot.phase != netprobe::ArenaPhase::Preparing || arena.snapshot.target != expectedBudget ||
             arena.snapshot.remaining != expectedBudget || arena.localSlot >= 16 || arena.peerSlot >= 16 ||
@@ -225,6 +231,15 @@ public:
         host_ = arena.localIsHost;
         localSlot_ = arena.localSlot;
         peerSlot_ = arena.peerSlot;
+        slots_[0] = host_ ? localSlot_ : peerSlot_;
+        slots_[1] = host_ ? peerSlot_ : localSlot_;
+        for (int p = 1; p < PeerCount(); ++p) {
+            netprobe::PeerScope select(p);
+            const auto other = Port(p).Arena();
+            if (!MatchGuest(other, epoch_, loadedStage_, budget_) || other.peerSlot >= 16 ||
+                std::find(slots_.begin(), slots_.begin() + p + 1, other.peerSlot) != slots_.begin() + p + 1) return false;
+            slots_[p + 1] = other.peerSlot;
+        }
         startedAt_ = now;
         phase_ = Phase::Selection;
         return true;
@@ -234,12 +249,14 @@ public:
     const std::string& LocalCharacter() const { return local_.character; }
     const std::string& LocalSkin() const { return local_.skin; }
     // The partner's character and skin (M11b B9's CONTINUE names the partner by them); empty before the selections met.
-    std::string PeerCharacter() const { return peer_ ? peer_->character : std::string(); }
-    std::string PeerSkin() const { return peer_ ? peer_->skin : std::string(); }
+    std::string PeerCharacter() const { return PeerSelection() ? PeerSelection()->character : std::string(); }
+    std::string PeerSkin() const { return PeerSelection() ? PeerSelection()->skin : std::string(); }
     // M11b B6: this machine's own selection and the capabilities both share (a guest's shadow run of its seat).
     const online_selection::Selection& LocalSelection() const { return local_; }
     // The partner's, once the selections met (nullptr before).
-    const online_selection::Selection* PeerSelection() const { return peer_ ? &*peer_ : nullptr; }
+    const online_selection::Selection* PeerSelection(int peer = 0) const {
+        return peer >= 0 && peer < PeerCount() && peers_[peer].selection ? &*peers_[peer].selection : nullptr;
+    }
     const rm::Capabilities& SharedCapabilities() const { return sharedCaps_; }
     bool MatchesArena(const netprobe::ArenaExchangeStatus& arena) const {
         const auto& snap = arena.snapshot;
@@ -255,7 +272,7 @@ public:
             return rm::OnlineArenaEarnings{AwardTarget(budget_, result.kills), static_cast<int>(result.kills), result.credits,
                                           result.rating, result.damage == 0, result.cut};
         }
-        if (snap.phase == netprobe::ArenaPhase::Aborted && snap.playerDied && snap.fallenSeats == 3 && snap.wipe)
+        if (snap.phase == netprobe::ArenaPhase::Aborted && snap.playerDied && snap.AllDown() && snap.wipe)
             return rm::OnlineArenaEarnings{AwardTarget(budget_, snap.wipe->kills), static_cast<int>(snap.wipe->kills),
                                           snap.wipe->credits, {}, false};
         return std::nullopt;
@@ -287,7 +304,17 @@ public:
         if (!a.armed || !a.localReady || !a.peerReady || a.localIsHost != host_ || a.localSlot != localSlot_ ||
             a.peerSlot != peerSlot_ || !a.hasSnapshot || a.snapshotStale || a.snapshot.epoch != nextEpoch ||
             a.snapshot.stage != destination || a.snapshot.phase != netprobe::ArenaPhase::Preparing || a.snapshot.target != budget ||
-            a.snapshot.remaining != budget || !wire_.ArmInventory(nextEpoch)) return false;
+            a.snapshot.remaining != budget) return false;
+        for (int p = 0; p < PeerCount(); ++p) {
+            netprobe::PeerScope select(p);
+            auto& port = Port(p);
+            if (p) {
+                const auto other = port.Arena();
+                if (other.peerSlot != slots_[p + 1] || !MatchGuest(other, nextEpoch, destination, budget)) return false;
+            }
+            if (!port.ArmInventory(nextEpoch)) return false;
+            peers_[p].inventory = {};
+        }
         callbacks_.readOwnGrid = std::move(readOwner);
         callbacks_.prepareOwnInventory = std::move(restoreOwner);
         loadedStage_ = destination;
@@ -295,11 +322,10 @@ public:
         budget_ = budget;
         startedAt_ = now;
         nextSend_ = 0;
-        targets_.reset();
+        hostTarget_.reset();
         expectedOwn_.reset();
         grants0_.reset();
-        grants1_.reset();
-        commandStarted_ = postApplySnapshotStarted_ = peerGridVerified_ = false;
+        postApplySnapshotStarted_ = false;
         setBackTried_ = false;
         setBackNotes_ = {};
         carrying_ = true;
@@ -352,6 +378,15 @@ public:
             Abort(StopReason(arena));
             return;
         }
+        if (waiting && wirePreparing) {
+            for (int p = 1; p < PeerCount(); ++p) {
+                netprobe::PeerScope select(p);
+                const auto other = Port(p).Arena();
+                if (other.peerSlot != slots_[p + 1] || !MatchGuest(other, epoch_, loadedStage_, budget_)) {
+                    Abort("The guest roster changed during startup."); return;
+                }
+            }
+        }
         // Host applies its grid before the guest acknowledges. Guard it during
         // that interval as well as after both peers reach their ready phases.
         if (wirePreparing && phase_ == Phase::Inventory && expectedOwn_ && !KeepOwnBag()) return;
@@ -390,51 +425,77 @@ public:
             return;
         }
         if (phase_ == Phase::Selection) {
-            if (!selectionStarted_) {
-                if (!wire_.ArmSelection(epoch_) || !wire_.BeginSelection(local_)) { Abort("Selection exchange unavailable."); return; }
-                selectionStarted_ = true;
+            bool complete = true;
+            const bool send = now >= nextSend_;
+            if (send) nextSend_ = now + 1.0;
+            for (int p = 0; p < PeerCount(); ++p) {
+                netprobe::PeerScope select(p);
+                auto& port = Port(p);
+                if (!selectionStarted_ && (!port.ArmSelection(epoch_) || !port.BeginSelection(local_))) {
+                    Abort("Selection exchange unavailable."); return;
+                }
+                if (const auto pending = port.PendingSelection()) {
+                    // The inbox may be cleared by ResolveSelection. Retain the value, never a reference into it.
+                    const auto peer = pending->selection;
+                    const auto caps = CapabilitiesFromMask(static_cast<std::uint16_t>(local_.capabilities & peer.capabilities));
+                    const int expectedOwner = callbacks_.continued && callbacks_.players > 2 ? (host_ ? p + 2 : 1) : 0;
+                    const bool valid = peer.savedOwner == expectedOwner && online_selection::Valid(peer) &&
+                        peer.catalogDigest == local_.catalogDigest &&
+                        peer.perkCount == local_.perkCount && peer.weaponCount == local_.weaponCount &&
+                        caps.Has(rm::cap::kDirector) && caps.Has(rm::cap::kKillEvents) && caps.Has(rm::cap::kInventory) &&
+                        callbacks_.validateSelection(local_, false, caps) && callbacks_.validateSelection(peer, true, caps);
+                    if (!port.ResolveSelection(valid)) { Abort("Selection response could not be recorded."); return; }
+                    if (!valid) { port.SendSelectionAck(); Abort("Peer selection or per-player profile is unsupported."); return; }
+                    peers_[p].selection = peer;
+                }
+                const auto status = port.Selection();
+                if (!status.armed || status.epoch != epoch_ || status.ownRejected || status.peerRejected) {
+                    Abort("Selection was rejected or disconnected."); return;
+                }
+                if (send) {
+                    if (status.ownPending) port.SendSelection();
+                    if (status.peerAccepted) port.SendSelectionAck();
+                }
+                complete &= status.ownAccepted && status.peerAccepted && peers_[p].selection.has_value();
             }
-            if (const auto pending = wire_.PendingSelection()) {
-                const auto& peer = pending->selection;
-                sharedCaps_ = CapabilitiesFromMask(static_cast<std::uint16_t>(local_.capabilities & peer.capabilities));
-                const bool representable = online_selection::Valid(peer) && peer.catalogDigest == local_.catalogDigest &&
-                    peer.perkCount == local_.perkCount && peer.weaponCount == local_.weaponCount &&
-                    sharedCaps_.Has(rm::cap::kDirector) && sharedCaps_.Has(rm::cap::kKillEvents) &&
-                    sharedCaps_.Has(rm::cap::kInventory) && callbacks_.validateSelection(local_, false, sharedCaps_) &&
-                    callbacks_.validateSelection(peer, true, sharedCaps_);
-                if (!wire_.ResolveSelection(representable)) { Abort("Selection response could not be recorded."); return; }
-                if (!representable) { wire_.SendSelectionAck(); Abort("Peer selection or per-player profile is unsupported."); return; }
-                peer_ = peer;
+            selectionStarted_ = true;
+            if (!complete) return;
+            auto common = local_.capabilities;
+            for (int p = 0; p < PeerCount(); ++p) common &= peers_[p].selection->capabilities;
+            sharedCaps_ = CapabilitiesFromMask(common);
+            for (int p = 0; p < PeerCount(); ++p) {
+                netprobe::PeerScope select(p);
+                if (PeerCount() > 1 && (!callbacks_.validateSelection(local_, false, sharedCaps_) ||
+                    !callbacks_.validateSelection(*peers_[p].selection, true, sharedCaps_))) {
+                    Abort("The group cannot use this selection."); return;
+                }
+                if (!Port(p).ArmInventory(epoch_)) { Abort("Inventory exchange unavailable."); return; }
             }
-            const auto status = wire_.Selection();
-            if (!status.armed || status.epoch != epoch_ || status.ownRejected || status.peerRejected) { Abort("Selection was rejected or disconnected."); return; }
-            if (now >= nextSend_) {
-                nextSend_ = now + 1.0;
-                if (status.ownPending) wire_.SendSelection();
-                if (status.peerAccepted) wire_.SendSelectionAck();
-            }
-            if (!status.ownAccepted || !status.peerAccepted || !peer_) return;
-            if (!wire_.ArmInventory(epoch_)) { Abort("Inventory exchange unavailable."); return; }
             phase_ = Phase::PreparingInventory;
         }
         if (phase_ == Phase::PreparingInventory) {
-            const auto inventory = wire_.Inventory();
-            if (!inventory.armed || inventory.epoch != epoch_ || inventory.rejected || inventory.snapshotRejected) {
-                Abort("Inventory preparation exchange was rejected or disconnected."); return;
+            for (int p = 0; p < PeerCount(); ++p) {
+                netprobe::PeerScope select(p);
+                const auto inventory = Port(p).Inventory();
+                if (!inventory.armed || inventory.epoch != epoch_ || inventory.rejected || inventory.snapshotRejected) {
+                    Abort("Inventory preparation exchange was rejected or disconnected."); return;
+                }
+                if (now >= nextSend_) Port(p).SendSelectionAck();
             }
-            // Keep the selection ACK alive: the peer may not have received it
-            // before this owner began waiting for the native weapon switch.
-            if (now >= nextSend_) { nextSend_ = now + 1.0; wire_.SendSelectionAck(); }
+            if (now >= nextSend_) nextSend_ = now + 1.0;
             const auto prepared = callbacks_.prepareOwnInventory ? callbacks_.prepareOwnInventory() : Prepare::Ready;
             if (prepared == Prepare::Pending) return;
             if (prepared != Prepare::Ready) { Abort("Local starting weapon could not be prepared."); return; }
             if (host_) {
                 if (!carrying_ && !CreateSession(now)) return;
-                coordinator_ = std::make_unique<online_stage::Coordinator>(epoch_, localSlot_, peerSlot_);
+                coordinator_ = std::make_unique<online_stage::Coordinator>(epoch_, slots_, callbacks_.players);
                 using namespace online_stage;
-                if (coordinator_->Peer({epoch_, 1, PeerKind::Ready, 0}, localSlot_) != Result::Applied ||
-                    coordinator_->Peer({epoch_, 1, PeerKind::Ready, 1}, peerSlot_) != Result::Applied ||
-                    coordinator_->Control({epoch_, 1, ControlKind::RunCreated, -1, 0}, localSlot_) != Result::Applied) {
+                for (int seat = 0; seat < callbacks_.players; ++seat) {
+                    if (coordinator_->Peer({epoch_, 1, PeerKind::Ready, seat}, slots_[seat]) != Result::Applied) {
+                        Abort("Invalid member in the arena roster."); return;
+                    }
+                }
+                if (coordinator_->Control({epoch_, 1, ControlKind::RunCreated, -1, 0}, localSlot_) != Result::Applied) {
                     Abort("Stage readiness could not be established."); return;
                 }
             } else {
@@ -445,70 +506,13 @@ public:
             nextSend_ = 0.0;
         }
         if (phase_ != Phase::Inventory) return;
-        auto inventory = wire_.Inventory();
+        if (host_) { HostInventories(now); return; }
+        const auto inventory = wire_.Inventory();
         if (!inventory.armed || inventory.epoch != epoch_ || inventory.rejected || inventory.snapshotRejected) {
             const char* refused = RefusalReason();
             Abort(refused ? refused : "Inventory was rejected or the session changed."); return;
         }
-        if (host_) {
-            if (const auto snapshot = wire_.PendingSnapshot()) {
-                if (!targets_) {
-                    const auto localGrid = callbacks_.readOwnGrid();
-                    std::optional<Targets> targets;
-                    if (snapshot->revision == 1 && localGrid) {
-                        if (!carrying_ && !callbacks_.continued)
-                            targets = callbacks_.makeTargets(*session_, *localGrid, snapshot->inventory, grants0_, grants1_);
-                        else if (online_inventory::ValidateInventoryShape(*localGrid) &&
-                                 online_inventory::ValidateInventoryShape(snapshot->inventory))
-                            targets = Targets{*localGrid, snapshot->inventory};
-                    }
-                    if (!targets || !wire_.ResolveSnapshot(snapshot->revision, true)) {
-                        wire_.ResolveSnapshot(snapshot->revision, false);
-                        wire_.SendSnapshotAck();
-                        Abort("Starting inventories cannot be represented safely."); return;
-                    }
-                    targets_ = *targets;
-                } else {
-                    // The guest's readback (N4 "repair", 2026-12-10): the guest set its bag back to the host's copy first,
-                    // so a difference here is what its game took, and the host's copy of the guest's bag follows it. Its
-                    // notes and the difference go to this log too.
-                    const bool readback = commandStarted_ && snapshot->revision == 2;
-                    if (!wire_.ResolveSnapshot(snapshot->revision, readback)) {
-                        Abort("Guest inventory verification response failed."); return;
-                    }
-                    wire_.SendSnapshotAck();
-                    if (!readback) { Abort("Guest starting inventory changed after it was applied."); return; }
-                    if (auto setBack = online_start_repair::FromNotes(snapshot->inventory, snapshot->notes); !setBack.empty())
-                        repairs_.push_back({online_start_repair::Kind::PartnerSetBack, std::move(setBack)});
-                    Report(online_start_repair::Kind::PartnerKept, targets_->guest, snapshot->inventory);
-                    targets_->guest = snapshot->inventory;
-                    peerGridVerified_ = true;
-                }
-            }
-            if (targets_ && !commandStarted_) {
-                using namespace online_stage;
-                if (coordinator_->Control({epoch_, 2, ControlKind::LoadoutIssued, 0, 1}, localSlot_) != Result::Applied ||
-                    coordinator_->Control({epoch_, 3, ControlKind::LoadoutIssued, 1, 1}, localSlot_) != Result::Applied) {
-                    Abort("Loadout barrier could not be established."); return;
-                }
-                if (!TakeStartingBag(targets_->host, 1)) return;
-                targets_->host = *expectedOwn_;
-                if (coordinator_->Peer({epoch_, 2, PeerKind::LoadoutResult, 0, 1, true}, localSlot_) != Result::Applied ||
-                    !wire_.BeginCommand(targets_->guest)) { Abort("Guest inventory command could not be sent."); return; }
-                if (grants0_ && !session_->AcknowledgeGrants(0, grants0_->revision)) { Abort("Host starting grants could not be acknowledged."); return; }
-                commandStarted_ = true;
-            }
-            inventory = wire_.Inventory();
-            if (commandStarted_ && inventory.acknowledged == 1 && peerGridVerified_) {
-                using namespace online_stage;
-                if (coordinator_->Peer({epoch_, 2, PeerKind::LoadoutResult, 1, 1, true}, peerSlot_) != Result::Applied ||
-                    (grants1_ && !session_->AcknowledgeGrants(1, grants1_->revision))) {
-                    Abort("Guest starting grants could not be acknowledged."); return;
-                }
-                phase_ = Phase::HostPrepared; // caller must publish Active before spawning
-                return;
-            }
-        } else if (const auto command = wire_.PendingCommand()) {
+        if (const auto command = wire_.PendingCommand()) {
             // N4 "repair": the host's copy, or the closest this game takes (its readback then tells the host).
             const bool ok = TakeStartingBag(command->inventory, command->revision);
             if (!wire_.ResolveCommand(command->revision, ok)) {
@@ -525,19 +529,133 @@ public:
             // A peer may not have received the last selection ACK even after
             // we entered the inventory phase. Keep responding until startup ends.
             wire_.SendSelectionAck();
-            if (host_) {
-                if (inventory.snapshotAcknowledged) wire_.SendSnapshotAck();
-                if (commandStarted_) wire_.SendCommand();
-            } else {
-                if (inventory.snapshotPending) wire_.SendSnapshot();
-                if (inventory.acknowledged) wire_.SendCommandAck();
-            }
+            if (inventory.snapshotPending) wire_.SendSnapshot();
+            if (inventory.acknowledged) wire_.SendCommandAck();
         }
     }
 
 private:
+    struct PeerBag {
+        std::optional<online_inventory::Inventory> target;
+        std::optional<online_run::GrantBatch> grants;
+        bool sent = false, verified = false, done = false;
+    };
+    struct PeerStartup {
+        std::optional<online_selection::Selection> selection;
+        PeerBag inventory;
+    };
+    int PeerCount() const { return host_ ? callbacks_.players - 1 : 1; }
+    // The game port uses PeerScope. In-memory tests route to the corresponding connected transport.
+    Transport& Port(int p) {
+        if constexpr (requires { wire_.PeerPort(p); }) return wire_.PeerPort(p);
+        else return wire_;
+    }
+    bool MatchGuest(const netprobe::ArenaExchangeStatus& a, std::uint64_t epoch, int stage, std::uint32_t budget) const {
+        return a.armed && a.localIsHost && a.localReady && a.peerReady && a.hasSnapshot && !a.snapshotStale &&
+               a.localSlot == localSlot_ && a.snapshot.epoch == epoch && a.snapshot.stage == stage &&
+               a.snapshot.phase == netprobe::ArenaPhase::Preparing && a.snapshot.target == budget && a.snapshot.remaining == budget;
+    }
+
+    bool AcceptGrid(Transport& port, int seat, PeerBag& bag, const online_inventory::Message& snapshot) {
+        if (!bag.target) {
+            if (snapshot.revision == 1) {
+                if (carrying_ || callbacks_.continued) {
+                    if (seat == 1) hostTarget_ = callbacks_.readOwnGrid();
+                    if (online_inventory::ValidateInventoryShape(snapshot.inventory) &&
+                        (seat != 1 || (hostTarget_ && online_inventory::ValidateInventoryShape(*hostTarget_))))
+                        bag.target = snapshot.inventory;
+                } else if (seat == 1) {
+                    if (const auto local = callbacks_.readOwnGrid()) {
+                        if (const auto targets = callbacks_.makeTargets(*session_, *local, snapshot.inventory, grants0_, bag.grants)) {
+                            hostTarget_ = targets->host;
+                            bag.target = targets->guest;
+                        }
+                    }
+                } else if (callbacks_.makeGuestTarget) {
+                    bag.target = callbacks_.makeGuestTarget(*session_, seat, snapshot.inventory, bag.grants);
+                }
+            }
+            if (!bag.target || !port.ResolveSnapshot(snapshot.revision, true)) {
+                port.ResolveSnapshot(snapshot.revision, false);
+                port.SendSnapshotAck();
+                Abort("Starting inventories cannot be represented safely."); return false;
+            }
+            return true;
+        }
+        const bool readback = bag.sent && snapshot.revision == 2;
+        if (!port.ResolveSnapshot(snapshot.revision, readback)) {
+            Abort("Guest inventory verification response failed."); return false;
+        }
+        port.SendSnapshotAck();
+        if (!readback) { Abort("Guest starting inventory changed after it was applied."); return false; }
+        if (auto setBack = online_start_repair::FromNotes(snapshot.inventory, snapshot.notes); !setBack.empty())
+            repairs_.push_back({online_start_repair::Kind::PartnerSetBack, std::move(setBack)});
+        Report(online_start_repair::Kind::PartnerKept, *bag.target, snapshot.inventory);
+        bag.target = snapshot.inventory;
+        bag.verified = true;
+        return true;
+    }
+
+    void HostInventories(double now) {
+        using online_stage::ControlKind;
+        using online_stage::PeerKind;
+        using online_stage::Result;
+        // Each stream has its own two snapshots and receipt. No bag is written until every first snapshot is valid.
+        bool planned = true;
+        for (int p = 0; p < PeerCount(); ++p) {
+            netprobe::PeerScope select(p);
+            auto& port = Port(p);
+            const auto inventory = port.Inventory();
+            if (!inventory.armed || inventory.epoch != epoch_ || inventory.rejected || inventory.snapshotRejected) {
+                Abort(inventory.rejected ? "The guest refused its starting inventory (the guest's log says why)."
+                                         : "Inventory was rejected or the session changed."); return;
+            }
+            auto& bag = peers_[p].inventory;
+            if (const auto snapshot = port.PendingSnapshot())
+                if (!AcceptGrid(port, p + 1, bag, *snapshot)) return;
+            planned &= bag.target.has_value();
+        }
+        if (planned && !expectedOwn_) {
+            for (int seat = 0; seat < callbacks_.players; ++seat)
+                if (coordinator_->Control({epoch_, coordinator_->NextControl(), ControlKind::LoadoutIssued, seat, 1}, localSlot_) != Result::Applied) {
+                    Abort("Loadout barrier could not be established."); return;
+                }
+            if (!hostTarget_) { Abort("Host starting inventory missing."); return; }
+            if (!TakeStartingBag(*hostTarget_, 1)) return;
+            if (coordinator_->Peer({epoch_, 2, PeerKind::LoadoutResult, 0, 1, true}, localSlot_) != Result::Applied ||
+                (grants0_ && !session_->AcknowledgeGrants(0, grants0_->revision))) {
+                Abort("Host starting grants could not be acknowledged."); return;
+            }
+        }
+        for (int p = 0; p < PeerCount(); ++p) {
+            netprobe::PeerScope select(p);
+            auto& port = Port(p);
+            auto& bag = peers_[p].inventory;
+            if (planned && !bag.sent) {
+                if (!port.BeginCommand(*bag.target)) { Abort("Guest inventory command could not be sent."); return; }
+                bag.sent = true;
+            }
+            const auto inventory = port.Inventory();
+            if (!bag.done && bag.verified && inventory.acknowledged == 1) {
+                const int seat = p + 1;
+                if (coordinator_->Peer({epoch_, 2, PeerKind::LoadoutResult, seat, 1, true}, slots_[seat]) != Result::Applied ||
+                    (bag.grants && !session_->AcknowledgeGrants(seat, bag.grants->revision))) {
+                    Abort("Guest starting grants could not be acknowledged."); return;
+                }
+                bag.done = true;
+            }
+            if (now >= nextSend_) {
+                port.SendSelectionAck();
+                if (inventory.snapshotAcknowledged) port.SendSnapshotAck();
+                if (bag.sent && !bag.done) port.SendCommand();
+            }
+        }
+        if (now >= nextSend_) nextSend_ = now + 1.0;
+        if (coordinator_->CanSpawn()) phase_ = Phase::HostPrepared;
+    }
+
     bool CreateSession(double now) {
-        const auto profile = callbacks_.makeSandboxProfile(local_, *peer_, sharedCaps_);
+        const auto profile = callbacks_.makeSandboxProfile(local_, *PeerSelection(), sharedCaps_);
         if (!profile) { Abort("The two player profiles cannot be represented safely."); return false; }
         session_ = std::make_unique<online_run::HostSession>(content_, profile->profile, sharedCaps_);
         if (nativeRematch_ && !session_->SetArenaPool(callbacks_.arenaPool.empty() ? online_maps::ArenaPool(*content_) : callbacks_.arenaPool).ok()) {
@@ -556,8 +674,15 @@ private:
         session_->SetProjectBingo(callbacks_.bingoParts);
         session_->SetProjectBingoTest(callbacks_.bingoTest);
         rm::OnlineSeatContext hostSeat = profile->host, guestSeat = profile->guest;
-        hostSeat.installed_named = callbacks_.seatPacks[0];
-        guestSeat.installed_named = callbacks_.seatPacks[1];
+        const auto install = [&](int seat, const online_selection::Selection& pick, rm::OnlineSeatContext& context) {
+            if (callbacks_.players == 2) context.installed_named = callbacks_.pairPacks[seat];
+            else if (!online_selection::ReadPacks(pick, callbacks_.packCatalog, context.installed_named)) {
+                Abort("A player's pack selection does not match the catalog.");
+                return false;
+            }
+            return true;
+        };
+        if (!install(0, local_, hostSeat) || !install(1, *PeerSelection(0), guestSeat)) return false;
         if (refused("the host's seat", session_->SetSeatContext(0, std::move(hostSeat))) ||
             refused("the guest's seat", session_->SetSeatContext(1, std::move(guestSeat))) ||
             refused("the enemy classes", session_->AllowOnlyClasses(callbacks_.enemyClasses)) ||
@@ -570,18 +695,34 @@ private:
             refused("DAILY FOR TWO", session_->SetDaily(callbacks_.continued ? std::string() : callbacks_.daily))) {
             return false;
         }
+        std::vector<online_run::Player> guests;
+        for (int p = 0; p < PeerCount(); ++p) {
+            const auto& guest = *PeerSelection(p);
+            guests.push_back({guest.character, guest.skin});
+            if (!p) continue;
+            netprobe::PeerScope select(p);
+            auto extra = callbacks_.makeSandboxProfile(local_, guest, sharedCaps_);
+            if (!extra) { Abort("Guest profile unavailable."); return false; }
+            if (!install(p + 1, guest, extra->guest)) return false;
+            if (refused("a guest seat", session_->SetSeatContext(p + 1, std::move(extra->guest)))) return false;
+        }
         if (callbacks_.continued) {
-            // M11b B9: the saved run, its next arena on this map, played by its own two players.
             if (!session_->Resume(callbacks_.resume, now, loadedStage_).ok()) { Abort("The saved run could not go on on this arena."); return false; }
-            const auto one = session_->SeatPlayer(0), two = session_->SeatPlayer(1);
-            if (!one || !two || one->character != local_.character || one->skin != local_.skin ||
-                two->character != peer_->character || two->skin != peer_->skin) {
-                Abort("The saved run's characters are not these two players'."); return false;
+            if (session_->Seats() != callbacks_.players) { Abort("The saved run needs its original group."); return false; }
+            for (int seat = 0; seat < callbacks_.players; ++seat) {
+                const auto saved = session_->SeatPlayer(seat);
+                const auto& pick = seat ? *PeerSelection(seat - 1) : local_;
+                if (callbacks_.players > 2 && pick.savedOwner != seat + 1) {
+                    Abort("Each player must rejoin their saved seat."); return false;
+                }
+                if (!saved || saved->character != pick.character || saved->skin != pick.skin) {
+                    Abort("The saved run's characters do not match these players."); return false;
+                }
             }
-        } else if (const auto started = session_->Start({local_.character, local_.skin}, {peer_->character, peer_->skin}, epoch_,
-                                                        loadedStage_, now, callbacks_.runLength);
+        } else if (const auto started = session_->StartGroup({local_.character, local_.skin}, guests, epoch_,
+                                                             loadedStage_, now, callbacks_.runLength);
                    !started.ok()) {
-            Abort("Rogue run refused", local_.character + "/" + local_.skin + " with " + peer_->character + "/" + peer_->skin, started);
+            Abort("Rogue run refused", local_.character + "/" + local_.skin + " with " + PeerCharacter() + "/" + PeerSkin(), started);
             return false;
         }
         if (session_->OpeningBudget() != budget_) {
@@ -592,7 +733,7 @@ private:
         // A resumed arena hands out no starting kit: both grids are the players' own saved ones.
         if (!callbacks_.continued) {
             grants0_ = session_->PendingGrantsForSeat(0);
-            grants1_ = session_->PendingGrantsForSeat(1);
+            for (int p = 0; p < PeerCount(); ++p) peers_[p].inventory.grants = session_->PendingGrantsForSeat(p + 1);
         }
         return true;
     }
@@ -692,7 +833,7 @@ private:
         if (*current != *expectedOwn_) {
             Report(Kind::Kept, *expectedOwn_, *current);
             expectedOwn_ = *current;
-            if (host_ && targets_) targets_->host = *current;
+            if (host_) hostTarget_ = *current;
         }
         return true;
     }
@@ -722,10 +863,11 @@ private:
     rm::Capabilities caps_;
     rm::Capabilities sharedCaps_;
     online_selection::Selection local_;
-    std::optional<online_selection::Selection> peer_;
-    std::optional<Targets> targets_;
+    std::array<PeerStartup, 3> peers_{};
+    std::array<std::uint8_t, 4> slots_{};
+    std::optional<online_inventory::Inventory> hostTarget_;
     std::optional<online_inventory::Inventory> expectedOwn_;
-    std::optional<online_run::GrantBatch> grants0_, grants1_;
+    std::optional<online_run::GrantBatch> grants0_;
     std::unique_ptr<online_run::HostSession> session_;
     std::unique_ptr<online_stage::Coordinator> coordinator_;
     std::uint64_t epoch_ = 0;
@@ -733,8 +875,8 @@ private:
     std::uint8_t localSlot_ = 0xff, peerSlot_ = 0xff;
     double startedAt_ = 0.0, nextSend_ = 0.0;
     int loadedStage_ = -1;
-    bool host_ = false, carrying_ = false, selectionStarted_ = false, commandStarted_ = false, nativeRematch_ = false;
-    bool postApplySnapshotStarted_ = false, peerGridVerified_ = false;
+    bool host_ = false, carrying_ = false, selectionStarted_ = false, nativeRematch_ = false;
+    bool postApplySnapshotStarted_ = false;
     // N4 "repair": what was repaired and not yet taken, what this guest set back before its readback, whether this start's
     // set-back write was made, and the repair writes so far (each its own journal revision).
     std::vector<online_start_repair::Repair> repairs_;

@@ -48,7 +48,7 @@ constexpr std::size_t kHealOffset = kRowsOffset + kMaxRows * kRowSize;
 constexpr std::size_t kGunStepsOffset = kHealOffset + sizeof(double);  // count, then (gun, steps) pairs
 constexpr std::size_t kBoxOffset = kGunStepsOffset + 1 + kMaxGunSteps * 2;  // count, then (id, item, count) entries
 constexpr std::size_t kBoxEntrySize = 5;
-constexpr std::size_t kPartnerVoteOffset = kBoxOffset + 1 + kBoxSlots * kBoxEntrySize;  // the partner's vote plus one (0: none)
+constexpr std::size_t kPartnerVoteOffset = kBoxOffset + 1 + kPairBoxSlots * kBoxEntrySize;  // the partner's vote plus one (0: none)
 constexpr std::size_t kVoteStagesOffset = kPartnerVoteOffset + 1;  // P1's and P2's voted maps plus one (0: none)
 constexpr std::size_t kStopOffset = kVoteStagesOffset + 2;  // the "?" stop's block (StopBlock)
 constexpr std::size_t kStopSize = 13;
@@ -70,11 +70,18 @@ constexpr std::size_t kNightmareOffset = kExtrasOffset - 1;
 constexpr std::size_t kLoanSize = 10;
 constexpr std::size_t kLoanOffset = kNightmareOffset - kLoanSize;
 constexpr std::size_t kTraitsRoom = kLoanOffset - kTraitsOffset;
+// Only a group reserves a trailer before the loan. The pair layout and the eight native chunks are unchanged.
+constexpr std::uint8_t kGroupFormat = 21;
+constexpr std::size_t kGroupOffset = kLoanOffset - 4 - (kBoxSlots - kPairBoxSlots) * kBoxEntrySize;
+inline std::size_t TraitsEnd(const View& v) { return v.players > 2 ? kGroupOffset : kLoanOffset; }
+inline std::size_t BoxOffset(std::size_t i) {
+    return i < kPairBoxSlots ? kBoxOffset + 1 + i * kBoxEntrySize : kGroupOffset + 4 + (i - kPairBoxSlots) * kBoxEntrySize;
+}
 constexpr std::uint8_t kTraitGun = 1, kTraitRefined = 2;
 constexpr std::size_t kOwnItemSize = 5, kOwnGunSize = 14;
 constexpr std::uint8_t kKeptGun = 0x80;  // GunTier::kept, in its rarity's byte
 constexpr std::uint8_t kViewFormat = 20;  // 19 until a stop's loan (LoanBlock, 2026-12-28), 18 until the destination's Nightmare traits (2026-12-23), 17 until the next arena's extras (2026-12-23), 16 until the run map's way back to the shop (Kind::ReturnToShop, 2026-12-22)
-static_assert(kTraitsOffset + 512 + 1 + kOwnGuns * kOwnGunSize + (kOwnSlots - kOwnGuns) * kOwnItemSize <= kLoanOffset,
+static_assert(kTraitsOffset + 512 + 1 + kOwnGuns * kOwnGunSize + (kOwnSlots - kOwnGuns) * kOwnItemSize <= kGroupOffset,
               "room for the rows' traits and a full storage before the loan, the destination's Nightmare byte, the extras and the destination byte");
 static_assert(10 + online_inventory::kPacketSize <= kChunk);
 using Packet = std::array<std::uint8_t, kPacketSize>;
@@ -100,7 +107,7 @@ constexpr bool OrganizerKind(Kind k) {
 }
 // The team box: its entries in order, each a consumable with a count and an id of its own; nothing after them.
 inline bool ValidBox(const View& v) {
-    if (v.boxCount > kBoxSlots) return false;
+    if (v.boxCount > (v.players > 2 ? kBoxSlots : kPairBoxSlots)) return false;
     for (std::size_t i = 0; i < kBoxSlots; ++i) {
         const auto& e = v.box[i];
         if (i >= v.boxCount) {
@@ -153,10 +160,17 @@ inline bool ValidStop(const View& v) {
     if (s.votes[0] > kMaxRows || s.votes[1] > kMaxRows || s.chosen > kMaxRows || (s.flags & ~(kStopDrawn | kStopWon)) ||
         s.heal > 100 || s.hurt > 100 || s.ammo > kStopAmmoInHand) return false;
     if (!s.chosen && (s.flags || s.serial || s.heal || s.hurt || s.ammo || s.takeItem)) return false;
-    // A settled stop's choice is one both voted for or one of the two (a split vote, drawn).
-    if (s.chosen && (s.votes[0] == 0 || s.votes[1] == 0 || !s.serial ||
-                     (s.chosen != s.votes[0] && s.chosen != s.votes[1]) || ((s.flags & kStopDrawn) != 0) != (s.votes[0] != s.votes[1])))
-        return false;
+    std::array<int, kMaxRows + 1> counts{};
+    for (std::size_t i = 0; i < s.votes.size(); ++i) {
+        const auto vote = s.votes[i];
+        if (vote > kMaxRows || (i >= v.players && vote) || (s.chosen && i < v.players && !vote)) return false;
+        if (vote) ++counts[vote];
+    }
+    if (s.chosen) {
+        const int most = *std::max_element(counts.begin(), counts.end());
+        const bool drawn = std::count(counts.begin(), counts.end(), most) > 1;
+        if (!s.serial || counts[s.chosen] != most || drawn != ((s.flags & kStopDrawn) != 0)) return false;
+    }
     return v.phase != Phase::Stop || !s.chosen;
 }
 // The bytes the rows' traits take (a mask for each row, then its guns).
@@ -169,7 +183,7 @@ inline std::size_t TraitsBytes(const View& v) {
 inline std::size_t ScreensBytes(const View& v) { return online_screens::MapBytes(v.map) + online_screens::EndBytes(v.runEnd) + OwnBytes(v); }
 // Drops traits from the last rows that have them until they fit (those rows keep their text): the host's view always sends.
 inline void FitTraits(View& v) {
-    for (std::size_t i = std::min<std::size_t>(v.count, kMaxRows); i-- > 0 && TraitsBytes(v) + ScreensBytes(v) > kTraitsRoom;) {
+    for (std::size_t i = std::min<std::size_t>(v.count, kMaxRows); i-- > 0 && TraitsBytes(v) + ScreensBytes(v) > TraitsEnd(v) - kTraitsOffset;) {
         v.rows[i].gun = {};
         v.rows[i].refined = {};
     }
@@ -178,8 +192,8 @@ inline void FitTraits(View& v) {
 // end its RUN COMPLETE): the host's view always sends. Whether one was left out.
 inline bool FitScreens(View& v) {
     bool dropped = false;
-    if (TraitsBytes(v) + ScreensBytes(v) > kTraitsRoom && !v.map.layers.empty()) { v.map = {}; dropped = true; }
-    if (TraitsBytes(v) + ScreensBytes(v) > kTraitsRoom && v.runEnd.known) { v.runEnd = {}; dropped = true; }
+    if (TraitsBytes(v) + ScreensBytes(v) > TraitsEnd(v) - kTraitsOffset && !v.map.layers.empty()) { v.map = {}; dropped = true; }
+    if (TraitsBytes(v) + ScreensBytes(v) > TraitsEnd(v) - kTraitsOffset && v.runEnd.known) { v.runEnd = {}; dropped = true; }
     return dropped;
 }
 // A row's tier and traits: a gun's on a gun for sale, a refine (or an upgrade's gun), a stop's pick; a refined gun on a refine
@@ -208,6 +222,7 @@ inline bool ValidLoan(const View& v) {
            (l.flags & ~kLoanFlags) == 0 && (!(l.flags & kLoanEach) || v.ownWallets) && (!(l.flags & kLoanPaid) || l.due == 0);
 }
 inline bool ValidView(const View& v) {
+    if (v.players < 2 || v.players > 4 || v.recipient >= v.players || (v.players == 2 && v.recipient)) return false;
     if (v.gunStepCount > kMaxGunSteps || !ValidBox(v) || !ValidOwn(v) || !ValidStop(v) || !ValidGunTiers(v) || !ValidLoan(v)) return false;
     // The run map on the vote alone, its choices among the rows; the run's summary at the run's end alone.
     if (!online_screens::ValidMap(v.map, v.count) || (!v.map.layers.empty() && v.phase != Phase::Route)) return false;
@@ -280,7 +295,7 @@ inline bool ValidView(const View& v) {
                    (!row.catalogId.empty() && !(row.kind == Kind::VoteRoute && (row.catalogId == kStopRouteId || ValidLookRoute(row.catalogId)))) ||
                    (row.kind != Kind::Reroll && row.price)) return false;
     }
-    return TraitsBytes(v) + ScreensBytes(v) <= kTraitsRoom;
+    return TraitsBytes(v) + ScreensBytes(v) <= TraitsEnd(v) - kTraitsOffset;
 }
 inline bool ValidAction(const Action& a) {
     return a.epoch && a.request && a.viewRevision && ValidKind(a.kind) &&
@@ -300,7 +315,7 @@ inline bool ValidAction(const Action& a) {
                                      (GunItem(a.buyerGrid[a.choice].item) ||
                                       (a.buyerGrid[a.choice].count != 0 && online_inventory::ShopConsumable(a.buyerGrid[a.choice].item))))) &&
            // What comes out of either is an entry by its id.
-           (a.kind != Kind::Take || a.choice != 0) && (a.kind != Kind::SellKept || a.choice != 0) && (a.kind != Kind::Give || a.choice == 0);
+           (a.kind != Kind::Take || a.choice != 0) && (a.kind != Kind::SellKept || a.choice != 0) && (a.kind != Kind::Give || a.choice <= 4);
 }
 inline bool PutText(std::uint8_t* p, const std::string& s, std::size_t limit) {
     if (!Printable(s, limit)) return false;
@@ -318,7 +333,13 @@ inline bool EncodeBody(const View& v, Body& body) {
     if (!ValidView(v)) return false;
     body.fill(0);
     body[0] = static_cast<std::uint8_t>(v.phase); body[1] = static_cast<std::uint8_t>(v.receipt); body[2] = v.count;
-    body[3] = kViewFormat;
+    body[3] = v.players > 2 ? kGroupFormat : kViewFormat;
+    if (v.players > 2) {
+        body[kGroupOffset] = v.players;
+        body[kGroupOffset + 1] = v.recipient;
+        body[kGroupOffset + 2] = v.stop.votes[2];
+        body[kGroupOffset + 3] = v.stop.votes[3];
+    }
     Write64(body.data() + kHealOffset, std::bit_cast<std::uint64_t>(v.healFraction));
     body[kGunStepsOffset] = v.gunStepCount;
     for (std::size_t i = 0; i < v.gunStepCount; ++i) {
@@ -327,7 +348,7 @@ inline bool EncodeBody(const View& v, Body& body) {
     }
     body[kBoxOffset] = v.boxCount;
     for (std::size_t i = 0; i < v.boxCount; ++i) {
-        auto* e = body.data() + kBoxOffset + 1 + i * kBoxEntrySize;
+        auto* e = body.data() + BoxOffset(i);
         e[0] = v.box[i].id;
         Write16(e + 1, v.box[i].item);
         Write16(e + 3, v.box[i].count);
@@ -357,7 +378,7 @@ inline bool EncodeBody(const View& v, Body& body) {
     Write64(body.data() + kWalletsOffset + 2, v.partnerSupplies);
     {
         std::uint8_t* t = body.data() + kTraitsOffset;
-        const std::uint8_t* end = body.data() + kLoanOffset;
+        const std::uint8_t* end = body.data() + TraitsEnd(v);
         for (std::size_t i = 0; i < v.count; ++i) {
             const auto& row = v.rows[i];
             if (t >= end) return false;
@@ -428,7 +449,14 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
         if (s[12] != 0) return false;
     }
     v.healFraction = std::bit_cast<double>(Read64(body.data() + kHealOffset));
-    if (body[3] != kViewFormat || v.count > kMaxRows || !GetText(body.data() + 16, kStatusLimit, v.status) ||
+    if (body[3] == kGroupFormat) {
+        v.players = body[kGroupOffset];
+        v.recipient = body[kGroupOffset + 1];
+        if (v.players < 3 || v.players > 4 || v.recipient >= v.players) return false;
+        v.stop.votes[2] = body[kGroupOffset + 2];
+        v.stop.votes[3] = body[kGroupOffset + 3];
+    } else if (body[3] != kViewFormat) return false;
+    if (v.count > kMaxRows || !GetText(body.data() + 16, kStatusLimit, v.status) ||
         !GetText(body.data() + 17 + kStatusLimit, kOwnerLimit, v.owner)) return false;
     v.supplies = Read64(body.data() + 4); v.acknowledged = Read32(body.data() + 12);
     for (std::size_t i = 0; i < kMaxRows; ++i) {
@@ -464,7 +492,7 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
     v.partnerSupplies = Read64(body.data() + kWalletsOffset + 2);
     {
         const std::uint8_t* t = body.data() + kTraitsOffset;
-        const std::uint8_t* end = body.data() + kLoanOffset;
+        const std::uint8_t* end = body.data() + TraitsEnd(v);
         for (std::size_t i = 0; i < v.count; ++i) {
             if (t >= end) return false;
             const std::uint8_t mask = *t++;
@@ -503,9 +531,9 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
         v.gunSteps[i] = {body[kGunStepsOffset + 1 + i * 2], body[kGunStepsOffset + 2 + i * 2]};
     }
     v.boxCount = body[kBoxOffset];
-    if (v.boxCount > kBoxSlots) return false;
-    for (std::size_t i = 0; i < kBoxSlots; ++i) {
-        const auto* e = body.data() + kBoxOffset + 1 + i * kBoxEntrySize;
+    if (v.boxCount > (v.players > 2 ? kBoxSlots : kPairBoxSlots)) return false;
+    for (std::size_t i = 0; i < (v.players > 2 ? kBoxSlots : kPairBoxSlots); ++i) {
+        const auto* e = body.data() + BoxOffset(i);
         v.box[i] = {e[0], Read16(e + 1), Read16(e + 3)};
     }
     if (!ValidView(v)) return false;

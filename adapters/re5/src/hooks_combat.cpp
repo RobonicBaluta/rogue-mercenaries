@@ -220,10 +220,13 @@ std::atomic<bool> g_deathEventPass{false};  // SetDeathEventPass (developer)
 
 bool MarkedDead(std::uintptr_t player, int hp);
 
-std::atomic<std::uintptr_t> g_onlineDeathOwner{0}, g_onlineDeathPeer{0};
-std::atomic<int> g_onlineDeathOwnerSlot{-1}, g_onlineDeathPeerSlot{-1};
+std::atomic<std::uintptr_t> g_onlineDeathOwner{0};
+std::array<std::atomic<std::uintptr_t>, 4> g_onlineActors{};
+std::array<std::atomic<int>, 4> g_onlineSlots{};
+std::atomic<int> g_onlineCount{0};
+std::atomic<unsigned> g_onlineBindingVersion{0};
 std::atomic<ULONGLONG> g_onlineDeathSeen{0};
-std::atomic<bool> g_onlineReplayEnding{false};  // this PC asked its map travel's end (SetOnlineDeathPair)
+std::atomic<bool> g_onlineReplayEnding{false};  // this PC asked its map travel's end (SetOnlineDeathGroup)
 std::atomic<bool> g_onlineTravelArmed{false}, g_onlineTravelHost{false};
 std::atomic<std::uint32_t> g_partnerEndsPassed{0};  // the partner's end messages passed (PartnerMatchEndsPassed)
 }  // namespace
@@ -241,65 +244,55 @@ online_survivors::DeathSigns OnlineDeathSigns(std::uintptr_t player, int hp) {
     return s;
 }
 namespace {
-struct OnlineDeathPair {
-    std::uintptr_t owner = 0, peer = 0;
-    online_survivors::DeathPair sides;
-    bool Survivor() const { return sides.Survivor(); }
-    bool OwnerStands() const { return sides.owner.Standing(); }
-    std::uintptr_t Fallen() const { return sides.OwnerFell() ? owner : sides.PeerFell() ? peer : 0; }
-};
-// `anyAge`: also a pair not set again within 1.5 s (ReadOnlinePairNow: mod.cpp clears it on every tick it is not held, so a
-// pair still set is the last tick's, however long that tick ago was).
-OnlineDeathPair ReadOnlineDeathPair(bool anyAge = false) {
-    OnlineDeathPair pair;
-    pair.owner = g_onlineDeathOwner.load();
-    pair.peer = g_onlineDeathPeer.load();
-    if (!pair.owner || !pair.peer || pair.owner == pair.peer || (!anyAge && GetTickCount64() - g_onlineDeathSeen.load() > 1500))
-        return pair;
-    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
-    if (!manager) return pair;
-    const auto read = [&](int slot, int control, std::uintptr_t actor, online_survivors::DeathSigns& signs) {
-        if (slot < 0 || slot >= 4 || ReadOr<std::uintptr_t>(manager + re5::off::kSPlayerList + slot * 4, 0) != actor ||
-            ReadOr<int>(actor + re5::off::kPlayerControl, -1) != control) return false;
-        const auto hp = engine::ReadHp(actor);
-        if (!hp || hp->max <= 0) return false;
-        signs = OnlineDeathSigns(actor, hp->hp);
-        return true;
-    };
-    pair.sides.valid = read(g_onlineDeathOwnerSlot.load(), 0, pair.owner, pair.sides.owner) &&
-                       read(g_onlineDeathPeerSlot.load(), 2, pair.peer, pair.sides.peer);
-    // A kill under way on the partner's copy (U-8's), said once each.
-    static std::atomic<bool> killTold{false};
-    const bool kill = pair.sides.PeerFell() && pair.sides.peer.BeingKilled();
-    if (kill && !killTold.exchange(true)) {
-        static std::atomic<int> logged{0};
-        if (logged.fetch_add(1) < 12)
-            RM_LOGI("co-op: online: the partner is in a scripted kill (%s, health %d here): this player fights on, not frozen",
-                    engine::CurrentActionName(pair.peer).c_str(), pair.sides.peer.hp);
-    } else if (!kill && pair.sides.valid) {
-        killTold = false;
+struct OnlineDeathGroup {
+    OnlineDeathBinding binding;
+    online_survivors::DeathGroup deaths;
+    std::array<online_survivors::ExecutionSide, 4> execution{};
+    unsigned hidden = 0;
+    bool Survivor() const { return hidden != 0; }
+    bool Hides(std::uintptr_t actor) const {
+        for (int i = 0; i < binding.players; ++i)
+            if (binding.actors[i] == actor) return (hidden & (1u << i)) != 0;
+        return false;
     }
-    return pair;
-}
+};
 
-// The two online players for the death event (online_survivors::HeldExecution), read as ReadOnlineDeathPair reads them.
-bool ReadOnlineExecutionSides(online_survivors::ExecutionSide& owner, online_survivors::ExecutionSide& peer) {
-    const auto ownerUnit = g_onlineDeathOwner.load(), peerUnit = g_onlineDeathPeer.load();
-    if (!ownerUnit || !peerUnit || ownerUnit == peerUnit || GetTickCount64() - g_onlineDeathSeen.load() > 1500) return false;
+// A hook may run during publication. Reject torn or stale bindings, and verify every native slot before acting.
+OnlineDeathGroup ReadOnlineDeathGroup(bool anyAge = false, bool execution = false) {
+    const auto version = g_onlineBindingVersion.load();
+    if ((version & 1) || !g_onlineDeathOwner.load() || (!anyAge && GetTickCount64() - g_onlineDeathSeen.load() > 1500)) return {};
     const auto manager = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
-    if (!manager) return false;
-    const auto read = [&](int slot, int control, std::uintptr_t actor, online_survivors::ExecutionSide& side) {
-        if (slot < 0 || slot >= 4 || ReadOr<std::uintptr_t>(manager + re5::off::kSPlayerList + slot * 4, 0) != actor ||
-            ReadOr<int>(actor + re5::off::kPlayerControl, -1) != control) return false;
+    if (!manager) return {};
+    OnlineDeathGroup result;
+    auto& binding = result.binding;
+    binding.players = result.deaths.players = g_onlineCount.load();
+    if (binding.players < 2 || binding.players > 4) return {};
+    for (int i = 0; i < binding.players; ++i) {
+        const auto actor = binding.actors[i] = g_onlineActors[i].load();
+        const int slot = binding.slots[i] = g_onlineSlots[i].load();
+        if (!actor || slot < 0 || slot >= 4 || ReadOr<std::uintptr_t>(manager + re5::off::kSPlayerList + slot * 4, 0) != actor ||
+            ReadOr<int>(actor + re5::off::kPlayerControl, -1) != (i == 0 ? 0 : 2)) return {};
         const auto hp = engine::ReadHp(actor);
-        if (!hp || hp->max <= 0) return false;
-        side.present = true;
-        side.number = ReadOr<std::uint8_t>(actor + re5::off::kPlayerNumber, 0xFF);
-        side.hp = hp->hp;
-        side.marked = (ReadOr<std::uint32_t>(actor + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
-        return true;
-    };
-    return read(g_onlineDeathOwnerSlot.load(), 0, ownerUnit, owner) && read(g_onlineDeathPeerSlot.load(), 2, peerUnit, peer);
+        if (!hp || hp->max <= 0) return {};
+        if (execution) {
+            auto& side = result.execution[i];
+            side.present = true;
+            side.number = ReadOr<std::uint8_t>(actor + re5::off::kPlayerNumber, 0xFF);
+            side.hp = hp->hp;
+            side.marked = (ReadOr<std::uint32_t>(actor + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
+        } else result.deaths.signs[i] = OnlineDeathSigns(actor, hp->hp);
+    }
+    if (version != g_onlineBindingVersion.load()) return {};
+    result.hidden = result.deaths.Hidden();
+    if (!execution) {
+        static std::atomic<unsigned> previous{0};
+        const unsigned changed = result.hidden & ~previous.exchange(result.hidden);
+        for (int i = 1; i < binding.players; ++i)
+            if ((changed & (1u << i)) && result.deaths.signs[i].BeingKilled())
+                RM_LOGI("co-op: online: scripted kill in slot %d (%s), a teammate stands", binding.slots[i],
+                        engine::CurrentActionName(binding.actors[i]).c_str());
+    }
+    return result;
 }
 
 // The match's players as the fall checks see them (player_rescues.h's PlayerSeen).
@@ -314,7 +307,7 @@ std::vector<PlayerSeen> SeenPlayers() {
 // Human players with health left (M10: a co-op match goes on while one stands).
 int StandingHumans() {
     if (g_onlineDeathOwner.load()) {
-        const auto pair = ReadOnlineDeathPair();
+        const auto pair = ReadOnlineDeathGroup();
         return pair.Survivor() ? 1 : 0;
     }
     return rmre5::StandingHumans(SeenPlayers());
@@ -411,10 +404,7 @@ std::atomic<std::uintptr_t> g_standing[2];
 
 bool HiddenFall(std::uintptr_t self) {
     if (!g_coopDeathHold.load(std::memory_order_relaxed) || g_coopEndWanted.load(std::memory_order_relaxed) || !self) return false;
-    if (const auto owner = g_onlineDeathOwner.load()) {
-        if (self != owner && self != g_onlineDeathPeer.load()) return false;
-        return ReadOnlineDeathPair().Fallen() == self;
-    }
+    if (g_onlineDeathOwner.load()) return ReadOnlineDeathGroup().Hides(self);
     const std::uintptr_t a = g_standing[0].load(std::memory_order_relaxed);
     const std::uintptr_t b = g_standing[1].load(std::memory_order_relaxed);
     const bool partner = (a != 0 && a != self) || (b != 0 && b != self);
@@ -432,7 +422,7 @@ bool HiddenFall(std::uintptr_t self) {
 std::atomic<bool> g_runMatchHooks{false};
 
 // uPlayer +0x2DA8 (re5::off::kPlayerControl): 0 a player at this machine, 1 the computer (Josh's backup, a stage's own
-// partner: adapter.log "control 1"), 2 an online player (ReadOnlineDeathPair's peer). kControlComputer: player_rescues.h.
+// partner: adapter.log "control 1"), 2 an online player (ReadOnlineDeathGroup's peer). kControlComputer: player_rescues.h.
 
 // A player at this machine with health and without the death mark.
 bool HumanStands(std::uintptr_t self) {
@@ -767,8 +757,8 @@ bool CoopHumanMayAct(std::uintptr_t self);
 bool OnlyOneStanding(std::uintptr_t self) {
     if (!self || !g_coopDeathHold.load(std::memory_order_relaxed) || g_coopEndWanted.load(std::memory_order_relaxed)) return false;
     if (g_onlineDeathOwner.load()) {
-        const auto pair = ReadOnlineDeathPair();
-        return pair.Survivor() && self == pair.owner && pair.OwnerStands();
+        const auto pair = ReadOnlineDeathGroup();
+        return pair.Survivor() && self == pair.binding.actors[0] && pair.deaths.signs[0].Standing();
     }
     const std::uintptr_t a = g_standing[0].load(std::memory_order_relaxed);
     const std::uintptr_t b = g_standing[1].load(std::memory_order_relaxed);
@@ -913,7 +903,7 @@ bool MarkedDead(std::uintptr_t player, int hp) {
 }
 
 bool AnyPlayerDown() {
-    if (g_onlineDeathOwner.load()) return ReadOnlineDeathPair().Fallen() != 0;
+    if (g_onlineDeathOwner.load()) return ReadOnlineDeathGroup().Survivor();
     const auto snap = engine::ReadPlayers();
     for (const auto& p : snap.players) {
         if (p.object && MarkedDead(p.object, p.hp.hp)) return true;
@@ -922,7 +912,7 @@ bool AnyPlayerDown() {
 }
 
 bool CoopFallWithSurvivor() {
-    if (g_onlineDeathOwner.load()) return ReadOnlineDeathPair().Survivor();
+    if (g_onlineDeathOwner.load()) return ReadOnlineDeathGroup().Survivor();
     return FallWithSurvivor(SeenPlayers());
 }
 
@@ -980,18 +970,13 @@ void __fastcall DeathEventDetour(std::uintptr_t self, void* edx, int player) {
     // until the next arena (the game would end the match for both).
     if (g_coopDeathHold.load(std::memory_order_relaxed) && !g_deathEventPass.load(std::memory_order_relaxed)) {
         // Online: the executed player falls even before the death mark or a die action (online_survivors::HeldExecution).
-        online_survivors::ExecutionSide owner, peer;
-        if (g_onlineDeathOwner.load() && ReadOnlineExecutionSides(owner, peer)) {
-            if (const int held = online_survivors::HeldExecution(player, owner, peer); held >= 0) {
+        if (g_onlineDeathOwner.load()) {
+            const auto group = ReadOnlineDeathGroup(false, true);
+            const int held = online_survivors::HeldExecution(player, group.execution, group.binding.players);
+            if (held >= 0) {
                 static std::atomic<int> logged{0};
-                if (logged.fetch_add(1) < 8) {
-                    const std::uintptr_t victim = held == 0 ? g_onlineDeathOwner.load() : g_onlineDeathPeer.load();
-                    const auto& v = held == 0 ? owner : peer;
-                    RM_LOGI("co-op: online: the death event for player %d (%s %08X, %s, hp %d, death mark %d) held back: the other player "
-                            "stands, no death camera on this PC",
-                            player, held == 0 ? "this PC's" : "the partner's", static_cast<unsigned>(victim),
-                            engine::CurrentActionName(victim).c_str(), v.hp, v.marked ? 1 : 0);
-                }
+                if (logged.fetch_add(1) < 8)
+                    RM_LOGI("co-op: online: death event for player %d in slot %d held while a teammate stands", player, group.binding.slots[held]);
                 return;
             }
         }
@@ -1484,7 +1469,7 @@ void __fastcall Wp21ChargeDetour(std::uintptr_t self, void*) {
 // nothing moves. A gun the partner holds out in exchange is put back the game's way (state 3 to 0, as 0x00C4BCE0 does) and
 // the give goes on without the exchange; online that happens on the receiving PC (kFnNetReceiveItem), which owns the
 // record. A run's match: an offline run's (solo or split screen; SetRunMatchHooks), the mod's online run in any phase
-// (engine::RogueOnlineMatch), or a managed online arena (SetOnlineDeathPair, fresh).
+// (engine::RogueOnlineMatch), or a managed online arena (SetOnlineDeathGroup, fresh).
 using GiveItemFn = int(__stdcall*)(std::uintptr_t giver, std::uintptr_t receiver, int cell);
 GiveItemFn g_origGiveItem = nullptr;
 using NetGiveItemFn = void(__fastcall*)(std::uintptr_t self, void* edx);
@@ -1495,7 +1480,7 @@ std::atomic<int> g_giveGuardLines{0};
 
 bool GiveGuardOn() {
     if (g_runMatchHooks.load(std::memory_order_relaxed) || engine::RogueOnlineMatch()) return true;
-    return g_onlineDeathOwner.load() && g_onlineDeathPeer.load() && GetTickCount64() - g_onlineDeathSeen.load() <= 1500;
+    return g_onlineDeathOwner.load() && g_onlineCount.load() >= 2 && GetTickCount64() - g_onlineDeathSeen.load() <= 1500;
 }
 
 // A player's grid record slot (valid) by its grid cell (cell >= 0), else by its state (+0x1C: 1 in the hands). 0 for none.
@@ -1937,11 +1922,20 @@ void SetCoopDeathHold(bool on) {
     if (g_coopDeathHold.exchange(on) != on) RM_LOGI("co-op: a fallen player %s the match", on ? "no longer ends" : "ends");
 }
 
-void SetOnlineDeathPair(std::uintptr_t owner, int ownerSlot, std::uintptr_t peer, int peerSlot, bool host, bool travelArmed,
-                        bool travelEnding) {
-    g_onlineDeathOwnerSlot = ownerSlot;
-    g_onlineDeathPeerSlot = peerSlot;
-    g_onlineDeathPeer = peer;
+void SetOnlineDeathGroup(const OnlineDeathBinding& group, bool host, bool travelArmed, bool travelEnding) {
+    const auto owner = group.actors[0];
+    // Single writer on the game tick. Only invalidate readers when the mapping changes.
+    static OnlineDeathBinding previous;
+    if (previous != group) {
+        ++g_onlineBindingVersion;
+        g_onlineCount = group.players;
+        for (std::size_t i = 0; i < group.actors.size(); ++i) {
+            g_onlineActors[i] = group.actors[i];
+            g_onlineSlots[i] = group.slots[i];
+        }
+        previous = group;
+        ++g_onlineBindingVersion;
+    }
     g_onlineTravelHost = host;
     g_onlineTravelArmed = owner && travelArmed;
     g_onlineReplayEnding = owner && travelArmed && travelEnding;
@@ -1952,9 +1946,9 @@ void SetOnlineDeathPair(std::uintptr_t owner, int ownerSlot, std::uintptr_t peer
 OnlinePairNow ReadOnlinePairNow() {
     OnlinePairNow now;
     if (!g_onlineDeathOwner.load()) return now;
-    const auto pair = ReadOnlineDeathPair(true);
-    now.listed = pair.sides.valid;
-    now.hidden = pair.Survivor() && pair.Fallen() != 0;
+    const auto pair = ReadOnlineDeathGroup(true);
+    now.listed = pair.binding.players >= 2;
+    now.hidden = pair.Survivor();
     return now;
 }
 

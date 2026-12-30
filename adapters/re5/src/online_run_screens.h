@@ -364,7 +364,7 @@ inline RunMap MapOf(const rm::Content& c, const std::vector<std::vector<rm::RunM
 
 // The run's summary as EndRun would make it (rm::RunController::EndRun): its results, its time in arenas, its kills and Naira.
 inline RunEnd EndOf(const rm::Content& c, const rm::RunState& st, const std::vector<std::vector<rm::RunMapNodeView>>& layers,
-                    bool endless) {
+                    bool endless, int recipient = 1) {
     if (st.results.size() > kEndArenas) return {};
     const auto u32 = [](double v) { return static_cast<std::uint32_t>(std::clamp(v, 0.0, 4294967295.0)); };
     const auto u16 = [](double v) { return static_cast<std::uint16_t>(std::clamp(v, 0.0, 65535.0)); };
@@ -388,7 +388,7 @@ inline RunEnd EndOf(const rm::Content& c, const rm::RunState& st, const std::vec
     const EndPurse one = purse(0);
     e.naira = one.earned; e.spent = one.spent; e.nairaLeft = one.left;
     if (st.own_wallets) {
-        const EndPurse two = purse(1);
+        const EndPurse two = purse(recipient);
         e.flags |= kEndWallets;
         e.wallets = {{one, two}};
         e.naira += two.earned; e.spent += two.spent;
@@ -413,11 +413,12 @@ inline RunEnd EndOf(const rm::Content& c, const rm::RunState& st, const std::vec
 
 // Each player's part (2026-12-21, the workshop's L): `session` the host's (SeatBought, SeatCurses).
 template <class Session>
-inline void AddSeats(RunEnd& e, Session& session) {
+inline void AddSeats(RunEnd& e, Session& session, int recipient = 1) {
     if (!e.known) return;
     for (int seat = 0; seat < 2; ++seat) {
-        if (session.SeatBought(seat)) e.bought = static_cast<std::uint8_t>(e.bought | (1u << seat));
-        e.curses[static_cast<std::size_t>(seat)] = static_cast<std::uint8_t>(std::clamp(session.SeatCurses(seat), 0, 255));
+        const int owner = seat ? recipient : 0;
+        if (session.SeatBought(owner)) e.bought = static_cast<std::uint8_t>(e.bought | (1u << seat));
+        e.curses[static_cast<std::size_t>(seat)] = static_cast<std::uint8_t>(std::clamp(session.SeatCurses(owner), 0, 255));
     }
 }
 

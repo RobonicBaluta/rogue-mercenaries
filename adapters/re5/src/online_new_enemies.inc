@@ -76,17 +76,17 @@ online_new_enemies::Verdict OnlineNewEnemyVerdict(std::uint64_t epoch, double no
     // loads in its pulses: its resources unread) gets none of the new enemies from elsewhere, rather than a wait without end.
     constexpr double kWaitMost = 5.0;
     static std::uint64_t seenEpoch = 0;
-    static std::uint32_t serialAtStart = 0;
+    static netprobe::ArenaExchangeStatus::LoadSerials serialAtStart{};
     static double firstAsk = 0.0;
     static bool toldSilent = false;
     const netprobe::ArenaExchangeStatus status = netprobe::GetArenaExchangeStatus();
     if (seenEpoch != epoch) {
         seenEpoch = epoch;
-        serialAtStart = status.peerLoadsSerial;
+        serialAtStart = status.loadSerials;
         firstAsk = now;
         toldSilent = false;
     }
-    const bool fresh = status.peerLoadsSerial != serialAtStart;
+    const bool fresh = status.FreshLoadsSince(serialAtStart);
     auto verdict = online_new_enemies::Gate(*g->content, g_heldEnemyLoadsKnown ? g_heldEnemyLoads : online_new_enemies::Extras{}, status.peerLoads,
                                             fresh, online_new_enemies::StageClasses(*g->content, CurrentMapKey()), cls, plaga, variant);
     if (verdict.wait && (now - firstAsk > kWaitMost || now < firstAsk)) {

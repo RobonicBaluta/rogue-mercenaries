@@ -63,7 +63,7 @@ constexpr bool CarriesGrid(Kind k) {
 // A firearm (what the storage keeps with its rounds and levels), by its item or its record.
 constexpr bool GunItem(std::uint16_t item) { return (item >> 8) == 1 && !online_inventory::ShopConsumable(item); }
 // The team box's entries in a view: both seats' views carry the same box.
-constexpr std::size_t kBoxSlots = 16;
+constexpr std::size_t kPairBoxSlots = 16, kBoxSlots = 24;
 struct BoxEntry {
     std::uint8_t id = 0;      // non-zero and its own while the entry is in the box (a Take names it)
     std::uint16_t item = 0;   // a ShopConsumable
@@ -138,7 +138,7 @@ inline std::string_view SkillIconOf(std::string_view catalogId) {
 }
 struct StopBlock {
     std::uint8_t index = 0;               // the stop's index plus one (0: no stop)
-    std::array<std::uint8_t, 2> votes{};  // P1's and P2's vote plus one (0: none yet)
+    std::array<std::uint8_t, 4> votes{};  // each seat's vote plus one (0: none yet)
     std::uint8_t chosen = 0;              // the choice that went plus one (0: not settled)
     std::uint8_t flags = 0;               // kStopDrawn, kStopWon
     std::uint16_t serial = 0;             // the run's stop serial once settled (its effects happen once per serial)
@@ -148,6 +148,43 @@ struct StopBlock {
     std::uint16_t takeItem = 0;           // the item this seat hands over (0: none)
     bool operator==(const StopBlock&) const = default;
 };
+
+// Host records and route choices are zero-based. The wire and displayed choice numbers start at one.
+inline std::string VoteLine(const std::array<int, 4>& votes, int players) {
+    if (players < 2 || players > 4) return "invalid group";
+    std::string line;
+    int most = 0, leaders = 0;
+    bool pending = false;
+    for (int seat = 0; seat < players; ++seat) {
+        if (seat) line += ", ";
+        line += "P" + std::to_string(seat + 1) + " ";
+        if (votes[seat] < 0) {
+            line += "-";
+            pending = true;
+            continue;
+        }
+        line += std::to_string(votes[seat] + 1);
+        int support = 1;
+        for (int other = 0; other < seat; ++other) support += votes[other] == votes[seat];
+        if (support > most) { most = support; leaders = 1; }
+        else if (support == most) ++leaders;
+    }
+    if (pending) return line + ": pending";
+    const char* result = leaders > 1 ? "split, drawn at random" : most == players ? "agreed" :
+                         most * 2 > players ? "majority" : "plurality";
+    return line + ": " + result;
+}
+
+inline std::string StopVoteToast(const StopBlock& stop, int players, const std::string& choice) {
+    if (stop.flags & kStopDrawn) return "Drawn at random: " + choice;
+    return (players == 2 ? "Both players chose: " : "Group chose: ") + choice;
+}
+
+inline std::string StopVoteLine(const StopBlock& stop, int players) {
+    std::array<int, 4> votes{};
+    for (std::size_t i = 0; i < votes.size(); ++i) votes[i] = static_cast<int>(stop.votes[i]) - 1;
+    return VoteLine(votes, players);
+}
 
 // A stop's loan (Irving's Loan online, 2026-12-28, Online: the next batch, R; format 20): the stop and the choice it was taken at,
 // so each PC names the lender and says its lines from its own content (rm::OnlineVersion's choice: the same stops.json on both),
@@ -234,6 +271,10 @@ struct View {
     // map's own enemies (its plaga forms, variants, guests, big one breaking in, mods folder enemy), which both PCs load with it.
     std::optional<online_new_enemies::Extras> extras;
     LoanBlock loan;  // a stop's loan (Irving's Loan online, format 20): on every phase's view while it is owed or its men come
+    std::uint8_t players = 2, recipient = 0;  // format 21 only, pair views stay format 20
+    bool GiveTo(std::uint8_t choice) const {
+        return players == 2 ? choice == 0 : choice && choice <= players && choice != recipient + 1;
+    }
     bool operator==(const View&) const = default;
 };
 
@@ -247,5 +288,31 @@ struct Action {
     online_inventory::Inventory buyerGrid{};
     bool operator==(const Action&) const = default;
 };
+
+// A fight stop resolves its destination directly. On the same map the final action is the
+// stop vote itself. Require the host's matching choice so an ordinary stop cannot start a fight.
+inline bool VotedForContinuation(const std::optional<Action>& vote, const std::optional<View>& view,
+                                 std::uint64_t epoch, int stage) {
+    if (!vote || vote->epoch != epoch) return false;
+    if (vote->kind == Kind::VoteRoute) return true;
+    return vote->kind == Kind::VoteStop && view && view->epoch == epoch && view->phase == Phase::Chosen &&
+           view->destination == stage && view->acknowledged == vote->request && view->receipt == Receipt::Accepted;
+}
+
+// A refused send leaves the last successful receipt in place for retries and action ordering.
+inline bool RecordSentView(std::optional<View>& queued, const View& view, bool sent) {
+    if (sent) queued = view;
+    return sent;
+}
+
+// A same-map fight guest needs its accepted Chosen view ahead of Preparing on the
+// ordered queue. A view for another seat, request, map or arena cannot release it.
+inline bool QueuedForContinuation(const std::optional<Action>& vote, const std::optional<View>& queued,
+                                  std::uint64_t epoch, int stage, int players, int seat) {
+    return seat > 0 && seat < players && queued && queued->players == players &&
+           (players == 2 || queued->recipient == seat) && queued->epoch == epoch &&
+           queued->phase == Phase::Chosen && queued->destination == stage &&
+           VotedForContinuation(vote, queued, epoch, stage);
+}
 
 }  // namespace rmre5::online_intermission

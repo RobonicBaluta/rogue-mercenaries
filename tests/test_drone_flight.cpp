@@ -8,6 +8,7 @@
 #include <catch_amalgamated.hpp>
 
 #include "../adapters/re5/src/drone_flight.h"
+#include "../adapters/re5/src/online_match_roster.h"
 #include "../adapters/re5/src/drone_sound.h"
 
 namespace df = rmre5::dronefly;
@@ -559,6 +560,21 @@ TEST_CASE("drone flight: into an enemy charged it blows up (a boss too), else th
     const std::vector<Vec3> feet{{0.0f, 0.0f, 0.0f}, {1000.0f, 0.0f, 0.0f}};
     const std::vector<char> bossFirst{1, 0}, none{0, 0};
     const Vec3 atFirst{20.0f, 120.0f, 0.0f}, atSecond{1020.0f, 120.0f, 0.0f}, nowhere{500.0f, 120.0f, 0.0f};
+    // Contact and wall/floor impacts must agree with the charge shown on the HUD.
+    for (int players : {2, 3, 4}) {
+        const double ready = 10.0 + 15.0 * players;
+        for (const auto flight : {Flight::Angle, Flight::Acro}) {
+            for (double now : {40.0, ready - 0.1, ready}) {
+                const bool charged = now >= ready;
+                CHECK((df::BlastLeft(10.0, now, players) == 0) == charged);
+                CHECK(df::BlastsAt(flight, 10.0, now, atFirst, feet, players) == charged);
+                const auto hit = df::PickContact(flight, 10.0, -100.0, now, atFirst, feet, bossFirst, true, players);
+                CHECK(hit.kind == (charged ? df::Contact::Blast : df::Contact::None));
+                const auto ordinary = df::PickContact(flight, 10.0, -100.0, now, atSecond, feet, bossFirst, true, players);
+                CHECK(ordinary.kind == (charged ? df::Contact::Blast : df::Contact::Bump));
+            }
+        }
+    }
     // Charged: the blast, on a boss as on anyone.
     df::ContactPick p = df::PickContact(Flight::Acro, -100.0, -100.0, 0.0, atFirst, feet, bossFirst, true);
     CHECK(p.kind == df::Contact::Blast);
@@ -645,6 +661,18 @@ TEST_CASE("drone flight: the drone's message crosses whole, only the partner's d
     CHECK(packet[2] == df::kProtocol);
     df::Pose got;
     REQUIRE(df::Decode(kHost, packet, got));
+    df::Pose relay = got;
+    relay.relayedSeat = 3;
+    df::Packet forwarded{};
+    CHECK_FALSE(df::Encode(kGuest, relay, forwarded));
+    relay.fromHost = true;
+    REQUIRE(df::Encode(kHost, relay, forwarded));
+    df::Pose received;
+    REQUIRE(df::Decode(kGuest, forwarded, received));
+    CHECK(received.relayedSeat == 3);
+    CHECK(received.sequence == p.sequence);
+    relay.relayedSeat = 4;
+    CHECK_FALSE(df::Encode(kHost, relay, forwarded));
     df::Pose want = p;
     want.q = df::Travelled(p.q);
     CHECK(got == want);
@@ -840,6 +868,15 @@ TEST_CASE("drone flight: its whine is higher and louder with the throttle, the h
 // 1 KB.
 TEST_CASE("drone flight: the poses thin out as RE5's queue to the partner fills", "[drone-flight]") {
     // An empty or nearly empty queue: every pose (the sender's own 15 a second).
+    df::PoseTimers toP4;
+    for (std::uint32_t tick : {1000u, 1200u, 1400u}) {
+        for (int pilot : {1, 2}) {
+            CHECK(toP4.Due(pilot, 500, tick));
+            toP4.Sent(pilot, tick);
+            CHECK_FALSE(toP4.Due(pilot, 500, tick + 60));
+            CHECK_FALSE(toP4.Due(pilot, df::kQueueMost + 1, tick + 200));
+        }
+    }
     CHECK(df::PoseGoes(0, 0.0));
     CHECK(df::PoseGoes(df::kQueueEasy, 1.0 / 15.0));
     // A few messages waiting: about 5 a second, the sender's third try after a pose (0.187 s on a 15.6 ms clock) goes, its
@@ -852,4 +889,100 @@ TEST_CASE("drone flight: the poses thin out as RE5's queue to the partner fills"
     // Past 1 KB: none, however long since the last.
     CHECK_FALSE(df::PoseGoes(df::kQueueMost + 1, 100.0));
     CHECK_FALSE(df::PoseGoes(8098, 100.0));
+}
+
+TEST_CASE("a busy four-player link still forwards both other pilots to each recipient", "[drone-flight][online]") {
+    rmre5::online_roster::Group host;
+    host.players = 4;
+    host.localRunSeat = 0;
+    const auto drained = static_cast<std::uint32_t>(GENERATE(500, 1000));
+    std::array<df::PoseTimers, 4> timers{};
+    std::array<df::PoseRelay, 4> relays{};
+    std::array<std::array<df::Inbox, 4>, 4> views{};
+    const auto linkTo = [](int guest) {
+        return dv::Binding{0, static_cast<std::uint8_t>(guest), 100, static_cast<std::uint64_t>(100 + guest), 21};
+    };
+    const auto linkBack = [](int guest) {
+        return dv::Binding{static_cast<std::uint8_t>(guest), 0, static_cast<std::uint64_t>(100 + guest), 100, 21};
+    };
+    for (std::uint32_t seq = 1; seq <= 12; ++seq) {
+        const auto now = 1000u + (seq - 1) * 200u;
+        for (int pilot = 1; pilot <= 3; ++pilot) {
+            df::Pose sent;
+            sent.epoch = 21;
+            sent.sequence = seq;
+            sent.flying = true;
+            sent.q = df::FromAngles(0, 0, 0);
+            sent.at = {100.0f * pilot, 50.0f, 20.0f};
+            df::Packet packet{};
+            df::Pose relay;
+            REQUIRE(df::Encode(linkBack(pilot), sent, packet));
+            REQUIRE(df::Decode(linkTo(pilot), packet, relay));
+            const int sender = host.SignalSeat(true, pilot - 1, relay.relayedSeat);
+            REQUIRE(sender == pilot);
+            REQUIRE(views[0][sender].Accept(relay));
+            relay.fromHost = true;
+            relay.relayedSeat = static_cast<std::uint8_t>(sender);
+            for (int recipient = 1; recipient <= 3; ++recipient) {
+                if (recipient == pilot) continue;
+                REQUIRE(relays[recipient].Queue(relay, now));
+            }
+        }
+        for (int recipient = 1; recipient <= 3; ++recipient) {
+            auto guest = host;
+            guest.localRunSeat = recipient;
+            auto& link = timers[recipient];
+            auto queued = drained;
+            relays[recipient].Flush(21, now, [&](const df::Pose& relay) {
+                const auto pilot = relay.relayedSeat;
+                CAPTURE(recipient, pilot, seq, queued);
+                if (!link.Due(pilot, queued, now)) return false;
+                df::Packet packet{};
+                REQUIRE(df::Encode(linkTo(recipient), relay, packet));
+                queued += static_cast<std::uint32_t>(packet.size());
+                link.Sent(pilot, now);
+                df::Pose received;
+                REQUIRE(df::Decode(linkBack(recipient), packet, received));
+                const int source = guest.SignalSeat(false, 0, received.relayedSeat);
+                REQUIRE(source == pilot);
+                REQUIRE(views[recipient][source].Accept(received));
+                CHECK_FALSE(views[recipient][source].Accept(received));
+                return true;
+            });
+            CHECK(queued == drained + (drained == 1000 ? 1u : 2u) * df::kPacketSize);
+        }
+        for (int recipient = 0; recipient <= 3; ++recipient) {
+            for (int pilot = 1; pilot <= 3; ++pilot) {
+                const auto& view = views[recipient][pilot];
+                if (pilot == recipient) CHECK(view.sequence == 0);
+                else {
+                    if (drained == 1000 && recipient) CHECK(view.sequence >= seq - 1);
+                    else CHECK(view.sequence == seq);
+                    if (view.sequence) CHECK(view.latest.at[0] == 100.0f * pilot);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("a held drone pose retries without another update but expires with its flight or arena", "[drone-flight][online]") {
+    df::PoseRelay relay;
+    df::Pose pose;
+    pose.epoch = 21;
+    pose.sequence = 9;
+    pose.fromHost = pose.flying = true;
+    pose.relayedSeat = 2;
+    pose.q = df::FromAngles(0, 0, 0);
+    REQUIRE(relay.Queue(pose, 500));
+    relay.Flush(21, 500, [](const auto&) { return false; });
+    int sent = 0;
+    const auto send = [&](const auto& p) { CHECK(p.sequence == 9); ++sent; return true; };
+    relay.Flush(21, 700, send);
+    relay.Flush(21, 720, send);
+    CHECK(sent == 1);
+    REQUIRE(relay.Queue(pose, 800));
+    relay.Flush(21, 1800, send);
+    REQUIRE(relay.Queue(pose, 1900));
+    relay.Flush(22, 1930, send);
+    CHECK(sent == 1);
 }

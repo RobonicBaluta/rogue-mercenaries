@@ -88,6 +88,35 @@ inline Cue Next(const Cue& last, Kind kind, const float at[3], float yaw, double
 /// The other PC's side: `now` is a use it has not shown (with nothing heard before, the first is only learnt: it may be old).
 inline bool IsNew(const Cue* before, const Cue& now) { return before != nullptr && now.kind != Kind::None && now.serial != before->serial; }
 
+// SkillBlast and SkillZone use nonnegative slots for local or split-screen work.
+// Remote effects stay separate from those turns until the damage owner is needed.
+constexpr int RemoteTurn(int source) { return -2 - source; }
+constexpr bool IsRemote(int turn) { return turn <= -2 && turn >= -5; }
+constexpr int Owner(int turn, int local) { return IsRemote(turn) ? -2 - turn : local; }
+
+struct ZoneEffects {
+    bool healHere = false, poison = false, burn = false;
+};
+constexpr ZoneEffects Effects(std::uint8_t kind, bool enemiesHere) {
+    return {kind == kMist, enemiesHere && kind == kMist, enemiesHere && kind == kNapalm};
+}
+constexpr bool LeavesNapalm(int level) { return level >= 2; }
+
+struct TeamCues {
+    std::uint64_t epoch = 0;
+    std::array<std::uint8_t, 4> last{};
+
+    // Each group sender clears its cue at the arena boundary. A cast can be the first message of the fight.
+    bool Take(std::uint64_t arena, int players, int local, int source, const Cue& cue) {
+        if (!arena || players < 3 || players > 4 || source < 0 || source >= players || local < 0 ||
+            local >= players || local == source || !Valid(cue) || cue.kind == Kind::None) return false;
+        if (arena != epoch) { epoch = arena; last = {}; }
+        if (last[source] == cue.serial) return false;
+        last[source] = cue.serial;
+        return true;
+    }
+};
+
 inline void Write(std::uint8_t* p, const Cue& c) {
     p[0] = static_cast<std::uint8_t>(c.kind);
     p[1] = c.serial;

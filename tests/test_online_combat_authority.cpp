@@ -11,6 +11,27 @@ Context Host(DamageAuthority mode = DamageAuthority::Unverified) {
             mode != DamageAuthority::Unverified, mode};
 }
 
+TEST_CASE("Nemesis and Frailty track P3 and P4 launchers independently by run seat", "[online][online_combat][nemesis]") {
+    auto host = Host();
+    host.players = 4;
+    host.actors[2] = {300, 9, 2};
+    host.actors[3] = {400, 6, 2};
+    REQUIRE(Valid(host));
+    auto times = EmptyRocketTimes();
+    static_assert(EmptyRocketTimes().size() == 4);
+    REQUIRE(host.SeatFor(300) == 2);
+    REQUIRE(host.SeatFor(400) == 3);
+    times.at(host.SeatFor(300)) = 12.0;
+    times.at(host.SeatFor(400)) = 15.0;
+    CHECK(times[0] == -100.0);
+    CHECK(times[1] == -100.0);
+    CHECK(times[2] == 12.0);
+    CHECK(times[3] == 15.0);
+    times = EmptyRocketTimes();
+    CHECK(times[2] == -100.0);
+    CHECK(times[3] == -100.0);
+}
+
 TEST_CASE("Stage tracker binds a native enemy to exactly one director ticket", "[online][online_combat]") {
     rmre5::online_stage_combat::Tracker tracker(Host());
     REQUIRE(tracker.valid());
@@ -308,4 +329,35 @@ TEST_CASE("online spawns: one failure is skipped, a run of them ends the stage",
     for (int i = 0; i < 5; ++i) CHECK_FALSE(spread.Fail(i * 1.0));
     CHECK_FALSE(spread.Fail(40.0));  // a new window: failures far apart never end it
     CHECK(spread.count() == 1);
+}
+
+TEST_CASE("a group kill needs the actor and member of the same seat", "[online][online_combat][coop]") {
+    auto c = Host();
+    c.players = GENERATE(3, 4);
+    c.actors[2] = {600, 12, 2};
+    if (c.players == 4) c.actors[3] = {700, 7, 2};
+    Policy p(c);
+    REQUIRE(p.valid());
+    CHECK(c.BossBlastSeats(2) == 4u);
+    CHECK(c.BossBlastSeats(-1) == (1u << c.players) - 1);
+    CHECK(c.HasSeat(c.players - 1));
+    CHECK_FALSE(c.HasSeat(c.players));
+    const auto& last = c.actors[c.players - 1];
+    const auto event = Kill(last.object, last.networkSlot);
+    REQUIRE(p.Register(event.enemy));
+    CHECK(p.InspectKill(Kill(last.object, 1)).decision == KillDecision::Unattributed);
+    CHECK(p.InspectKill(event).seat == c.players - 1);
+    REQUIRE(p.ReserveKill(event));
+    REQUIRE(p.FinishKill(event));
+    CHECK(p.InspectKill(event).decision == KillDecision::Duplicate);
+    auto guest = c;
+    guest.actors[0].control = 2;
+    guest.localSlot = last.networkSlot;
+    guest.actors[c.players - 1].control = 0;
+    REQUIRE(Valid(guest));
+    CHECK(Policy(guest).InspectKill(event).decision == KillDecision::GuestObserver);
+    c.actors[2].networkSlot = c.guestSlot;
+    CHECK_FALSE(Valid(c));
+    c.actors[2] = {c.actors[0].object, 12, 2};
+    CHECK_FALSE(Valid(c));
 }

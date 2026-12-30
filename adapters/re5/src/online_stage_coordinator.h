@@ -5,6 +5,7 @@
 // actual session slot, complete an operation before recording its success and
 // durably deduplicate game-side effects. Epochs/challenges bind cooperative
 // sessions but are not cryptographic authentication.
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -21,7 +22,7 @@ struct ControlEvent {
     std::uint64_t epoch = 0;
     std::uint64_t sequence = 0;
     ControlKind kind = ControlKind::RunCreated;
-    int seat = -1;              // -1 for global events, otherwise 0 or 1
+    int seat = -1;              // -1 for global events, otherwise the player's run seat
     std::uint64_t revision = 0; // nonzero inventory command revision when issued
     bool operator==(const ControlEvent&) const = default;
 };
@@ -38,11 +39,24 @@ struct PeerEvent {
 class Coordinator {
 public:
     Coordinator(std::uint64_t epoch, std::uint8_t hostSlot, std::uint8_t guestSlot)
-        : epoch_(epoch), slots_{hostSlot, guestSlot} {
-        if (!epoch || hostSlot >= 16 || guestSlot >= 16 || hostSlot == guestSlot) phase_ = Phase::Aborted;
+        : Coordinator(epoch, {hostSlot, guestSlot}, 2) {}
+    Coordinator(std::uint64_t epoch, std::array<std::uint8_t, 4> slots, int seats)
+        : epoch_(epoch), slots_(slots), seats_(seats) {
+        if (!epoch || seats < 2 || seats > 4) {
+            seats_ = 0;
+            phase_ = Phase::Aborted;
+            return;
+        }
+        for (int i = 0; i < seats; ++i) {
+            if (slots[i] >= 16 || std::find(slots.begin(), slots.begin() + i, slots[i]) != slots.begin() + i)
+                phase_ = Phase::Aborted;
+        }
     }
+    int Seats() const { return seats_; }
+    std::uint8_t Member(int seat) const { return ValidSeat(seat) ? slots_[seat] : 0xFF; }
+    std::uint64_t NextControl() const { return lastControlSequence_ + 1; }
     Phase phase() const { return phase_; }
-    bool CanCreateRun() const { return phase_ == Phase::Peers && peers_[0].ready && peers_[1].ready; }
+    bool CanCreateRun() const { return phase_ == Phase::Peers && All(&PeerState::ready); }
     bool CanSpawn() const { return phase_ == Phase::Arena; }
     bool ResultsReady(int seat) const { return ValidSeat(seat) && peers_[static_cast<std::size_t>(seat)].resultsReady; }
     bool RewardChosen(int seat) const { return ValidSeat(seat) && peers_[static_cast<std::size_t>(seat)].rewardChosen; }
@@ -108,13 +122,13 @@ public:
                 if (!event.accepted) phase_ = Phase::Aborted;
                 else {
                     state.loadoutAcknowledged = true;
-                    if (peers_[0].loadoutAcknowledged && peers_[1].loadoutAcknowledged) phase_ = Phase::Arena;
+                    if (All(&PeerState::loadoutAcknowledged)) phase_ = Phase::Arena;
                 }
                 break;
             case PeerKind::ResultsReady:
                 if (phase_ != Phase::Results || state.resultsReady || !event.accepted || event.value != 0) return Result::Rejected;
                 state.resultsReady = true;
-                if (peers_[0].resultsReady && peers_[1].resultsReady) phase_ = Phase::Rewards;
+                if (All(&PeerState::resultsReady)) phase_ = Phase::Rewards;
                 break;
             case PeerKind::RewardChosen:
                 if (!InResults() || !state.resultsReady || state.rewardChosen || !event.accepted ||
@@ -122,7 +136,7 @@ public:
                 // Caller verifies the choice and commits it in HostSession before
                 // reporting it here. This object cannot roll back a core reward.
                 state.rewardChosen = true;
-                if (peers_[0].rewardChosen && peers_[1].rewardChosen) phase_ = Phase::RewardDelivery;
+                if (All(&PeerState::rewardChosen)) phase_ = Phase::RewardDelivery;
                 break;
             case PeerKind::RewardGrantResult:
                 if (!InResults() || !state.grantRevision || state.grantAcknowledged ||
@@ -130,7 +144,7 @@ public:
                 if (!event.accepted) phase_ = Phase::Aborted;
                 else {
                     state.grantAcknowledged = true;
-                    if (peers_[0].grantAcknowledged && peers_[1].grantAcknowledged) phase_ = Phase::Complete;
+                    if (All(&PeerState::grantAcknowledged)) phase_ = Phase::Complete;
                 }
                 break;
             default: return Result::Rejected;
@@ -144,7 +158,7 @@ public:
     // A confirmed disconnect must terminate immediately even if a prior packet
     // is missing. The caller establishes that this belongs to the live epoch.
     bool Disconnect(std::uint64_t epoch, std::uint8_t observedSlot) {
-        if (epoch != epoch_ || (observedSlot != slots_[0] && observedSlot != slots_[1]) ||
+        if (epoch != epoch_ || std::find(slots_.begin(), slots_.begin() + seats_, observedSlot) == slots_.begin() + seats_ ||
             phase_ == Phase::Complete || phase_ == Phase::Aborted) return false;
         phase_ = Phase::Aborted;
         return true;
@@ -152,7 +166,7 @@ public:
 
 private:
     bool InResults() const { return phase_ == Phase::Results || phase_ == Phase::Rewards || phase_ == Phase::RewardDelivery; }
-    static bool ValidSeat(int seat) { return seat == 0 || seat == 1; }
+    bool ValidSeat(int seat) const { return seat >= 0 && seat < seats_; }
     struct PeerState {
         bool ready = false;
         bool resultsReady = false;
@@ -165,10 +179,14 @@ private:
         PeerEvent lastEvent{};
         bool haveEvent = false;
     };
+    bool All(bool PeerState::*flag) const {
+        return std::all_of(peers_.begin(), peers_.begin() + seats_, [flag](const PeerState& p) { return p.*flag; });
+    }
     std::uint64_t epoch_ = 0;
-    std::array<std::uint8_t, 2> slots_{};
+    std::array<std::uint8_t, 4> slots_{};
+    int seats_ = 0;
     Phase phase_ = Phase::Peers;
-    std::array<PeerState, 2> peers_{};
+    std::array<PeerState, 4> peers_{};
     std::uint64_t lastControlSequence_ = 0;
     ControlEvent lastControl_{};
     bool haveControl_ = false;

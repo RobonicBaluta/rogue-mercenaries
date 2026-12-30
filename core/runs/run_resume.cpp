@@ -189,7 +189,7 @@ json ResultToJson(const ArenaResult& r) {
             {"bonus_done", r.bonus_done},
             {"bonus_missed", r.bonus_missed},
             {"bonus_points", r.bonus_points},
-            {"bonus_naira", r.bonus_naira},
+            {"bonus_naira", r.bonus_naira}, {"bonus_credits", r.bonus_credits},
             {"style_added", Fin(r.style_added)},
             // A stop's contract on it (the stage's end says whether it paid).
             {"contract", r.contract},
@@ -197,7 +197,7 @@ json ResultToJson(const ArenaResult& r) {
             {"contract_done", r.contract_done},
             {"contract_naira", r.contract_naira},
             {"contract_reward", r.contract_reward},
-            {"contract_deposit", r.contract_deposit},
+            {"contract_deposit", r.contract_deposit}, {"seat_deposits", r.seat_deposits},
             // The Quartermaster's Bet on it (the stage's end says what the rounds kept paid).
             {"round_pay", r.round_pay},
             {"rounds_kept", r.rounds_kept},
@@ -292,7 +292,8 @@ json StopModsToJson(const StopArenaMods& m) {
     return {{"enemy_mult", Fin(m.enemy_mult)}, {"kill_naira_mult", Fin(m.kill_naira_mult)}, {"reward_mult", Fin(m.reward_mult)},
             {"break_in_start", m.break_in_start}, {"break_in_class", m.break_in_class}, {"easier", m.easier}, {"partner", m.partner}, {"supply_drop", std::move(drop)},
             {"contract", m.contract}, {"contract_target", m.contract_target}, {"contract_naira", m.contract_naira},
-            {"contract_reward", m.contract_reward}, {"contract_deposit", m.contract_deposit}, {"fight", m.fight}, {"time_limit", Fin(m.time_limit)},
+            {"contract_reward", m.contract_reward}, {"contract_deposit", m.contract_deposit}, {"seat_deposits", m.seat_deposits},
+            {"fight", m.fight}, {"time_limit", Fin(m.time_limit)},
             {"fight_stop", m.fight_stop}, {"fight_choice", m.fight_choice}, {"swarm_class", m.swarm_class},
             {"swarm_alive", m.swarm_alive}, {"map", m.map}, {"collectors", m.collectors},
             {"no_ammo_drops", m.no_ammo_drops}, {"no_herb_drops", m.no_herb_drops}, {"round_pay", m.round_pay},
@@ -347,6 +348,7 @@ StopArenaMods StopModsFromJson(const json& j) {
     m.contract_naira = Get(j, "contract_naira", std::int64_t{0});
     m.contract_reward = Get(j, "contract_reward", std::string());
     m.contract_deposit = Get(j, "contract_deposit", std::int64_t{0});
+    m.seat_deposits = Get(j, "seat_deposits", std::array<std::int64_t, 4>{});
     m.fight =Get(j, "fight", std::string());
     m.time_limit = Get(j, "time_limit", 0.0);
     m.fight_stop = Get(j, "fight_stop", std::string());
@@ -425,6 +427,7 @@ ArenaResult ResultFromJson(const json& j) {
     r.bonus_missed = Get(j, "bonus_missed", 0);
     r.bonus_points = Get(j, "bonus_points", std::int64_t{0});
     r.bonus_naira = Get(j, "bonus_naira", std::int64_t{0});
+    r.bonus_credits = Get(j, "bonus_credits", std::array<std::int64_t, 4>{});
     r.style_added = Get(j, "style_added", 0.0);
     r.contract = Get(j, "contract", std::string());
     r.contract_target = Get(j, "contract_target", 0);
@@ -432,6 +435,7 @@ ArenaResult ResultFromJson(const json& j) {
     r.contract_naira = Get(j, "contract_naira", std::int64_t{0});
     r.contract_reward = Get(j, "contract_reward", std::string());
     r.contract_deposit = Get(j, "contract_deposit", std::int64_t{0});
+    r.seat_deposits = Get(j, "seat_deposits", std::array<std::int64_t, 4>{});
     r.round_pay = Get(j, "round_pay", std::int64_t{0});
     r.rounds_kept = Get(j, "rounds_kept", -1);
     r.rounds_naira = Get(j, "rounds_naira", std::int64_t{0});

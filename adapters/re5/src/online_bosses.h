@@ -296,6 +296,56 @@ inline bool TakeStuckAdd(double firstFellAt, double now) { return firstFellAt >=
 inline constexpr float kDropMargin = 100.0f;  // 1 m
 inline bool OwnDrop(float own, std::optional<float> partner) { return !partner || own <= *partner + kDropMargin; }
 
+// Jill's target and dodge checks use the same live run seats. Offline keeps its two native slots.
+inline unsigned FightSeats(bool online, int players, unsigned fallen) {
+    if (!online) return 3u;
+    return players >= 2 && players <= 4 ? ((1u << players) - 1u) & ~fallen : 0u;
+}
+
+// Group PCs compare the same run seats. A true tie goes to the first seat, with downed players omitted.
+inline int NearestDropSeat(const std::array<std::optional<float>, 4>& distances) {
+    int nearest = -1;
+    for (int seat = 0; seat < 4; ++seat) {
+        if (distances[seat] && (nearest < 0 || *distances[seat] < *distances[nearest])) nearest = seat;
+    }
+    return nearest;
+}
+
+// Group awards are host decisions. A guest receives only its own cumulative slime/tentacle counts
+// and rolls ammunition from its own bag. A repeated heartbeat or a lost intermediate one is harmless.
+using AheriCounts = std::array<std::uint16_t, 2>;
+struct AheriAwards {
+    std::uint64_t epoch = 0;
+    std::array<AheriCounts, 4> counts{};
+    int Award(std::uint64_t arena, const std::array<std::optional<float>, 4>& distances, bool tentacle) {
+        const int seat = NearestDropSeat(distances);
+        if (!arena || seat < 0) return -1;
+        if (arena != epoch) { *this = {}; epoch = arena; }
+        auto& total = counts[seat][tentacle ? 1 : 0];
+        if (total < UINT16_MAX) ++total;
+        return seat;
+    }
+    AheriCounts ForGuest(std::uint64_t arena, int seat) const {
+        return epoch == arena && seat > 0 && seat < 4 ? counts[seat] : AheriCounts{};
+    }
+};
+struct AheriReceipt {
+    std::uint64_t epoch = 0;
+    AheriCounts given{};
+    template<class Grant>
+    void Apply(std::uint64_t arena, AheriCounts totals, Grant&& grant) {
+        if (!arena) return;
+        if (epoch != arena) { *this = {}; epoch = arena; }
+        for (int kind = 0; kind < 2; ++kind) {
+            // Bound work per tick even if a large count comes in at once.
+            for (int n = 0; n < 8 && given[kind] < totals[kind]; ++n) {
+                ++given[kind];
+                grant(kind == 1);
+            }
+        }
+    }
+};
+
 // The name of an action spec ("name" or "name#n").
 inline std::string_view ActionName(std::string_view spec) { return spec.substr(0, spec.find('#')); }
 

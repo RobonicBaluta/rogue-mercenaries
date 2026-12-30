@@ -71,18 +71,23 @@ public:
         }
     }
 
-    bool Tick(double now, const std::array<bool, 2>& ready) {
-        if (!armed_) {
-            if (!netprobe::ArmIntermissionExchange(epoch_)) return false;
-            armed_ = true;
-        }
+    bool Tick(double now, const std::array<bool, 4>& ready) {
+        const int links = session_ ? session_->Seats() - 1 : 1;
         if (ready != ready_) { ready_ = ready; dirty_ = true; }
-        if (!inventory_.Tick(now, ready_[1]) || !inventory_.ServiceOrganizer(now)) return false;
+        for (int p = 0; p < links; ++p) {
+            netprobe::PeerScope select(p);
+            if (!armed_ && !netprobe::ArmIntermissionExchange(epoch_)) return false;
+            if (!inventory_.Tick(now, ready_[p + 1])) return false;
+        }
+        armed_ = true;
+        if (!inventory_.ServiceOrganizer(now)) return false;
         return session_ ? TickHost(now) : TickGuest(now);
     }
 
     void RepeatTerminal(double now) {
-        if (session_ && online_intermission::EndsSession(views_[1].phase)) SendView(now);
+        if (!session_) return;
+        for (int seat = 1; seat < session_->Seats(); ++seat)
+            if (online_intermission::EndsSession(views_[seat].phase)) SendView(now, seat);
     }
 
     // A one-use gun of the run (the rocket launcher, weapons.json "restocks") back in this PC's player's bag as soon as the arena
@@ -124,10 +129,18 @@ public:
     // alone 2 s after its receipt and both runs ended).
     void HostTravelArmed() { hostTravelArmed_ = true; }
 
+    // Group guests wait for this receipt before starting their native replay fallback. Release
+    // them together only after the host has stored the same destination in its own profile.
+    void ReleaseTravelReceipts() {
+        if (!session_ || !AllTravelReady()) return;
+        for (int i = 1; i < session_->Seats(); ++i)
+            if (travelRequests_[i] > receipts_[i].request) Finish(i, travelRequests_[i], true, {});
+    }
+
     // The guest captures its own equipment and arms native Duo replay before
     // acknowledging the destination. The host may then close the old match.
     bool MapReady(int stage, double now) {
-        if (session_) return guestMapReady_;
+        if (session_) return AllTravelReady();
         const auto view = netprobe::LatestIntermissionView();
         if (!view || view->epoch != epoch_ || view->phase != online_intermission::Phase::Chosen ||
             view->destination != stage) return false;
@@ -142,6 +155,10 @@ public:
     }
 
 private:
+    bool AllTravelReady() const {
+        return std::all_of(travelRequests_.begin() + 1, travelRequests_.begin() + session_->Seats(),
+                           [](std::uint32_t request) { return request != 0; });
+    }
     struct Receipt {
         std::uint32_t request = 0;
         online_intermission::Receipt status = online_intermission::Receipt::None;
@@ -158,9 +175,10 @@ private:
     };
 
     bool TickHost(double now) {
-        for (int seat = 0; seat < 2; ++seat) {
+        for (int seat = 0; seat < session_->Seats(); ++seat) {
             auto& purchase = purchases_[seat];
             if (!purchase) continue;
+            netprobe::PeerScope select(seat ? seat - 1 : 0);
             const auto state = inventory_.Poll(seat);
             if (purchase->stop) {
                 if (!ServiceStopDelivery(seat, *purchase, state)) return false;
@@ -181,35 +199,43 @@ private:
             }
         }
         // What a stop gives each player, one item at a time (2026-12-09).
-        for (int seat = 0; seat < 2; ++seat)
+        for (int seat = 0; seat < session_->Seats(); ++seat) {
+            netprobe::PeerScope select(seat ? seat - 1 : 0);
             if (ready_[seat] && !purchases_[seat] && !StartStopDelivery(seat)) return false;
+        }
         if (dirty_ && !BuildViews(now)) return false;
         const auto local = g_onlineStageUiHost.ViewModel().PendingIntermissionAction();
-        const auto guest = netprobe::LatestIntermissionAction();
         if (ready_[0] && !purchases_[0] && local && local->request > receipts_[0].request &&
             (!TakesFromCell(local->kind) || OwnCellStillThere(*local))) {
             if (!Apply(0, *local)) return false;
         }
-        if (ready_[1] && !purchases_[1] && guest && guest->request > receipts_[1].request) {
-            if (!Apply(1, *guest)) return false;
+        for (int seat = 1; seat < session_->Seats(); ++seat) {
+            if (!ready_[seat] || purchases_[seat]) continue;
+            netprobe::PeerScope select(seat - 1);
+            const auto guest = netprobe::LatestIntermissionAction();
+            if (guest && guest->request > receipts_[seat].request && !Apply(seat, *guest)) return false;
         }
         if (dirty_ && !BuildViews(now)) return false;
         // M11b B5: the host's own guns take their SHOP upgrades once no purchase of its own is being delivered.
         if (ready_[0] && !purchases_[0] && !g_onlineStageUiHost.ViewModel().PendingIntermissionAction())
             ApplyOnlineGunSteps(run_, views_[0]);
-        if (ready_[1]) SendView(now);
+        for (int seat = 1; seat < session_->Seats(); ++seat) if (ready_[seat]) SendView(now, seat);
         return true;
     }
 
     // The guest's view (online_wire::Repeat): its 8 packets are more than half of what RE5 keeps for the partner, and a bad
     // link sends as few as 4 a second.
-    void SendView(double now) {
-        if (view_.Due(now)) view_.Said(now, netprobe::SendIntermissionView(views_[1]));
+    void SendView(double now, int seat) {
+        netprobe::PeerScope select(seat - 1);
+        auto& repeat = repeats_[seat];
+        if (repeat.Due(now)) repeat.Said(now, netprobe::SendIntermissionView(views_[seat]));
     }
 
     bool TickGuest(double now) {
         const auto incoming = netprobe::LatestIntermissionView();
         if (incoming && incoming->revision > guestView_) {
+            const auto group = netprobe::CurrentGroup();
+            if (incoming->players != group.players || (!group.Pair() && incoming->recipient != group.localRunSeat)) return false;
             if (!ShowOwnerView(*incoming)) return false;
             guestView_ = incoming->revision;
             g_onlineStageUiHost.RequestRefresh();
@@ -381,9 +407,9 @@ private:
             for (std::size_t i = 0; i < views_[seat].count; ++i)
                 if (views_[seat].rows[i].kind == action.kind && views_[seat].rows[i].choice == action.choice) label = views_[seat].rows[i].title;
         // The guest's grid: the base of what the stop delivers to it (its own GuestGrid keeps the same one).
-        if (seat == 1) {
-            stopGrid_ = action.buyerGrid;
-            stopGridRevision_ = action.inventoryRevision;
+        if (seat != 0) {
+            stopGrid_[seat] = action.buyerGrid;
+            stopGridRevision_[seat] = action.inventoryRevision;
         }
         const auto revision = session_->NextCommandRevision(seat);
         if (!revision) return false;
@@ -413,11 +439,11 @@ private:
         const std::string title = stop ? stop->title : s.id;
         const std::string label = stop && s.choice >= 0 && static_cast<std::size_t>(s.choice) < stop->choices.size() ? stop->choices[s.choice].label : "?";
         const double chance = stop && s.choice >= 0 && static_cast<std::size_t>(s.choice) < stop->choices.size() ? stop->choices[s.choice].chance : 1.0;
-        RM_LOGI("online stop: \"%s\" settled: P1 voted %d, P2 voted %d (%s), choice %d \"%s\" goes; %s", title.c_str(), s.votes[0] + 1,
-                s.votes[1] + 1, s.drawn ? "split, drawn at random" : "agreed", s.choice + 1, label.c_str(),
+        RM_LOGI("online stop: \"%s\" settled: %s, choice %d \"%s\" goes; %s", title.c_str(),
+                online_intermission::VoteLine(s.votes, session_->Seats()).c_str(), s.choice + 1, label.c_str(),
                 chance >= 0.999 ? "sure" : s.won ? "lucky" : "no luck");
         RM_LOGI("online stop: outcome \"%s\"; %s", s.result.c_str(), s.split.c_str());
-        for (int seat = 0; seat < 2; ++seat) {
+        for (int seat = 0; seat < session_->Seats(); ++seat) {
             std::string gained;
             for (const auto& name : s.gained[static_cast<std::size_t>(seat)]) gained += (gained.empty() ? "" : ", ") + name;
             if (!gained.empty()) RM_LOGI("online stop: seat=%d gains %s", seat, gained.c_str());
@@ -433,7 +459,7 @@ private:
 
     // Ammo for each gun the seat carries (or the one in its hands), a box each as solo's (the shop's bundle, else ten).
     void QueueStopAmmo(int seat, const std::string& kind) {
-        const auto grid = seat == 0 ? inventory_.OwnGrid() : (stopGridRevision_ ? std::optional{stopGrid_} : std::nullopt);
+        const auto grid = seat == 0 ? inventory_.OwnGrid() : (stopGridRevision_[seat] ? std::optional{stopGrid_[seat]} : std::nullopt);
         if (!grid) {
             RM_LOGW("online stop: seat=%d's grid is unknown; no ammo from the stop", seat);
             return;
@@ -461,12 +487,12 @@ private:
         if (!batch) return true;
         online_intermission::Action base{};
         base.epoch = epoch_;
-        if (seat == 1) {
-            base.inventoryRevision = stopGridRevision_;
-            base.buyerGrid = stopGrid_;
+        if (seat != 0) {
+            base.inventoryRevision = stopGridRevision_[seat];
+            base.buyerGrid = stopGrid_[seat];
         }
         const Purchase delivery{0, batch->revision, 0, false, true};
-        if ((seat == 1 && !stopGridRevision_) || !inventory_.CanPurchase(seat, base, batch->items.front()) ||
+        if ((seat != 0 && !stopGridRevision_[seat]) || !inventory_.CanPurchase(seat, base, batch->items.front()) ||
             !inventory_.Begin(seat, base.inventoryRevision, *batch))
             return DropStop(seat, delivery, "it does not fit");
         purchases_[seat] = delivery;
@@ -545,10 +571,8 @@ private:
             RM_LOGI("rule: online %s: %s only in the next arena: the hands keep off the rest, the guns stay in the bag%s", who,
                     outcome->next.weapons.c_str(), outcome->next.flash_every > 0.0 ? ", flash grenades on their clock" : "");
         }
-        RM_LOGI("online stop: %s settled on choice %u \"%s\" (P1 %u, P2 %u: %s; %s)", who,
-                static_cast<unsigned>(s.chosen), choice ? choice->label.c_str() : "?", static_cast<unsigned>(s.votes[0]),
-                static_cast<unsigned>(s.votes[1]), (s.flags & online_intermission::kStopDrawn) ? "split, drawn at random" : "agreed",
-                won ? "won" : "lost");
+        RM_LOGI("online stop: %s settled on choice %u \"%s\" (%s; %s)", who, static_cast<unsigned>(s.chosen),
+                choice ? choice->label.c_str() : "?", online_intermission::StopVoteLine(s, view.players).c_str(), won ? "won" : "lost");
         if (outcome) {
             if (g_onlineStopCredits.run != run_) g_onlineStopCredits = {run_};
             g_onlineStopCredits.arena = g->onlineWave.arenaNumber + 1 + g_onlineStopArenas;  // as SaveOnlineContinuation numbers it
@@ -582,7 +606,7 @@ private:
                         static_cast<long long>(outcome->loan.due), outcome->loan.arenas, outcome->loan.break_ins);
             if (!outcome->items.empty()) RM_LOGI("online stop: %s: %zu kind(s) of item for each player", who, outcome->items.size());
         }
-        if (choice) g->toasts.Push((s.flags & online_intermission::kStopDrawn) ? "Drawn at random: " + choice->label : "Both players chose: " + choice->label);
+        if (choice) g->toasts.Push(online_intermission::StopVoteToast(s, view.players, choice->label));
     }
 
     // Irving's Loan online (2026-12-28, Online: the next batch, R): each player's own shop takes their share of it; once an
@@ -838,7 +862,7 @@ private:
 
     bool BuildViews(double now) {
         using namespace online_intermission;
-        for (int seat = 0; seat < 2; ++seat) {
+        for (int seat = 0; seat < session_->Seats(); ++seat) {
             if (!ready_[seat]) continue;
             auto next = RunView(*session_, seat, now, loadedStage_);
             if (!next) return false;
@@ -860,7 +884,7 @@ private:
                 g_onlineStageUiHost.RequestRefresh();
             }
             current = std::move(*next);
-            if (seat == 1) view_.Changed();  // a change of the host's own view is nothing to send
+            if (seat != 0) repeats_[seat].Changed();  // a change of the host's own view is nothing to send
         }
         dirty_ = false;
         return true;
@@ -871,9 +895,10 @@ private:
         if (action.kind == Kind::ReadyForMap) {
             const auto& view = views_[seat];
             const auto arena = netprobe::GetArenaExchangeStatus();
-            const bool replay = view.destination != loadedStage_ || (arena.hasSnapshot && !arena.snapshotStale &&
-                                arena.snapshot.epoch == epoch_ && arena.snapshot.fallenSeats);
-            const bool valid = seat == 1 && action.epoch == epoch_ && action.viewRevision == view.revision &&
+            const bool replay = view.destination != loadedStage_ ||
+                                (view.extras && online_new_enemies::NeedsLoad(*g->content, *view.extras, view.destination)) ||
+                                (arena.hasSnapshot && !arena.snapshotStale && arena.snapshot.epoch == epoch_ && arena.snapshot.fallenSeats);
+            const bool valid = seat != 0 && action.epoch == epoch_ && action.viewRevision == view.revision &&
                 view.phase == Phase::Chosen && view.destination == online_maps::FromWire(action.choice) && replay &&
                 online_maps::Supported(view.destination) && session_->ResolvedRouteVote().has_value();
             const bool accepted = valid && hostTravelArmed_;
@@ -881,8 +906,13 @@ private:
                 static int told = 0;
                 if (told++ < 6) RM_LOGI("online map: the guest is ready for %s; its receipt waits for the host's own capture", online_maps::Name(view.destination));
             }
-            guestMapReady_ |= accepted;
-            Finish(seat, action.request, accepted, {});
+            if (!accepted) {
+                travelRequests_[seat] = 0;
+                Finish(seat, action.request, false, {});
+                return true;
+            }
+            travelRequests_[seat] = action.request;
+            if (session_->Seats() == 2) ReleaseTravelReceipts();
             return true;
         }
         if (action.kind == Kind::Sell) {
@@ -1073,13 +1103,13 @@ private:
                         static_cast<long long>(balanceBefore - session_->SeatSupplies(seat)), heal.c_str());
             }
             if (action.kind == Kind::ReturnToShop) {
-                const auto partnerVote = session_->RouteVoteForSeat(1 - seat);
-                RM_LOGI("online shop: seat=%d back in its shop from the run map (B), phase %s, the partner's vote %s", seat,
-                        std::string(rm::PhaseName(session_->phase())).c_str(), partnerVote ? "kept" : "not in");
+                RM_LOGI("online shop: seat=%d back in its shop from the run map (B), phase %s, route votes %s", seat,
+                        std::string(rm::PhaseName(session_->phase())).c_str(), online_intermission::RouteVoteLine(*session_).c_str());
             }
             if (action.kind == Kind::Give) {
-                RM_LOGI("online shop: seat=%d gave seat %d %lld Naira (now %lld and %lld)", seat, 1 - seat, static_cast<long long>(online_run::kGiveNaira),
-                        static_cast<long long>(session_->SeatSupplies(seat)), static_cast<long long>(session_->SeatSupplies(1 - seat)));
+                const int to = session_->GiveTarget(seat, action.choice);
+                RM_LOGI("online shop: seat=%d gave seat %d %lld Naira (now %lld and %lld)", seat, to, static_cast<long long>(online_run::kGiveNaira),
+                        static_cast<long long>(session_->SeatSupplies(seat)), static_cast<long long>(session_->SeatSupplies(to)));
             }
             if (action.kind == Kind::ChooseElement && waiting) {
                 const auto gun = session_->SeatWeapon(seat, waiting->instance_id);
@@ -1093,16 +1123,13 @@ private:
             }
             if (action.kind == Kind::VoteRoute && session_->phase() == rm::Phase::Stop) {
                 // The route vote went to a "?" stop (2026-12-09): no travel; the stop's vote opens on both screens.
-                const auto votes = session_->StopRouteVotes();
-                RM_LOGI("online stop: the route vote went to a \"?\" stop (P1 voted choice %d, P2 choice %d: %s)", votes[0] + 1, votes[1] + 1,
-                        votes[0] == votes[1] ? "agreed" : "split, drawn at random");
+                RM_LOGI("online stop: the route vote went to a \"?\" stop (%s)",
+                        online_intermission::VoteLine(session_->StopRouteVotes(), session_->Seats()).c_str());
             }
             if (action.kind == Kind::VoteRoute && session_->ResolvedRouteVote()) {
-                // Both votes and how they settled (2026-11-30: the user's "host always has last word"; nothing said who chose what).
-                const auto p1 = session_->RouteVoteForSeat(0), p2 = session_->RouteVoteForSeat(1);
-                RM_LOGI("online intermission: both route votes resolved, stage=%d (P1 voted choice %d, P2 choice %d: %s, choice %d goes)",
-                        session_->controller()->PlannedMapKey(), p1 ? *p1 + 1 : 0, p2 ? *p2 + 1 : 0,
-                        p1 == p2 ? "agreed" : "split, drawn at random", *session_->ResolvedRouteVote() + 1);
+                RM_LOGI("online intermission: route votes resolved, stage=%d (%s, choice %d goes)",
+                        session_->controller()->PlannedMapKey(), online_intermission::RouteVoteLine(*session_).c_str(),
+                        *session_->ResolvedRouteVote() + 1);
             }
         }
         return true;
@@ -1155,26 +1182,26 @@ private:
     const int loadedStage_;
     OnlineIntermissionInventory inventory_;
     online_intermission::OwnerHeals& heals_;
-    std::array<online_intermission::View, 2> views_{};
-    std::array<std::uint32_t, 2> stockSince_{};
-    std::array<Receipt, 2> receipts_{};
-    std::array<std::optional<Purchase>, 2> purchases_{};
-    std::array<bool, 2> ready_{};
+    std::array<online_intermission::View, 4> views_{};
+    std::array<std::uint32_t, 4> stockSince_{};
+    std::array<Receipt, 4> receipts_{};
+    std::array<std::optional<Purchase>, 4> purchases_{};
+    std::array<bool, 4> ready_{};
     std::uint32_t guestView_ = 0;
     double nextSend_ = 0.0;     // the guest's action
-    online_wire::Repeat view_;  // the host's view for the guest
+    std::array<online_wire::Repeat, 4> repeats_{};
     bool armed_ = false;
     bool dirty_ = true;
     bool restocked_ = false;  // RestockAtClear's one look
     std::vector<std::uint16_t> restockedGuns_;  // ... each gun done (its bag busy: tried again the next tick)
-    bool guestMapReady_ = false;
+    std::array<std::uint32_t, 4> travelRequests_{};
     bool hostTravelArmed_ = false;
     bool toldChosen_ = false;
     std::uint32_t mapRequest_ = 0;
     double nextMapSend_ = 0;
     // "?" stops (2026-12-09): the guest's grid as its last vote or pick sent it, the stop done here, the last phase shown.
-    online_inventory::Inventory stopGrid_{};
-    std::uint32_t stopGridRevision_ = 0;
+    std::array<online_inventory::Inventory, 4> stopGrid_{};
+    std::array<std::uint32_t, 4> stopGridRevision_{};
     std::uint16_t stopApplied_ = 0;
     bool shopTraitsTold_ = false;
     bool elementTold_ = false;  // the element screen said (online element: ...)

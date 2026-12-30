@@ -43,7 +43,9 @@ json Card(const char* id, const char* kind, int count, double seconds = 40, cons
     return {{"id", id}, {"name", id}, {"kind", kind}, {"ask", ask}, {"count", count}, {"seconds", seconds}};
 }
 std::shared_ptr<const Content> With(const json& list, double pair_share = 0.0) {
-    ContentSources src = test::FixtureSources();
+    ContentSources src = test::EditFixture([](json&, json&, json&, json&, json& economy) {
+        economy["coop"]["max_players"] = 4;
+    });
     src.maps = R"({"schema_version":1,"maps":[{"id":"arena","name":"Arena","stage":0,
         "points":[[1000,0,0],[0,0,1000]],"roster":[{"class":"uEm10","weight":1}]}]})";
     src.missions = json{{"schema_version", 1}, {"enabled", true}, {"missions", list},
@@ -71,8 +73,11 @@ struct Match {
     double now = 1.0;
     std::deque<std::uint64_t> enemies;
 
-    explicit Match(std::shared_ptr<const Content> c) : content(std::move(c)), session(content, {}, Capabilities::All()) {
-        REQUIRE(session.Start({"alpha", ""}, {"beta", ""}, 42, 0, now).ok());
+    explicit Match(std::shared_ptr<const Content> c, int players = 2) : content(std::move(c)), session(content, {}, Capabilities::All()) {
+        if (players > 2) REQUIRE(session.SetOwnWallets(true).ok());
+        using rmre5::online_run::Player;
+        const std::vector<Player> guests(static_cast<std::size_t>(players - 1), Player{"beta", ""});
+        REQUIRE(session.StartGroup({"alpha", ""}, guests, 42, 0, now).ok());
         host.Begin(kHost.epoch);
         guest.Begin(kHost.epoch);
     }
@@ -173,6 +178,26 @@ auto Reader(std::vector<const FakeUnit*> units) {
 }
 
 }  // namespace
+
+TEST_CASE("the hourglass label compares real seats on every screen", "[online][online_bonus]") {
+    const auto content = With(json::array({Card("m_a", "kills", 2)}));
+    for (std::uint8_t owner = 0; owner < 4; ++owner) {
+        auto sent = SomeState();
+        sent.card.mission = 1;
+        sent.card.owner = owner;
+        sent.next = sent.nextOwner = 0;
+        bonus::Packet packet{};
+        REQUIRE(bonus::Encode(kHost, sent, packet));
+        bonus::State received;
+        REQUIRE(bonus::Decode(kGuest, packet, received));
+        for (int viewer = 0; viewer < 4; ++viewer) {
+            const auto card = bonus::ViewOf(viewer ? received : sent, content->missions(), 1.0, 1.0);
+            REQUIRE(card);
+            const std::string title = bonus::CardTitle(card->owner, viewer);
+            CHECK(title == (owner == viewer ? "BONUS TIME   YOURS" : "BONUS TIME   YOUR PARTNER'S"));
+        }
+    }
+}
 
 TEST_CASE("online hourglasses: both messages cross the wire whole and nothing else is taken", "[online][online_bonus]") {
     const bonus::State state = SomeState();
@@ -622,4 +647,34 @@ TEST_CASE("online: the arena after a missed card has 15% more enemies, once, for
     CHECK(std::abs(missed[0] - plain[0] * 1.15) <= 1.0);
     CHECK(missed[0] > plain[0]);
     CHECK(missed[1] == plain[1]);
+}
+
+TEST_CASE("a trio's Bonus Time receipt follows the wallet credited on each finishing kill", "[online][online_bonus]") {
+    Match m(With(json::array({Card("m_a", "kills", 1), Card("m_b", "kills", 1)})), 3);
+    const bonus::Position one{1000, 9, 0}, two{5000, 9, 0};
+    m.host.Place({one, two});
+    m.Tick(1.0);
+    REQUIRE(m.HostTakes(one) == Outcome::Started);
+    REQUIRE(m.HostTakes(two) == Outcome::Waits);
+    m.Tick(2.0);
+    std::array<std::int64_t, 3> prior{};
+    for (int finisher : {0, 2}) {
+        m.Kill(finisher);
+        m.Tick(m.now + 0.1);
+        const auto& card = m.heard.card;
+        REQUIRE(card.phase == bonus::CardPhase::Done);
+        REQUIRE(card.naira > 0);
+        if (card.naira % 3) CHECK(card.remainderSeat == finisher);
+        for (int seat = 0; seat < 3; ++seat) {
+            std::int64_t credited = 0;
+            REQUIRE(m.session.WithSeatRun(seat, [&](RunController& run) {
+                for (const auto& [id, delta] : run.state().supplies.transactions())
+                    if (id.find(":bonus_time") != std::string::npos) credited += delta;
+            }));
+            CHECK(card.Payment(seat, 3) == credited - prior[seat]);
+            CHECK(m.arena().bonus_credits[seat] == credited);
+            prior[seat] = credited;
+        }
+        if (!finisher) m.Tick(m.now + 3.0);
+    }
 }

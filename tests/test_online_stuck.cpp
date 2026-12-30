@@ -348,3 +348,74 @@ TEST_CASE("online stuck: only the partner's newest word counts", "[online-stuck]
     CHECK(inbox.Accept(said));
     CHECK(inbox.latest.note.act == stuck::Act::Stop);
 }
+
+TEST_CASE("a stuck arena reload reaches every guest and waits for each reply to this decision", "[online-stuck][coop]") {
+    using stuck::Replies;
+    for (const int players : {2, 3, 4}) {
+        for (const int destination : {103, 1}) {  // first automatic retry, then another arena
+            CAPTURE(players, destination);
+            stuck::Message note;
+            note.sequence = 11;
+            note.fromHost = true;
+            note.note = {8, stuck::Act::Reload, 103, destination, 0};
+            std::array<stuck::Inbox, 3> guests{}, host{};
+            const auto binding = [](int p) {
+                return stuck::Binding{4, static_cast<std::uint8_t>(9 + p), 345, static_cast<std::uint64_t>(678 + p), stuck::kBindingEpoch};
+            };
+            const auto reverse = [](const stuck::Binding& b) {
+                return stuck::Binding{b.peerSlot, b.localSlot, b.peerChallenge, b.localChallenge, b.epoch};
+            };
+            const auto send = [&](int p, const stuck::Message& said) {
+                const auto b = binding(p);
+                stuck::Packet wire{};
+                stuck::Message received;
+                REQUIRE(stuck::Encode(b, said, wire));
+                REQUIRE(stuck::Decode(reverse(b), wire, received));
+                REQUIRE(guests[p].Accept(received));
+                CHECK(received == said);
+            };
+            const auto answer = [&](int p, std::uint16_t serial, bool ready) {
+                const auto b = binding(p);
+                stuck::Message said, received;
+                said.sequence = host[p].latest.sequence + 1;
+                said.answer = {serial, ready};
+                stuck::Packet wire{};
+                REQUIRE(stuck::Encode(reverse(b), said, wire));
+                REQUIRE(stuck::Decode(b, wire, received));
+                if (p) CHECK_FALSE(stuck::Decode(binding(0), wire, received));
+                REQUIRE(host[p].Accept(received));
+            };
+            const auto latest = [&](int p) -> std::optional<stuck::Message> {
+                if (!host[p].latest.sequence) return std::nullopt;
+                return host[p].latest;
+            };
+            stuck::TellGuests(players, note, send);
+            for (int p = 0; p < 3; ++p) CHECK(guests[p].latest.sequence == (p < players - 1 ? 11u : 0u));
+            answer(0, 8, true);
+            CHECK(stuck::CanEnd(players, 8, guests[0].latest) == (players == 2));
+            if (players > 2) {
+                CHECK(stuck::CheckReplies(players, 8, 3.1, latest) == Replies::Waiting);
+                CHECK(stuck::CheckReplies(players, 8, 8.1, latest) == Replies::TimedOut);
+                answer(1, 7, true);  // P3's previous decision
+                CHECK(stuck::CheckReplies(players, 8, 4.0, latest) == Replies::Waiting);
+                answer(1, 8, true);
+                if (players == 4) {
+                    CHECK(stuck::CheckReplies(players, 8, 4.5, latest) == Replies::Waiting);
+                    answer(2, 8, true);
+                }
+            }
+            CHECK(stuck::CheckReplies(players, 8, 5.0, latest) == Replies::Ready);
+            if (players > 2) {
+                ++note.sequence;
+                note.note.committed = true;
+                stuck::TellGuests(players, note, send);
+                for (int p = 0; p < players - 1; ++p) {
+                    CHECK(stuck::CanEnd(players, 8, guests[p].latest));
+                    CHECK_FALSE(stuck::CanEnd(players, 9, guests[p].latest));
+                }
+            }
+            answer(players - 2, 9, false);  // refusal even when other replies are absent
+            CHECK(stuck::CheckReplies(players, 9, 0.1, latest) == Replies::Refused);
+        }
+    }
+}
