@@ -39,6 +39,7 @@ struct Listing {
     std::string bingo;    // the host's Project Bingo tag, "BINGO V3" (online_bingo::BrowseTag; "" none)
     int members = 0;  // Steam membership, including the host
     int capacity = 0;
+    std::string party;
     bool operator==(const Listing&) const = default;
 };
 
@@ -59,6 +60,7 @@ struct Row {
     std::string perks;
     std::string look;
     std::string bingo;
+    std::string party;
     bool operator==(const Row&) const = default;
 
     std::string Text() const { return std::string(name.begin(), std::find(name.begin(), name.end(), '\0')); }
@@ -93,6 +95,7 @@ struct Row {
         perks = l.perks;
         look = l.look;
         bingo = l.bingo;
+        party = l.party;
     }
 };
 

@@ -284,17 +284,17 @@ void DrawDroneView(double now) {
     const bool on = DroneViewOn();
     const std::uint64_t epoch = g_onlineStageStartup ? g_onlineStageStartup->epoch : 0;
     const bool heard = g_drone.heard.Visible(epoch, now);
-    const bool mine = on && dv::PingShown(g_drone.sentAt, now);
+    const bool mine = epoch && g_drone.sent.epoch == epoch && dv::PingShown(g_drone.sentAt, now);
     if (epoch && g_fly.epoch == epoch) DrawDroneNotes(now);
-    if (!on && !heard) return;
+    if (!on && !heard && !mine) return;
     const auto views = engine::ReadCameraViews();
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     if (!views.empty()) {
         const engine::CameraView& cam = views.front();
         std::vector<PointMarker> marks;
         float from[3] = {cam.eye[0], cam.eye[1], cam.eye[2]};
+        if (mine) marks.push_back({{g_drone.sentMark[0], g_drone.sentMark[1] + 80.0f, g_drone.sentMark[2]}, kDronePingRed, "PINGED "});
         if (on) {
-            if (mine) marks.push_back({{g_drone.sentMark[0], g_drone.sentMark[1] + 80.0f, g_drone.sentMark[2]}, kDronePingRed, "PINGED "});
             if (g_drone.view.mode() == dv::Mode::Drone && g_drone.partner) {  // the partner's place from up there
                 const dv::Vec3 at = DroneUnitAt(g_drone.partner);
                 static std::string label;

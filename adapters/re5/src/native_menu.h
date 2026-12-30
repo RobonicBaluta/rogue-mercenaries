@@ -681,6 +681,7 @@ struct BoardTable {
         bool verified = false, mine = false, gapBefore = false;  // gapBefore: places skipped above it
         bool em = false;  // played with Enhanced Movement: tagged EM on ALL's rows
         int rank = 0;  // its place (1..3 drawn gold)
+        std::vector<int> teamPortraits;
         int partnerPortrait = -1;  // an online pair's guest's bust beside the host's (2026-12-21, L1 "pair"; -1 none)
         std::shared_ptr<const namelook::Look> look;  // the player's Season Shop look (none: plain)
         // The run under the cursor, previewed: its player, a line, a few numbers and every arena's points.
@@ -1014,6 +1015,8 @@ struct Screen {
     struct LoadingPlayer {
         std::string name;
         std::shared_ptr<const namelook::Look> look;  // none: plain
+        int portrait = -1;
+        std::string status;
     };
     std::vector<LoadingPlayer> loadingPlayers;
     std::string motion;       // names the screen for the menus' entrance motion when its header carries live values

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -15,7 +16,8 @@ struct LobbySeat {
     int ping = -1;
     bool ready = false;
     bool present = false;
-    std::string perks, bingo, build;
+    std::string perks, bingo, build, crate, look;
+    std::uint64_t member = 0;
 };
 
 namespace lobby_roster {
@@ -73,6 +75,36 @@ inline std::string RuleLine(int arena, bool unranked, bool resume) {
     const bool test = !resume && arena > 1;
     return std::string(resume ? "RESUME" : test ? "TEST" : "CO-OP TRIAL") + " / A" + std::to_string(arena) +
         (test || unranked ? " / NO POST" : " / RANKED");
+}
+
+// No Steam identities or player names go into a public search result.
+inline std::string Kits(const std::array<LobbySeat, 4>& seats) {
+    std::string out;
+    for (const auto& seat : seats) {
+        if (seat.present && !seat.wear.empty() && seat.wear.size() <= 100 && seat.perks.size() <= 200 &&
+            seat.wear.find_first_of("|;") == std::string::npos && seat.perks.find_first_of("|;") == std::string::npos)
+            out += seat.wear + "|" + seat.perks;
+        out += ';';
+    }
+    return out;
+}
+
+inline std::array<LobbySeat, 4> ReadKits(std::string_view text) {
+    std::array<LobbySeat, 4> out{};
+    if (text.size() > 1210) return out;
+    for (auto& seat : out) {
+        const auto next = text.find(';');
+        if (next == text.npos) return {};
+        const auto part = text.substr(0, next);
+        text.remove_prefix(next + 1);
+        if (part.empty()) continue;
+        const auto bar = part.find('|');
+        if (!bar || bar > 100 || part.size() - bar - 1 > 200 || part.find('|', bar + 1) != part.npos) return {};
+        seat.wear = part.substr(0, bar);
+        seat.perks = part.substr(bar + 1);
+        seat.present = true;
+    }
+    return text.empty() ? out : std::array<LobbySeat, 4>{};
 }
 
 struct Row {

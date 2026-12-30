@@ -365,6 +365,40 @@ TEST_CASE("The clear carries the arena's Bonus Time cards (the Hourglasses onlin
     CHECK_FALSE(refused({2, 0, 1, 0, 0}));
 }
 
+TEST_CASE("group clear and wipe carry only the current party totals", "[online][arena][squad]") {
+    for (int players : {3,4}) for (bool wipe : {true,false}) {
+        auto frame = Preparing();
+        auto& s = frame.snapshot;
+        s.players = static_cast<std::uint8_t>(players);
+        if (wipe) {
+            s.phase = ArenaPhase::Aborted;
+            s.wipe = ArenaWipe{2,4,75};
+            s.playerDied = true;
+            s.fallenSeats = static_cast<std::uint8_t>((1u<<players)-1);
+        } else {
+            s.phase = ArenaPhase::Cleared;
+            s.remaining = 0;
+            s.result = ArenaClear{rm::Rating::A,80,s.target,0,2000,40};
+        }
+        auto report = std::make_shared<TeamRound>();
+        report->people[players-1] = {321,300,45,2,1,1,1,1};
+        report->harder = true;
+        s.team = report;
+        Packet packet{};
+        Message decoded;
+        REQUIRE(Encode(frame,packet));
+        REQUIRE(Decode(packet.data(),packet.size(),decoded));
+        REQUIRE(decoded.snapshot.team);
+        CHECK(*decoded.snapshot.team == *report);
+        packet[kTeamAt+1] = 2;
+        CHECK_FALSE(Decode(packet.data(),packet.size(),decoded));
+        if (players == 3) {
+            report->people[3].damage = 1;
+            CHECK_FALSE(Encode(frame,packet));
+        }
+    }
+}
+
 TEST_CASE("Partial arena earnings are bound to a verified team wipe", "[online][arena]") {
     auto frame = Preparing();
     frame.snapshot.phase = ArenaPhase::Aborted;

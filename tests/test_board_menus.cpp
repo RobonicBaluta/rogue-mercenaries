@@ -54,7 +54,7 @@ TEST_CASE("Times read without a colon: minutes and seconds, hours past an hour",
 TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its rows and the player's place", "[menu]") {
     const auto content = Shipped();
     const auto tabs = rm::leaderboard::Tabs(content->economy());
-    REQUIRE(tabs.size() == 9);  // DAILY, ONLINE, DAILY FOR TWO, SHORT, LONG, MARATHON, ENDLESS, SPLIT SCREEN, STYLE
+    REQUIRE(tabs.size() == 11);  // DAILY, ONLINE, DAILY FOR TWO, SHORT, LONG, MARATHON, ENDLESS, SPLIT SCREEN, STYLE
     std::vector<boardmenus::Board> boards(tabs.size());
     boards[0].waiting = true;                          // DAILY: asked
     boards[3].error = "no connection (error 12007)";   // SHORT: no answer
@@ -80,7 +80,9 @@ TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its 
     const auto parts = boardmenus::BoardScreen(*content, in, metamenus::Same, [](const std::string&, const std::string&) { return 7; });
     REQUIRE(parts.table);
     const auto& t = *parts.table;
-    REQUIRE(t.tabs.size() == 9);
+    REQUIRE(t.tabs.size() == 11);
+    CHECK(t.tabs[9].title == "ONLINE 3P");
+    CHECK(t.tabs[10].title == "ONLINE 4P");
     REQUIRE(t.rows.size() == parts.items.size());
     CHECK(t.periods == std::vector<std::string>{"TODAY", "THIS WEEK", "ALL TIME"});
     CHECK(t.period == 1);
@@ -155,7 +157,7 @@ TEST_CASE("LEADERBOARDS: one board at a time, a placeholder while it loads, its 
     const int second = intermissionnav::CategoryJump(screen, 0, true);
     REQUIRE(second > 0);
     CHECK(parts.items[static_cast<std::size_t>(second)].key == "lb/1");  // ONLINE, loading
-    CHECK(parts.items[static_cast<std::size_t>(intermissionnav::CategoryJump(screen, 0, false))].key == "lb/8");
+    CHECK(parts.items[static_cast<std::size_t>(intermissionnav::CategoryJump(screen, 0, false))].key == "lb/10");
     // A placeholder that loads keeps the cursor on its board, and so does a row gone from a new period's page.
     CHECK(intermissionnav::RestoreCursor(screen, 0, "lb/6") == static_cast<int>(find("lb/6/p1")));
     CHECK(intermissionnav::RestoreCursor(screen, 0, "lb/6/gone") == static_cast<int>(find("lb/6/p1")));

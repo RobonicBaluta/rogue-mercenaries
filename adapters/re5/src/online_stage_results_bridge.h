@@ -223,6 +223,7 @@ public:
                 return Fail("THE RUN COULD NOT ACKNOWLEDGE THE REWARD ITEMS");
             if (gate_.Peer({epoch_, 5, PeerKind::RewardGrantResult, seat, revision_[seat], true}, slots_[seat]) != Result::Applied)
                 return Fail();
+            paidAsNaira_[seat] = converted;
             delivered_[seat] = true;
             if (seat == 0) {
                 if (!ui_.ViewModel().ResolveReward(epoch_, slots_[0], offerId_[0], choice_[0], true) ||
@@ -233,6 +234,9 @@ public:
         return true;
     }
     bool failed() const { return failed_; }
+    std::string Selection(int seat) const {
+        return Chosen(seat) && choice_[seat] < count_[seat] ? offers_[seat][choice_[seat]].title : std::string();
+    }
     bool Delivered(int seat) const { return Seat(seat) && delivered_[seat]; }
     bool Chosen(int seat) const { return Seat(seat) && chosen_[seat]; }
     bool PaidAsNaira(int seat) const { return Seat(seat) && paidAsNaira_[seat]; }

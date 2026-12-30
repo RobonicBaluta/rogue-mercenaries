@@ -178,6 +178,8 @@ struct Row {
     std::int64_t ranked = 0;
     // board_view3's (2026-12-21, L1 "pair"): an online run's two players as one CO-OP row, `player` the host, these the guest
     // ("" none: one player's row).
+    struct Teammate { std::string name, character, skin; };
+    std::vector<Teammate> team;
     std::string partner;
     std::string partner_name;
     bool partner_verified = false;

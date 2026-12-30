@@ -79,6 +79,7 @@ struct RunReceipt {
     // two, the host's name first, both busts). Each PC posts its own record under the run's id (its first arena's epoch,
     // which only the two PCs know), saying whether it hosted and naming its partner's leaderboards id when it knows it; the
     // board shows the pair once both records are there and neither is held. Only in an online record ("pair" in its JSON).
+    int group_seat = -1;  // 3P/4P only. Each posted record represents its own seat.
     bool pair_host = false;
     std::string partner;  // the partner's leaderboards id (a lowercase UUID), "" unknown; this player's own: both seats
     // DAILY FOR TWO's day (the Online leaderboards workshop, 2026-12-24: "its own day board, pairs only, one try a pair"): an
@@ -100,7 +101,7 @@ std::string ReceiptRefusal(const RunReceipt& r);
 /// An online run's record (each PC its own; L1 "pair"): `s` this PC's (the host's run with this PC's banking), two players,
 /// online, with the pair's side and the partner's leaderboards id ("" unknown; anything that is no id is left out). A co-op
 /// daily's (DAILY FOR TWO) goes on the runs board with its day in `coop_day`.
-RunReceipt MakeOnlineReceipt(const RunSummary& s, const ReceiptContext& context, bool developer, bool host, std::string_view partner);
+RunReceipt MakeOnlineReceipt(const RunSummary& s, const ReceiptContext& context, bool developer, bool host, std::string_view partner, int players = 2, int seat = -1);
 /// One line of JSON, and back (nullopt for anything that is not a receipt of a known schema).
 std::string SerializeReceipt(const RunReceipt& r);
 std::optional<RunReceipt> ParseReceipt(std::string_view text);

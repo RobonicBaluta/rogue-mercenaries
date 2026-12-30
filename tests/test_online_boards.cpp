@@ -284,6 +284,19 @@ TEST_CASE("Online run on the boards: each PC's record has the host's arenas, the
     RunSummary daily = s;
     daily.daily_date = "2026-12-21";
     CHECK(MakeReceipt(daily, ReceiptContext{"v", false}, 1, false, false).board == "daily");
+    for (int players : {3,4}) {
+        const auto group = MakeOnlineReceipt(s,ReceiptContext{"v",false},false,false,kPartner,players,players-1);
+        CHECK(group.players == players);
+        CHECK(group.partner.empty());
+        const auto wire = SerializeReceipt(group);
+        CHECK_FALSE(nlohmann::json::parse(wire).contains("pair"));
+        const auto decoded = ParseReceipt(wire);
+        REQUIRE(decoded);
+        CHECK(decoded->group_seat == players-1);
+        auto wrong = nlohmann::json::parse(wire);
+        wrong["group_seat"] = players;
+        CHECK_FALSE(ParseReceipt(wrong.dump()));
+    }
     const RunReceipt coop = MakeOnlineReceipt(daily, ReceiptContext{"v", false}, false, true, kPartner);
     CHECK(coop.board == "runs");
     CHECK(coop.day.empty());

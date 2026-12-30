@@ -413,7 +413,15 @@ void DriveDroneView(double now) {
         if (hp && hp->max > 0 && hp->hp > re5::off::kPlayerDownAtHp) down = false;
     }
     if (DroneViewOn() && g_drone.epoch != epoch) EndDroneView("the next arena", now);
-    if (!down && !DroneViewOn()) return;
+    if (!down && !DroneViewOn()) {
+        if (g_drone.sent.epoch == epoch && g_drone.sent.sequence && now - g_drone.sentAt < dv::kPingResendFor && now >= g_drone.resendAt) {
+            g_drone.resendAt = now + dv::kPingResendEvery;
+            (void)netprobe::SendDronePing(g_drone.sent);
+        }
+        if (g_drone.sent.epoch == epoch && g_drone.sentUnit && dv::PingShown(g_drone.sentAt,now))
+            FollowDroneMark(g_drone.sentUnit,g_drone.sentMark);
+        return;
+    }
     const auto group = netprobe::CurrentGroup();
     std::uintptr_t partner = group.Pair() ? OnlinePartnerUnit() : 0;
     if (!group.Pair()) {

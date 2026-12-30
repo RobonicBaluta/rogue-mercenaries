@@ -2607,7 +2607,20 @@ void DrawLoading(const Canvas& c, const Layout& panel, const View& v) {
     // Online: both players under the map, each name in its look (a banner fills its strip; qp-loading).
     float below = picture.bottom;
     const bool dressed = std::any_of(v.loadingPlayers.begin(), v.loadingPlayers.end(), [](const auto& p) { return p.look && !p.look->Plain(); });
-    if (v.loadingPlayers.size() == 2 && dressed) {
+    if (v.loadingPlayers.size() >= 3 && v.loadingPlayers.size() <= 4) {
+        const float gap = 8.0f, w = (right - left + gap) / static_cast<float>(v.loadingPlayers.size()) - gap;
+        for (std::size_t i = 0; i < v.loadingPlayers.size(); ++i) {
+            const auto& p = v.loadingPlayers[i];
+            const float x = left + static_cast<float>(i) * (w + gap);
+            const Rect card{x, below + 6, x + w, below + 66};
+            c.Slab(card, kCell, kChipSlant);
+            const Rect face{x + 6, below + 8, x + 60, below + 62};
+            if (!DrawBust(c, p.portrait, face)) DrawSilhouette(c, face, kRowLine);
+            FitLine(c, p.name, {x + 64, below + 8, x + w - 8, below + 37}, panel.detailSize, kPaper);
+            FitLine(c, p.status, {x + 64, below + 37, x + w - 8, below + 63}, panel.detailSize * 0.8f, kGold);
+        }
+        below += 66;
+    } else if (v.loadingPlayers.size() == 2 && dressed) {
         const float h = std::max(44.0f, panel.rowSize * 2.2f), gap = 14.0f, w = (right - left - gap) * 0.5f;
         const float bannerName = std::min(h * 0.42f, panel.rowSize * 1.05f);
         for (std::size_t i = 0; i < 2; ++i) {
@@ -4170,6 +4183,12 @@ void DrawBoard(const Canvas& c, const Layout& layout, const View& v, const Motio
                 c.Fill(f, kCell);
                 if (Bust(c, row.portrait, f)) col.left += face + 8.0f;
             }
+            if (face > 8.0f) for (const int portrait : r.teamPortraits) {
+                if (portrait < 0) continue;
+                const Rect f{col.left-4,box.top+2,col.left-4+face,box.top+2+face};
+                c.Fill(f,kCell);
+                if (Bust(c,portrait,f)) col.left += face+2;
+            }
             // An online pair's guest (2026-12-21, L1 "pair": both busts), beside the host's.
             if (r.partnerPortrait >= 0 && face > 8.0f) {
                 const Rect f{col.left - 4.0f, box.top + 2.0f, col.left - 4.0f + face, box.top + 2.0f + face};
@@ -4182,8 +4201,17 @@ void DrawBoard(const Canvas& c, const Layout& layout, const View& v, const Motio
             if (r.verified) tags += c.Width("STEAM", h * 0.62f) + h * 0.9f + 6.0f;
             if (r.em) tags += c.Width("EM", h * 0.62f) + h * 0.9f + 6.0f;
             const float nameW = std::min(c.Width(r.name, size) + 1.0f, std::max(0.0f, col.Width() - tags));
+            std::string scrolling;
+            if (row.selected && !r.teamPortraits.empty() && nameW > 0 && c.Width(r.name,size) > nameW) {
+                const auto loop = r.name + "     ";
+                const auto offsetChars = static_cast<std::size_t>(SteadyMs()/280) % loop.size();
+                scrolling = loop.substr(offsetChars) + loop.substr(0,offsetChars);
+                while (!scrolling.empty() && c.Width(scrolling,size)>nameW) scrolling.pop_back();
+            }
             float x = col.left + nameW + 6.0f;
-            if (r.look && !r.look->Plain()) {
+            if (!scrolling.empty()) {
+                c.Line(scrolling,{col.left,box.top,col.left+nameW,box.bottom},size,text);
+            } else if (r.look && !r.look->Plain()) {
                 // A plate or banner runs the whole PLAYER column (the user, 2026-12-14: "too short and doesn't show steam ...
                 // should be longer so it fit fine on the leaderboards"): the tags sit on it, every row's the same length.
                 const float nameRight = col.right - tags - (tags > 0.0f ? 6.0f : 0.0f);  // a clipped name keeps a gap before them

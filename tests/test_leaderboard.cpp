@@ -153,7 +153,7 @@ TEST_CASE("LEADERBOARDS' tabs: the daily, online, each length, endless, split sc
     for (const Tab& t : tabs) titles.push_back(t.title);
     // The Online leaderboards workshop (2026-12-24): "ONLINE second, right after DAILY; SPLIT SCREEN its own tab where CO-OP
     // was"; DAILY FOR TWO's own day board.
-    CHECK(titles == std::vector<std::string>{"DAILY", "ONLINE", "DAILY FOR TWO", "SHORT", "LONG", "MARATHON", "ENDLESS", "SPLIT SCREEN", "STYLE"});
+    CHECK(titles == std::vector<std::string>{"DAILY", "ONLINE", "DAILY FOR TWO", "SHORT", "LONG", "MARATHON", "ENDLESS", "SPLIT SCREEN", "STYLE", "ONLINE 3P", "ONLINE 4P"});
 
     const auto body = [&](std::size_t i) { return nlohmann::json::parse(BoardBody(tabs[i], "2026-12-02", "me", 20)); };
     const auto daily = body(0);
@@ -301,7 +301,7 @@ TEST_CASE("What board_view is asked: the tab's filters, the period, a character,
     const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(shipped.ok());
     const auto tabs = Tabs(shipped.content->economy());  // DAILY, ONLINE, DAILY FOR TWO, SHORT, LONG, MARATHON, ENDLESS, SPLIT SCREEN, STYLE
-    REQUIRE(tabs.size() == 9);
+    REQUIRE(tabs.size() == 11);
     const auto daily = nlohmann::json::parse(ViewBody(tabs[0], Period::Today, "", "2026-12-03", "me", 10, 2));
     CHECK(daily["p_board"] == "daily");
     CHECK(daily["p_period"] == "today");
@@ -505,7 +505,7 @@ TEST_CASE("Online leaderboards: ONLINE and SPLIT SCREEN asked apart, RT's length
     const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(shipped.ok());
     const auto tabs = Tabs(shipped.content->economy());
-    REQUIRE(tabs.size() == 9);
+    REQUIRE(tabs.size() == 11);
     const Tab& online = tabs[1];
     const Tab& two = tabs[2];
     const Tab& split = tabs[7];
@@ -513,7 +513,7 @@ TEST_CASE("Online leaderboards: ONLINE and SPLIT SCREEN asked apart, RT's length
     CHECK((two.online == 1 && two.coop_daily && two.today && !two.lengths));
     CHECK((split.online == 0 && split.lengths && split.players == 2));
     for (std::size_t i = 0; i < tabs.size(); ++i) {
-        if (i != 1 && i != 7) CHECK_FALSE(tabs[i].lengths);  // the solo boards have their own lengths
+        if (i != 1 && i != 7 && i < 9) CHECK_FALSE(tabs[i].lengths);  // the solo boards have their own lengths
     }
 
     // The chips: ALL LENGTHS, each ladder length, ENDLESS.

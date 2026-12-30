@@ -238,3 +238,19 @@ TEST_CASE("The shipped checks ask four things at most after a run, each with the
         CHECK(rm::launcher::CompareVersions(c.since, sheet.version) <= 0);
     }
 }
+
+TEST_CASE("group feedback asks only about the local player's visits", "[squad][test-guide]") {
+    const auto checks = testchecks::ParseSheet(R"({"version": "0.4.0i", "checks": [
+        {"id":"three-and-four-player-experience#6","card":"three-and-four-player-experience","label":"A","text":"Health"},
+        {"id":"three-and-four-player-experience#13","card":"three-and-four-player-experience","label":"B","text":"Run card"}]})");
+    rq::Questions out;
+    rq::Met met;
+    rq::GroupQuestions(out,checks,{},met);
+    CHECK(out.empty());
+    met.GroupView(3,13);
+    rq::GroupQuestions(out,checks,{},met);
+    rq::GroupQuestions(out,checks,{},met);
+    REQUIRE(out.size()==1);
+    CHECK(out[0].step.find("P4")==0);
+    CHECK(out[0].id=="three-and-four-player-experience#13");
+}

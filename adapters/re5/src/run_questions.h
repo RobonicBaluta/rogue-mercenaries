@@ -57,6 +57,15 @@ public:
     /// The last boss whose fight counts, for the question's words ("" none).
     const std::string& boss() const { return boss_; }
 
+    // A group prompt belongs to the player who actually used this view.
+    void GroupView(int seat, int check) {
+        if (seat >= 0 && seat < 4 && check > 0 && check <= 15) {
+            groupSeat = seat;
+            views |= 1u << check;
+        }
+    }
+    int groupSeat = -1;
+    unsigned views = 0;
 private:
     unsigned met_ = 0;
     double arenas_ = 0.0;                                 // the arenas' fights so far, in seconds
@@ -83,6 +92,24 @@ inline Questions Ask(const testchecks::Sheet& sheet, const testchecks::Marks& ma
         out.push_back({c.id, testguide::StepText(c, boss)});
     }
     return out;
+}
+
+inline void GroupQuestions(Questions& out, const testchecks::Sheet& sheet, const testchecks::Marks& marks, const Met& met) {
+    if (met.groupSeat < 0 || !met.views) return;
+    const char* steps[] = {"","Saved gear and Naira","Your outfit and ready status","Your reserved seat","Quick Join",
+        "Backup charge","Teammate health and skills","Enemies across the team","Damage on the boss","Hourglass queue",
+        "Your supply crate","Chest owner","Loading and retry","Run card health and ping","Shop and route votes","Team tally and poses"};
+    Questions seen;
+    for (int i=1;i<=15;++i) {
+        if (!(met.views & (1u<<i))) continue;
+        const auto id = "three-and-four-player-experience#" + std::to_string(i);
+        for (const auto& c : sheet.checks) {
+            if (c.id != id || testchecks::StandingOf(marks,sheet,c).mark != testchecks::Mark::NotTried) continue;
+            if (std::none_of(out.begin(),out.end(),[&](const Question& q){return q.id==id;}))
+                seen.push_back({id,"P" + std::to_string(met.groupSeat+1) + "   " + steps[i]});
+        }
+    }
+    out.insert(out.begin(),seen.begin(),seen.end());
 }
 
 inline const testchecks::Check* Find(const testchecks::Sheet& sheet, std::string_view id) {

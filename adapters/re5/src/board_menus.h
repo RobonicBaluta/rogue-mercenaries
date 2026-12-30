@@ -127,6 +127,11 @@ struct BoardScreenParts {
 // named when the record knows them (no partner's character: one bust); one player in both seats is their name once.
 inline std::string RowKey(const rm::leaderboard::Row& r) { return r.partner.empty() ? r.player : r.player + "+" + r.partner; }
 inline std::string RowName(const rm::leaderboard::Row& r, const metamenus::TextFn& plain) {
+    if (r.players>2) {
+        std::string names = plain(r.name);
+        for (const auto& member : r.team) names += " & " + plain(member.name);
+        return names;
+    }
     return r.partner.empty() || r.partner_name.empty() ? plain(r.name) : plain(r.name) + " & " + plain(r.partner_name);
 }
 inline std::string RowWho(const rm::Content& content, const rm::leaderboard::Row& r) {
@@ -135,6 +140,7 @@ inline std::string RowWho(const rm::Content& content, const rm::leaderboard::Row
 }
 // The preview's ONLINE line ("" none): who hosted and with whom, or how much of the pair is there.
 inline std::string OnlineLine(const rm::leaderboard::Row& r, const metamenus::TextFn& plain) {
+    if (r.players>2) return std::to_string(r.team.size()+1) + "/" + std::to_string(r.players) + " records";
     if (r.BothSeats()) return "Both seats: " + plain(r.name);
     if (r.Lone()) return r.partner_name.empty() ? plain(r.name) + "'s record only" : plain(r.partner_name) + "'s record to come";
     if (!r.partner.empty()) return "Host " + plain(r.name) + ", with " + plain(r.partner_name);
@@ -261,6 +267,7 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             row.rank = static_cast<int>(std::min<std::int64_t>(r.place, 1000000));
             row.place = std::to_string(r.place);
             row.name = RowName(r, plain);
+            if (portrait) for (const auto& member : r.team) row.teamPortraits.push_back(portrait(member.character,member.skin));
             if (portrait && !r.partner.empty() && !r.partner_character.empty()) row.partnerPortrait = portrait(r.partner_character, r.partner_skin);
             row.score = rm::score::FormatPoints(r.ranked);
             row.asc = r.ascension > 0 ? std::to_string(r.ascension) : std::string("-");

@@ -25,6 +25,7 @@ export interface Receipt {
   skin: string;
   length: string;
   players: number;
+  group_seat?: number;
   online: boolean;
   endless: boolean;
   ascension?: number;  // its Ascension level (0.3.7 on; a record without one is level 0)
@@ -144,7 +145,11 @@ export function refusal(r: unknown, now: number, versions: ReadonlySet<string>):
     return "bad character, outfit or length";
   }
   if (!Array.isArray(x.perks) || x.perks.length > LIMITS.perks || !x.perks.every((p) => typeof p === "string" && ID.test(p))) return "bad perks";
-  if (x.players !== 1 && x.players !== 2) return "bad players";
+  if (x.players === 3 || x.players === 4) {
+    if (x.board !== "runs" || x.online !== true || x.pair !== undefined ||
+        !Number.isInteger(x.group_seat) || (x.group_seat as number) < 0 ||
+        (x.group_seat as number) >= x.players) return "bad group seat";
+  } else if ((x.players !== 1 && x.players !== 2) || x.group_seat !== undefined) return "bad players";
   if (typeof x.online !== "boolean" || typeof x.endless !== "boolean" || typeof x.completed !== "boolean") return "bad flags";
   if (x.pair !== undefined) {
     const p = x.pair as Record<string, unknown>;

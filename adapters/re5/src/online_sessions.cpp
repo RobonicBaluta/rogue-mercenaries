@@ -572,7 +572,8 @@ std::mutex g_wearMutex;
 std::string g_localWear;            // this player's pick (g_wearMutex)
 std::array<std::string, 4> g_partyWear;
 std::array<LobbySeat, 4> g_partySeats;
-std::string g_partyPublished;
+std::string g_partyPublished, g_kitsPublished;
+constexpr char kPartyKitsKey[] = "RogueMercenariesPartyKits";
 constexpr char kPartyBuildKey[] = "RogueMercenariesSeatBuild";
 constexpr char kPartyPickKey[] = "RogueMercenariesSeatPick";
 constexpr char kPartyReadyKey[] = "RogueMercenariesSeatReady";
@@ -1800,6 +1801,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_partnerWear.clear();
         g_partyWear = {};
         g_partySeats = {};
+        g_kitsPublished.clear();
         g_partnerLook.clear();
         g_partnerCrate.clear();
         g_partnerPerks.clear();
@@ -1894,12 +1896,24 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
                         return ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, member, key)), limit);
                     };
                     seat->wear = pick.substr(1);
+                    seat->member = member;
+                    seat->look = field(kLobbyLookKey, kLookLimit);
+                    seat->crate = field(kLobbyCrateKey, kCrateLimit);
                     seat->perks = field(kLobbyPerksKey, kPerksLimit);
                     seat->bingo = field(kLobbyBingoKey, kBingoLimit);
                     seat->build = field(kPartyBuildKey, 256);
                     seat->name = field(kLobbyNameKey, kNameLimit);
                     seat->ready = lobby_roster::Ready(field(kPartyReadyKey, 2), slot);
                     seat->ping = EstimatePing(member == owner ? ReadLobbyText(lobby, kLobbyPingKey, kPingLimit) : field(kLobbyPingKey, kPingLimit));
+                }
+                picks[mine] = localWear;
+                sample.seats[mine].perks = localPerks;
+                sample.seats[mine].crate = LocalCrate();
+                sample.seats[mine].look = LocalLook();
+                if (role == 0 && setLobby) {
+                    const auto kits = lobby_roster::Kits(sample.seats);
+                    if (kits != g_kitsPublished && setLobby(matchmaking, lobby, kPartyKitsKey, kits.c_str()))
+                        g_kitsPublished = kits;
                 }
                 if (group) {
                     std::lock_guard lock(g_wearMutex);
@@ -2139,6 +2153,25 @@ std::optional<std::string> PartnerFanMapsBoth() {
     return g_partnerFanRead ? std::optional<std::string>(g_partnerFanBoth) : std::nullopt;
 }
 
+std::array<std::string,4> SquadRows(const std::array<int,4>& slots, int players, int local, const std::string& outgoing) {
+    std::array<std::string,4> rows{};
+    const auto lobby = CurrentLobby();
+    const auto mm = lobby ? Matchmaking() : 0;
+    const auto table = mm ? ReadOr<std::uintptr_t>(mm, 0) : 0;
+    if (!table || players < 3 || players > 4 || local < 0 || local >= players) return rows;
+    const auto read = ReadOr<GetMemberDataFn>(table + 0x60, nullptr);
+    const auto write = ReadOr<SetMemberDataFn>(table + 0x64, nullptr);
+    if (!read || !write) return rows;
+    constexpr char key[] = "RogueMercenariesTeam";
+    if (!outgoing.empty() && outgoing.size() <= 900) write(mm, lobby, key, outgoing.c_str());
+    for (int i = 0; i < players; ++i) {
+        if (i == local) continue;
+        const auto member = PartySeat(slots[i]).member;
+        if (member) rows[i] = ReadSteamText(reinterpret_cast<std::uintptr_t>(read(mm,lobby,member,key)), 901);
+    }
+    return rows;
+}
+
 online_rejoin::GroupReplies GroupResponses(bool pose, std::uint64_t arena, int players, int localSeat, bool yes, bool publish) {
     online_rejoin::GroupReplies result;
     if (!arena || players < 3 || players > 4 || localSeat < 0 || localSeat >= players) return result;
@@ -2262,6 +2295,7 @@ online_lobby::Listing ListingOf(std::uint64_t lobby, const std::string& ours) {
         const auto arena = Digits(ReadLobbyDigits(lobby, kLobbyContinueArenaKey), 3);
         listing.savedArena = arena && *arena ? std::max(1, savemark::Arena(static_cast<int>(*arena))) : 1;
     }
+    listing.party = ReadLobbyText(lobby, kPartyKitsKey, 1210);
     listing.perks = ReadLobbyText(lobby, kLobbyPerksKey, kPerksLimit);
     listing.look = ReadLobbyText(lobby, kLobbyLookKey, kLookLimit);
     return listing;

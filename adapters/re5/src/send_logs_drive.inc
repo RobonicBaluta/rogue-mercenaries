@@ -468,6 +468,7 @@ void AskAfterRun(double now, std::optional<sendlogs::PackRequest> r, const sendl
     auto& s = g_sendLogs;
     s.metStays = false;
     s.questions = runquestions::Ask(s.sheet, s.marks, s.met.met(), s.met.boss());
+    runquestions::GroupQuestions(s.questions,s.sheet,s.marks,s.met);
     if (s.questions.empty()) {
         if (r) sendlogs::Pack(std::move(*r));
         return;

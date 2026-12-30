@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include "rm/economy.h"
@@ -712,6 +713,19 @@ struct ArenaWipe {
     bool operator==(const ArenaWipe&) const = default;
 };
 
+// Personal totals on the final packet, after the last live heartbeat. All members
+// receive the same run-seat order regardless of the native order on their PC.
+struct TeamRound {
+    struct Member {
+        std::uint32_t damage = 0, naira = 0, bonus = 0;
+        std::uint16_t kills = 0, assists = 0, rescues = 0, downs = 0, missions = 0;
+        bool operator==(const Member&) const = default;
+    };
+    std::array<Member, 4> people{};
+    bool harder = false;
+    bool operator==(const TeamRound&) const = default;
+};
+
 struct ArenaSnapshot {
     std::uint64_t epoch = 0;    // nonzero arena ID, advanced only after both route votes
     std::uint32_t sequence = 0; // strictly increasing, including refreshes
@@ -734,6 +748,7 @@ struct ArenaSnapshot {
     // Byte 94 keeps the pair's original low bits. The high nibble counts the additional players.
     std::uint8_t players = 2;
     std::array<std::uint16_t, 2> aheri{};  // this recipient's cumulative slime and tentacle awards
+    std::shared_ptr<const TeamRound> team;
     unsigned SeatMask() const { return players >= 2 && players <= 4 ? (1u << players) - 1 : 0; }
     bool AllDown() const { return fallenSeats && fallenSeats == SeatMask(); }
 };
@@ -807,6 +822,10 @@ constexpr std::uint32_t kMaxEnemies = 1000;
 // the user's Aheri arena at 15:42:15, two kills after the champion's stand-in came).
 constexpr std::uint32_t kMostAddKills = kMaxEnemies;
 using Packet = std::array<std::uint8_t, kPacketSize>;
+// A result has no live HUD. Preserve the existing bonus wallet area at +0..7.
+constexpr std::size_t kTeamAt = kSpecialsAt + 8, kMemberBytes = 22;
+constexpr std::size_t kTeamEnd = kTeamAt + 2 + 4 * kMemberBytes;
+static_assert(kTeamEnd <= kPacketSize);
 constexpr std::size_t kGroupDepositsAt = kPacketSize + 3 * skillcue::kSize;
 constexpr std::size_t kGroupPacketSize = kGroupDepositsAt + 8;
 using GroupPacket = std::array<std::uint8_t, kGroupPacketSize>;
@@ -899,6 +918,15 @@ inline bool Valid(const Message& m) {
     const std::uint64_t mostInAll = static_cast<std::uint64_t>(s.target) + kMostAddKills;
     if (hp && ((s.phase != ArenaPhase::Active && s.phase != ArenaPhase::Cleared) ||
                s.remaining > s.target || hp > mostKills * INT16_MAX)) return false;
+    if (s.team) {
+        if (s.players < 3 || s.players > 4 || (!s.result && !s.wipe)) return false;
+        for (int i = 0; i < 4; ++i) {
+            const auto& member = s.team->people[i];
+            if (i >= s.players && member != TeamRound::Member{}) return false;
+            if (member.kills > mostInAll || member.assists > mostInAll || member.downs > 10000 ||
+                member.rescues > 10000 || member.missions > 10000) return false;
+        }
+    }
     if (s.wipe && (s.phase != ArenaPhase::Aborted || !s.playerDied || !s.AllDown() ||
                    s.wipe->kills > mostInAll || s.wipe->credits < 0)) return false;
     if (s.result && s.result->groupContinues && s.players <= 2) return false;
@@ -1319,6 +1347,18 @@ inline bool Encode(const Message& m, std::array<std::uint8_t, Size>& out) {
         out[kLoadsAt] = 1;
         online_new_enemies::Put(out.data() + kLoadsAt + 4, *m.loads);
     }
+    if (m.snapshot.team) {
+        const auto& report = *m.snapshot.team;
+        out[kTeamAt] = 1;
+        out[kTeamAt + 1] = report.harder ? 1 : 0;
+        for (int i = 0; i < m.snapshot.players; ++i) {
+            auto* p = out.data() + kTeamAt + 2 + i * kMemberBytes;
+            const auto& row = report.people[i];
+            Write32(p, row.damage); Write32(p+4, row.naira); Write32(p+8, row.bonus);
+            Write16(p+12, row.kills); Write16(p+14, row.assists); Write16(p+16, row.rescues);
+            Write16(p+18, row.downs); Write16(p+20, row.missions);
+        }
+    }
     return true;
 }
 
@@ -1369,7 +1409,20 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
             if (bytes[i] && !(own && i >= kClearOwnAt && i < kClearDepositsAt) &&
                 !(own && detail && i >= kClearDepositsAt && i < kClearDepositsAt + 8)) return false;
         const bool bonusParts = own && bytes[77];
-        for (std::size_t i = kSpecialsAt + (bonusParts ? 8 : 0); i < kPacketSize; ++i) if (bytes[i]) return false;
+        if (bytes[kTeamAt]) {
+            if (bytes[kTeamAt] != 1 || bytes[kTeamAt+1] > 1 || (bytes[92] != 8 && bytes[92] != 16) ||
+                value.snapshot.players < 3) return false;
+            auto report = std::make_shared<TeamRound>();
+            report->harder = bytes[kTeamAt+1] != 0;
+            for (int i = 0; i < 4; ++i) {
+                const auto* p = bytes + kTeamAt + 2 + i * kMemberBytes;
+                report->people[i] = {Read32(p), Read32(p+4), Read32(p+8), Read16(p+12),
+                                      Read16(p+14), Read16(p+16), Read16(p+18), Read16(p+20)};
+            }
+            value.snapshot.team = std::move(report);
+        }
+        for (std::size_t i = kSpecialsAt + (bonusParts ? 8 : 0); i < kPacketSize; ++i)
+            if (bytes[i] && !(value.snapshot.team && i >= kTeamAt && i < kTeamEnd)) return false;
     }
     if (bytes[92] & 1u) {
         auto& h = value.snapshot.hud.emplace();
@@ -1666,6 +1719,7 @@ struct ReplayWindow {
                         return false;
             }
             if (prev.result && s.result != prev.result) return false;
+            if (prev.team && (!s.team || *prev.team != *s.team)) return false;
             if (prev.wipe && s.wipe != prev.wipe) return false;
             if (prev.hud && s.phase == ArenaPhase::Active) {
                 if (!s.hud) return false;

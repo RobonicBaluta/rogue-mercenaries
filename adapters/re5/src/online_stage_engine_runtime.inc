@@ -211,6 +211,7 @@ struct OnlineProfileWrite {
     std::string skin;
     rm::StringMap<int> perks;
     bool developer = false;
+    int players = 2, seat = -1;
     std::optional<std::string> partner;  // the partner's leaderboards id, a saved run's own (none: this lobby's partner)
     // The arena's feats beyond the record (every achievement online, 2026-12-28): awarded as it is recorded, never kept.
     std::optional<rm::OnlineArenaFeats> feats;
@@ -271,7 +272,7 @@ void PostOnlineRun(const OnlineProfileWrite& write, rm::RunSummary& s) {
     // The id in this run's partner's look (a former partner's would keep the pair off the board; none: the pair still forms
     // when the partner's record names this player).
     const std::string partner = write.partner.value_or(g_season.partnerLookId);
-    g->run->QueueOnlineReceipt(s, write.host, partner, write.developer);
+    g->run->QueueOnlineReceipt(s, write.host, partner, write.developer, write.players, write.seat);
     RM_LOGI("leaderboards: online run %s, this PC's record as the %s (%s/%s, %s, %d of %d arenas, %lld points, partner %s): %s",
             s.run_id.c_str(), write.host ? "host" : "guest", s.character_id.c_str(), s.skin_id.c_str(),
             s.length_id.empty() ? "length unknown" : s.length_id.c_str(), s.arenas_cleared, s.arena_count,
@@ -286,6 +287,7 @@ rm::Result<rm::RunSummary> BankSavedOnlineRun(rm::RunController& run) {
     const auto& cp = run.profile().online_run;
     if (!cp) return rm::Status::Error(rm::ErrorCode::InvalidArgument, "no saved online run");
     OnlineProfileWrite write{cp->first_epoch, {}, 0, {}, false};
+    if (const auto saved = ReadSavedOnlineRun(*cp)) { write.players = saved->players; write.seat = saved->runSeat; }
     write.host = cp->host;
     saved_board::Board board;
     const bool known = saved_board::Read(cp->own, board);
@@ -487,9 +489,63 @@ rm::OnlineArenaFeats OnlineArenaFeatsOf(OnlineExperimentalStartup& startup, int 
 
 // A "?" stop taken in the online run `run` (every achievement online, 2026-12-28): CAREER's Wanderer in this player's own
 // profile, as solo's choice counts it (a START AT run counts nothing).
+struct SquadStage {
+    int arena, map;
+    bool wipe, stop;
+    netprobe::TeamRound totals;
+};
+struct SquadHistory {
+    std::uint64_t run = 0;
+    int seat = 0, players = 0;
+    std::vector<SquadStage> stages;
+    void Keep() const {
+        if (stages.empty()) return;
+        nlohmann::json saved = nlohmann::json::array();
+        for (const auto& s : stages) {
+            nlohmann::json rows = nlohmann::json::array();
+            for (const auto& v : s.totals.people)
+                rows.push_back({v.damage,v.naira,v.bonus,v.kills,v.assists,v.rescues,v.downs,v.missions});
+            saved.push_back({s.arena,s.map,s.wipe,s.stop,s.totals.harder,rows});
+        }
+        WriteSeasonLines(ShopFile(L"group_history.txt"),{std::to_string(run),std::to_string(players),std::to_string(seat),saved.dump()});
+    }
+    void Read(std::uint64_t id,int size,int own,int arena,bool won) {
+        run = id; players = size; seat = own; stages.clear();
+        const auto lines = ReadShopLines(ShopFile(L"group_history.txt"));
+        if (lines.size()!=4 || lines[0]!=std::to_string(id) || lines[1]!=std::to_string(size) ||
+            lines[2]!=std::to_string(own) || lines[3].size()>2000000) return;
+        try {
+            const auto saved=nlohmann::json::parse(lines[3]);
+            if (!saved.is_array()) return;
+            for (const auto& s : saved) {
+                SquadStage stage{s.at(0).get<int>(),s.at(1).get<int>(),s.at(2).get<bool>(),s.at(3).get<bool>(),{}};
+                if (stage.arena>arena || (stage.arena==arena && !won)) break;
+                stage.totals.harder=s.at(4).get<bool>();
+                for (int i=0;i<size;++i) {
+                    const auto& v=s.at(5).at(i);
+                    stage.totals.people[i]={v.at(0).get<std::uint32_t>(),v.at(1).get<std::uint32_t>(),v.at(2).get<std::uint32_t>(),
+                        v.at(3).get<std::uint16_t>(),v.at(4).get<std::uint16_t>(),v.at(5).get<std::uint16_t>(),
+                        v.at(6).get<std::uint16_t>(),v.at(7).get<std::uint16_t>()};
+                }
+                stages.push_back(stage);
+            }
+        } catch (const std::exception&) { stages.clear(); }
+    }
+    void Note(std::uint64_t id, int own, int size, int arena, int map, bool wipe, const netprobe::TeamRound& totals) {
+        if (id != run) { run = id; stages.clear(); }
+        seat = own;
+        players = size;
+        if (!stages.empty() && stages.back().arena == arena) return;
+        stages.push_back({arena, map, wipe, false, totals});
+        Keep();
+    }
+} g_squadHistory;
+
 void CountOnlineStopTaken(std::uint64_t run, int arena) {
     if (!g_onlineStageStartup || !g || !g->run || !run || g_onlineStageStartup->firstEpoch != run || g_onlineStageStartup->startAt > 1)
         return;
+    if (g_squadHistory.run == run && !g_squadHistory.stages.empty() && g_squadHistory.stages.back().arena <= arena)
+        { g_squadHistory.stages.back().stop = true; g_squadHistory.Keep(); }
     g->run->CountOnlineStop(run, arena);
     RM_LOGI("online feats: a stop taken counts for Wanderer (%lld stops in this profile)",
             static_cast<long long>(g->run->profile().achievements.counters.count("stops") ? g->run->profile().achievements.counters.at("stops") : 0));
@@ -597,6 +653,15 @@ void CheckpointOnlineArena(OnlineExperimentalStartup& startup, const netprobe::A
         }
     }
     if (!award) return;
+    if (startup.groupPlayers > 2 && startup.groupPlayers <= 4 && startup.ownRunSeat >= 0 && startup.ownRunSeat < startup.groupPlayers) {
+        const auto report = startup.host ? g_onlineStageCombat.report :
+            exchange.snapshot.epoch == startup.epoch && exchange.snapshot.players == startup.groupPlayers ? exchange.snapshot.team : nullptr;
+        if (report) {
+            award->own_kills = report->people[startup.ownRunSeat].kills;
+            g_squadHistory.Note(startup.firstEpoch, startup.ownRunSeat, startup.groupPlayers, arena, host::OnlineStageKey(),
+                                startup.host ? g_onlineStageCombat.playerDied : exchange.snapshot.wipe.has_value(), *report);
+        }
+    }
     award->stage = host::OnlineStageKey();  // the map it was played on (the boards' row, L)
     // MISSIONARIES (Project Bingo; the "Los Iluminados on every map" workshop, 2026-12-25): Los Iluminados' arena, its Zealots
     // made as the mod's own on this PC. Counted only for a clear (AchievementOnlineArena).
@@ -711,6 +776,8 @@ void SettleOnlineProfile() {
     bank.host = startup.host;
     bank.skin = OnlineLocalSkin();  // the bridge's pick, else the menu's (the boards refuse a record with no outfit)
     if (auto* session = startup.host && startup.bridge ? startup.bridge->Session() : nullptr) bank.perks = session->SeatPerks(0);
+    bank.players = startup.groupPlayers;
+    bank.seat = startup.ownRunSeat;
     bank.developer = g_onlineDeveloperRun == startup.firstEpoch;
     RM_LOGI("online run end: %s: banking the run (%s, length %s, %s, %d curse(s), %lld Naira left, %d heal(s)%s%s, uncapped gun level %d%s)",
             startup.host ? "host" : "guest", complete ? "complete" : startup.confirmedWipe ? "a team wipe" : "stopped",
@@ -819,6 +886,18 @@ void ServiceOnlineStopReturn(double now) {
 
 void StopOnlineStage(const char* reason) {
     auto& wave = g->onlineWave;
+    if (g_onlineStageStartup && g_onlineStageStartup->groupPlayers > 2 && wave.ownsMatch) {
+        auto& info = g_groupRecovery;
+        info.run = g_onlineStageStartup->firstEpoch;
+        info.cause = reason && *reason ? reason : "Group connection ended.";
+        info.ballots.clear();
+        if (auto* session = g_onlineStageStartup->bridge ? g_onlineStageStartup->bridge->Session() : nullptr;
+            session && session->phase() == rm::Phase::RouteSelection)
+            for (int i=0; i<session->Seats(); ++i) {
+                const auto pick = session->RouteVoteForSeat(i);
+                info.ballots += "P" + std::to_string(i+1) + (pick ? " #" + std::to_string(*pick+1) : " abstained") + "  ";
+            }
+    }
     g_onlineStopReason = reason ? reason : "";
     g_onlineNextExtras.reset();  // the run's next arena's new enemies (desk new-enemies-online): never the next run's
     const bool owned = wave.ownsMatch;
@@ -1322,6 +1401,11 @@ OnlineProfileWrite::Continuation OnlineContinuationPart(const OnlineExperimental
                           {"maxima", gear.maxima}, {"arenas", online_sessions::HostLobbyRunArenas().value_or(-1)}};
     if (startup.groupPlayers > 2) {
         own["players"] = startup.groupPlayers;
+        std::array<std::string,4> kit{};
+        const auto group = netprobe::CurrentGroup();
+        if (group.players == startup.groupPlayers)
+            for (int i=0; i<group.players; ++i) kit[i] = online_sessions::PartyWear(group.seats[i]);
+        own["group_kit"] = kit;
         own["run_seat"] = startup.ownRunSeat;
     }
     if (won) own["won"] = true;

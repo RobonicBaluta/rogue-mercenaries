@@ -952,7 +952,7 @@ public:
     /// An online run's record for the boards (2026-12-21, the workshop's L): `s` this PC's summary of it (the host's run with
     /// this PC's banking), queued in the outbox as a solo run's is unless it may not post (s.receipt, receipt_queued and
     /// receipt_refusal say). `developer`: this PC had developer settings on during it.
-    void QueueOnlineReceipt(RunSummary& s, bool host, std::string_view partner, bool developer);
+    void QueueOnlineReceipt(RunSummary& s, bool host, std::string_view partner, bool developer, int players = 2, int seat = -1);
 
     // --- run lifecycle -----------------------------------------------------------------
     /// Fails for unknown, disabled or locked characters or while a run is active. Settles

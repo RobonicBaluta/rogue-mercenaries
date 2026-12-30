@@ -157,6 +157,7 @@
 #include "drone_audio.h"
 #include "drone_flight.h"
 #include "drone_view.h"
+#include "online_squad.h"
 #include "online_sessions.h"
 #include "steam_word.h"
 #include "online_identity.h"
@@ -4922,7 +4923,7 @@ const rm::leaderboard::LengthChip* BoardLengthChip(int i) {
 // A board's call (board_view): the tab, the period, Enhanced Movement's side, the length chip (the two-player boards) and the
 // character chosen, the top ten, the player's own row and the one either side of it (the place to chase).
 int PostBoard(std::size_t i, const std::string& today) {
-    return boardnet::Post(rm::leaderboard::kViewPath, rm::leaderboard::ViewBody(g_boards.tabs[i], g_boards.period, g_boards.character, today,
+    return boardnet::Post(g_boards.tabs[i].players > 2 ? "/rest/v1/rpc/board_squad" : rm::leaderboard::kViewPath, rm::leaderboard::ViewBody(g_boards.tabs[i], g_boards.period, g_boards.character, today,
                                                                                 g_boards.who.id, 10, 1, BoardEmSide(),
                                                                                 BoardLengthChip(g_boards.lengthChip)));
 }
@@ -5073,7 +5074,7 @@ rm::leaderboard::Period LandingPeriod(const rm::leaderboard::Tab& tab) {
 }
 int PostLanding() {
     const auto& tab = g_boards.tabs[static_cast<std::size_t>(g_boards.landing.tab)];
-    return boardnet::Post(rm::leaderboard::kViewPath, rm::leaderboard::ViewBody(tab, LandingPeriod(tab), "", DailyToday(), g_boards.who.id, 3, 2,
+    return boardnet::Post(tab.players > 2 ? "/rest/v1/rpc/board_squad" : rm::leaderboard::kViewPath, rm::leaderboard::ViewBody(tab, LandingPeriod(tab), "", DailyToday(), g_boards.who.id, 3, 2,
                                                                                 rm::leaderboard::OwnEmSide(g_boards.landing.em),
                                                                                 BoardLengthChip(g_boards.landing.lengthChip)));
 }
@@ -7738,8 +7739,13 @@ std::string OnlineRunLengthLabel(const rm::RunController& run) {
 }
 
 // M11b B9, CONTINUE ONLINE RUN: a saved run's own part (SaveOnlineContinuation's JSON) as the menu and the lobby read it.
+struct GroupRecovery {
+    std::uint64_t run = 0;
+    std::string cause, ballots;
+} g_groupRecovery;
 struct SavedOnlineRun {
     std::string character, skin;
+    std::array<std::string,4> kit{};
     int players = 2, runSeat = -1;
     int stage = -1, arena = 0, arenas = -1;
     bool won = false;  // saved as `arena` was won: it goes on at that arena's reward (else before the arena)
@@ -7751,6 +7757,7 @@ std::optional<SavedOnlineRun> ReadSavedOnlineRun(const std::string& part) {
         const nlohmann::json own = nlohmann::json::parse(part, nullptr, false);
         if (!own.is_object()) return std::nullopt;
         out.players = own.value("players", 2);
+        if (own.contains("group_kit")) out.kit = own.at("group_kit").get<std::array<std::string,4>>();
         out.runSeat = own.value("run_seat", -1);
         if (out.players < 2 || out.players > 4 || (out.players > 2 && (out.runSeat < 0 || out.runSeat >= out.players))) return std::nullopt;
         out.character = own.value("character", std::string());
@@ -7957,6 +7964,16 @@ online_lobby::HostLook HostLookOf(const std::string& wear, const std::string& pe
 // its host's lobby names that run); or they do not match, and READY waits (another team's run, or a new run when this
 // player chose CONTINUE).
 enum class LobbyContinue { None, Continuing, Mismatch };
+// Only the local player acknowledges their display name and privacy. Never publish this choice.
+std::uint64_t g_identityReviewed = 0;
+std::uint64_t g_identityPrompt = 0;
+std::string GroupPrivacyLine() {
+    const auto consent = lobbypost::ConsentOf(g->settings.discordLobbies);
+    const char* privacy = consent == lobbypost::Consent::Name ? "NAME" : consent == lobbypost::Consent::Anon ? "ANONYMOUS" :
+        consent == lobbypost::Consent::Off ? "MANUAL" : "ASK";
+    std::string name = g_boards.loaded && !g_boards.who.name.empty() ? Plain(g_boards.who.name) : SteamName();
+    return online_lobby::ShowableName(name, "PLAYER") + "   " + kModVersion + "   DISCORD " + privacy + "   Y CONFIRM";
+}
 std::string g_lobbyContinueWhy;  // why a guest's lobby is not its saved run (the lobby's note), empty otherwise
 LobbyContinue OnlineLobbyContinue(const rm::RunController& run, bool host) {
     if (host) return g->onlineContinue && g->onlineContinue->host ? LobbyContinue::Continuing : LobbyContinue::None;
@@ -7999,7 +8016,8 @@ LobbyContinue OnlineLobbyContinue(const rm::RunController& run, bool host) {
         }
     }
     if (const auto part = ReadSavedOnlineRun(*own); part && part->players > 2 && part->runSeat != autopilot::LobbyLocalSlot())
-        return mismatch("rejoin in the same order as the saved group");
+        return mismatch("saved as P" + std::to_string(part->runSeat+1) + ", now P" +
+                        std::to_string(autopilot::LobbyLocalSlot()+1) + ". Rejoin in the original order");
     if (!g->onlineContinue || g->onlineContinue->id != *hostRun || g->onlineContinue->ownAsSaved != *own) {
         if (!ArmOnlineContinue(run, *saved, own)) return mismatch("your saved run names a character or skin this content lacks");
         const auto part = ReadSavedOnlineRun(*own);
@@ -11543,6 +11561,13 @@ private:
                         go.detail = std::to_string(part->players) + "P   P" + std::to_string(part->runSeat + 1) + "   " + go.detail;
                         go.help = std::string(saved->host ? "Host" : "Find") + " the saved squad. Match all " +
                                   std::to_string(part->players) + " seats to keep gear and wallets.";
+                        nativemenu::StatSection rejoin{"LAST SAFE CHECKPOINT",{},go.help};
+                        rejoin.rows.push_back({savemark::Label(part->Mark()),saved->host?"YOU HOST":"P1 MUST HOST",{}});
+                        for (int i=0;i<part->players;++i)
+                            rejoin.rows.push_back({"P"+std::to_string(i+1)+(i==part->runSeat?"  YOU":""),part->kit[i].empty()?"RESERVED":part->kit[i],{}});
+                        if (g_groupRecovery.run == saved->first_epoch)
+                            rejoin.text = g_groupRecovery.cause + "\n" + g_groupRecovery.ballots + "\nContinue to retry. Abandon asks first.";
+                        go.sections.push_back(std::move(rejoin));
                     }
                     if (part && saved->host) go.stage = part->stage;
                     screen.items.push_back(std::move(go));
@@ -11917,7 +11942,6 @@ private:
                                 if (!perk) continue;
                                 const std::string rarity(rm::RarityName(perk->rarity));
                                 you.perks.push_back({Plain(perk->name), perk->icon, Upper(rarity), RarityColour(rarity)});
-                                if (trial) break;
                             }
                         }
                     }
@@ -11994,6 +12018,13 @@ private:
                                 card.ready = false;
                             }
                         }
+                        if (part && part->players > 2 && slot < part->players && !part->kit[slot].empty() && !peer.wear.empty()) {
+                            if (peer.wear != part->kit[slot]) {
+                                card.state = "SAVED " + part->kit[slot];
+                                card.ready = false;
+                            } else if (card.ready) card.state = "SEAT MATCH";
+                        }
+                        card.look = SeasonLookOfWire(peer.look);
                         card.perks = PerkCards(peer.perks);
                         if (seats.Players() == 4) {
                             const auto pack = online_bingo::Decode(peer.bingo).value_or(online_bingo::Status{});
@@ -12183,6 +12214,11 @@ private:
                 readyRow.key = "lobby/ready";
                 readyRow.label = ready && !starting ? "UNREADY" : "READY";
                 readyRow.button = "Y";
+                if (trial && !ready && seats.Players() >= 3 && g_identityPrompt && g_identityPrompt == online_sessions::CurrentLobbyId()) {
+                    readyRow.label = "CONFIRM";
+                    readyRow.help = GroupPrivacyLine();
+                    lobby.note = readyRow.help;
+                }
                 screen.items.push_back(std::move(readyRow));
                 Item leave{"LEAVE", "Leave this lobby and return to Online Co-op.", false, 0, ""};
                 leave.key = "lobby/leave";
@@ -13738,6 +13774,16 @@ private:
                     autopilot::SetRogueLobbyReady();
                     d.outcome = Outcome::Refresh;
                 } else if (index == 4 && !ready) {
+                    const auto lobbyId = online_sessions::CurrentLobbyId();
+                    if (autopilot::LobbyPlayers() >= 3 && lobbyId && g_identityReviewed != lobbyId && !g_rejoin.again) {
+                        if (g_identityPrompt != lobbyId) {
+                            g_identityPrompt = lobbyId;
+                            d.outcome = Outcome::Refresh;
+                            break;
+                        }
+                        g_identityReviewed = lobbyId;
+                        g_identityPrompt = 0;
+                    }
                     // The chosen skin's costume slot goes on this machine's seat the way RE5's lobby changes it, and the
                     // partner is told (autopilot::WearLobbyCostume; the guest's had gone to the host's seat, 2026-11-29).
                     // B4 then reads the actor's class and this choice.
@@ -21721,7 +21767,7 @@ void OnlineNoteRoundsAtClear(online_run::HostSession& session, std::uint64_t epo
 void DriveOnlineSupply(OnlineExperimentalStartup& startup, bool active, double now);
 void HoldOnlineLeftovers(std::uint64_t epoch, int stage, bool host, double now);  // below: the arena over, nothing left fights on
 void ReleaseOnlineLeftovers(const char* why);                                     // below: the next arena, the held ones let go
-bool OnlineSupplyBroken(std::uintptr_t unit, double now);
+bool OnlineSupplyBroken(std::uintptr_t unit, double now, bool partner);
 // The Signal Flare online (online_flare_drive.inc, below with solo's flare): a statue broken, the guest's break heard, this
 // PC's break for its supply message, the arena's card.
 bool OnlineFlareCrateBroken(std::uintptr_t unit, double now);
@@ -25274,8 +25320,16 @@ void DriveScope(double now, int seat, std::uintptr_t local) {
     const std::string action = engine::CurrentActionName(local);
     if (held && (action.rfind("cPlAction_pl_act_weapon_ready", 0) == 0 || action.rfind("cPlAction_pl_act_weapon_fire", 0) == 0)) me.aimedAt = now;
     const bool aiming = held && now - me.aimedAt < kScopeAimGrace;
+    const bool groupAim = seat==0 && g_onlineStageStartup && g_onlineStageStartup->groupPlayers>2;
     const bool button = ScopeButtonDown(seat);
-    const bool pressed = button && !me.buttonWas;
+    // Let a quick click scope. Holding RS for squad actions does not toggle the optic.
+    static double pendingScope = -1;
+    const bool began = button && !me.buttonWas;
+    if (!groupAim || !aiming || (RawXInputButtons() & 15)) pendingScope = -1;
+    else if (began) pendingScope = now;
+    const bool quickScope = groupAim && !button && me.buttonWas && pendingScope>=0 && now-pendingScope<0.28;
+
+    const bool pressed = groupAim ? quickScope : began;
     me.buttonWas = button;
     const bool wasOpen = me.open;
     if (!aiming) me.open = false;
@@ -26448,6 +26502,7 @@ const char* AffixTitle(const std::string& affix);  // with the elites, below (th
 // runs before DrawInfoPanel's modules in the same frame).
 skillkeys::Block g_specialsBlock;
 #include "hud_modules.inc"
+std::string SquadSkill(int seat, double now);
 #include "own_hud_draw.inc"  // the mod's own health ring, partner's health, counter and perks (own_hud.h)
 
 // The RUN cards' THIS ARENA (the Custom UI workshop, 2026-12-20, u-quiet "calm": "Anything taken off the fight goes on the pause
@@ -41602,6 +41657,11 @@ void DriveSpecial(double now) {
     const bool arena = run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive && g->match.inMatch;
     const rm::SkinBuild& build = run.state().character.build;
     std::vector<OwnedInput> owned;
+    if (arena && g_onlineStageStartup && g_onlineStageStartup->groupPlayers>2 &&
+        (RawKeyDown(0x0F) || (RawXInputButtons() & 0x0080))) {
+        owned.push_back({0xCB,4,0}); owned.push_back({0xCD,8,0});
+        owned.push_back({0xC8,1,0}); owned.push_back({0xD0,2,0});
+    }
     AddOnlineRunCardInputs(owned);  // the partner's agree card online: its A and B while it shows (2026-12-09)
     const int seat = std::clamp(run.ActiveSeat(), 0, 3);
     SkillButtons& buttons = g_skillButtons[static_cast<std::size_t>(seat)];
@@ -46607,6 +46667,8 @@ matchui::Presentation MatchScreenPresentation() {
     return intermission::BetweenArenas(g->run->phase()) ? matchui::Presentation::LiveWorld : matchui::Presentation::PauseWorld;
 }
 
+#include "online_squad.inc"
+
 class RogueSink final : public HookSink {
 public:
     float OutgoingMultiplier(const OutgoingHit& hit) override {
@@ -47301,6 +47363,7 @@ private:
         { ProfileScope p("tick:DriveDroneView"); DriveDroneView(now); }  // down online: the camera behind the partner or the drone
         WatchOnlinePlayers(now);
         { ProfileScope p("tick:TickOnlineRunCard"); TickOnlineRunCard(now); }  // the RUN card and STUCK? online (2026-12-09)
+        TickSquad(now);
         TickOnlineCheck(now);  // test builds: this player against what solo gives them (2026-12-20)
         if (g->onlineTestAutoPending) {
             if (now >= g->onlineTestAutoDeadline) {
@@ -50828,6 +50891,27 @@ void RogueLobbyShelfPress(const std::string& press) {
     g_rogueLobby.pointerPress = press;
 }
 
+// Button presses change only the existing preview, never the selected lobby or the local pick.
+int InspectPartySeat(int mask, int& next) {
+    for (int step = 0; step < 4; ++step) {
+        const int i = (next + step) % 4;
+        if (mask & (1 << i)) { next = i + 1; return i; }
+    }
+    return -1;
+}
+
+std::string GroupKitLine(const nativemenu::LobbyCard& card, const std::string& wire, int seat) {
+    std::string text = "P" + std::to_string(seat + 1) + "   " + card.character + " " + card.skin;
+    for (const auto& perk : card.perks) text += "   " + perk.name;
+    rm::crates::Worn own;
+    if (rm::crates::ParseWornWire(wire, &own)) {
+        for (const auto& drop : own.drops) text += "   " + drop.gun + " / " + drop.finish;
+        text += "   POSE " + (own.pose.empty() ? std::string("OWN") : own.pose);
+    }
+    if (!card.missing.empty()) text += "   " + card.missing;
+    return text;
+}
+
 bool DrawOnlineLobby() {
     using autopilot::OnlineEntryPhase;
     if (autopilot::ShowingNativeOnlineDefeat()) return false;
@@ -50883,10 +50967,53 @@ bool DrawOnlineLobby() {
         online_lobby::LobbyScreen(phase, mode, autopilot::OnlineEntryIsHost(), autopilot::OnlineHostStage(),
                                   autopilot::OnlineRematchStage(), browser, online_sessions::InviteProgress(),
                                   online_sessions::HostLobbyStage().value_or(-1), rejoin ? &*rejoin : nullptr, &looks);
+    static bool inspectHeld = false;
+    static int inspecting = -1, nextSeat = 0, lastHost = -1;
+    static double inspectUntil = 0;
+    const bool inspectDown = RawKeyDown(0x0F) || (PrimaryPadUser() >= 0 && PrimaryPadUser() < 4 &&
+                              (RawXInputButtonsOf(PrimaryPadUser()) & 0x0080u));
+    const bool inspect = inspectDown && !inspectHeld;
+    inspectHeld = inspectDown;
+    if (phase != lastPhase || browser.cursor != lastHost) {
+        inspecting = -1;
+        nextSeat = 0;
+        lastHost = browser.cursor;
+    }
+    if (rogueLobby && screen.lobby.cards.size() >= 3 && screen.lobby.dropTile < 0 && !screen.lobby.count.shown) {
+        auto& cards = screen.lobby.cards;
+        int mask = 0;
+        for (int i = 0; i < static_cast<int>(cards.size()); ++i) if (!cards[i].empty) mask |= 1 << i;
+        if (inspect) {
+            inspecting = InspectPartySeat(mask, nextSeat);
+            inspectUntil = Now() + 8.0;
+        }
+        if (inspecting >= 0 && (mask & (1 << inspecting)) && Now() < inspectUntil) {
+            auto& card = cards[inspecting];
+            const auto peers = online_sessions::LobbyRoster();
+            screen.lobby.stripLine = GroupKitLine(card, peers[inspecting].crate, inspecting);
+            card.state = "INSPECT   " + card.state;
+            screen.lobby.hints.clear();
+        } else if (screen.lobby.note == "Ready when everyone is set") {
+            screen.lobby.note = "RS / TAB   INSPECT PLAYER";
+        }
+    }
     // A map change's loading card plays the route vote's draw first (the user's pick C "Slant Split", 2026-11-30).
     if (screen.loading && autopilot::OnlineRematchStage() >= 0 && !g_onlineReloading) screen.draw = OnlineVoteDrawFor(autopilot::OnlineRematchStage());
     // The online loading card: both players under the map, each in their look (qp-loading; the host P1).
-    if (screen.loading && !online_sessions::PartnerName().empty()) {
+    const int cachedPlayers = screen.loading ? online_sessions::PartySeat(3).present ? 4 :
+                              online_sessions::PartySeat(2).present ? 3 : 0 : 0;
+    if (screen.loading && std::max(cachedPlayers,autopilot::LobbyPlayers()) >= 3) {
+        std::lock_guard lock(g->mutex);
+        const int mine = autopilot::LobbyLocalSlot();
+        for (int i = 0; i < 4 && g->content; ++i) {
+            const auto seat = online_sessions::PartySeat(i);
+            if (!seat.present && i != mine) continue;
+            const auto look = HostLookOf(seat.wear, seat.perks, seat.look);
+            const auto name = i == mine ? std::string("YOU") : online_lobby::ShowableName(sendlogs::DecodeName(seat.name), "PLAYER");
+            screen.loadingPlayers.push_back({"P" + std::to_string(i + 1) + "  " + name, look.look, look.portrait,
+                                             seat.ready ? "READY" : "LOADING"});
+        }
+    } else if (screen.loading && !online_sessions::PartnerName().empty()) {
         nativemenu::Screen::LoadingPlayer me{online_lobby::ShowableName(SteamName(), "YOU"), g_season.shown};
         nativemenu::Screen::LoadingPlayer them{online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), "PARTNER"),
                                                g_season.partner};
@@ -50900,6 +51027,32 @@ bool DrawOnlineLobby() {
     const int shownCursor = online_lobby::DisplayPosition(order, browser.cursor);
     const bool browsing = phase == OnlineEntryPhase::Connecting && (mode == 1 || mode == 2) &&
                           browser.state == online_lobby::State::Browsing;
+    if (hosts && browser.cursor >= 0 && browser.cursor < browser.count && browser.cursor < online_lobby::kMaxRows &&
+        shownCursor >= 0 && shownCursor < static_cast<int>(screen.browse->hosts.size())) {
+        const auto kits = online_sessions::lobby_roster::ReadKits(browser.rows[browser.cursor].party);
+        int mask = 0;
+        for (int i = 0; i < 4; ++i) if (kits[i].present) mask |= 1 << i;
+        if (mask & ~1) {
+            auto detail = std::make_shared<nativemenu::Browse>(*screen.browse);
+            auto& row = detail->hosts[shownCursor];
+            if (inspect) {
+                if (inspecting < 0) nextSeat = 1;
+                inspecting = InspectPartySeat(mask, nextSeat);
+            }
+            if (inspecting >= 0 && kits[inspecting].present) {
+                std::lock_guard lock(g->mutex);
+                const auto shown = HostLookOf(kits[inspecting].wear, kits[inspecting].perks);
+                row.character = "P" + std::to_string(inspecting + 1) + "   " + shown.character;
+                row.skin = shown.skin;
+                row.portrait = shown.portrait;
+                row.perks = shown.perks;
+                row.missing = shown.missing;
+                row.seenAs = shown.seenAs;
+            }
+            row.run += "   RS / TAB  KITS";
+            screen.browse = std::move(detail);
+        }
+    }
     if (lastPhase != phase || listRevision != browser.revision) offset = 0;
     menumouse::OnDraw();
     const auto mouse = menumouse::Take(menumouse::Host::OnlineLobby, true);
@@ -51061,6 +51214,7 @@ void DrawUnguarded() {
     hudnames::OnDraw(overlay::FrameDevice());  // the HUD's names (its own lock)
     gunlooks::OnDraw(overlay::FrameDevice());  // the element guns' pictures and models (its own lock)
     nightsky::OnDraw(overlay::FrameDevice());  // the night's sky pictures (its own lock)
+    { std::lock_guard lock(g->mutex); DrawSquad(); }
     if (menuVisible && !overlay::IsFocused()) return;
     std::lock_guard lock(g->mutex);
     { ProfileScope p("draw:DrawElementArcs"); DrawElementArcs(); }

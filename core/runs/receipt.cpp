@@ -27,7 +27,7 @@ RunReceipt MakeReceipt(const RunSummary& s, const ReceiptContext& context, int p
     r.character_id = s.character_id;
     r.skin_id = s.skin_id;
     r.length_id = s.length_id;
-    r.players = std::clamp(players, 1, 2);
+    r.players = std::clamp(players, 1, online ? 4 : 2);
     r.online = online;
     r.endless = s.endless;
     r.ascension = std::max(0, s.ascension);
@@ -95,8 +95,12 @@ bool PartnerId(std::string_view s) {
 }
 }  // namespace
 
-RunReceipt MakeOnlineReceipt(const RunSummary& s, const ReceiptContext& context, bool developer, bool host, std::string_view partner) {
-    RunReceipt r = MakeReceipt(s, context, 2, true, developer);
+RunReceipt MakeOnlineReceipt(const RunSummary& s, const ReceiptContext& context, bool developer, bool host, std::string_view partner, int players, int seat) {
+    RunReceipt r = MakeReceipt(s, context, players, true, developer);
+    if (players > 2) {
+        r.group_seat = seat;
+        return r;
+    }
     // A co-op daily ranks with the other two-player runs: the daily board is one player's a day. Its day goes with it, for
     // DAILY FOR TWO's own board (2026-12-24).
     if (r.board == "daily") {
@@ -124,6 +128,8 @@ std::string ReceiptRefusal(const RunReceipt& r) {
     if (r.total < 0 || r.total != ArenasTotal(r)) return "total";
     if (r.save_mismatch) return "save";
     if (r.rules_changed) return "rules";
+    if (r.players > 2 && (!r.online || r.players > 4 || r.board != "runs" || r.group_seat < 0 ||
+        r.group_seat >= r.players || r.pair_host || !r.partner.empty())) return "group";
     if (!r.online && (r.pair_host || !r.partner.empty())) return "pair";  // a pair is an online run's
     if (!r.coop_day.empty() && (!r.online || r.players != 2 || r.board != "runs")) return "pair";  // a co-op daily is too
     return {};
@@ -169,7 +175,8 @@ std::string SerializeReceipt(const RunReceipt& r) {
                     {"enhanced_movement", r.enhanced_movement}};
     if (!r.online) return j.dump();
     json online = j;  // an online run's pair (2026-12-21)
-    online["pair"] = {{"host", r.pair_host}, {"partner", r.partner}};
+    if (r.players > 2) online["group_seat"] = r.group_seat;
+    else online["pair"] = {{"host", r.pair_host}, {"partner", r.partner}};
     if (!r.coop_day.empty()) online["coop_day"] = r.coop_day;  // DAILY FOR TWO's day (2026-12-24)
     return online.dump();
 }
@@ -223,6 +230,10 @@ std::optional<RunReceipt> ParseReceipt(std::string_view text) {
         }
     }
     // An online run's pair (2026-12-21): only in an online record, its partner a leaderboards id or "".
+    if (r.players > 2) {
+        if (!r.online || r.players > 4 || j.contains("pair") || r.board!="runs" || !num(j,"group_seat",r.group_seat) ||
+            r.group_seat < 0 || r.group_seat >= r.players) return std::nullopt;
+    } else if (j.contains("group_seat")) return std::nullopt;
     if (const auto it = j.find("pair"); it != j.end()) {
         if (!r.online || !it->is_object() || !flag(*it, "host", r.pair_host) || !str(*it, "partner", r.partner) ||
             (!r.partner.empty() && !PartnerId(r.partner)))

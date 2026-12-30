@@ -428,7 +428,7 @@ struct OnlineSupply {
     // A time statue broke here that is no chest's (OnlineArenaChests::Collect, which has its handle, as the chests are found):
     // this PC's crate starts its take, its player within reach (broken farther: a shot, it stands again); the partner's statue
     // stands again (only its owner takes it). False: neither.
-    bool Broken(std::uintptr_t u, double now) {
+    bool Broken(std::uintptr_t u, double now, bool partnerBreak) {
         const auto& cfg = Config();
         if (!u) return false;
         if (mine.state == State::Standing && u == unit) {
@@ -438,7 +438,7 @@ struct OnlineSupply {
             float p[3] = {};
             if (player) UnitPosition(player, p);
             const double reach = supply::Distance({p[0], p[1], p[2]}, {mine.at[0], mine.at[1], mine.at[2]});
-            if (!player || !hp || hp->hp <= 0 || reach > cfg.reach) {
+            if (partnerBreak || !player || !hp || hp->hp <= 0 || reach > cfg.reach) {
                 placeAt = now + 2.5;
                 RM_LOGI("online supply: %s: your crate broke with you %.0f m away (a shot); it stands again", Side(), reach / 100.0);
                 return true;
@@ -470,7 +470,7 @@ int OnlineGuestRounds(std::uint64_t epoch, int players) {
 }
 
 void DriveOnlineSupply(OnlineExperimentalStartup& startup, bool active, double now) { g_onlineSupply.Tick(startup, active, now); }
-bool OnlineSupplyBroken(std::uintptr_t unit, double now) { return g_onlineSupply.Broken(unit, now); }
+bool OnlineSupplyBroken(std::uintptr_t unit, double now, bool partner) { return g_onlineSupply.Broken(unit, now, partner); }
 void ClearOnlineSupply(bool retire) { g_onlineSupply.Clear(retire); }
 bool OnlineSupplyActive() { return g_onlineSupply.epoch != 0; }
 bool OnlineSupplyGiving() { return g_onlineSupply.gift.has_value(); }

@@ -663,7 +663,9 @@ void DrawOwnHud(double now) {
                     const auto pick = GroupPick(group.seats[i]);
                     face = OutfitPortrait(pick.character, pick.skin);
                 }
-                const std::string label = "P" + std::to_string(i + 1) + "  " + name;
+                const std::string skill = SquadSkill(i, now);
+                const std::string label = "P" + std::to_string(i + 1) + "  " + name.substr(0,skill.empty() ? name.size() : 6) +
+                                          (skill.empty() ? "" : "  " + skill);
                 DrawPartnerHealth(c, hudlayout::Slid(partner, slide), other, label, face, slot, alpha * (1.0f - slide), now, status);
                 reach(partner, ownhud::kPanelHeight);
             }

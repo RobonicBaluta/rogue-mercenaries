@@ -87,8 +87,13 @@ struct BackupEscort {
             // supplies the kill, Tag Team, and boss-hit credit. Never enqueue a guest attack here.
             if (host) {
                 const int before = std::exchange(g_procSeat, caller);
+                const auto live = engine::ReadHp(enemy);
                 const bool hit = ElementDamage(enemy, damage, now, Reaction::Flyoff);
                 g_procSeat = before;
+                if (hit && live && live->hp > 0 && caller >= 0 && caller < combat.context.players) {
+                    const auto after = engine::ReadHp(enemy);
+                    if (after) combat.personal[caller].Damage(std::clamp(live->hp - after->hp, 0, live->hp), now);
+                }
                 if (hit && ++shots <= 3)
                     RM_LOGI("online backup: host: %s covers P%d, shot %d (%.1f m)", AllyName(which), caller + 1, shots, distance * 0.01f);
             }

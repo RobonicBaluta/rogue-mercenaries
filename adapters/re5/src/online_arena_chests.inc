@@ -70,7 +70,8 @@ struct OnlineArenaChests {
             if (found == statues.end()) {
                 // The Signal Flare's crate (online_flare_drive.inc), a supply crate's (online_supply_drive.inc), or nothing of ours.
                 if (NemesisCaseBroken(unit, pos, now)) continue;  // Nemesis' supply case (nemesis_fight.inc)
-                if (!OnlineFlareCrateBroken(unit, now)) (void)OnlineSupplyBroken(unit, now);
+                if (!OnlineFlareCrateBroken(unit, now)) (void)OnlineSupplyBroken(unit, now,
+                    online_chest::BrokeBy(opener, owner, engine::LocalPlayer()) == online_chest::Breaker::Partner);
                 continue;
             }
             const auto site = static_cast<unsigned>(found - statues.begin());

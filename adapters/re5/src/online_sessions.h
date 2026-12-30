@@ -186,6 +186,7 @@ void SetLocalFanMaps(const std::string& list, const std::string& both);
 std::optional<std::string> PartnerFanMaps();
 std::optional<std::string> PartnerFanMapsBoth();
 bool SetAgainTogether(std::uint64_t id);
+std::array<std::string,4> SquadRows(const std::array<int,4>& slots, int players, int local, const std::string& outgoing);
 online_rejoin::GroupReplies GroupResponses(bool pose, std::uint64_t arena, int players, int localSeat, bool yes, bool publish);
 int HostRunAscension();  // the level this host's lobby publishes (SetHostRunAscension)
 std::uint64_t LobbyAgainTogether();

@@ -240,6 +240,16 @@ std::vector<Tab> Tabs(const EconomyConfig& economy) {
         t.about = "Style runs, by style points.";
         tabs.push_back(std::move(t));
     }
+    for (int players : {3,4}) {
+        Tab t;
+        t.title = "ONLINE " + std::to_string(players) + "P";
+        t.board = "runs";
+        t.players = players;
+        t.online = 1;
+        t.lengths = true;
+        t.about = "Best runs by player. Teammates appear as their records arrive.";
+        tabs.push_back(std::move(t));
+    }
     return tabs;
 }
 
@@ -305,6 +315,12 @@ std::optional<Page> ParsePage(std::string_view body) {
             row.skin_id = r.value("skin", std::string());
             row.length_id = r.value("length", std::string());
             row.players = r.value("players", 1);
+            if (const auto team = r.find("team"); row.players > 2 && row.players <= 4 && team != r.end() && team->is_array()) {
+                for (const auto& member : *team) {
+                    if (!member.is_object() || row.team.size() >= static_cast<std::size_t>(row.players-1)) break;
+                    row.team.push_back({member.value("name",""),member.value("character",""),member.value("skin","")});
+                }
+            }
             row.endless = r.value("endless", false);
             row.total = r.value("total", std::int64_t{0});
             row.arenas_cleared = r.value("arenas_cleared", 0);

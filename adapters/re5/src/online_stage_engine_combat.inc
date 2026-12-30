@@ -34,6 +34,28 @@ struct OnlineStageCombat {
     online_combat::Context context{};
     online_stage_combat::CountdownWatch countdown;
     std::unordered_map<std::uint64_t, Watch> watches;
+    std::shared_ptr<const netprobe::TeamRound> report;
+    std::array<std::uint16_t, 4> assists{}, downs{}, rescued{}, missionPicks{};
+    int metMissions = 0;
+    std::array<bool,4> needsRescue{};
+    void FinishReport(const rm::ArenaMetrics& metrics) {
+        if (report || context.players < 3 || context.players > 4) return;
+        auto round = std::make_shared<netprobe::TeamRound>();
+        round->harder = metrics.bonus_cursed;
+        const double now = Now();
+        for (int i = 0; i < context.players; ++i) {
+            auto& row = round->people[i];
+            row.damage = personal[i].Snapshot(now).damageDealt;
+            row.kills = static_cast<std::uint16_t>(std::clamp(metrics.seat_kills[i], 0, 65535));
+            row.assists = assists[i];
+            row.downs = downs[i];
+            row.rescues = rescued[i];
+            row.missions = missionPicks[i];
+            row.naira = static_cast<std::uint32_t>(std::clamp<std::int64_t>(metrics.seat_supplies[i], 0, UINT32_MAX));
+            row.bonus = static_cast<std::uint32_t>(std::clamp<std::int64_t>(metrics.bonus_credits[i], 0, UINT32_MAX));
+        }
+        report = std::move(round);
+    }
     std::array<online_combat::PersonalCombatStats, 4> personal;
     // Each player's kills by kind this arena (2026-12-21, the "Online: the same run as solo" workshop's L), as solo's
     // NoteAchievementKill counts its own: the clear sends them, each PC's CAREER counts its player's.
@@ -398,6 +420,13 @@ struct OnlineStageCombat {
     }
 
     void ObserveFalls(online_run::HostSession& session, double now) {
+        if (const auto* run = session.controller(); context.players > 2 && run && !run->state().arenas.empty()) {
+            const auto& a = run->state().arenas.back();
+            if (a.bonus_done > metMissions && a.bonus_last_seat >= 0 && a.bonus_last_seat < context.players) {
+                ++missionPicks[a.bonus_last_seat];
+                metMissions = a.bonus_done;
+            }
+        }
         for (int seat = 0; seat < context.players; ++seat) {
             const auto unit = context.actors[seat].object;
             const auto hp = engine::ReadHp(unit);
@@ -406,6 +435,14 @@ struct OnlineStageCombat {
             // As the death hooks read it (2026-12-21): the guest's copy after U-8's kill has neither the mark nor a die action, so
             // its fall waited out the rescue's 60 s, the enemies on the body all the while.
             const auto signs = OnlineDeathSigns(unit, hp->hp);
+            // Attribute a recovery to the member actually rescued. A second zero-HP
+            // sample is not another down, and a confirmed death cannot be a rescue.
+            if (context.players > 2 && !(falls.mask & (1u << seat))) {
+                const bool down = hp->hp <= re5::off::kPlayerDownAtHp || signs.Dead();
+                if (down && !needsRescue[seat] && downs[seat] < 10000) ++downs[seat];
+                if (!down && needsRescue[seat] && rescued[seat] < 10000) ++rescued[seat];
+                needsRescue[seat] = down;
+            }
             if (falls.Observe(seat, std::max(0, hp->hp), signs.Dead(), now)) {
                 session.PlayerFell(seat, now);
                 RM_LOGI("online combat: confirmed player %d fell, arena=%llu (health %d%s%s%s)", seat + 1,
@@ -595,8 +632,10 @@ struct OnlineStageCombat {
                     for (std::uint16_t* n : {&k.headshots, &k.melee, &k.explosive, &k.handgun}) *n = std::min(*n, u16(r.kills));
                 if (const auto* run = session->controller()) {
                     for (const auto& a : run->state().arenas)
-                        if (a.arena == r.arena)
+                        if (a.arena == r.arena) {
+                            FinishReport(a);
                             for (std::size_t i = 0; i < detail.seats.size(); ++i) detail.seats[i].hit = a.seat_damage_taken[seats[i]] > 0.0;
+                        }
                 }
                 // Every achievement online (2026-12-28, desk next-things-for-online's A), read once at the first publish (ClearFeats):
                 // Blitz the team's, as solo's par; each player's blast and boss hits; and each player's build at this clear, for All
@@ -641,6 +680,7 @@ struct OnlineStageCombat {
                 snapshot.result->detail = detail;
             }
         }
+        if (snapshot.wipe || snapshot.result) snapshot.team = report;
         if (netprobe::PublishPeerSnapshot(snapshot)) return true;
         LogRefusedFrame(snapshot);
         return false;
@@ -684,6 +724,7 @@ struct OnlineStageCombat {
             const auto& a = run->state().arenas.back();
             // Its time for the boards' unfinished arena (2026-12-21): from its start to now (the wipe ends it here).
             const double went = std::max(0.0, (a.end_time > a.start_time ? a.end_time : Now()) - a.start_time);
+            FinishReport(a);
             wipe = netprobe::ArenaWipe{static_cast<std::uint32_t>(a.player_kills), a.credits_accrued,
                                        static_cast<std::uint32_t>(std::min(went, 4.0e9))};
         }
@@ -790,7 +831,7 @@ struct OnlineStageCombat {
         if (watch.hurtSeat != seat) watch.previousHitter = watch.hurtSeat;
         watch.hurtSeat = seat;
         watch.hurtAt = now;
-        if (unit == boss.unit || unit == championUnit)
+        if (unit == boss.unit || unit == championUnit || (context.players > 2 && unit && unit == NightmareSecondUnit()))
             session.WithSeatRun(seat, [&](rm::RunController& run) { run.NoteBonusBossHurt(amount, max, now); });
     }
 
@@ -2038,7 +2079,8 @@ struct OnlineStageCombat {
         event.grant_seat_effects = decision.seat >= 0;
         event.target_frozen = FrozenNow(enemy.object, event.now);  // M11b B6: a frozen one shatters, as solo's
         event.elite = eliteTickets.count(enemy.ticket) != 0;        // M11b B6: an elite's pay, a mini-boss's key
-        event.last_helper = watches[enemy.ticket].previousHitter;
+        const auto& damage = watches[enemy.ticket];
+        event.last_helper = damage.hurtSeat == decision.seat ? damage.previousHitter : damage.hurtSeat;
         event.hurt_by = watches[enemy.ticket].hurtBy;                // Bonus Time's Tag Team
         if ((boss.unit && enemy.ticket == boss.ticket) || (championTicket && enemy.ticket == championTicket)) {
             if (!event.card) event.card.emplace();
@@ -2079,6 +2121,11 @@ struct OnlineStageCombat {
         if (const auto fell = engine::ReadHp(enemy.object)) PlagueOnDeath(enemy.object, fell->max, event.now);
         // M11b B6: the kill's procs (a Cryo kill's chill around, a shatter, a blast) from where it fell, its killer's.
         if (decision.seat >= 0 && !result.procs.empty()) QueueProcs(enemy.object, OnlineKillProcs(session, startup.sittingEpoch, decision.seat, result.procs), decision.seat);
+        if (event.by_player && context.players > 2) {
+            for (int i = 0; i < context.players; ++i) {
+                if (i != decision.seat && (event.hurt_by & (1u << i)) && assists[i] < 65535) ++assists[i];
+            }
+        }
         if (event.by_player) personal[decision.seat].Kill(event.now, session.SeatChainSeconds(decision.seat));  // Lazy Killer's 6 s
         TallyKind(event.by_player ? decision.seat : -1, event, meleeKill, hit);
         // What the kill gives back: rounds, a reload, a perk's item, in the bag of the player whose kill it was (2026-12-21).

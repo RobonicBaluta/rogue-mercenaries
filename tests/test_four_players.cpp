@@ -544,3 +544,67 @@ TEST_CASE("a missing native player is identified before any ready packets arrive
     group.players = 2;
     CHECK(group.MissingPlayer(0x1) == -1);
 }
+
+#include "../adapters/re5/src/online_squad.h"
+
+TEST_CASE("group kit messages bind identity, arena and increasing serial", "[online][squad]") {
+    using namespace rmre5::squad;
+    Row host, other;
+    host.seq = 1;
+    host.skill = "RDY"; host.curses = "A|B";
+    host.rewards[3] = "PENDING  Herbs";
+    host.taken[23] = 4;
+    auto msg = host.Encode(9,0);
+    CHECK_FALSE(other.Read(msg,8,0,4));
+    CHECK_FALSE(other.Read(msg,9,1,4));
+    CHECK_FALSE(other.Read(msg,9,0,3));
+    CHECK_FALSE(other.Read(msg+"x",9,0,4));
+    CHECK_FALSE(other.Read(msg.substr(0,msg.size()-1),9,0,4));
+    CHECK(other.Read(msg,9,0,4));
+    CHECK(other.taken[23] == 4);
+    CHECK(other.curses == "A B");
+    CHECK(other.rewards[3] == host.rewards[3]);
+    CHECK_FALSE(other.Read(msg,9,0,4));
+}
+TEST_CASE("group ammo needs a reservation and one debit per successful delivery", "[online][squad]") {
+    using namespace rmre5::squad;
+    Hands sender, recipient;
+    Row a,b;
+    int bagA=3,bagB=0;
+    auto yes=[](int){return true;};
+    auto put=[&](int){++bagB;return true;};
+    auto send=[&] { return sender.Send(a,2,b,[&](int){--bagA;return true;},[&](int){++bagA;return true;}); };
+    CHECK_FALSE(sender.Offer(a,2,2,0x201,4));
+    CHECK_FALSE(sender.Offer(a,2,3,0x205,4));
+    REQUIRE(sender.Offer(a,2,3,0x201,4));
+    auto forged=a.gift; forged.debited=1;
+    recipient.Receive(b,3,2,forged,4,yes,put);
+    CHECK(bagB==0);
+    send();
+    CHECK(bagA==3);
+    recipient.Receive(b,3,2,a.gift,4,yes,put);
+    send(); send();
+    CHECK(bagA==2);
+    auto committed=a.gift;
+    recipient.Receive(b,3,2,committed,4,yes,put);
+    recipient.Receive(b,3,2,committed,4,yes,put);
+    CHECK(bagB==1);
+    CHECK(send()=="AMMO DELIVERED");
+    REQUIRE(sender.Offer(a,2,3,0x203,4));
+    recipient.Receive(b,3,2,a.gift,4,yes,put);
+    send();
+    CHECK(bagA==1);
+    recipient.Receive(b,3,2,a.gift,4,[](int){return false;},put);
+    recipient.Receive(b,3,2,a.gift,4,yes,put);
+    send(); send();
+    CHECK(bagA==2);
+    CHECK(bagB==1);
+}
+TEST_CASE("group help interrupts a taunt and resumes queued calls", "[online][squad]") {
+    rmre5::squad::Calls calls;
+    calls.Push(1,false,1); calls.Tick(1);
+    calls.Push(3,true,1.3); calls.Tick(1.3);
+    CHECK(calls.active.seat==3);
+    calls.Tick(3.4);
+    CHECK(calls.active.seat==1);
+}

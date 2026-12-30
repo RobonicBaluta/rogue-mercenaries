@@ -102,6 +102,11 @@ public:
     bool ShopReady(int seat) const { return begun_ && !failed_ && (host_ ? bridge_->Delivered(seat) : seat == 1 && choiceConfirmed_); }
     // This PC's player has taken a reward: its bag changes from here on (the save of a won arena is the bag before it).
     bool OwnRewardTaken() const { return begun_ && (host_ ? bridge_->Chosen(0) : choiceStarted_ || choiceConfirmed_); }
+    std::string RewardReceipt(int seat) const {
+        if (!begun_ || !host_ || !bridge_ || !bridge_->Chosen(seat)) return {};
+        return (bridge_->Delivered(seat) ? (PaidAsNaira(seat) ? "OVERFLOW TO NAIRA  " : "RECEIVED  ") : "PENDING  ") +
+               bridge_->Selection(seat);
+    }
     bool PaidAsNaira(int seat) const { return begun_ && host_ && bridge_ && bridge_->PaidAsNaira(seat); }
     bool leaveRequested() const { return leave_; }
     bool againRequested() const { return again_; }

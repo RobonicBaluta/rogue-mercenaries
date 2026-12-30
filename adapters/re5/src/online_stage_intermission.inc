@@ -154,6 +154,7 @@ public:
         return false;
     }
 
+    std::array<int, 24> previousTaker{};
 private:
     bool AllTravelReady() const {
         return std::all_of(travelRequests_.begin() + 1, travelRequests_.begin() + session_->Seats(),
@@ -172,9 +173,62 @@ private:
         bool box = false;        // taken out of the team box (back in it if the delivery is dropped)
         bool stop = false;       // an item from a "?" stop (2026-12-09): no request; a drop goes to the storage, the box or the Naira
         bool kept = false;       // taken out of the player's own storage (still in it if the delivery is dropped)
+        int oldSlot = -1;
     };
 
+    // A native disconnect tears down the exchange. Retain the host's accepted
+    // ballots separately from the saved wallet. Replay only at the identical
+    // fork, after the shopping seats are eligible, through the normal command.
+    std::string loadedFork_;
+    std::array<int,4> oldBallot_{-1,-1,-1,-1};
+    std::string Fork() {
+        if (!run_ || !session_ || session_->Seats() < 3 || !session_->controller()) return {};
+        const auto& state = session_->controller()->state();
+        if (state.route_choices.empty()) return {};
+        nlohmann::json key = {run_,g->onlineWave.arenaNumber,state.stops_met.size(),session_->Seats()};
+        for (int i=0;i<session_->Seats();++i) {
+            const auto player = session_->SeatPlayer(i);
+            if (!player) return {};
+            key.push_back({player->character,player->skin});
+        }
+        for (const auto& route : state.route_choices)
+            key.push_back({route.route_id,route.curse_perk_id,route.map_key,route.node});
+        return key.dump();
+    }
+    void KeepVotes(const std::string& key, const std::array<int,4>& votes) {
+        if (key.empty()) return;
+        auto& pending = oldBallot_;
+        if (loadedFork_ != key) { pending.fill(-1); loadedFork_ = key; }
+        for (int i=0;i<session_->Seats();++i) if (votes[i]>=0) pending[i] = votes[i];
+        WriteSeasonLines(ShopFile(L"group_route.txt"),{key,nlohmann::json(pending).dump()});
+    }
+    void RejoinVote() {
+        if (session_->Seats()<3 || session_->phase()!=rm::Phase::RouteSelection || session_->ResolvedRouteVote()) return;
+        const auto key = Fork();
+        if (key.empty() || key == loadedFork_) return;
+        loadedFork_ = key;
+        oldBallot_.fill(-1);
+        const auto lines = ReadShopLines(ShopFile(L"group_route.txt"));
+        if (lines.size()!=2 || lines[0]!=key) return;
+        const auto values = nlohmann::json::parse(lines[1],nullptr,false);
+        if (!values.is_array() || values.size()!=4) return;
+        for (int i=0;i<session_->Seats();++i) {
+            if (!values[i].is_number_integer() || values[i] < -1 || values[i] >= session_->controller()->state().route_choices.size()) return;
+        }
+        for (int i=0;i<session_->Seats();++i) {
+            const int pick = values[i].get<int>();
+            const auto revision = session_->NextCommandRevision(i);
+            if (!revision || pick<0 || session_->RouteVoteForSeat(i)) continue;
+            const auto result = session_->ApplyCommand({i,*revision,online_run::CommandKind::VoteRoute,static_cast<std::uint32_t>(pick)});
+            if (!result.status.ok()) continue;
+            oldBallot_[i]=pick;
+            dirty_ = true;
+            if (session_->phase()!=rm::Phase::RouteSelection || session_->ResolvedRouteVote()) break;
+        }
+    }
+
     bool TickHost(double now) {
+        RejoinVote();
         for (int seat = 0; seat < session_->Seats(); ++seat) {
             auto& purchase = purchases_[seat];
             if (!purchase) continue;
@@ -194,6 +248,8 @@ private:
             }
             if (state == online_stage::Delivery::Confirmed) {
                 if (!session_->AcknowledgeGrants(seat, purchase->grant)) return false;
+                if (purchase->box && purchase->oldSlot >= 0 && purchase->oldSlot < 24)
+                    previousTaker[purchase->oldSlot] = seat + 1;
                 Finish(seat, purchase->request, true, {});
                 purchase.reset();
             }
@@ -243,6 +299,13 @@ private:
         auto action = g_onlineStageUiHost.ViewModel().PendingIntermissionAction();
         // M11b B5: the guest's guns take their SHOP upgrades once no purchase of its own is being delivered.
         if (incoming && !action && !netprobe::PendingInventoryCommand()) ApplyOnlineGunSteps(run_, *incoming);
+        if (!action || (sentTake_ && (sentTake_->epoch != action->epoch || sentTake_->request != action->request))) sentTake_.reset();
+        if (sentTake_ && incoming && now >= nextSend_) {
+            // The host may have taken it out of the box and still be waiting for our inventory receipt.
+            nextSend_ = now + 1.0;
+            netprobe::SendIntermissionAction(*sentTake_);
+            return true;
+        }
         if (!action || !incoming || now < nextSend_) return true;
         if (action->kind == online_intermission::Kind::Purchase) {
             const auto end = incoming->rows.begin() + incoming->count;
@@ -359,6 +422,7 @@ private:
             sentCell_ = action->request;
         }
         nextSend_ = now + 1.0;
+        if (action->kind == online_intermission::Kind::Take) sentTake_ = *action;
         netprobe::SendIntermissionAction(*action);
         return true;
     }
@@ -1033,7 +1097,9 @@ private:
             }
             RM_LOGI("online box: seat=%d takes entry %u (%04X x%d) out of the team box", seat, static_cast<unsigned>(action.choice),
                     static_cast<unsigned>(entry->item), entry->count);
-            const Purchase taken{action.request, batch->revision, 0, true};
+            Purchase taken{action.request, batch->revision, 0, true};
+            for (int i = 0; i < static_cast<int>(views_[seat].box.size()); ++i)
+                if (views_[seat].box[i].id == action.choice) { taken.oldSlot = i; break; }
             if (!inventory_.Begin(seat, action.inventoryRevision, *batch)) return ReturnToBox(seat, taken);
             purchases_[seat] = taken;
             dirty_ = true;  // the box changed for both players
@@ -1068,11 +1134,18 @@ private:
         for (std::size_t i = 0; i < views_[seat].count; ++i)
             if (views_[seat].rows[i].kind == action.kind && views_[seat].rows[i].choice == action.choice) chosenTitle = views_[seat].rows[i].title;
         const std::int64_t balanceBefore = session_->SeatSupplies(seat);  // the buyer's own
+        const std::string fork = action.kind == Kind::VoteRoute ? Fork() : std::string();
+        std::array<int,4> ballots{-1,-1,-1,-1};
+        if (!fork.empty()) {
+            for (int i=0;i<session_->Seats();++i) ballots[i] = session_->RouteVoteForSeat(i).value_or(-1);
+            ballots[seat] = action.choice;
+        }
         const auto result = session_->ApplyCommand({seat, *revision, CommandFor(action.kind), action.choice});
         if (!result.status.ok()) {
             Finish(seat, action.request, false, result.status.message);
             return true;
         }
+        if (!fork.empty()) KeepVotes(fork,ballots);
         if (action.kind == Kind::Purchase) {
             const auto batch = session_->PendingGrantsForSeat(seat);
             if (!batch) return false;
@@ -1209,6 +1282,7 @@ private:
     online_intermission::LoanBlock loanSeen_{};  // ... and the loan as last logged
     std::optional<online_intermission::OwnEntry> taking_;  // this PC's player's entry on its way out of its own storage
     std::uint32_t keptPurchase_ = 0;                       // the guest's last purchase sent for its storage
+    std::optional<online_intermission::Action> sentTake_;
     std::uint32_t sentCell_ = 0;                           // the guest's last sale, Store or Keep sent
     std::uint32_t sentStop_ = 0;
     online_intermission::Phase lastPhase_ = online_intermission::Phase::Shop;

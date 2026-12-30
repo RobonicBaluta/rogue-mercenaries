@@ -1934,6 +1934,20 @@ ONLINE LEADERBOARDS
       loading. Guests can follow the host's decision after a failed retry.
     - New in 0.4.0i: Trios and squads can choose AGAIN TOGETHER after a run. Everyone
       has to agree.
+    - New in 0.4.0i: Before your first READY, check the name and privacy setting your
+                     friends will see. Use Tab or the right stick to inspect a player.
+    - New in 0.4.0i: In group fights, hold Tab or the right stick and press Up to mark a
+                     target or Down to ask for help. Help takes priority over taunts.
+    - New in 0.4.0i: Open your inventory and hold Tab or the right stick. Choose a
+                     teammate with Left or Right, choose ammo with Up and offer one
+                     round with Down. Close the inventory to finish.
+    - New in 0.4.0i: Teammates show their skill status by their health. In RUN, switch
+                     between players and compare their gear, curses and moves.
+    - New in 0.4.0i: After a group battle, check kills, assists and Naira for each seat.
+                     Look back through earlier arenas and see who received a reward.
+    - New in 0.4.0i: Your saved group shows the last safe checkpoint. The host can
+                     recover accepted votes when the same players return to the same
+                     fork.
     - New in 0.4.0i: A short low tone tells you when your skill is ready. Preview it by
       moving CUES in MOD SETTINGS > SOUND.
     - New in 0.4.0i: The Rogue HUD moves aside so you can see a pickup's picture, name

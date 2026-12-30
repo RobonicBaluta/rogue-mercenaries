@@ -507,6 +507,11 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         view.busy = 0;
         view.balances = {};
     }
+    if (view.players > 2 && view.phase == Phase::Stop) {
+        const auto& ballots = session.StopRouteVotes();
+        if (std::any_of(ballots.begin(),ballots.end(),[](int vote){return vote>=0;}))
+            view.status = MenuText("ROUTE " + VoteLine(ballots,session.Seats())+"  "+view.status,kStatusLimit);
+    }
     if (view.phase != Phase::Route && view.phase != Phase::Waiting && view.phase != Phase::Chosen) view.routeVotes = {};
     wire::FitScreens(view);  // a map or run's end that does not fit stays out (the road, RUN COMPLETE)
     wire::FitTraits(view);  // what does not fit stays text (a row's own detail)

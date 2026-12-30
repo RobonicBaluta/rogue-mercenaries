@@ -167,3 +167,13 @@ test("the record the mod's core writes passes the checks (receipt_from_core.json
   // Its version must be listed, as every release's is (server/supabase/README.md).
   assert.match(refusal(shared, Date.parse("2026-12-02T10:00:00Z"), new Set(["0.3.4a"]))!, /version/);
 });
+
+test("a group record represents one seated player and cannot claim a partner", () => {
+  for (const players of [3, 4]) {
+    const base = { players, online: true, group_seat: players - 1 };
+    assert.equal(refusal(record(base), NOW, VERSIONS), null);
+    for (const wrong of [{online:false},{group_seat:players},{group_seat:-1},{group_seat:1.5},{pair:{host:true,partner:""}}]) {
+      assert.match(refusal(record({...base,...wrong}), NOW, VERSIONS)!, /group/);
+    }
+  }
+});

@@ -358,6 +358,18 @@ void DrawContractCard(const HudCanvas& c, const hudlayout::Contract& m, const Pa
     const auto& rule = s.ruleCards[static_cast<std::size_t>(std::clamp(seat, 0, 1))];
     if (!s.contract && !rule) return;
     const contract::Card card = s.contract ? contract::Live(*s.contract, s.contractMelee, s.contractHits) : *rule;
+    std::string risk;
+    if (s.contract && s.contract->kind == "no_hit" && InRogueOnlineMatch()) {
+        const auto group = netprobe::CurrentGroup();
+        if (!group.Pair() && group.localRunSeat>=0) {
+            const auto units=OnlineGroupUnits(group,engine::LocalPlayer());
+            for (int i=0;i<group.players;++i) {
+                const auto hp=units[i]?engine::ReadHp(units[i]):std::nullopt;
+                risk += "P"+std::to_string(i+1)+" "+(!hp || hp->max<=0 ? "--" : hp->hp<=re5::off::kPlayerDownAtHp ?
+                     "DOWN" : std::to_string(static_cast<int>(100.0*hp->hp/hp->max))+"%")+"   ";
+            }
+        }
+    }
     ContractMoments& mo = g_contractMoments;
     if (mo.generation != g_panel.generation || mo.arena != g_panel.arena || mo.epoch != g_panel.epoch) {
         mo = {};
@@ -378,7 +390,7 @@ void DrawContractCard(const HudCanvas& c, const hudlayout::Contract& m, const Pa
     const ImU32 tone = met ? kHudGood : broken ? kHudRed : kHudAccent;
     const float alpha = in * (broken && changed > 3.0 ? 0.65f : 1.0f);
     DrawHudModule(c, m, alpha, pop, [&](const HudPen& p, ImVec2) {
-        const float w = m.width, h = 56.0f;
+        const float w = m.width, h = risk.empty() ? 56.0f : 71.0f;
         p.Slab(0.0f, 0.0f, w, h, flash > 0.0f ? HudFade(tone, 0.3f + 0.6f * flash) : kHudSlab, 6.0f);
         p.Fill(6.0f, 0.0f, w, 3.0f, tone);
         // CONTRACT, and what it pays at the right.
@@ -391,6 +403,7 @@ void DrawContractCard(const HudCanvas& c, const hudlayout::Contract& m, const Pa
         // Where it stands; a melee contract's bar beside its count.
         const float sy = 38.0f;
         const float sw = p.Text(p.value, 12.0f, 10.0f, sy, met ? kHudGood : broken ? kHudWarn : kHudDim, card.status.c_str(), 1.0f, false);
+        if (!risk.empty()) p.Text(p.value, 11.0f, 10.0f, 54.0f, tone, risk.c_str(), 1.0f, false);
         if (card.target > 0 && !met) {
             const float bx = 10.0f + sw + 10.0f, right = w - 14.0f;
             if (right - bx > 20.0f) {
