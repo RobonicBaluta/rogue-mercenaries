@@ -10591,7 +10591,7 @@ private:
                     const std::string what = colon == std::string::npos ? std::string() : button.substr(colon + 1);
                     d = StepLobbyTile(run, key, what == "LEFT" ? -1 : what == "RIGHT" ? 1 : 0);
                 } else if (button == "LISTING") {  // the View button here (the generic "VIEW" is MUSIC's)
-                    if (!autopilot::OnlineEntryIsHost() || autopilot::RogueLobbyPartnerState() >= 0 || online_sessions::HostRejoin() != 0 ||
+                    if (!autopilot::OnlineEntryIsHost() || !autopilot::LobbyCanInvite() || online_sessions::HostRejoin() != 0 ||
                         online_sessions::RoguePrivateLobbyId() != 0 || autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::WaitingForPartner) {
                         d.outcome = Outcome::Denied;
                         break;
@@ -11854,7 +11854,7 @@ private:
                     }
                     // The line under the strip is the driver's (the cursor's help and moves, DriveRogueLobby); the View button's
                     // prompt goes on it while the host may make its lobby FRIENDS ONLY, or public again.
-                    const bool canList = host && partner < 0 && !rejoinHost && online_sessions::RoguePrivateLobbyId() == 0 && !starting;
+                    const bool canList = host && autopilot::LobbyCanInvite() && !rejoinHost && online_sessions::RoguePrivateLobbyId() == 0 && !starting;
                     if (canList) lobby.hints.push_back({"VIEW", online_sessions::LobbyListed() ? "FRIENDS ONLY" : "PUBLIC AGAIN"});
                 }
                 {
@@ -23865,7 +23865,7 @@ std::optional<lobbypost::Lobby> HostedPublicLobby() {
         l.state = lobbypost::State::Playing;
         l.arena = s.arena;
     } else {
-        l.state = autopilot::RogueLobbyPartnerState() >= 0 ? lobbypost::State::Full : lobbypost::State::Open;
+        l.state = autopilot::LobbyCanInvite() ? lobbypost::State::Open : lobbypost::State::Full;
     }
     l.stage = autopilot::OnlineHostStage();
     l.arenas = std::clamp(OnlineRunArenas(*g->run), 0, 99);
@@ -23892,7 +23892,7 @@ bool LobbyPostOffered() {
     if (!g || !g->run || g->onlineMenuMode != 3 || !g_boards.loaded || !autopilot::OnlineEntryIsHost()) return false;
     const std::uint64_t id = online_sessions::CurrentLobbyId();
     return id != 0 && id != g_lobbyPost.rejoinLobby && online_sessions::RoguePrivateLobbyId() == 0 && online_sessions::HostRejoin() == 0 &&
-           autopilot::RogueLobbyPartnerState() < 0 && autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::WaitingForPartner;
+           autopilot::LobbyCanInvite() && autopilot::OnlineEntryStatus() == autopilot::OnlineEntryPhase::WaitingForPartner;
 }
 
 // LB POST ON DISCORD (the user's picks "seat", "role" and "clipboard"): the lobby posted from now on, the bot asked to move its
@@ -23903,7 +23903,7 @@ __declspec(noinline) nativemenu::Outcome PressPostOnDiscord() {
     const std::uint64_t id = online_sessions::CurrentLobbyId();
     if (!LobbyPostOffered()) {
         RM_LOGI("lobbies: LB POST ON DISCORD refused: %s", !g_boards.loaded ? "the leaderboards' server is not loaded"
-                                                         : autopilot::RogueLobbyPartnerState() >= 0 ? "the partner is in"
+                                                         : !autopilot::LobbyCanInvite() ? "the lobby is full"
                                                                                                      : "not this machine's own public or FRIENDS ONLY lobby");
         return nativemenu::Outcome::Denied;
     }
@@ -35074,7 +35074,7 @@ std::optional<std::string> HostAddsGuestAlly(int seat, std::uint32_t revision, d
             int which = -1;
             const auto why = HostAddsAlly(caller, now, which);
             if (why == kAllyWaits) return std::nullopt;
-            if (why.empty() && which >= 0) return 0;
+            if (why.empty() && which >= 0) return std::uint8_t{0};
             return netprobe::BackupWhyCode(why);
         });
     if (!result) return std::nullopt;

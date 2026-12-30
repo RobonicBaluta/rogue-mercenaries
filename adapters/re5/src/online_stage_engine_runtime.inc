@@ -2069,8 +2069,8 @@ void DriveOnlineStage(double now) {
             g_onlineStageUiHost.ViewModel().SetHealth(LocalHealth);  // this PC's health in the shop (the QoL Ideas workshop)
             g_onlineStageUiHost.ViewModel().SetShopGuns(OnlineShopGuns);  // the shop's strip: this PC's guns and rounds (Refine shop)
             g_onlineStageUiHost.ViewModel().SetShort([] { voiceout::Say(rm::voices::Moment::Broke); });  // the Merchant: "you're short"
-            // AGAIN TOGETHER at the run's end (the Online view's q-again): not after a day's run, which is one try.
-            g_onlineStageUiHost.ViewModel().SetAgainOffered(OnlineDailyHere(wave.isHost).empty());
+            // AGAIN TOGETHER has one partner reply and opens a pair. A group uses HOST again.
+            g_onlineStageUiHost.ViewModel().SetAgainOffered(startup.groupPlayers == 2 && OnlineDailyHere(wave.isHost).empty());
             bool begun = false;
             if (wave.isHost) {
                 auto* session = startup.bridge->Session();
