@@ -641,7 +641,9 @@ and a controller combo's first button waits a tenth of a second for the other be
 second for Wesker's: LB alone held a moment still brings out the knife, and a second button pressed later still makes
 the move). A ring at the bottom left shows each special's icon and name with the binding under it (three or four sit two by two, the first two on top, since 0.3.9f; the virus meter moves up over them): a dark sweep and the
 seconds left while it recovers (from when its move ends; *NEXT ARENA* for Josh), gold and pulsing when a press will work,
-green while its move plays; a refused press says why (READY IN 2 S, VIRUS 22/30). Change the bindings in
+green while its move plays; a refused press says why (READY IN 2 S, VIRUS 22/30).
+In solo and online play the skill rings move up while RE5 shows a pickup on the left. If the item appears on the right,
+the Rogue health ring moves up instead. Walk away or take the item and the rings return. Change the bindings in
 `RogueMercenaries\adapter.json`: `"special_key_scancode": 16`, `"special2_key_scancode": 45` and
 `"special3_key_scancode": 46` (DirectInput scan codes; 16 is Q, 45 is X, 46 is C, which is not checked against the game's
 own keys), `"special_pad": ["LB", "RB"]`, `"special2_pad": ["LB", "RS"]` and `"special3_pad": ["LB", "LS"]` (buttons held

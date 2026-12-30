@@ -127,6 +127,7 @@
 #include "hud_names.h"
 #include "combat_hud.h"
 #include "hud_layout.h"
+#include "pickup_hud.h"
 #include "own_hud.h"
 #include "own_hud_perks.h"
 #include "cockpit_hud.h"
@@ -41709,7 +41710,7 @@ void DrawSpecialWidget(int slot, int count) {
     // One view: where the HUD's layout puts the rings (hud_layout.h: two 100-wide columns 4 apart, a ring of 76 on top,
     // the name and the key under it); split screen: each player's half, as before.
     const bool laidOut = g_drawShiftY == 0.0f && !(run.SeatCount() > 1 && !SpecialsOnline());
-    const hudlayout::Specials& lay = g_hudLayout.specials;
+    const auto lay = pickuphud::Above(g_hudLayout.specials, g_pickupSide);
     if (laidOut && !lay.on) return;
     // Split screen's halves are half as tall: the rings at 65 percent there (2026-11-30, the user: "Split screen skill icons are
     // maybe too big, make them smaller"), in the same corner of each half.
@@ -41933,7 +41934,7 @@ void DrawWeaponCard() {
     const float ox = (display.x - 1280.0f * base) * 0.5f;
     const float oy = (display.y - 720.0f * base) * 0.5f;
     // One view: where the HUD's layout puts the card (hud_layout.h), at its size and opacity; split screen: as before.
-    hudlayout::Weapon lay = g_hudLayout.weapon;
+    hudlayout::Weapon lay = pickuphud::Above(g_hudLayout.weapon, g_pickupSide);
     const bool laidOut = g_drawShiftY == 0.0f && run.SeatCount() == 1;
     // Over the mod's own ring and the partner's health when they stand in its corner (own_hud_draw.inc).
     const float ownTop = g_ownHudTop[static_cast<std::size_t>(std::clamp(run.SeatCount() > 1 ? run.ActiveSeat() : 0, 0, 1))];
@@ -42574,7 +42575,7 @@ void DrawFormHud(double now) {
     const float base = std::min(display.x / 1280.0f, display.y / 720.0f);
     const float ox = (display.x - 1280.0f * base) * 0.5f, oy = (display.y - 720.0f * base) * 0.5f;
     const bool laidOut = g_drawShiftY == 0.0f && !(run.SeatCount() > 1 && !SpecialsOnline());
-    const hudlayout::Specials& lay = g_hudLayout.specials;
+    const auto lay = pickuphud::Above(g_hudLayout.specials, g_pickupSide);
     if (laidOut && !lay.on) return;
     constexpr float kW = 480.0f, kH = 190.0f;
     // The menus' look, sized by MENU TEXT (U6, the Smaller Improvements workshop, 2026-12-09): Anton for its numbers and

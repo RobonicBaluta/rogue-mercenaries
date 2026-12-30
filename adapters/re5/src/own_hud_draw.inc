@@ -77,7 +77,7 @@ M InHalf(M m, int seat) {
 template <class M>
 M OwnPlace(M m, const HudCanvas& c, bool split, int seat) {
     static_cast<hudlayout::Module&>(m) = hudlayout::OwnScaled(m, c.text);
-    return split ? InHalf(m, seat) : m;
+    return split ? InHalf(m, seat) : pickuphud::Above(m, g_pickupSide, hudlayout::OwnScaled(g_hudLayout.health, c.text));
 }
 
 // "1,200 / 1,500" and its small boxed "x1.5" (the u-max pick); their width. `x`, `y`: the number's top left.
@@ -553,7 +553,25 @@ void DrawSplitUnrankedTag() {
     (void)DrawUnrankedTagAt(c, m);
 }
 
+// Read the same player's side the game's item draw uses (0x00765AA0). The cockpit can have been moved
+// independently by HUD RIGHT. Online the local player's slot need not be zero.
+pickuphud::Side PickupSideNow() {
+    if (!g->match.inMatch || SplitHudNow() || matchui::IsOpen()) return pickuphud::Side::None;
+    for (int slot = 0; slot < 4; ++slot) {
+        if (!matchui::PickupPromptVisible(slot)) continue;
+        const auto player = engine::HumanPlayerInSlot(slot);
+        if (player) return ReadOr<std::uint8_t>(player + re5::addr::kPlayerHudSide, 0) ? pickuphud::Side::Right : pickuphud::Side::Left;
+    }
+    return pickuphud::Side::None;
+}
+
 void DrawOwnHud(double now) {
+    // The skills draw with either HUD. Decide before the RE5 HUD's early return.
+    const auto side = PickupSideNow();
+    if (side != g_pickupSide && side != pickuphud::Side::None)
+        RM_LOGI("hud: pickup picture visible on the %s, reserving the bottom %.0f for RE5", side == pickuphud::Side::Left ? "left" : "right",
+                pickuphud::kClearance);
+    g_pickupSide = side;
     g_ownHudTop = {};
     g_ownCounterBottom = 0.0f;
     g_ownRingAt.reset();

@@ -28,6 +28,7 @@
 #include "memory.h"
 #include "menu_mouse.h"
 #include "overlay.h"
+#include "pickup_hud.h"
 #include "re5_layout.h"
 #include "late_hooks.h"
 #include "coop_pads.h"
@@ -114,6 +115,7 @@ MoveFn g_origMove = nullptr;
 ActionPromptDrawFn g_origActionPromptDraw = nullptr;
 ActionPromptCheckFn g_origActionPromptCheck = nullptr;
 bool g_actionPromptHooksReady = false;  // set at installation, before queued hooks become active
+std::array<std::atomic<DWORD>, 4> g_pickupDrawn{};
 std::atomic<bool> g_enabled{false};
 std::atomic<Model*> g_model{nullptr};
 std::atomic<Model*> g_ownedModel{nullptr};
@@ -827,6 +829,22 @@ void __fastcall ActionPromptDrawDetour(std::uintptr_t self, void*) {
     // a live intermission owns the menu. Combat resumes using the original draw.
     if (SuppressContextualActions()) return;
     g_origActionPromptDraw(self);
+
+    // The game has cleared the previous sprites and lit this frame's. A nearby door, a melee prompt or
+    // the item-get animation alone says nothing about whether the player can see an item's picture.
+    namespace addr = re5::addr;
+    const auto slot = ReadOr<unsigned>(self + addr::kPromptPlayerSlot, ~0u);
+    if (slot >= g_pickupDrawn.size()) return;
+    for (const auto offset : addr::kPromptActions) {
+        const auto action = self + offset;
+        if (!ReadOr<std::uint8_t>(action + addr::kPromptActive, 0) || !ReadOr<std::uint8_t>(action + addr::kPromptVisible, 0)) continue;
+        const int layer = ReadOr<int>(action + addr::kPromptLayer, -1);
+        const auto item = nativemenu::LayoutElementOnLayer(layer, "itemget");
+        if (item && ReadOr<std::uint8_t>(item + addr::kSpriteDraw, 0)) {
+            g_pickupDrawn[slot] = GetTickCount();
+            break;
+        }
+    }
 }
 
 bool __fastcall ActionPromptCheckDetour(std::uintptr_t self, void*, std::uintptr_t controls, int seat) {
@@ -1052,6 +1070,12 @@ void Close() {
 }
 
 bool IsOpen() { return g_open.load(); }
+
+bool PickupPromptVisible(int slot) {
+    if (slot < 0 || slot >= static_cast<int>(g_pickupDrawn.size())) return false;
+    const DWORD drawn = g_pickupDrawn[static_cast<std::size_t>(slot)].load();
+    return pickuphud::Recent(drawn, GetTickCount());
+}
 
 MenuButtons PrimaryMenuButtons() {
     MenuButtons out;

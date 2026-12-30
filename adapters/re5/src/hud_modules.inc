@@ -3,6 +3,7 @@
 // then drawn at its scale and opacity. Included by mod.cpp before DrawInfoPanel (split screen keeps its compact strips).
 
 hudlayout::Layout g_hudLayout = hudlayout::Defaults();
+pickuphud::Side g_pickupSide = pickuphud::Side::None;  // sampled once per overlay frame, before drawing either corner
 // The mod's own health ring and counter (own_hud_draw.inc, drawn first in the frame): what they take of the corner and the top
 // middle, for the cards that share them.
 float UnderCounter(float y);
@@ -1013,7 +1014,8 @@ void DrawHudModules(const PanelReading& s, double now) {
     // ---- now playing: the album song an arena plays, for a few seconds as it begins (the Rogue soundtracks). The user's
     // idea on the Music Overlaps workshop (2026-12-07): "it should also include the album cover and be like [name of the
     // song] bigger then next line "from [album name] and last line by [author]". ----
-    if (g->arenaBeganAt >= 0.0) {
+    // A long title at the bottom centre can cover the item name on either side.
+    if (g->arenaBeganAt >= 0.0 && g_pickupSide == pickuphud::Side::None) {
         std::optional<music::AlbumPlaying> song;
         {
             std::lock_guard lock(g_nowPlayingMutex);
@@ -1361,8 +1363,8 @@ void DrawHudModules(const PanelReading& s, double now) {
         const std::string value = uro ? std::to_string(static_cast<int>(std::ceil(v.transformed))) + " s"
                                 : ready ? std::string("READY") : std::to_string(v.stacks) + " / " + std::to_string(v.most);
         // Over the skill rings: up by their second row when three or four sit two by two (skill_keys.h).
-        hudlayout::Virus virus = L.virus;
-        virus.y += skillkeys::LiftOver(L.virus, L.virus.width * L.virus.scale, L.specials, g_specialsBlock);
+        hudlayout::Virus virus = pickuphud::Above(L.virus, g_pickupSide, L.specials);
+        virus.y += skillkeys::LiftOver(L.virus, L.virus.width * L.virus.scale * c.text, L.specials, g_specialsBlock);
         DrawHudModule(c, virus, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
             const float w = L.virus.width;
             p.Text(p.value, 14.0f, 0.0f, 0.0f, col, label.c_str());

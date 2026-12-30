@@ -36,6 +36,8 @@ void Open(nativemenu::ScreenId first, Presentation presentation = Presentation::
 /// Closes every screen and resumes the world.
 void Close();
 bool IsOpen();
+/// RE5 just drew the ground item's picture for this sPlayer slot (before any pickup input).
+bool PickupPromptVisible(int slot);
 /// Atomically install an exclusive model and open a screen if no screen is up.
 /// Restores the previous model whenever the owned screen closes. The owner must
 /// outlive the screen. False leaves the existing model/screen untouched.

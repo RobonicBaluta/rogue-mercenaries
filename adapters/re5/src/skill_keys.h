@@ -75,12 +75,14 @@ struct Block {
 // them in the layout (the same anchor, further from that edge than the rings, across from them) and their second row now
 // reaches it. Layout y counts from the anchor's edge, so the move is the same on the top and the bottom. Else 0.
 inline float LiftOver(const hudlayout::Module& above, float aboveWidth, const hudlayout::Module& rings, const Block& block) {
-    const float lift = block.height - block.oneRow;
-    if (lift <= 0.0f || !above.on || !rings.on || above.anchor != rings.anchor) return 0.0f;
+    if (!above.on || !rings.on || above.anchor != rings.anchor) return 0.0f;
     if (above.y < rings.y || above.y >= rings.y + block.height) return 0.0f;  // nearer the edge, or past the rings' new reach
     const bool centre = rings.anchor == hudlayout::Anchor::TopCenter || rings.anchor == hudlayout::Anchor::BottomCenter;
     const float a0 = centre ? above.x - aboveWidth * 0.5f : above.x, a1 = a0 + aboveWidth;
     const float r0 = centre ? rings.x - block.width * 0.5f : rings.x, r1 = r0 + block.width;
+    // At LARGE or EXTRA LARGE even one row can reach the meter. Leave room for the charge pips when
+    // the whole corner moves over a pickup, and when it returns.
+    const float lift = std::max(block.height - block.oneRow, rings.y + block.height + 16.0f - above.y);
     return a0 < r1 && r0 < a1 ? lift : 0.0f;
 }
 

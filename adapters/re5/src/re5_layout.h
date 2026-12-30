@@ -1068,6 +1068,11 @@ constexpr std::uintptr_t kPauseRowLabel = 0x00A2F0E1;
 constexpr std::uintptr_t kPauseLabelTable = 0x0112C2A4;
 // sActionButton updates and clears each player's contextual prompt layouts, then draws them.
 constexpr std::uintptr_t kFnActionPromptDraw = 0x00766A60;
+// This draw takes the player slot at +8 and the two active, visible action records (0x00766B02..0x00766B56).
+// Its item draw looks up "itemget" on the record's layer (+8, 0x00765F06) and sets its draw byte at 0x00765FAF.
+constexpr std::size_t kPromptPlayerSlot = 0x08;
+constexpr std::size_t kPromptActions[] = {0x230, 0x278};
+constexpr std::size_t kPromptActive = 0x04, kPromptVisible = 0x05, kPromptLayer = 0x08;
 constexpr std::uintptr_t kActionPromptUpdateDrawCalls = 0x007677E0;
 constexpr std::uintptr_t kFnActionPromptCheck = 0x00766F00;
 constexpr std::uintptr_t kActionPromptCheckCall = 0x0076756C;

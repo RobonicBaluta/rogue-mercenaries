@@ -1,13 +1,18 @@
 // The arena HUD as modules (hud_layout.h, 2026-11-29): the layout the page "HUD Builder" saves, over refined A's defaults.
 #include <catch_amalgamated.hpp>
 
+#include <cmath>
 #include <fstream>
 #include <string>
 #include <vector>
 
 #include <nlohmann/json.hpp>
 
+#include "../adapters/re5/src/arena_tags.h"
 #include "../adapters/re5/src/hud_layout.h"
+#include "../adapters/re5/src/own_hud.h"
+#include "../adapters/re5/src/pickup_hud.h"
+#include "../adapters/re5/src/skill_keys.h"
 #include "test_support.h"
 
 using namespace rmre5;
@@ -94,6 +99,65 @@ TEST_CASE("The shipped HUD layout reads without a wrong value", "[hud]") {
     hudlayout::Parse(doc, &errors);
     for (const auto& e : errors) UNSCOPED_INFO(e);
     CHECK(errors.empty());
+}
+
+TEST_CASE("A pickup clears the whole item picture before the player takes it", "[hud][pickup]") {
+    using pickuphud::Above;
+    using pickuphud::Side;
+    std::ifstream in(rm::test::ConfigDir() / "hud.json");
+    REQUIRE(in);
+    const auto l = hudlayout::Parse(json::parse(in));
+    // Run 0183, Josh BSAA at 1280x720. The old first ring actually contains the game's item centre.
+    const float large = arenatags::TextScale(1);
+    const auto old = hudlayout::Place(l.specials, skillkeys::BlockWidth(2) * large, 130.0f * large);
+    CHECK(std::hypot(old.x + 50 * large - 128, old.y + 38 * large - 583) < 38 * large);
+    constexpr float frameTop = 583.0f - 102.0f;
+    for (int size = 0; size < ownhud::kSizes; ++size) {
+        CAPTURE(size);
+        const float sc = l.specials.scale * arenatags::TextScale(size);
+        const auto rings = Above(l.specials, Side::Left);
+        for (int count : {2, 3, 4}) {
+            for (float cell : {76.0f, 92.0f, 114.0f, 130.0f}) {
+                CAPTURE(count, cell);
+                const skillkeys::Block block{skillkeys::BlockWidth(count) * sc, cell * sc, skillkeys::BlockHeight(count, cell) * sc};
+                const auto at = hudlayout::Place(rings, block.width, block.height);
+                CHECK(at.y + block.height + 5.0f * sc < frameTop);  // include the glow with labels off
+                auto meter = Above(l.virus, Side::Left, l.specials);
+                meter.y += skillkeys::LiftOver(l.virus, l.virus.width * l.virus.scale * sc, l.specials, block);
+                const float h = 26 * l.virus.scale * sc;
+                const float top = hudlayout::Place(meter, 0, h).y;
+                CHECK(top >= 0);
+                CHECK(top + h <= at.y);
+            }
+        }
+        // Sheva's item is on the right. Health, perks and partner move together after HUD SIZE.
+        const float ts = ownhud::SizeScale(size);
+        const auto health = hudlayout::OwnScaled(l.health, ts);
+        const float lift = Above(health, Side::Right).y - health.y;
+        CHECK(hudlayout::kHeight - health.y - lift < frameTop);
+        for (const auto& m : {hudlayout::OwnScaled(l.partnerHealth, ts), hudlayout::OwnScaled(l.perks, ts)}) {
+            CHECK(Above(m, Side::Right, health).y - m.y == Catch::Approx(lift));
+        }
+        CHECK(Above(health, Side::Left).y == health.y);
+        CHECK(Above(l.specials, Side::Right).y == l.specials.y);
+    }
+}
+
+TEST_CASE("Pickup clearance expires and respects the saved corner", "[hud][pickup]") {
+    using pickuphud::Above;
+    using pickuphud::Side;
+    CHECK_FALSE(pickuphud::Recent(0, 10));
+    CHECK(pickuphud::Recent(100, 100));
+    CHECK(pickuphud::Recent(0xfffffff0u, 32));
+    CHECK_FALSE(pickuphud::Recent(100, 250));
+    auto m = hudlayout::Defaults().specials;
+    CHECK(Above(m, Side::Left).y > m.y);
+    CHECK(Above(m, Side::None).y == 48.0f);
+    m.y = 320;
+    CHECK(Above(m, Side::Left).y == m.y);
+    m.y = 42;
+    m.anchor = hudlayout::Anchor::TopLeft;
+    CHECK(Above(m, Side::Left).y == m.y);
 }
 
 TEST_CASE("The mod's own fight HUD is modules: on, quiet, in the game's corner, moved or switched off by the layout", "[hud]") {
