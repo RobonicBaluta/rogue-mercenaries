@@ -180,7 +180,11 @@ public:
         for (std::size_t i = 0; i < choices.size(); ++i) map.layers.back().back().next.push_back(static_cast<int>(i));
         map.layers.push_back(std::move(choices));
         // The partner's vote under its arena in the partner's colour (the owner line says this player's seat: "P1 - ...").
-        if (view.partnerVote >= 0 && static_cast<std::size_t>(view.partnerVote) < view.count) {
+        if (view.players > 2) {
+            map.voters = view.players;
+            for (int seat = 0; seat < view.players; ++seat)
+                if (view.routeVotes[seat] <= view.count) map.votes[seat] = static_cast<int>(view.routeVotes[seat]) - 1;
+        } else if (view.partnerVote >= 0 && static_cast<std::size_t>(view.partnerVote) < view.count) {
             const int local = view.owner.size() > 1 && view.owner[0] == 'P' && view.owner[1] == '2' ? 1 : 0;
             map.votes[1 - local] = view.partnerVote;
         }
@@ -236,7 +240,11 @@ public:
             if (node->tier >= 3 || node->boss) item.color = 0xFFFF7A5Cu;
             if (node->nightmare) item.color = 0xFFC41C3Au;  // solo's Nightmare red
         }
-        if (view.partnerVote >= 0 && static_cast<std::size_t>(view.partnerVote) < view.count) {
+        if (view.players > 2) {
+            map.voters = view.players;
+            for (int seat = 0; seat < view.players; ++seat)
+                if (view.routeVotes[seat] <= view.count) map.votes[seat] = static_cast<int>(view.routeVotes[seat]) - 1;
+        } else if (view.partnerVote >= 0 && static_cast<std::size_t>(view.partnerVote) < view.count) {
             const int local = view.owner.size() > 1 && view.owner[0] == 'P' && view.owner[1] == '2' ? 1 : 0;
             map.votes[1 - local] = view.partnerVote;
         }
@@ -1316,6 +1324,16 @@ private:
             } else if (row.kind == Kind::LeaveShop) {
                 item.key = "shop:leave";
                 item.icon = "flag";
+                if (view.players > 2) {
+                    int count = 0;
+                    std::string seats;
+                    for (int i = 0; i < view.players; ++i) if (i != view.recipient && (view.busy & (1u << i))) {
+                        ++count;
+                        seats += " P" + std::to_string(i + 1);
+                    }
+                    item.detail = count ? std::to_string(count) + " BUSY" : "TEAM READY";
+                    item.help += count ? "\nStill shopping or choosing a reward:" + seats : "\nYour teammates are ready.";
+                }
             }
             if (intermissionPending_ && intermissionPending_->kind == row.kind && intermissionPending_->choice == row.choice) {
                 item.detail = "CONFIRMING";
@@ -1349,7 +1367,10 @@ private:
             screen.money = view.supplies;
             for (int i = 0; i < view.players; ++i) {
                 if (i == view.recipient) continue;
-                Item item{"PLAYER " + std::to_string(i + 1), "Send " + rm::NairaText(row.price) + " to this player.", !row.enabled};
+                const auto balance = view.balances[i];
+                Item item{"PLAYER " + std::to_string(i + 1), "Send " + rm::NairaText(row.price) + " to P" + std::to_string(i + 1) +
+                          ". You keep " + rm::NairaText(view.supplies - std::min(view.supplies, row.price)) + ".", !row.enabled};
+                item.detail = rm::NairaText(balance) + "  >  " + rm::NairaText(balance + row.price);
                 item.key = "give/" + std::to_string(i + 1);
                 item.icon = "supplies";
                 screen.items.push_back(std::move(item));

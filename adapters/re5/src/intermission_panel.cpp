@@ -67,7 +67,8 @@ constexpr float kRowSlant = 14.0f;
 constexpr float kTileSlant = 10.0f;
 constexpr float kChipSlant = 8.0f;
 // Split screen's vote on one map: each player's colour (player 1 the accent of the single screen's cursor, player 2 blue).
-constexpr ImU32 kSeatColour[2] = {IM_COL32(240, 138, 36, 255), IM_COL32(110, 186, 255, 255)};
+constexpr ImU32 kSeatColour[4] = {IM_COL32(240, 138, 36, 255), IM_COL32(110, 186, 255, 255),
+                                IM_COL32(122, 224, 152, 255), IM_COL32(237, 158, 232, 255)};
 // A map's tier colours (1..3; 0 a boss's).
 constexpr ImU32 kTier[4] = {IM_COL32(226, 65, 44, 255), IM_COL32(201, 167, 138, 255), IM_COL32(233, 193, 112, 255),
                             IM_COL32(226, 65, 44, 255)};
@@ -1713,13 +1714,13 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
                            : node.state == MapNode::State::Choice ? kRowLine : kRowLine;
         c.Frame(r, Fade(border, std::max(alpha, 0.6f)), cursor ? 2.0f : 1.0f);
         if (cursor2) c.Frame({r.left - 4.0f, r.top - 4.0f, r.right + 4.0f, r.bottom + 4.0f}, kSeatColour[1], 2.0f);
-        if ((split || v.map.votes[0] >= 0 || v.map.votes[1] >= 0) && node.state == MapNode::State::Choice) {
+        if ((split || v.map.voters > 2 || v.map.votes[0] >= 0 || v.map.votes[1] >= 0) && node.state == MapNode::State::Choice) {
             // Each player's vote under the arena it is for (online: the partner's, 2026-11-30, the user: "map vote online is
             // not a vote, host always has last word").
             float chipX = r.left;
-            for (int s = 0; s < 2; ++s) {
+            for (int s = 0; s < v.map.voters && s < 4; ++s) {
                 if (v.map.votes[s] != node.item || node.item < 0) continue;
-                const std::string tag = "P" + std::to_string(s + 1) + " VOTED";
+                const std::string tag = "P" + std::to_string(s + 1) + (v.map.voters > 2 ? "" : " VOTED");
                 const float w = c.Width(tag, small * 0.85f) + 10.0f;
                 const Rect chip{chipX, r.bottom + 4.0f, chipX + w, r.bottom + 6.0f + small};
                 c.Fill(chip, kSeatColour[s]);

@@ -208,7 +208,7 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
     if (!hit.target_is_boss) b.route_mult /= std::max(0.1, Ascension().enemy_hp_mult);
     // A boss scaled past the game's health limit (EconomyConfig::Ladder::boss_hp_cap): it has the limit, and the player's damage
     // to it is divided by how far past it was, so the whole of its health counts.
-    if (hit.target_is_boss && eco.ladder.boss_hp_cap > 0 && director_) {
+    if ((hit.target_is_boss || hit.online_boss_bar) && eco.ladder.boss_hp_cap > 0 && director_) {
         const int scaled = hit.target_is_second_boss ? director_->SecondBossHp() : director_->BossHp();
         b.route_mult *= BossBarDamage(scaled, eco.ladder.boss_hp_cap, hit.target_is_second_boss && SeatCount() > 2);
     }

@@ -271,7 +271,10 @@ struct View {
     // map's own enemies (its plaga forms, variants, guests, big one breaking in, mods folder enemy), which both PCs load with it.
     std::optional<online_new_enemies::Extras> extras;
     LoanBlock loan;  // a stop's loan (Irving's Loan online, format 20): on every phase's view while it is owed or its men come
-    std::uint8_t players = 2, recipient = 0;  // format 21 only, pair views stay format 20
+    std::uint8_t players = 2, recipient = 0;  // format 22 only, pair views stay format 20
+    std::array<std::uint64_t, 4> balances{};
+    std::array<std::uint8_t, 4> routeVotes{};  // choice plus one, zero is no ballot
+    std::uint8_t busy = 0;  // players still choosing a reward or shopping
     bool GiveTo(std::uint8_t choice) const {
         return players == 2 ? choice == 0 : choice && choice <= players && choice != recipient + 1;
     }

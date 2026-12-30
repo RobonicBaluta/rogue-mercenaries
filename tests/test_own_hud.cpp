@@ -582,3 +582,14 @@ TEST_CASE("The partner's face is the head out of their costume's bust, whatever 
     const ownhud::FaceCrop none = ownhud::FaceOf(0.0f, 224.0f);
     CHECK(none.u1 == none.u0);
 }
+
+TEST_CASE("three and four player partner panels keep their run-seat order from every point of view", "[own_hud]") {
+    for (int players : {3, 4}) for (int local = 0; local < players; ++local) {
+        int row = 0;
+        for (int i = 0; i < 4; ++i) {
+            const int expected = i >= players || i == local ? -1 : row++;
+            CHECK(rmre5::ownhud::PartnerRow(players, local, i) == expected);
+        }
+        CHECK(row == players - 1);
+    }
+}

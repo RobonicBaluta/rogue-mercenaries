@@ -141,6 +141,14 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         if (pair) view.partnerSupplies = static_cast<std::uint64_t>(std::max<std::int64_t>(0, session.SeatSupplies(partner)));
         view.gifts = session.Gifts(seat);
     }
+    if (!pair) {
+        const auto& statuses = session.controller()->state().seat_status;
+        for (int i = 0; i < session.Seats(); ++i) {
+            if (view.ownWallets) view.balances[i] = static_cast<std::uint64_t>(std::max<std::int64_t>(0, session.SeatSupplies(i)));
+            if (const auto vote = session.RouteVoteForSeat(i)) view.routeVotes[i] = static_cast<std::uint8_t>(*vote + 1);
+            if (static_cast<std::size_t>(i) < statuses.size() && !statuses[i].shop_done) view.busy |= static_cast<std::uint8_t>(1u << i);
+        }
+    }
     view.owner = MenuText("P" + std::to_string(seat + 1) + " - " + run->character_name, kOwnerLimit);
     const auto add = [&](Kind kind, std::size_t choice, bool enabled, std::string_view title, std::string_view detail) {
         if (view.count >= view.rows.size() || choice > UINT8_MAX) return false;

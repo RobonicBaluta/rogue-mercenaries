@@ -447,7 +447,8 @@ struct BossPoster {
 };
 struct RunMap {
     std::vector<std::vector<MapNode>> layers;
-    int votes[2] = {-1, -1};  // split screen: the item each player has voted for (-1: not yet)
+    int votes[4] = {-1, -1, -1, -1};  // the item each seat voted for (-1 until accepted)
+    int voters = 2;
     std::string note;  // a line under the map ("Bosses at arenas 4 and 8")
     // A stop's loan on the map's top line, in rust before the note (Irving's Loan, the workshop's "On the run map" tag):
     // "IRVING WANTS ₦15K IN 3 ARENAS", then "IRVINGS MEN BREAK INTO THE NEXT 2 ARENAS". Empty: none.

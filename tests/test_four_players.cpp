@@ -357,6 +357,17 @@ TEST_CASE("group shop sends all 24 entries to one owner and verifies the GIVE re
     CHECK(received == *view);
     CHECK(received.players == players);
     CHECK(received.recipient == seat);
+    for (int i = 0; i < players; ++i) CHECK(received.balances[i] == g.host->SeatSupplies(i));
+    auto ballot = received;
+    ballot.routeVotes[players - 1] = 3;
+    im::wire::Body body{};
+    REQUIRE(im::wire::EncodeBody(ballot, body));
+    CHECK(body[im::wire::kGroupOffset + 5 + players - 1] == 3);
+    ballot.routeVotes[players - 1] = 255;
+    CHECK_FALSE(im::wire::EncodeBody(ballot, body));
+    ballot = received;
+    ballot.busy |= static_cast<std::uint8_t>(1u << players);
+    CHECK_FALSE(im::wire::EncodeBody(ballot, body));
     REQUIRE(received.boxCount == 24);
     CHECK(received.box.back().count == 24);
     REQUIRE(inbox->Accept(owner, packets.front()));

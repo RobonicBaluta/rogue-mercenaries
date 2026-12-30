@@ -118,6 +118,7 @@ struct ArenaExchange {
     std::uint64_t peerChallenge = 0;
     std::uint32_t localReadySequence = 0;
     std::uint64_t peerReturnEpoch = 0;
+    bool peerRematch = false;
     bool localReady = false;
     bool peerReady = false;
     DWORD localReadyAt = 0;
@@ -916,7 +917,10 @@ void ReceiveArena(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32
     if (message.returning && !snapshot.CanReturn(message.snapshot.epoch)) return;
     if (!Link().arena.received.Accept(message)) return;
     if (phase == ArenaPhase::Ready) {
-        if (message.returning) Link().arena.peerReturnEpoch = message.snapshot.epoch;
+        if (message.returning) {
+            Link().arena.peerReturnEpoch = message.snapshot.epoch;
+            Link().arena.peerRematch = message.rematch;
+        }
         const bool changed = Link().arena.peerReady != message.resourcesReady;
         Link().arena.peerReady = message.resourcesReady;
         Link().arena.peerReadyAt = now;
@@ -2712,7 +2716,7 @@ RewardExchangeStatus GetRewardExchangeStatus() {
     return result;
 }
 
-static bool PublishPeerReadiness(bool resourcesReady, std::uint64_t returnEpoch) {
+static bool PublishPeerReadiness(bool resourcesReady, std::uint64_t returnEpoch, bool rematch) {
     if (GetHandshakeStatus().compatibility != Compatibility::Compatible) return false;
     LiveSession live;
     bool localHost = false;
@@ -2741,6 +2745,7 @@ static bool PublishPeerReadiness(bool resourcesReady, std::uint64_t returnEpoch)
             const auto& snapshot = localHost ? Link().arena.sent : Link().arena.received;
             if (!snapshot.CanReturn(returnEpoch)) return false;
             message.returning = true;
+            message.rematch = localHost && rematch;
             message.snapshot.epoch = returnEpoch;
         }
         message.snapshot.sequence = ++Link().arena.localReadySequence;
@@ -2759,8 +2764,8 @@ static bool PublishPeerReadiness(bool resourcesReady, std::uint64_t returnEpoch)
     return true;
 }
 
-bool PublishArenaReadiness(bool ready, std::uint64_t epoch) {
-    return EachPeer([&] { return PublishPeerReadiness(ready, epoch); });
+bool PublishArenaReadiness(bool ready, std::uint64_t epoch, bool rematch) {
+    return EachPeer([&] { return PublishPeerReadiness(ready, epoch, rematch); });
 }
 
 std::uintptr_t LiveSessionHandle() {
@@ -2889,7 +2894,10 @@ static ArenaExchangeStatus PeerArenaStatus() {
     result.snapshot = window.lastSnapshot;
     result.guestAck = window.guestAck;
     result.guestDamage = window.guestDamage;
-    if (window.CanReturn(Link().arena.peerReturnEpoch)) result.peerReturnEpoch = Link().arena.peerReturnEpoch;
+    if (window.CanReturn(Link().arena.peerReturnEpoch)) {
+        result.peerReturnEpoch = Link().arena.peerReturnEpoch;
+        result.peerRematch = Link().arena.peerRematch;
+    }
     result.snapshotStale = !localHost && result.hasSnapshot && now - Link().arena.snapshotAt > kArenaHeartbeatMs;
     result.peerLoads = Link().arena.peerLoads;
     result.loadSerials[CurrentPeer()] = Link().arena.peerLoadsSerial;

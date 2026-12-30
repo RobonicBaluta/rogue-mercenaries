@@ -21812,7 +21812,7 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     ctx.target_is_boss_for_perks =
         hit.enemy == OnlineBossUnit() || (g_onlineStageCombat.championUnit != 0 && hit.enemy == g_onlineStageCombat.championUnit);
     const auto bar = online_combat::WeaponBar(session->Seats(), *ctx.is_melee, hit.enemy, OnlineBossUnit(), NightmareSecondUnit());
-    ctx.target_is_boss = bar != online_combat::BossBar::None;
+    ctx.online_boss_bar = bar != online_combat::BossBar::None;
     ctx.target_is_second_boss = bar == online_combat::BossBar::Second;
     // Sharp online (every achievement online, 2026-12-28): each player's hits on the boss (a Nightmare's second too), the knife's
     // by its action's name as solo's, for their own PC's feat (the clear's seats).
@@ -21834,7 +21834,7 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     if (g_missionFacts && !*ctx.is_melee && !ctx.weapon_id && g_legWatches.size() < 64) g_legWatches.push_back({hit.enemy, ctx.now + 0.5});
     const auto result = session->Outgoing(seat, ctx);
     if (!result) return std::nullopt;
-    if (ctx.target_is_boss) {
+    if (ctx.online_boss_bar) {
         static std::array<std::uint64_t, 2> loggedBar{};
         auto& logged = loggedBar[ctx.target_is_second_boss ? 1 : 0];
         if (logged != g_onlineStageStartup->epoch) {
@@ -27658,13 +27658,8 @@ bool ElementDamage(std::uintptr_t enemy, double amount, double now, Reaction onK
     g_specialVictims[enemy] = now;
     // Online (M11b B6): the host's death scan credits it to the seat whose proc did it (the one being applied, or the one
     // that set the burn or poison ticking), as a special's.
-    if (g->onlineWave.isHost && OnlineHostSpecialsSession()) {
-        const int seat = g_procSeat;
-        if (g_onlineStageCombat.context.HasSeat(seat)) {
-            g_onlineSpecialCredit[enemy] = {seat, now};
-            OnlineNoteHurt(enemy, seat, std::min(dmg, hp->hp), hp->max, now);
-        }
-    } else if (g_procLocalSeat >= 0) {  // split screen: a chain's jump, a cloud: the player's whose proc it is
+    const bool onlineHost = g->onlineWave.isHost && OnlineHostSpecialsSession();
+    if (!onlineHost && g_procLocalSeat >= 0) {  // split screen: a chain's jump, a cloud: the player's whose proc it is
         g_victimSeat[enemy] = {g_procLocalSeat, now};
         NoteHurtBy(enemy, g_procLocalSeat);
     }
@@ -27672,9 +27667,14 @@ bool ElementDamage(std::uintptr_t enemy, double amount, double now, Reaction onK
     // as dealing damage in hud"); a death it misses is DriveZeroHealth's.
     const bool done = director::Damage(enemy, dmg);
     if (done) {
-        PanelHit(std::min(dmg, hp->hp), dmg >= hp->hp, now);
-        const auto after = engine::ReadHp(enemy);  // what came off: one that lets nothing through costs nothing
-        ChargeModShot(combathud::HealthRemoved(hp->hp, after ? after->hp : 0, dmg));
+        const auto after = engine::ReadHp(enemy);
+        const int removed = combathud::HealthRemoved(hp->hp, after ? after->hp : 0, dmg);
+        if (onlineHost && removed > 0 && g_onlineStageCombat.context.HasSeat(g_procSeat)) {
+            g_onlineSpecialCredit[enemy] = {g_procSeat, now};
+            OnlineNoteHurt(enemy, g_procSeat, removed, hp->max, now);
+        }
+        if (removed > 0) PanelHit(removed, removed >= hp->hp, now);
+        ChargeModShot(removed);
         // Its killing blow: what it was (g_modDamage), for the kill its death makes (TakeModBlow).
         if (dmg >= hp->hp) g_modBlows[enemy] = killcredit::ModBlow{now, g_modDamage};
     }
@@ -35306,6 +35306,11 @@ void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& 
             a.epoch = epoch;
         }
         const std::uint8_t slot = slots[static_cast<std::size_t>(which)];
+        if (netprobe::UsesCompanion(group.players, which) && (!slot || a.seat != specials.callers[which])) {
+            g_escorts[which].Drop();
+            a = {};
+            a.epoch = epoch;
+        }
         if (!group.Pair() && slot) {
             a.seat = specials.callers[which];
             a.mine = a.seat == ownSeat;

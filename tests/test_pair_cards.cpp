@@ -577,6 +577,9 @@ TEST_CASE("relay, shared takedowns and duo burst use the actual standing seats",
     CHECK(card.progress == 3);
     CHECK(kill(share, 3, 7));
     missions::Start(card, burst, 2, 5, "", 0, 25);
+    for (int seat : {0, 1, 2, 3, 0}) CHECK_FALSE(missions::OnBossHurt(card, burst, seat, 0.1, 7));
+    CHECK(card.progress == 3);
+    missions::Start(card, burst, 2, 5, "", 0, 25);
     for (int seat : {3, 3, 2, 2, 3, 2}) CHECK_FALSE(missions::OnBossHurt(card, burst, seat, 0.1, 10));
     CHECK(card.progress == 4);
     CHECK_FALSE(missions::OnBossHurt(card, burst, 3, 0, 12));

@@ -45,8 +45,8 @@ enum class MissionKind {
     PairStep,   // "In Step": `count` times a kill each, within step_seconds of one another
     PairShare,  // "Fair Share": `count` kills each
     PairTaunt,  // "High Five": `count` times both taunt, within high_five_meters and high_five_seconds of each other
-    Relay, SharedTakedowns, DuoBurst,  // online groups of three or four, any two standing seats
     PairBoss,   // "Double Trouble", a boss's arena: each takes `count` percent of its health
+    Relay, SharedTakedowns, DuoBurst,  // online groups of three or four, any two standing seats
 };
 
 /// Drawn in a boss's arena only, and nothing else is drawn there.
@@ -233,6 +233,8 @@ struct MissionState {
     // The cards for two: each player's kills (PairShare) or percent of the boss's health (PairBoss), and each one's last
     // kill (PairStep) or taunt (PairTaunt; BossTaunt's seat is `by`).
     std::array<double, 4> seat_amount{};
+    // Each possible duo has its own chain. A third seat cannot fill a gap or break an existing chain.
+    std::array<std::uint8_t, 6> burst_hits{}, burst_last{};
     int contributor = -1, helper = -1;  // last scoring seat and Tag Team assist
     double credit_at = -100.0;
     std::array<double, 2> seat_at{-100.0, -100.0};

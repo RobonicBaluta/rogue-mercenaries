@@ -1091,7 +1091,7 @@ TEST_CASE("three and four humans share one Sheva and one Jill, with independent 
             REQUIRE(aw::Decode(packet.data(), packet.size(), received));
             const auto& seen = *received.snapshot.hud->specials;
             CHECK(seen == view);
-            CHECK(seen.ally == (players == 3 ? 3 : 4));
+            CHECK(seen.ally == 4);
             CHECK(seen.ally2 == 5);
             CHECK(seen.Joined(0, seat, players, 0) == (seat == players - 1));
             CHECK(seen.refusedGuest == (seat == 1));

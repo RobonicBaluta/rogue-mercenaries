@@ -38,6 +38,7 @@ struct Listing {
     std::string look;     // the host's Season Shop look (rm::season::LookWire; "" none)
     std::string bingo;    // the host's Project Bingo tag, "BINGO V3" (online_bingo::BrowseTag; "" none)
     int members = 0;  // Steam membership, including the host
+    int capacity = 0;
     bool operator==(const Listing&) const = default;
 };
 
@@ -78,7 +79,7 @@ struct Row {
     void Take(const Listing& l) {
         if (l.members > 0) {
             members = static_cast<std::uint8_t>(std::min(l.members, 4));
-            capacity = 4;
+            if (l.capacity >= 2 && l.capacity <= 4) capacity = static_cast<std::uint8_t>(l.capacity);
         }
         stage = l.stage;
         wear = l.wear;

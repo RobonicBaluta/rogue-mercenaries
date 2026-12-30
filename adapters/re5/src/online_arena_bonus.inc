@@ -265,6 +265,7 @@ struct OnlineArenaBonus {
                 netprobe::SendBonusState(update);
             }
         }
+        Follow(hostSide.state(), now);
         shown = hostSide.state();
     }
 
@@ -388,7 +389,6 @@ struct OnlineArenaBonus {
         }
         if (host) {
             Host(*session, pickups, active, now);
-            Follow(shown, now);
         } else {
             Guest(pickups, now);
             // A card the clearing kill finished: the clear says so when its last state did not come.

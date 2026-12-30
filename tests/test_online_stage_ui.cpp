@@ -1564,4 +1564,14 @@ TEST_CASE("Quick Join never chooses a full host and can wait specifically for P4
     rows[2].fit = Fit::OtherFiles;
     CHECK(QuickJoinRow(rows, 4, false, 4, true) == -1);
     CHECK(QuickJoinRow(rows, 4, false, 4) == 0);
+    for (int cap : {2, 3}) {
+        Listing full;
+        full.capacity = full.members = cap;
+        rows[2].Take(full);
+        CHECK_FALSE(rows[2].Available());
+        CHECK(QuickJoinRow(rows, 4, false, 4, true) == -1);
+        full.capacity = 4;
+        rows[2].Take(full);
+        CHECK(rows[2].Available());
+    }
 }

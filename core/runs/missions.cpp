@@ -362,9 +362,15 @@ void OnHit(MissionState& s, const MissionDef& m, double now) {
 bool OnBossHurt(MissionState& s, const MissionDef& m, int seat, double percent, double now) {
     if (!s.Open(now) || s.id != m.id || !(percent > 0.0) || seat < 0 || seat >= 4) return false;
     if (m.kind == MissionKind::DuoBurst) {
-        if (seat == s.contributor) return false;
-        s.contributor = seat;
-        ++s.progress;
+        int pair = 0;
+        for (int a = 0; a < 3; ++a) for (int b = a + 1; b < 4; ++b, ++pair) {
+            if ((seat != a && seat != b) || s.burst_last[pair] == seat + 1) continue;
+            s.burst_last[pair] = static_cast<std::uint8_t>(seat + 1);
+            if (++s.burst_hits[pair] > s.progress) {
+                s.progress = s.burst_hits[pair];
+                s.contributor = seat;
+            }
+        }
         return Done(s, now);
     }
     if (m.kind != MissionKind::PairBoss || seat >= 2) return false;

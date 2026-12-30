@@ -1,5 +1,5 @@
 // An RE5 player number only addresses four entries. Leave human slots and their inventories alone.
-// A trio can still use native AI for Sheva. The additional allies follow their callers as animated
+// In groups even slot zero can be the only vacancy. Both helpers follow their callers as animated
 // model units, with the host alone firing and attributing hits. Their entire lifetime is one arena.
 struct BackupEscort {
     int generation = -1;
@@ -72,7 +72,7 @@ struct BackupEscort {
         float here[3];
         if (!engine::UnitWorldPosition(body, here)) return;
         for (const auto& [enemy, distance] : EnemiesNear(here, 1800.0f, 0)) {
-            if (host && !combat.tracker->Find(enemy)) continue;
+            if (host && (!combat.tracker->Find(enemy) || BossIsDown(enemy))) continue;
             float target[3], local[3];
             UnitPosition(enemy, target);
             if (!OpenToPlayer({here[0], here[1], here[2]}, {target[0], target[1], target[2]}) ||

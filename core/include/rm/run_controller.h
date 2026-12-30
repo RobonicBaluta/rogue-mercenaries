@@ -264,6 +264,7 @@ struct HitContext {
     bool target_frozen = false;
     bool target_poisoned = false;
     bool target_is_boss = false;
+    bool online_boss_bar = false;  // compensate capped group gun hits without changing online perk or element rules
     bool target_is_second_boss = false;  // ... the Nightmare's other one (Director::second_boss): its own health for the cap
     // Sheva's Scout's Mark (2026-12-10): the target is marked, so the hit is a critical.
     bool target_marked = false;

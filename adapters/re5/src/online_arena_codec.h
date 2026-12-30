@@ -106,7 +106,7 @@ inline bool ValidAllies(std::uint8_t ally, std::uint8_t ally2) {
 inline std::uint8_t AlliesByte(std::uint8_t ally, std::uint8_t ally2) { return static_cast<std::uint8_t>((ally & 0x0F) | (ally2 << 4)); }
 // P3/P4 can be absent from early preload picks. Both classes must be available on every PC.
 constexpr std::uint8_t CompanionSlot(int which) { return static_cast<std::uint8_t>(4 + which); }
-constexpr bool UsesCompanion(int players, int which) { return players == 4 || (players == 3 && which == 1); }
+constexpr bool UsesCompanion(int players, int which) { return (players == 3 || players == 4) && (which == 0 || which == 1); }
 constexpr int NextBackup(bool sheva, bool jill) { return !sheva ? 0 : !jill ? 1 : -1; }
 
 // Native slots keep their two slot and two caller bits. A companion's identity is implicit
@@ -818,6 +818,7 @@ struct Message {
     std::uint64_t senderChallenge = 0;
     std::uint64_t recipientChallenge = 0;
     ArenaSnapshot snapshot{};
+    bool rematch = false;  // the host confirmed all seats on this return
     bool returning = false; // Ready carrying the cleared epoch whose party is leaving
     // Ready only (2026-12-23, desk new-enemies-online): what the sender's PC holds of the new enemies (kLoadsAt); the host
     // makes a class, a plaga form or a variant's weapon from elsewhere only when the guest's says it holds it too.
@@ -972,6 +973,7 @@ inline bool Valid(const Message& m) {
             (h.rating && (*h.rating < rm::Rating::S || *h.rating > rm::Rating::C)) ||
             static_cast<std::uint64_t>(h.seats[0].creditedKills) + h.seats[1].creditedKills > mostKills) return false;
     }
+    if (m.rematch && (!m.returning || !m.senderIsHost)) return false;
     if (m.loads && (s.phase != ArenaPhase::Ready || m.loads->mod > online_new_enemies::kMaxMods)) return false;
     if (s.phase == ArenaPhase::Ready)
         return (m.returning == (s.epoch != 0)) && !s.target && !s.remaining && !s.stage;
@@ -1016,7 +1018,7 @@ inline bool Encode(const Message& m, std::array<std::uint8_t, Size>& out) {
     Write32(out.data() + 36, m.snapshot.target);
     Write32(out.data() + 40, m.snapshot.remaining);
     out[44] = static_cast<std::uint8_t>(m.snapshot.phase);
-    out[45] = static_cast<std::uint8_t>((m.senderIsHost ? 1 : 0) | (m.resourcesReady ? 2 : 0) | (m.returning ? 4 : 0));
+    out[45] = static_cast<std::uint8_t>((m.senderIsHost ? 1 : 0) | (m.resourcesReady ? 2 : 0) | (m.returning ? 4 : 0) | (m.rematch ? 8 : 0));
     out[46] = online_maps::WireCode(m.snapshot.stage);
     out[47] = m.snapshot.playerDied ? 1 : 0;
     out[94] = static_cast<std::uint8_t>(m.snapshot.fallenSeats | ((m.snapshot.players - 2) << 4));
@@ -1325,7 +1327,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
     if (!bytes || (!extended && size != kPacketSize) || bytes[0] != 15 || bytes[2] != 4 || bytes[3] != 0 ||
         bytes[4] != 'R' || bytes[5] != 'M' || bytes[6] != 'A' || bytes[7] != (extended ? '3' : '2') ||
         (extended && (!(bytes[92] & 1u) || (!(bytes[94] >> 4) && !Read64(bytes + kGroupDepositsAt)))) ||
-        (bytes[45] & 0xF8) != 0 || bytes[47] > 1 ||
+        (bytes[45] & 0xF0) != 0 || bytes[47] > 1 ||
         ((bytes[92] & ~(7u | kOwnWallets)) && bytes[92] != 8 && bytes[92] != 16) || ((bytes[92] & kOwnWallets) && !(bytes[92] & 1u)) || bytes[93] > 4 ||
         (bytes[94] >> 4) > 2) return false;  // low bits are checked against the declared group in Valid
     Message value;
@@ -1333,6 +1335,7 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
     value.senderIsHost = (bytes[45] & 1) != 0;
     value.resourcesReady = (bytes[45] & 2) != 0;
     value.returning = (bytes[45] & 4) != 0;
+    value.rematch = (bytes[45] & 8) != 0;
     value.senderChallenge = Read64(bytes + 8);
     value.recipientChallenge = Read64(bytes + 16);
     value.snapshot.epoch = Read64(bytes + 24);

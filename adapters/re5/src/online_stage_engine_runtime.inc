@@ -90,7 +90,7 @@ bool OnlineTravelEnding() {
 struct OnlineStageReturn {
     double startedAt = 0, nextSend = 0;
     std::optional<double> peerReadyAt;
-    bool ending = false;
+    bool ending = false, rematch = false;
 };
 std::optional<OnlineStageReturn> g_onlineStageReturn;
 
@@ -1630,30 +1630,42 @@ bool ServiceOnlineStageReturn(double now) {
     const auto arena = netprobe::GetArenaExchangeStatus();
     const bool peerReturning = arena.peerReturnEpoch == startup.epoch && startup.epoch != 0;
     if (!g_onlineStageReturn) {
-        if (!g_onlineStageResults->leaveRequested() && !(peerReturning && g_onlineStageUiHost.ViewModel().AtSessionEnd())) return false;
-        bool chosen = g_onlineStageResults->leaveRequested() && g_onlineStageUiHost.ViewModel().AgainChosen();
+        const bool voted = g_onlineStageResults->leaveRequested();
+        const bool atEnd = voted || g_onlineStageUiHost.ViewModel().AtSessionEnd();
+        if (!atEnd) return false;
+        bool chosen = voted && g_onlineStageUiHost.ViewModel().AgainChosen();
         if (startup.groupPlayers >= 3 && g_onlineStageResults->finished()) {
-            // Keep the final stream alive until each player independently votes Y, someone
-            // returns, or the wait expires. Missing members never count as a yes.
-            if (startup.rematchStart < 0.0) startup.rematchStart = now;
-            if (chosen && now < startup.rematchPoll) return true;
+            // Poll before the local choice too. A single refusal ends the vote for everyone.
+            // Only the host decides. Guests wait for its cleared-epoch return, even if Steam
+            // has not yet given them a complete copy of the individual responses.
+            if (!peerReturning && now < startup.rematchPoll) return voted;
+            const bool publish = voted && now >= startup.rematchPublish;
             const auto responses = online_sessions::GroupResponses(false, startup.epoch, startup.groupPlayers, startup.ownRunSeat,
-                                                                    chosen, !chosen || now >= startup.rematchPublish);
+                                                                    chosen, publish);
             startup.rematchPoll = now + 0.2;
-            if (now >= startup.rematchPublish) startup.rematchPublish = now + 1.0;
-            if (chosen && !responses.no && !responses.Unanimous(startup.groupPlayers) && !peerReturning &&
-                now - startup.rematchStart < 30.0) {
-                if (startup.rematchYes != responses.Count()) {
+            if (publish) startup.rematchPublish = now + 1.0;
+            if (startup.rematchStart < 0.0 && (voted || responses.yes || responses.no)) startup.rematchStart = now;
+            const double elapsed = startup.rematchStart < 0.0 ? 0.0 : now - startup.rematchStart;
+            const bool yes = startup.host ? chosen && responses.Unanimous(startup.groupPlayers)
+                                          : chosen && peerReturning && arena.peerRematch;
+            const bool end = startup.host ? (voted && !chosen) || responses.no || elapsed >= 30.0
+                                          : peerReturning || elapsed >= 40.0;
+            if (!yes && !end) {
+                if (responses.Count() && startup.rematchYes != responses.Count()) {
                     startup.rematchYes = responses.Count();
                     g->toasts.Push("Again Together   " + std::to_string(startup.rematchYes) + " / " + std::to_string(startup.groupPlayers));
                 }
-                return true;
+                return voted;
             }
-            chosen = chosen && responses.Unanimous(startup.groupPlayers);
+            chosen = yes;
             RM_LOGI("online again: %dP vote yes=%X no=%X, %s", startup.groupPlayers, responses.yes, responses.no,
                     chosen ? "unanimous" : "return to Online");
-        } else if (startup.groupPlayers >= 3) chosen = false;
+        } else {
+            if (!voted && !peerReturning) return false;
+            if (startup.groupPlayers >= 3) chosen = false;
+        }
         auto& transfer = g_onlineStageReturn.emplace();
+        transfer.rematch = startup.host && startup.groupPlayers >= 3 && chosen;
         transfer.startedAt = now;
         SettleOnlineProfile();
         if (!autopilot::BeginOnlineMatchReturn(startup.host))
@@ -1669,7 +1681,7 @@ bool ServiceOnlineStageReturn(double now) {
     if (peerReturning && !transfer.peerReadyAt) transfer.peerReadyAt = now;
     if (now >= transfer.nextSend) {
         transfer.nextSend = now + 0.35;
-        netprobe::PublishArenaReadiness(!g_onlineStageResults->failed(), startup.epoch);
+        netprobe::PublishArenaReadiness(!g_onlineStageResults->failed(), startup.epoch, transfer.rematch);
         if (startup.host) {
             g_onlineStageCombat.Publish(startup, netprobe::ArenaPhase::Cleared, 0);
             if (g_onlineStageIntermission) g_onlineStageIntermission->RepeatTerminal(now);

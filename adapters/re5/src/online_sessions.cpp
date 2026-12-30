@@ -2270,6 +2270,7 @@ std::vector<online_lobby::Listing> ListedHosts() {
         auto listing = ListingOf(lobby, ours);
         const auto count = ReadOr<GetMemberCountFn>(methods + 0x44, nullptr);
         if (count) listing.members = std::clamp(count(matchmaking, lobby), 0, 4);
+        listing.capacity = lobby_roster::Capacity(ReadLobbyDigits(lobby, kLobbyTrialKey), ReadLobbyDigits(lobby, kSavedSeatsKey));
         out.push_back(std::move(listing));
     }
     return out;

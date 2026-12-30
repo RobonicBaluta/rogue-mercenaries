@@ -71,11 +71,12 @@ constexpr std::size_t kLoanSize = 10;
 constexpr std::size_t kLoanOffset = kNightmareOffset - kLoanSize;
 constexpr std::size_t kTraitsRoom = kLoanOffset - kTraitsOffset;
 // Only a group reserves a trailer before the loan. The pair layout and the eight native chunks are unchanged.
-constexpr std::uint8_t kGroupFormat = 21;
-constexpr std::size_t kGroupOffset = kLoanOffset - 4 - (kBoxSlots - kPairBoxSlots) * kBoxEntrySize;
+constexpr std::uint8_t kGroupFormat = 22;
+constexpr std::size_t kGroupSize = 4 + 4 * 9 + 1;
+constexpr std::size_t kGroupOffset = kLoanOffset - kGroupSize - (kBoxSlots - kPairBoxSlots) * kBoxEntrySize;
 inline std::size_t TraitsEnd(const View& v) { return v.players > 2 ? kGroupOffset : kLoanOffset; }
 inline std::size_t BoxOffset(std::size_t i) {
-    return i < kPairBoxSlots ? kBoxOffset + 1 + i * kBoxEntrySize : kGroupOffset + 4 + (i - kPairBoxSlots) * kBoxEntrySize;
+    return i < kPairBoxSlots ? kBoxOffset + 1 + i * kBoxEntrySize : kGroupOffset + kGroupSize + (i - kPairBoxSlots) * kBoxEntrySize;
 }
 constexpr std::uint8_t kTraitGun = 1, kTraitRefined = 2;
 constexpr std::size_t kOwnItemSize = 5, kOwnGunSize = 14;
@@ -223,6 +224,11 @@ inline bool ValidLoan(const View& v) {
 }
 inline bool ValidView(const View& v) {
     if (v.players < 2 || v.players > 4 || v.recipient >= v.players || (v.players == 2 && v.recipient)) return false;
+    if (v.busy >= (1u << v.players) || (v.players == 2 && v.busy)) return false;
+    for (std::size_t i = 0; i < v.balances.size(); ++i) {
+        if ((i >= v.players || v.players == 2) && (v.balances[i] || v.routeVotes[i])) return false;
+        if ((!v.ownWallets && v.balances[i]) || v.balances[i] > INT64_MAX || v.routeVotes[i] > kMaxRows) return false;
+    }
     if (v.gunStepCount > kMaxGunSteps || !ValidBox(v) || !ValidOwn(v) || !ValidStop(v) || !ValidGunTiers(v) || !ValidLoan(v)) return false;
     // The run map on the vote alone, its choices among the rows; the run's summary at the run's end alone.
     if (!online_screens::ValidMap(v.map, v.count) || (!v.map.layers.empty() && v.phase != Phase::Route)) return false;
@@ -339,6 +345,11 @@ inline bool EncodeBody(const View& v, Body& body) {
         body[kGroupOffset + 1] = v.recipient;
         body[kGroupOffset + 2] = v.stop.votes[2];
         body[kGroupOffset + 3] = v.stop.votes[3];
+        body[kGroupOffset + 4] = v.busy;
+        for (std::size_t i = 0; i < v.balances.size(); ++i) {
+            body[kGroupOffset + 5 + i] = v.routeVotes[i];
+            Write64(body.data() + kGroupOffset + 9 + 8 * i, v.balances[i]);
+        }
     }
     Write64(body.data() + kHealOffset, std::bit_cast<std::uint64_t>(v.healFraction));
     body[kGunStepsOffset] = v.gunStepCount;
@@ -455,6 +466,11 @@ inline bool DecodeBody(const Body& body, std::uint64_t epoch, std::uint32_t revi
         if (v.players < 3 || v.players > 4 || v.recipient >= v.players) return false;
         v.stop.votes[2] = body[kGroupOffset + 2];
         v.stop.votes[3] = body[kGroupOffset + 3];
+        v.busy = body[kGroupOffset + 4];
+        for (std::size_t i = 0; i < v.balances.size(); ++i) {
+            v.routeVotes[i] = body[kGroupOffset + 5 + i];
+            v.balances[i] = Read64(body.data() + kGroupOffset + 9 + 8 * i);
+        }
     } else if (body[3] != kViewFormat) return false;
     if (v.count > kMaxRows || !GetText(body.data() + 16, kStatusLimit, v.status) ||
         !GetText(body.data() + 17 + kStatusLimit, kOwnerLimit, v.owner)) return false;
