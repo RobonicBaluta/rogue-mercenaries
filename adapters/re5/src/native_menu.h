@@ -449,6 +449,21 @@ struct RunMap {
     std::vector<std::vector<MapNode>> layers;
     int votes[4] = {-1, -1, -1, -1};  // the item each seat voted for (-1 until accepted)
     int voters = 2;
+    bool TiedLeader(int item) const {
+        if (voters < 3 || voters > 4 || item < 0) return false;
+        int mine = 0;
+        for (int i = 0; i < voters; ++i) mine += votes[i] == item;
+        if (!mine) return false;
+        bool tied = false;
+        for (int i = 0; i < voters; ++i) {
+            if (votes[i] < 0 || votes[i] == item) continue;
+            int other = 0;
+            for (int j = 0; j < voters; ++j) other += votes[j] == votes[i];
+            if (other > mine) return false;
+            if (other == mine) tied = true;
+        }
+        return tied;
+    }
     std::string note;  // a line under the map ("Bosses at arenas 4 and 8")
     // A stop's loan on the map's top line, in rust before the note (Irving's Loan, the workshop's "On the run map" tag):
     // "IRVING WANTS ₦15K IN 3 ARENAS", then "IRVINGS MEN BREAK INTO THE NEXT 2 ARENAS". Empty: none.

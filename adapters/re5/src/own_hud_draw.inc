@@ -652,8 +652,19 @@ void DrawOwnHud(double now) {
                 slot.partnerHp.See(unit, other.hp, now);
                 slot.partnerChange.See(unit, other.hp, fighting && hp.has_value(), now);
                 const float slide = slot.partnerIn.See(now, frame);
-                const std::string label = "P" + std::to_string(i + 1) + "  " + nameOf(unit).substr(0, 10);
-                DrawPartnerHealth(c, hudlayout::Slid(partner, slide), other, label, faceOf(unit), slot, alpha * (1.0f - slide), now, status);
+                const auto peer = online_sessions::PartySeat(group.seats[i]);
+                std::string name = online_lobby::ShowableName(sendlogs::DecodeName(peer.name), nameOf(unit));
+                if (name.size() > 10) {
+                    name.resize(10);
+                    if (static_cast<unsigned char>(name.back()) >= 0xC0) name.pop_back();
+                }
+                int face = faceOf(unit);
+                if (face < 0 && !peer.wear.empty()) {
+                    const auto pick = GroupPick(group.seats[i]);
+                    face = OutfitPortrait(pick.character, pick.skin);
+                }
+                const std::string label = "P" + std::to_string(i + 1) + "  " + name;
+                DrawPartnerHealth(c, hudlayout::Slid(partner, slide), other, label, face, slot, alpha * (1.0f - slide), now, status);
                 reach(partner, ownhud::kPanelHeight);
             }
         } else if (view->rings[1]) {

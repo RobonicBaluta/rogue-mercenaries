@@ -190,6 +190,8 @@ void Start(MissionState& s, const MissionDef& m, int slot, int count, std::strin
     s.boss_hp = -1.0;
     s.boss_hp_max = 0.0;
     s.seat_amount = {};
+    s.burst_hits = {};
+    s.burst_last = {};
     s.contributor = s.helper = -1;
     s.credit_at = -100.0;
     s.seat_at = {-100.0, -100.0};

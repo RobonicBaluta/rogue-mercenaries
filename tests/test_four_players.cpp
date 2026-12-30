@@ -184,8 +184,23 @@ TEST_CASE("four players: the run's results wait for everyone, then every seat sh
     }
     const auto choices = g.host->controller()->RouteChoices();
     REQUIRE(choices.size() >= 2);
+    namespace im = rmre5::online_intermission;
+    auto before = im::RunView(*g.host, 3, 402);
+    REQUIRE(before);
     // Three for the first route, one for the second: the most votes win, never drawn.
     REQUIRE(g.Do(0, CommandKind::VoteRoute, 0).status.ok());
+    auto after = im::RunView(*g.host, 3, 403);
+    REQUIRE(after);
+    REQUIRE(im::SameRouteChoices(*before, *after));
+    CHECK(after->routeVotes[0] == 1);
+    after->epoch = 55;
+    after->revision = 9;
+    im::Action vote{55, 8, 1, im::Kind::VoteRoute, 1};
+    CHECK(im::AllowsAction(*after, vote, 8));
+    CHECK_FALSE(im::AllowsAction(*after, vote, 9));
+    after->rows[1].enabled = false;
+    CHECK_FALSE(im::SameRouteChoices(*before, *after));
+    CHECK_FALSE(im::AllowsAction(*after, vote, 8));
     REQUIRE(g.Do(3, CommandKind::VoteRoute, 1).status.ok());
     REQUIRE(g.Do(1, CommandKind::VoteRoute, 0).status.ok());
     CHECK_FALSE(g.host->ResolvedRouteVote());  // one still to vote
@@ -357,7 +372,7 @@ TEST_CASE("group shop sends all 24 entries to one owner and verifies the GIVE re
     CHECK(received == *view);
     CHECK(received.players == players);
     CHECK(received.recipient == seat);
-    for (int i = 0; i < players; ++i) CHECK(received.balances[i] == g.host->SeatSupplies(i));
+    for (int i = 0; i < players; ++i) CHECK(received.balances[i] == static_cast<std::uint64_t>(g.host->SeatSupplies(i)));
     auto ballot = received;
     ballot.routeVotes[players - 1] = 3;
     im::wire::Body body{};

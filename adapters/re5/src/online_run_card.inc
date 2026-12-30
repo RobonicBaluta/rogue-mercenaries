@@ -857,7 +857,7 @@ void DrawOnlineRunCards(double now) {
     if (!OnlineRunCardOn()) return;
     const std::string partner = OrcPartnerName();
     if (g_orc.cardShowing) {
-        const std::string asker = partner;
+        const std::string asker = g_orc.seen.initiator ? "P" + std::to_string(g_orc.seen.initiator) : partner;
         matchui::StuckCard card;
         card.title = orc::Wants(g_orc.seen.kind, asker);
         card.line = orc::AnswerLine(g_orc.seen.kind, g_orc.cardLeft, OrcKeptMark(), g_onlineStageStartup->groupPlayers);
@@ -889,7 +889,7 @@ void DrawOnlineRunCards(double now) {
     const OrcCard s = OrcRead(now);
     if (s.myAsk && !(g->runCardOpen && matchui::IsOpen())) {
         matchui::StuckCard card;
-        card.title = orc::WaitingFor(partner);
+        card.title = s.q.initiator ? s.q.Answers(g_onlineStageStartup->groupPlayers) : orc::WaitingFor(partner);
         const orc::Kind kind = s.waiting ? s.q.kind : g_orc.guestDesk.Request().askKind;
         card.line = std::string(orc::KindName(kind)) + ": " + std::to_string(static_cast<int>(std::ceil(s.left))) +
                     " s for them to hold A. No answer: nothing changes.";
@@ -916,6 +916,23 @@ nativemenu::Screen OnlineRunCardScreen() {
     Item move{"MOVE ME", "Takes you to a clear spot nearby, away from the enemies: for when\nyou are stuck, or they can't reach you. Only you move.",
               !on, 0, "boot"};
     move.key = "move";
+    const auto party = netprobe::CurrentGroup();
+    if (!party.Pair() && party.localRunSeat >= 0) {
+        move.detail = "P" + std::to_string(party.localRunSeat + 1) + " ONLY";
+        nativemenu::StatSection squad{"SQUAD", {}, {}};
+        const auto units = OnlineGroupUnits(party, engine::LocalPlayer());
+        for (int i = 0; i < party.players; ++i) {
+            const bool local = i == party.localRunSeat;
+            const auto peer = online_sessions::PartySeat(party.seats[i]);
+            const auto hp = units[i] ? engine::ReadHp(units[i]) : std::nullopt;
+            const std::string health = (g->onlineWave.fallenSeats & (1u << i)) ? "DOWN / DRONE" : !hp ? "RESERVED" :
+                hp->hp <= 2 ? "DOWN" : std::to_string(hp->hp) + " / " + std::to_string(hp->max);
+            const std::string ping = local ? "YOU" : peer.ping < 0 ? "-- ms" : "~" + std::to_string(peer.ping) + " ms";
+            const std::string name = online_lobby::ShowableName(sendlogs::DecodeName(peer.name), local ? "YOU" : "");
+            squad.rows.push_back({"P" + std::to_string(i + 1) + "  " + name, health + "   " + ping, {}});
+        }
+        move.sections.push_back(std::move(squad));
+    }
     screen.items.push_back(std::move(move));
     // END THIS ARENA: asks the partner (N2 "agree").
     Item end{"END THIS ARENA", "", !on, 0, "flag"};
@@ -944,6 +961,7 @@ nativemenu::Screen OnlineRunCardScreen() {
         end.help = "Asks " + partner + " to end the arena now: the kills pay as they did, no clear\nbonus, no clear supplies and a C. Everyone must agree.";
     }
     if (!on) end.locked = true;
+    if (s.waiting && s.q.initiator && s.q.kind == orc::Kind::EndArena) end.detail = s.q.Answers(party.players);
     screen.items.push_back(std::move(end));
     // SAVE AND LEAVE: asks the partner; both leave with the run kept.
     Item save{"SAVE AND LEAVE", "", !on, 0, "badge"};
@@ -975,6 +993,7 @@ nativemenu::Screen OnlineRunCardScreen() {
                     savemark::GoesOn(s.mine) + ".";
     }
     if (!on) save.locked = true;
+    if (s.waiting && s.q.initiator && s.q.kind == orc::Kind::SaveAndLeave) save.detail = s.q.Answers(party.players);
     screen.items.push_back(std::move(save));
     Item abandon{"ABANDON RUN", "Online: SAVE AND LEAVE first, then ABANDON SAVED RUN in\nONLINE CO-OP banks what the run earned.", true, 0, "skull"};
     abandon.key = "abandon";

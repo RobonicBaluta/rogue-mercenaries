@@ -1633,7 +1633,7 @@ bool ServiceOnlineStageReturn(double now) {
         const bool voted = g_onlineStageResults->leaveRequested();
         const bool atEnd = voted || g_onlineStageUiHost.ViewModel().AtSessionEnd();
         if (!atEnd) return false;
-        bool chosen = voted && g_onlineStageUiHost.ViewModel().AgainChosen();
+        bool chosen = voted && g_onlineStageResults->againRequested();
         if (startup.groupPlayers >= 3 && g_onlineStageResults->finished()) {
             // Poll before the local choice too. A single refusal ends the vote for everyone.
             // Only the host decides. Guests wait for its cleared-epoch return, even if Steam

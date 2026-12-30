@@ -571,6 +571,7 @@ bool CallPingFromText(void* utils, const char* text, PingLocation* out) {
 std::mutex g_wearMutex;
 std::string g_localWear;            // this player's pick (g_wearMutex)
 std::array<std::string, 4> g_partyWear;
+std::array<LobbySeat, 4> g_partySeats;
 std::string g_partyPublished;
 constexpr char kPartyPickKey[] = "RogueMercenariesSeatPick";
 constexpr char kPartyReadyKey[] = "RogueMercenariesSeatReady";
@@ -1797,6 +1798,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         std::lock_guard lock(g_wearMutex);
         g_partnerWear.clear();
         g_partyWear = {};
+        g_partySeats = {};
         g_partnerLook.clear();
         g_partnerCrate.clear();
         g_partnerPerks.clear();
@@ -1897,6 +1899,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
                 if (group) {
                     std::lock_guard lock(g_wearMutex);
                     g_partyWear = std::move(picks);
+                    g_partySeats = sample.seats;
                 }
             }
         }
@@ -2025,6 +2028,11 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_partnerWear = partner;
         RM_LOGI("online lobby: the partner's pick %s (from %s)", partner.c_str(), source);
     }
+}
+
+LobbySeat PartySeat(int slot) {
+    std::lock_guard lock(g_wearMutex);
+    return slot >= 0 && slot < 4 ? g_partySeats[slot] : LobbySeat{};
 }
 
 std::string PartyWear(int slot) {

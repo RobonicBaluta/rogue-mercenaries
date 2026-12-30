@@ -1717,6 +1717,8 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
         if ((split || v.map.voters > 2 || v.map.votes[0] >= 0 || v.map.votes[1] >= 0) && node.state == MapNode::State::Choice) {
             // Each player's vote under the arena it is for (online: the partner's, 2026-11-30, the user: "map vote online is
             // not a vote, host always has last word").
+            if (v.map.TiedLeader(node.item))
+                c.Frame({r.left - 3.0f, r.top - 3.0f, r.right + 3.0f, r.bottom + 3.0f}, kGold, 2.0f);
             float chipX = r.left;
             for (int s = 0; s < v.map.voters && s < 4; ++s) {
                 if (v.map.votes[s] != node.item || node.item < 0) continue;
@@ -5695,7 +5697,8 @@ void DrawRunBar(const Canvas& c, const runshoplayout::Layout& s, const View& v) 
             const float h = size * 0.42f, mid = (r.top + r.bottom) * 0.5f;
             c.draw->AddTriangleFilled(c.At(right - h * 1.2f, mid - h), c.At(right, mid), c.At(right - h * 1.2f, mid + h), cursor ? kInk : kGreen);
             right -= h * 1.2f + 8.0f;
-        } else if (!row.detail.empty()) {
+        }
+        if (!row.detail.empty()) {
             const float dsize = size * 0.9f;
             const float w = std::min(c.Width(row.detail, dsize) + 2.0f, (right - x) * 0.5f);
             FitLine(c, row.detail, {right - w, r.top, right, r.bottom}, dsize, cursor ? kInk : row.locked ? kShort : kDust, true);

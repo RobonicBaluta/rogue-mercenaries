@@ -878,7 +878,7 @@ private:
             if (*next == current) continue;
             if (next->revision == UINT32_MAX) return false;
             ++next->revision;
-            if (!SameShopStock(current, *next)) stockSince_[seat] = next->revision;
+            if (!SameShopStock(current, *next) && !SameRouteChoices(current, *next)) stockSince_[seat] = next->revision;
             if (seat == 0) {
                 if (!ShowOwnerView(*next)) return false;
                 g_onlineStageUiHost.RequestRefresh();

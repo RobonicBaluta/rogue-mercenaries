@@ -135,6 +135,7 @@ Status GetStatus();
 void DriveWear(const std::string& localWear, const std::string& localPerks, bool active);
 std::string PartnerWear();
 std::string PartyWear(int slot);
+LobbySeat PartySeat(int slot);  // same native slot, preserved after countdown
 /// The Season Shop's look on this player's name (rm::season::LookWire; "" none): published by DriveWear in the lobby's member
 /// data (a host's in its listing too); the partner's as last read ("" none, or a partner on an older version).
 void SetLocalLook(const std::string& wire);

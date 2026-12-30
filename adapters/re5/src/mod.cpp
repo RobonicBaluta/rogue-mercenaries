@@ -21740,9 +21740,9 @@ bool UnrankedRunNow() {
 
 #include "send_logs_drive.inc"
 #include "update_notice.inc"
+std::array<std::uintptr_t, 4> OnlineGroupUnits(const online_roster::Group& group, std::uintptr_t local);
 #include "online_run_card.inc"
 rm::RunController* OnlineGuestShadow(bool make);
-std::array<std::uintptr_t, 4> OnlineGroupUnits(const online_roster::Group& group, std::uintptr_t local);
 #include "online_check.inc"  // test builds: health, guns and perks online against solo's (2026-12-20)
 
 // M11b B3 (2026-11-28, the user: "making sure the online mode works the same way as the offline one"): online, the host's

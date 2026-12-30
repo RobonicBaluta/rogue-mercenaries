@@ -495,6 +495,11 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                                          static_cast<std::uint8_t>(k.steps)};
         }
     }
+    if (view.phase != Phase::Shop) {
+        view.busy = 0;
+        view.balances = {};
+    }
+    if (view.phase != Phase::Route && view.phase != Phase::Waiting && view.phase != Phase::Chosen) view.routeVotes = {};
     wire::FitScreens(view);  // a map or run's end that does not fit stays out (the road, RUN COMPLETE)
     wire::FitTraits(view);  // what does not fit stays text (a row's own detail)
     return view;
@@ -511,9 +516,18 @@ inline bool SameShopStock(const View& a, const View& b) {
     return true;
 }
 
+// Only seat markers may change under an in-flight vote. A different destination, disabled
+// option, phase or owner still requires a new request.
+inline bool SameRouteChoices(const View& a, const View& b) {
+    return a.players > 2 && a.players == b.players && a.recipient == b.recipient &&
+           a.phase == Phase::Route && b.phase == Phase::Route && a.count == b.count &&
+           a.rows == b.rows && a.map == b.map;
+}
+
 inline bool AllowsAction(const View& view, const Action& action, std::uint32_t sameStockSince = 0) {
     if (view.epoch != action.epoch || action.request <= view.acknowledged || view.count > view.rows.size()) return false;
-    if (view.revision != action.viewRevision && (view.phase != Phase::Shop || !sameStockSince ||
+    const bool ballot = view.players > 2 && view.phase == Phase::Route && action.kind == Kind::VoteRoute;
+    if (view.revision != action.viewRevision && ((!ballot && view.phase != Phase::Shop) || !sameStockSince ||
         action.viewRevision < sameStockSince || action.viewRevision > view.revision)) return false;
     return std::any_of(view.rows.begin(), view.rows.begin() + view.count, [&](const Row& row) {
         return row.enabled && row.kind == action.kind &&
