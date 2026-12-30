@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "bingo_memory.h"
+#include "bingo_prompt.h"
 
 namespace rmre5::bingounits {
 
@@ -76,6 +77,9 @@ struct GiantRules {
 /// he is (Project Bingo finds no player for him). GiantEnd ends both.
 void GiantBegin(std::uintptr_t unit, const GiantRules& rules);
 void GiantEnd();
+/// On both PCs, including the guest whose copy must never run GiantBegin's damage rules.
+void WatchOnlineGiant(std::uintptr_t unit, bool second);
+bingoprompt::Cue OnlineGiantPrompt(std::uintptr_t local, int seat);
 struct GiantNow {
     bool climbing = false;
     bool cutDone = false;  // this tick ended a climb that cut, or a Cut from the ground

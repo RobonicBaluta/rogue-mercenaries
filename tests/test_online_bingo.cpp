@@ -11,6 +11,7 @@
 #include <catch_amalgamated.hpp>
 #include <nlohmann/json.hpp>
 
+#include "../adapters/re5/src/bingo_prompt.h"
 #include "../adapters/re5/src/online_arena_codec.h"
 #include "../adapters/re5/src/online_arena_pool.h"
 #include "../adapters/re5/src/online_bingo.h"
@@ -220,6 +221,65 @@ TEST_CASE("Project Bingo online: El Gigante's arena rides the carrier row and fi
     CHECK_FALSE(om::RegisterSpecial(3, 109, "a Duo row"));
     CHECK_FALSE(om::RegisterSpecial(150, 109, "a campaign key"));
     CHECK_FALSE(om::RegisterSpecial(93, 430, "on a Mercenaries stage"));
+}
+
+TEST_CASE("El Gigante online: each PC sees its own Climb and only the rider sees Cut", "[online][online_bingo]") {
+    using namespace rmre5::bingoprompt;
+    constexpr std::uintptr_t giant = 100, rebecca = 200, wesker = 300;
+    Watch host{giant}, guest{giant};
+    // MrPatriot's run: on the host all four calls per update said no. A request accepted on
+    // the other PC can still start a guest climb. Neither PC should wait for a host yes.
+    for (unsigned i = 0; i < 4; ++i) {
+        host.See(i == 0 ? rebecca : 0, i, false, 1.0);
+        guest.See(i == 1 ? wesker : 0, i, i == 1, 1.0);
+    }
+    CHECK(host.For(rebecca, 0, 1.01, true, nullptr) == Cue::Approach);
+    CHECK(guest.For(wesker, 1, 1.01, true, nullptr) == Cue::Climb);
+    CHECK(guest.For(rebecca, 0, 1.01, true, nullptr) == Cue::None);
+    CHECK(guest.For(wesker, 0, 1.01, true, nullptr) == Cue::None);
+    Mount mount{giant, wesker, 1, 1, 0};
+    CHECK(guest.For(wesker, 1, 1.02, true, &mount) == Cue::None);
+    mount.phase = 4;
+    CHECK(host.For(rebecca, 0, 5.0, false, &mount) == Cue::None);
+    CHECK(guest.For(wesker, 1, 5.0, false, &mount) == Cue::Cut);
+    CHECK(guest.For(rebecca, 1, 5.0, false, &mount) == Cue::None);
+    CHECK(guest.For(wesker, 0, 5.0, false, &mount) == Cue::None);
+    mount.phase = 5;
+    mount.presses = 19;
+    CHECK(guest.For(wesker, 1, 6.0, false, &mount) == Cue::Cut);
+    ++mount.presses;
+    CHECK(guest.For(wesker, 1, 6.1, false, &mount) == Cue::None);
+    mount.phase = 7;  // thrown off
+    mount.presses = 4;
+    CHECK(guest.For(wesker, 1, 6.2, false, &mount) == Cue::None);
+
+    // The host can take the next opening. The three null checks after slot 0 do not overwrite it.
+    host.See(rebecca, 0, true, 12.0);
+    for (unsigned i = 1; i < 4; ++i) host.See(0, i, false, 12.0);
+    CHECK(host.For(rebecca, 0, 12.01, true, nullptr) == Cue::Climb);
+    mount = {giant, rebecca, 0, 4, 0};
+    CHECK(host.For(rebecca, 0, 16.0, false, &mount) == Cue::Cut);
+    CHECK(guest.For(wesker, 1, 16.0, false, &mount) == Cue::None);
+}
+
+TEST_CASE("El Gigante online: closing the window or mounting either giant cancels the last prompt", "[online][online_bingo]") {
+    using namespace rmre5::bingoprompt;
+    Watch first{100}, second{101};
+    first.See(200, 1, true, 2.0);
+    CHECK(first.For(200, 1, 2.01, false, nullptr) == Cue::None);
+    CHECK(first.For(200, 1, 2.02, true, nullptr) == Cue::None);
+    first.See(200, 1, true, 3.0);
+    CHECK(first.For(200, 1, 3.2, true, nullptr) == Cue::None);
+    first.See(200, 1, true, 4.0);
+    const Mount mount{101, 200, 1, 4, 0};
+    CHECK(first.For(200, 1, 4.01, true, &mount) == Cue::None);
+    CHECK(second.For(200, 1, 4.01, false, &mount) == Cue::Cut);
+    CHECK(first.For(200, 1, 4.02, true, nullptr) == Cue::None);
+    CHECK(std::string(Label(Cue::None, false)).empty());
+    CHECK(std::string(Label(Cue::Climb, false)) == "[F]   CLIMB");
+    CHECK(std::string(Label(Cue::Cut, false)) == "TAP [V]   CUT");
+    CHECK(std::string(Label(Cue::Climb, true)) == "[X]   CLIMB");
+    CHECK(std::string(Label(Cue::Cut, true)) == "TAP [X]   CUT");
 }
 
 TEST_CASE("Project Bingo online: who climbed is V3's rider slot against each seat's RE5 slot", "[online][online_bingo]") {

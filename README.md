@@ -174,7 +174,11 @@ answers of 2026-12-15): its own Zealots, Bella Sisters and Giant in our runs, fr
 `RogueMercenaries\mods\Enemies\Project Bingo`, never in our package. `bingo_plugin.cpp` starts its `re4_enemies.dll` from there
 and answers its one path call with that folder, so nothing is copied into the game and the MT Framework Extender its page asks
 for is not needed. El Gigante comes with the versions it knows, V2 "Build 177" and V3 (since 0.3.9g; `bingo_versions.h`,
-and `scripts/bingo_offsets.py` reads a new one); with another version the mod runs without him. Offline runs that are no daily only:
+and `scripts/bingo_offsets.py` reads a new one); with another version the mod runs without him.
+
+In two-player online runs, both players need Project Bingo V3 for El Gigante. When the large parasite comes out on his back, approach him
+from the front or rear until **CLIMB** appears. Press **F** on keyboard or **X** on an Xbox controller. Only the rider
+gets **CUT**. Tap **V** or **X** repeatedly. To earn GIANT SLAYERS, let your partner take the next climb.
 
 | What | Where | Numbers (`configs/economy.json` `project_bingo`) |
 |---|---|---|

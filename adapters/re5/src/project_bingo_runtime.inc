@@ -11,6 +11,8 @@ struct BingoUnits {
     std::uintptr_t giant = 0;
     std::uintptr_t giant2 = 0;  // his Nightmare's second (the Nightmare El Gigante workshop, 2026-12-23)
     std::uint8_t riders = 0;    // the players who climbed one of them this match (GiantNow::riders; online's GIANT SLAYERS)
+    bingoprompt::Cue prompt = bingoprompt::Cue::None, shown = bingoprompt::Cue::None;
+    int promptSlot = -1;
     bool cult = false;          // online: Los Iluminados' own arena, their Zealots made here as the mod's own (MISSIONARIES)
 };
 BingoUnits g_bingo;
@@ -210,6 +212,15 @@ void DriveBingo(double now) {
     }
     if (g_bingo.generation != g->matchGeneration) return;
     const bool active = online ? g->onlineWave.displayPhase == 1 : g->run->phase() == rm::Phase::ArenaActive && !GamePaused();
+    // Both PCs have V3's local input. Only the host has fight slots and runs the damage rules below.
+    g_bingo.prompt = bingoprompt::Cue::None;
+    if (online && active && g->match.inMatch && (g_bingo.giant || g_bingo.giant2) &&
+        !(g->onlineWave.downSeats & netprobe::LocalSeatBit(g->onlineWave.isHost))) {
+        const auto local = engine::LocalPlayer();
+        g_bingo.promptSlot = engine::HumanPlayerSlot(local);
+        g_bingo.prompt = bingounits::OnlineGiantPrompt(local, g_bingo.promptSlot);
+    }
+    if (g_bingo.prompt == bingoprompt::Cue::None) g_bingo.shown = bingoprompt::Cue::None;
     if (!g->match.inMatch || !runs || !active) return;
     for (auto it = g_bingo.zealots.begin(); it != g_bingo.zealots.end();) it = BingoAlive(it->first) ? std::next(it) : g_bingo.zealots.erase(it);
     // The Sisters: when one falls the other is faster (sisters "pair").

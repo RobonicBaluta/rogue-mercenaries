@@ -270,6 +270,7 @@ void BingoUnitMade(std::uintptr_t unit, const std::string& form, bool secondBoss
             NoteBingoMet(cfg.giant.name);
             if (own) NoteNewEnemy("bingo:el_gigante");
         }
+        bingounits::WatchOnlineGiant(unit, second);
         if (!copy) {
             // His fight's rules as solo's, on the host's unit (the guest's copy follows it; its climbs reach it through the mod's
             // own messages: research/re5-engine-map.md "Project Bingo V3's shared climb").
@@ -389,6 +390,34 @@ std::array<float, 4> OnlineGiantMarks() {
 
 bool OnlineGiantStanding() {
     return OnlineArenaOwnsMatch() && g_bingo.generation == g->matchGeneration && g_bingo.giant != 0 && BingoAlive(g_bingo.giant);
+}
+
+// V3 can take the physical button even when RE5 never shows its contextual action. Draw the
+// local cue independently of the optional info panel. No second input handler or network claim.
+void DrawOnlineGiantPrompt() {
+    using bingoprompt::Cue;
+    if (g_bingo.prompt == Cue::None || g_bingo.generation != g->matchGeneration || !g->match.inMatch ||
+        g->onlineWave.displayPhase != 1 || !OnlineArenaOwnsMatch() || matchui::IsOpen() || GamePaused() ||
+        ItemScreenOpen() || overlay::IsFocused() || mapeditor::Open()) return;
+    HudCanvas c;
+    if (!HudCanvasNow(c)) return;
+    const bool connected = XInputConnected(0) || XInputConnected(1) || XInputConnected(2) || XInputConnected(3);
+    const bool pad = guncells::HandsOf(g_handDevices[0], connected) == guncells::Hands::Pad;
+    const char* label = bingoprompt::Label(g_bingo.prompt, pad);
+    const bool approach = g_bingo.prompt == Cue::Approach;
+    const hudlayout::Module m{true, hudlayout::Anchor::BottomCenter, 0.0f, 148.0f};
+    DrawHudModule(c, m, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
+        const float size = approach ? 16.0f : 23.0f;
+        const float w = HudPen::W(p.value, size, label) + 32.0f;
+        p.Slab(0, 0, w, size + 14.0f, kHudSlab, 6.0f);
+        p.Text(p.value, size, 16.0f, 6.0f, approach ? kHudWhite : kHudGold, label);
+        return ImVec2(w, size + 14.0f);
+    });
+    if (g_bingo.shown != g_bingo.prompt) {
+        g_bingo.shown = g_bingo.prompt;
+        RM_LOGI("online bingo: %s: El Gigante QTE shown for local slot %d: %s", g->onlineWave.isHost ? "host" : "guest",
+                g_bingo.promptSlot, label);
+    }
 }
 
 std::uint8_t OnlineGiantRiders() { return g_bingo.generation == g->matchGeneration ? g_bingo.riders : 0; }

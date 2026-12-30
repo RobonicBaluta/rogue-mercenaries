@@ -242,6 +242,12 @@ std::array<Giant, kGiants> g_giants;
 // rider's player index at +0x12C (0..3), for a climb of this PC's player and of the partner's alike (V3, read statically
 // 2026-12-25: _mount_claim.isra.0 rva 0x1B570 stores its ecx, checked <= 3, there).
 constexpr std::size_t kMountRider = 0x12C;
+// V3's _validate_gigante_cut (+0x10370), read only for the local rider's prompt.
+constexpr std::size_t kMountPlayer = 0x34, kMountPhase = 0x38, kMountPresses = 0x40;
+constexpr std::size_t kMotionLayer0Flags = 0x388;
+// Separate from the host's fight slots. The guest observes V3's own checks on its copy.
+std::array<bingoprompt::Watch, kGiants> g_onlineGiants;  // under g_giantLock
+bool g_onlineCutSeen = false;  // one log per mount, from V3's own count
 // The mod's climb check asked and answered yes while his back is open (ClimbCheckDetour; told as it closes, GiantTick).
 std::array<std::atomic<unsigned>, kGiants> g_climbAsked{}, g_climbAllowed{};
 
@@ -330,6 +336,12 @@ int __cdecl ClimbCheckDetour(std::uintptr_t player, unsigned seat, std::uintptr_
         if (g.cut && !g.climbs.climbing) return 0;
     }
     const int yes = g_origClimbCheck(player, seat, giant);
+    if (player && giant) {
+        std::lock_guard lock(g_giantLock);
+        for (auto& watch : g_onlineGiants) {
+            if (watch.unit == giant) watch.See(player, seat, yes != 0, Seconds());
+        }
+    }
     if (i >= 0 && GiantAction(giant) == kActOpen) {
         g_climbAsked[static_cast<std::size_t>(i)].fetch_add(1, std::memory_order_relaxed);
         if (yes != 0) g_climbAllowed[static_cast<std::size_t>(i)].fetch_add(1, std::memory_order_relaxed);
@@ -879,8 +891,60 @@ void GiantBegin(std::uintptr_t unit, const GiantRules& rules) {
 void GiantEnd() {
     std::lock_guard lock(g_giantLock);
     for (int i = 0; i < kGiants; ++i) EndSlot(i);
+    g_onlineGiants = {};
+    g_onlineCutSeen = false;
     g_heldGiant = 0;
     TellDraws();
+}
+
+void WatchOnlineGiant(std::uintptr_t unit, bool second) {
+    const Version* v = Known();
+    if (!unit || !v || std::string_view(v->name) != "V3" || ReadOr<std::uintptr_t>(unit, 0) != Base() + v->giantVtable) return;
+    std::lock_guard lock(g_giantLock);
+    HookClimbCheck();
+    g_onlineGiants[second ? 1 : 0] = {unit};
+}
+
+bingoprompt::Cue OnlineGiantPrompt(std::uintptr_t local, int seat) {
+    using bingoprompt::Cue;
+    if (!local || seat < 0 || seat > 3 || ReadOr<std::int16_t>(local + re5::off::kHp, 0) <= re5::off::kPlayerDownAtHp) return Cue::None;
+    std::lock_guard lock(g_giantLock);
+    const Version* v = Known();
+    if (!v || std::string_view(v->name) != "V3") return Cue::None;
+    const auto mount = ReadOr<std::uintptr_t>(Base() + v->activeMount, 0);
+    bingoprompt::Mount rider;
+    if (mount) {
+        rider = {ReadOr<std::uintptr_t>(mount, 0), ReadOr<std::uintptr_t>(mount + kMountPlayer, 0),
+                 ReadOr<unsigned>(mount + kMountRider, 4), ReadOr<unsigned>(mount + kMountPhase, 0),
+                 ReadOr<std::uint16_t>(mount + kMountPresses, 0xFFFF)};
+    } else {
+        g_onlineCutSeen = false;
+    }
+    Cue cue = Cue::None;
+    const double now = Seconds();
+    for (auto& watch : g_onlineGiants) {
+        const auto unit = watch.unit;
+        if (!unit || ReadOr<std::uintptr_t>(unit, 0) != Base() + v->giantVtable ||
+            ReadOr<std::int16_t>(unit + re5::off::kHp, 0) <= 0 || GiantAction(unit) != kActOpen) {
+            watch.player = 0;
+            continue;
+        }
+        const int i = SlotOf(unit);
+        // The exposed motion itself, before it ends (V3 +0x12B92). A kneel alone is never a climb.
+        const bool window = (i < 0 || !g_giants[static_cast<std::size_t>(i)].cut) &&
+                            ReadOr<std::uint16_t>(unit + re5::off::kMotionLayer0Id, 0) == 0x19 &&
+                            (ReadOr<std::uint8_t>(unit + kMotionLayer0Flags, 4) & 4) == 0;
+        const Cue here = watch.For(local, seat, now, window, mount ? &rider : nullptr);
+        // The fight's "presses" are inferred from parasite HP. This count is the actual QTE,
+        // including a guest's presses once V3 has applied them on the host.
+        if (rider.unit == unit && rider.rider < 4 && rider.phase == 5 && rider.presses > 0 && rider.presses <= bingocuts::kPresses &&
+            !std::exchange(g_onlineCutSeen, true)) {
+            RM_LOGI("online bingo: El Gigante Cut accepted by V3 for %s slot %u (%u presses)",
+                    rider.player == local && rider.rider == static_cast<unsigned>(seat) ? "local" : "partner", rider.rider, rider.presses);
+        }
+        if (here == Cue::Cut || here == Cue::Climb || cue == Cue::None) cue = here;
+    }
+    return cue;
 }
 
 // By his class too: his memory may be another unit's by now.

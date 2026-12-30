@@ -50907,6 +50907,7 @@ void DrawUnguarded() {
     { ProfileScope p("draw:DrawDroneView"); DrawDroneView(Now()); }  // after the own HUD: its corner's height is known
     { ProfileScope p("draw:DrawMovesCard"); WithSpecialsRun([] { DrawMovesCard(); }); }
     { ProfileScope p("draw:DrawInfoPanel"); DrawInfoPanel(Now()); }
+    DrawOnlineGiantPrompt();
     DrawSplitUnrankedTag();  // split screen: beside the team strip DrawInfoPanel just drew (own_hud_draw.inc)
     DrawStuckOffer(Now());  // S2
     DrawOnlineRunCards(Now());  // online: the partner's agree card, STUCK? and the asker's wait (2026-12-09)
