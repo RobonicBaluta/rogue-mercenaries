@@ -123,6 +123,10 @@ bool TakeBackRogueLobbyReady();
 void HoldHostStart(bool hold, const char* until = "the partner's Rogue hello is heard");
 /// The partner in the ready lobby: -1 nobody in the seat, 1 choosing, 2 ready (RE5's +0x670, whose 0 is an empty seat).
 int RogueLobbyPartnerState();
+int LobbyPlayers();
+bool LobbyCanInvite();
+bool LobbyGroup();
+int LobbyCostumeFor(int seat);
 /// The partner seat's costume slot in RE5's ready lobby (game work +0x600 + 4 * that seat; -1 none). It is the partner's
 /// current pick once it reached this machine (each pick is worn as it is made, and sent again once both are here);
 /// before that, the lobby's default.

@@ -81,6 +81,7 @@ onlineinvite::Facts InviteFacts() {
     f.otherFiles = l.listing.fit == online_lobby::Fit::OtherFiles;
     f.version = l.listing.version;
     f.members = l.members;
+    f.trial = l.trial;
     f.stage = l.listing.stage;
     if (f.stage >= 0) f.arena = online_maps::Name(f.stage);
     f.arenas = l.listing.arenas;

@@ -105,6 +105,9 @@ thread_local std::uintptr_t t_lobbyMenu = 0;  // the ready lobby's menu object w
 std::atomic<bool> g_rogueReady{false};
 std::atomic<bool> g_hostStartHeld{false};  // the host's partner has not said its Rogue hello (online_lobby_gate.h)
 std::atomic<int> g_lobbyPartner{-1};
+std::atomic<int> g_lobbyPlayers{1};
+std::atomic<bool> g_lobbyGroup{false};
+std::array<std::atomic<int>, 4> g_partyCostume{{-1, -1, -1, -1}};
 std::atomic<DWORD> g_lobbyRanAt{0};  // RE5's ready lobby last ran in a managed Duo setup (GetTickCount; 0 never)
 std::atomic<int> g_lobbyRanState{-1};  // ... and its state and substate after that frame's move
 std::atomic<int> g_lobbyRanSubstate{-1};
@@ -208,6 +211,9 @@ void SetEntryPhase(OnlineEntryPhase phase) {
         old == OnlineEntryPhase::Idle) {
         g_rogueReady = false;  // each lobby chooses again
         g_lobbyPartner = -1;
+        g_lobbyPlayers = 1;
+        g_lobbyGroup = false;
+        for (auto& pick : g_partyCostume) pick = -1;
         g_lobbyPartnerCostume = -1;
         g_wornCostume = -1;
         g_ownSeatCostume = -1;
@@ -408,7 +414,8 @@ std::uint32_t __stdcall MenuInputDetour(int pad, int mode) {
         }
         if (phase == OnlineEntryPhase::WaitingForPartner && t_entryScreen->screen == entry::Screen::Lobby &&
             t_entryScreen->state == 3 && t_entryScreen->localSeat == 0 && t_entryScreen->role == 0 &&
-            t_entryScreen->partnerState >= 0 && t_entryScreen->partnerState != 2) {
+            ((t_entryScreen->partnerState >= 0 && t_entryScreen->partnerState != 2) ||
+             (LobbyCanInvite() && g_partyOverlayRequested.load()))) {
             // In the Rogue lobby a confirm press is its own row's; its INVITE row asks through RequestPartyOverlay.
             // Only a private (INVITE ONLY) lobby opens Steam's invite dialog by itself; a public or FRIENDS ONLY lobby
             // opens it on RB alone (the Online view, 2026-12-24: RB invites either way).
@@ -732,6 +739,8 @@ void DriveEntry(std::uintptr_t self, MoveFn original, entry::Screen screen) {
         ReadOr<std::uint8_t>(self + re5::off::kMenuState + 1, 0xff), role,
         screen == entry::Screen::Lobby ? ReadOr<int>(self + 0x188, -1) : -1,
         screen == entry::Screen::Lobby ? ReadOr<int>(self + 0x670, -1) : -1};
+    if (screen == entry::Screen::Lobby && role == 0 && LobbyGroup())
+        current.partnerState = g_lobbyPartner.load();
     if (screen == entry::Screen::Lobby && g_entryPhase.load() == OnlineEntryPhase::Returning) {
         // The return's lobby: when it came, what it is, and who leaves first (the host; the guest waits for it).
         const DWORD now = GetTickCount();
@@ -757,7 +766,7 @@ void DriveEntry(std::uintptr_t self, MoveFn original, entry::Screen screen) {
     } else if (screen == entry::Screen::Create || screen == entry::Screen::SearchType) {
         AdvanceEntry(OnlineEntryPhase::Connecting);
     } else if (screen == entry::Screen::Lobby) {
-        if (current.state == 3 && current.localSeat != role) {
+        if (current.state == 3 && !entry::MatchesRole(role, current.localSeat)) {
             FailOnlineEntry();
         } else if ((current.state >= 11 && current.state <= 14) ||
                    (current.state >= 0x50 && current.state <= 0x52)) {
@@ -839,17 +848,48 @@ void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
         }
     }
     if (InManagedDuoSetup()) {
-        // 0 is an empty seat, not a partner (online_costume_watch.h).
-        g_lobbyPartner = online_costume::PartnerState(ReadOr<int>(self + 0x670, -1));
+        // The native prompt checks P2 only. Hold both its input and the visible countdown
+        // until every present guest has sent READY, including a late join during STARTING IN.
+        const auto work = GameWork();
+        std::array<int, 4> states{};
+        for (int i = 0; i < 4; ++i)
+            states[i] = ReadOr<int>(work + re5::off::kGameWorkSeatState + i * 4, -1);
+        const auto party = entry::PartyOf(states);
+        const bool group = party.Group();
+        if (group && !engine::PartyMode(true)) {
+            RM_LOGW("online trial: four-seat rules unavailable, leaving lobby");
+            FailOnlineEntry();
+            g_origReadyLobby(self);
+            return;
+        }
+        if (!group && g_lobbyGroup.load()) engine::EndPartyMode();
+        if (party.Players() != g_lobbyPlayers.exchange(party.Players()) && OnlineEntryIsHost() && OnlineRematchStage() < 0)
+            g_hostStartHeld = true;
+        g_lobbyGroup = group;
+        const int mirror = online_costume::PartnerState(ReadOr<int>(self + 0x670, -1));
+        g_lobbyPartner = OnlineEntryIsHost() ? party.Partner(mirror) : mirror;
+        if (group) {
+            for (int i = 0; i < 4; ++i) {
+                const auto slot = static_cast<std::size_t>(i) * 4;
+                if (i >= 2 && (party.present & (1u << i))) {
+                    const auto kind = ReadOr<int>(work + re5::off::kGameWorkSeatKind + slot, 0);
+                    const auto at = self + re5::off::kLobbySeatKind + slot;
+                    if (!ReadOr<int>(at, 0)) SafeStore<int>(at, kind >= 1 && kind <= 3 ? kind : 1);
+                }
+                const int costume = ReadOr<int>(work + re5::off::kGameWorkCharacter + slot, -1);
+                if (!(party.present & (1u << i))) g_partyCostume[i] = -1;
+                else if (costume >= 0 && costume <= 31) g_partyCostume[i] = costume;
+            }
+        }
         {
             // The partner's seat is the other of the two; its costume is what the lobby's receiver last wrote for it.
             const int seat = ReadOr<std::int32_t>(self + re5::off::kLobbySeat, -1);
-            const auto gw = seat == 0 || seat == 1 ? GameWork() : 0;
+            const auto gw = seat >= 0 && seat < 4 ? work : 0;
             const auto costumeOf = [&](int of) {
                 const int costume = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkCharacter + static_cast<std::size_t>(of) * 4, -1) : -1;
                 return costume >= 0 && costume <= 31 ? costume : -1;
             };
-            g_lobbyPartnerCostume = costumeOf(1 - seat);
+            g_lobbyPartnerCostume = costumeOf(seat == 0 ? 1 : 0);
             g_ownSeatCostume = costumeOf(seat);
         }
         DriveEntry(self, g_origReadyLobby, entry::Screen::Lobby);
@@ -1405,6 +1445,7 @@ void SetDevMercenariesMode(int mode) {
 
 void SetOnlineMercenariesRole(int role) {
     if (role < 0 || role > 1) return;
+    engine::EndPartyMode();
     g_entryRole = role;
     SetEntryPhase(OnlineEntryPhase::Connecting);
     g_devMercMode = 1;  // Duo online; the native flow owns the session and lobby.
@@ -1535,6 +1576,12 @@ bool TakeBackRogueLobbyReady() {
     return true;
 }
 int RogueLobbyPartnerState() { return g_lobbyPartner.load(); }
+int LobbyPlayers() { return g_lobbyPlayers.load(); }
+bool LobbyGroup() { return g_lobbyGroup.load(); }
+bool LobbyCanInvite() {
+    return online_sessions::TrialHost() ? LobbyPlayers() < 4 : RogueLobbyPartnerState() < 0;
+}
+int LobbyCostumeFor(int seat) { return seat >= 0 && seat < 4 ? g_partyCostume[seat].load() : -1; }
 void HoldHostStart(bool hold, const char* until) {
     if (g_hostStartHeld.exchange(hold) != hold)
         RM_LOGI("online lobby: the host's start %s%s", hold ? "held until " : "no longer held", hold ? until : "");
@@ -1563,7 +1610,7 @@ int WearLobbyCostume(int costume, bool quiet) {
     }
     const int seat = ReadOr<std::int32_t>(lobby + re5::off::kLobbySeat, -1);
     const auto gw = GameWork();
-    if ((seat != 0 && seat != 1) || !gw) return -1;
+    if (!entry::MatchesRole(g_entryRole.load(), seat) || !gw) return -1;
     const auto slot = static_cast<std::size_t>(seat) * 4;
     if (!SafeStore<std::int32_t>(gw + re5::off::kGameWorkCharacter + slot, costume) ||
         !SafeStore<std::int32_t>(lobby + re5::off::kLobbyCostume + slot, costume)) return -1;

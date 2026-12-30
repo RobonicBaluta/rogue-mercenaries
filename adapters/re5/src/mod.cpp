@@ -11536,6 +11536,7 @@ private:
                 KeepOnlineDaily(run);  // the day's length and no Ascension over those two
                 {
                     Item hostRow{"HOST", "Open your lobby, listed for every Rogue player.\nThe arena, length and Ascension are set inside it.", !publicAvailable, 0, "flag"};
+                    if (StartAtTileShown()) hostRow.help = "Four-player trial. Invite up to three friends.\nWait for everyone to join before READY.";
                     hostRow.key = "online:host";
                     const int level = OnlineHostedAscension(run);
                     hostRow.detail = "YOUR LAST: " + Upper(online_maps::Name(autopilot::OnlineHostStage())) +
@@ -11616,7 +11617,9 @@ private:
                 screen.header = "ROGUE LOBBY";
                 screen.owner = "ONLINE CO-OP";
                 const std::optional<int> map = host ? std::optional<int>(autopilot::OnlineHostStage()) : online_sessions::HostLobbyStage();
-                const bool invite = host && online_sessions::InviteLobbyId() != 0 && partner < 0;
+                const bool invite = host && online_sessions::InviteLobbyId() != 0 && autopilot::LobbyCanInvite() && !starting;
+                const bool trial = online_sessions::TrialHost() || autopilot::LobbyGroup();
+                if (trial) screen.header = "CO-OP TRIAL   " + std::to_string(autopilot::LobbyPlayers()) + "/4";
                 // M11b B9: a saved run going on (its character and perks as they were) or a lobby that is not it.
                 const LobbyContinue going = OnlineLobbyContinue(run, host);
                 // The part this lobby goes on with (a guest's may be the one before its newest).
@@ -11962,6 +11965,13 @@ private:
                 if (const int left = host ? lobbyrun::CountdownLeft(g_lobbyCountdownSince, Now()) : online_sessions::HostLobbyCountdown();
                     left > 0 && ready && (!host || partner == 2))
                     lobby.note = "Both ready: STARTING IN " + std::to_string(left);
+                if (trial) {
+                    const int left = host ? lobbyrun::CountdownLeft(g_lobbyCountdownSince, Now()) : online_sessions::HostLobbyCountdown();
+                    lobby.note = std::to_string(autopilot::LobbyPlayers()) + "/4   ";
+                    if (ready && left > 0) lobby.note += "STARTING IN " + std::to_string(left);
+                    else if (ready) lobby.note += "Waiting for everyone to be ready on the same build";
+                    else lobby.note += "Invite friends before everyone presses READY";
+                }
                 if (host && partner >= 0 && OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Refused)
                     lobby.note = "Refused: your partner has no Rogue Mercenaries";
                 else if (host && ready && partner == 2 && OnlineLobbyGateVerdict() == online_lobby_gate::Verdict::Checking)
@@ -12006,10 +12016,10 @@ private:
                 std::string partnerLabel = "PARTNER   ", partnerHelp;
                 // REMOVE (the Online view's q-remove, 2026-12-24): the host's RB on a partner in its lobby asks REMOVE?, and RB again
                 // within a few seconds removes them (their game leaves and says why).
-                const bool removable = host && partner >= 0 && !starting;
+                const bool removable = host && partner >= 0 && !starting && !trial;
                 const bool removeAsked = removable && Now() - g_lobbyRemoveAskAt <= kRemoveAskSeconds &&
                                          g_lobbyRemoveAskOf != 0 && g_lobbyRemoveAskOf == online_sessions::PartnerMemberId();
-                if (const std::string last = invite ? LastPartnerToInvite() : std::string(); !last.empty()) {
+                if (const std::string last = invite && partner < 0 ? LastPartnerToInvite() : std::string(); !last.empty()) {
                     partnerLabel = "INVITE " + last;  // better join: the last online partner, in RE5 now
                     partnerHelp = last + " is in RE5 now: RB sends them a Steam\ninvite. RB again opens Steam's list.";
                 } else if (invite) {
@@ -13552,16 +13562,17 @@ private:
                     d.next = index == 1 ? ScreenId::Characters : ScreenId::Perks;
                     if (index == 2) OpenPerks(run);  // PERKS: the character played's slots
                 } else if (index == 3 && autopilot::OnlineEntryIsHost() && online_sessions::InviteLobbyId() != 0 &&
-                           autopilot::RogueLobbyPartnerState() < 0) {
+                           autopilot::LobbyCanInvite()) {
                     // Better join: the last online partner in RE5 now gets Steam's invite straight away (no overlay), once a
                     // lobby; otherwise (and RB again) Steam's own invite list.
-                    if (InviteLastPartner()) {
+                    if (autopilot::RogueLobbyPartnerState() < 0 && InviteLastPartner()) {
                         d.outcome = Outcome::Refresh;
                     } else {
                         autopilot::RequestPartyOverlay();
                         d.outcome = Outcome::Stay;
                     }
-                } else if (index == 3 && autopilot::OnlineEntryIsHost() && autopilot::RogueLobbyPartnerState() >= 0 &&
+                } else if (index == 3 && autopilot::OnlineEntryIsHost() && !online_sessions::TrialHost() &&
+                           autopilot::RogueLobbyPartnerState() >= 0 &&
                            autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::Starting) {
                     // REMOVE (q-remove): the first RB asks, a second within a few seconds removes the partner.
                     const double now = Now();
@@ -13597,7 +13608,11 @@ private:
                     const int seat = costume >= 0 ? autopilot::WearLobbyCostume(costume) : -1;
                     RM_LOGI("online daily: READY as the day's %s (%s) of %s, costume slot %d %s", dailySeat->character.c_str(),
                             dailySeat->skin.c_str(), dailyDay.c_str(), costume, seat >= 0 ? "worn" : "NOT worn");
-                    if (seat < 0) g->toasts.Push("Rogue Mercenaries: your character could not be sent; you play the lobby's");
+                    if (seat < 0) {
+                        g->toasts.Push("Your character is still loading. Try READY again.");
+                        d.outcome = Outcome::Denied;
+                        break;
+                    }
                     autopilot::SetRogueLobbyReady();
                     d.outcome = Outcome::Refresh;
                 } else if (index == 4 && !ready) {
@@ -13612,7 +13627,9 @@ private:
                         RM_LOGI("online lobby: %s (%s), costume slot %d %s", characters[static_cast<std::size_t>(g->selectedCharacter)].id.c_str(),
                                 skin ? skin->id.c_str() : "-", costume, seat >= 0 ? "worn" : "NOT worn");
                         if (seat < 0) {
-                            g->toasts.Push("Rogue Mercenaries: your character could not be sent; you play the lobby's");
+                            g->toasts.Push("Your character is still loading. Try READY again.");
+                            d.outcome = Outcome::Denied;
+                            break;
                         }
                     }
                     autopilot::SetRogueLobbyReady();
@@ -47146,6 +47163,9 @@ private:
             g->match.inMatch && IsOnlineMercenaries()) {
             autopilot::FinishOnlineEntry();
         }
+        if (!g->match.inMatch && !OnlineMapTravelOn() && !autopilot::LobbyGroup() &&
+            autopilot::OnlineEntryStatus() != autopilot::OnlineEntryPhase::Starting)
+            engine::EndPartyMode();
         nativemenu::OnGameTick();
         autopilot::OnGameTick();
         { ProfileScope p("tick:DriveOnlineRejoin"); DriveOnlineRejoin(now); }  // N5 "press": back to the saved run by itself

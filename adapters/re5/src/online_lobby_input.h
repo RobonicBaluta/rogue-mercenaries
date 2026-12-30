@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 namespace rmre5::autopilot {
 
 enum class OnlineEntryPhase { Idle, Connecting, ChoosingStage, WaitingForPartner, Starting, Failed, Returning };
@@ -7,6 +9,36 @@ enum class OnlineEntryPhase { Idle, Connecting, ChoosingStage, WaitingForPartner
 namespace entry {
 
 enum class Screen { Role, Stage, Create, SearchType, Lobby };
+// A role is host or guest. A guest can occupy any of the three guest seats.
+constexpr bool MatchesRole(int role, int seat) {
+    return role == 0 ? seat == 0 : role == 1 && seat >= 1 && seat <= 3;
+}
+
+constexpr int HostCapacity(int native, bool tester, bool daily, bool resuming, bool supported) {
+    return tester && !daily && !resuming && supported && native >= 1 && native <= 2 ? 4 : native;
+}
+
+struct Party {
+    unsigned present = 1; // bit per native seat
+    unsigned ready = 0;
+    int Players() const { return 1 + !!(present & 2) + !!(present & 4) + !!(present & 8); }
+    bool Group() const { return (present & 12) != 0; }
+    // RE5's Mercenaries prompt itself needs P2. Never substitute a later seat for a vacant P2.
+    bool AllGuestsReady() const { return (present & 2) && (ready & present) == (present & ~1u); }
+    int Partner(int mirror) const {
+        if (!Group()) return mirror;
+        return mirror == 2 && AllGuestsReady() ? 2 : 1;
+    }
+};
+inline Party PartyOf(const std::array<int, 4>& states) {
+    Party party;
+    for (int i = 1; i < 4; ++i) {
+        if (states[i] == 1 || states[i] == 2) party.present |= 1u << i;
+        if (states[i] == 2) party.ready |= 1u << i;
+    }
+    return party;
+}
+
 enum class Button { None, Confirm, Back };
 
 struct ScreenState {
@@ -57,7 +89,7 @@ inline Button Input(const ScreenState& s, OnlineEntryPhase phase, bool localRead
         return s.state == 3 || s.state == 10 || s.state == 30 ? Button::Back : Button::None;
     }
     if (s.screen != Screen::Lobby) return s.state == 2 ? Button::Confirm : Button::None;
-    if (s.localSeat != s.role || (s.role != 0 && s.role != 1)) return Button::None;
+    if (!MatchesRole(s.role, s.localSeat)) return Button::None;
     // Unready (2026-11-30, the user: "in online lobbies you cannot 'unready' yourself, that should be a feature"): READY
     // taken back takes back RE5's own with its cancel, as a player's B does: the guest's ready (30: its lobby sends seat
     // status 1 and goes back to choosing, 3, once the host has it) and the host's start prompt (10, back to 3). Only this

@@ -110,7 +110,19 @@ void __cdecl SetupDetour() {
             else noCampaign = "its online key " + std::to_string(stage) + " is not a campaign area";
             // Both seats load the match in what their players readied in the lobby (online_costume_watch.h, 2026-12-20): RE5
             // had put the host's seat back to Chris after its READY as Jill. A map travel's seats are the running match's.
-            if (const auto seats = online_costume::SeatsAtSetupIn(slot, host); voted < 0) {
+            if (voted < 0 && autopilot::LobbyGroup()) {
+                // In a group the Steam partner card can be any guest. Restore by native slot.
+                for (int seat = 0; seat < 4; ++seat) {
+                    const int state = slot(re5::off::kGameWorkSeatState + seat * 4);
+                    if (seat != localSeat && state != 1 && state != 2) continue;
+                    const int wanted = seat == localSeat ? autopilot::WornLobbyCostume() :
+                                       seat == hostSeat ? autopilot::PartnerPickCostume() : autopilot::LobbyCostumeFor(seat);
+                    const auto off = re5::off::kGameWorkCharacter + seat * 4;
+                    const int pick = online_costume::SetupCostume(wanted, slot(off));
+                    if (pick >= 0) SafeStore<int>(before->object + off, pick);
+                }
+                RM_LOGI("online trial: match setup for %d players, local seat %d, host seat %d", autopilot::LobbyPlayers(), localSeat, hostSeat);
+            } else if (const auto seats = online_costume::SeatsAtSetupIn(slot, host); voted < 0) {
                 RM_LOGI("host: the match's setup: this PC's player slot %d, the host's %d (%s)", localSeat, hostSeat,
                         seats.ok ? (host ? "this PC hosts" : "this PC is the guest") : "not a two-player match: costumes as RE5 has them");
                 for (const auto& [seat, wanted] : {std::pair<int, int>{seats.local, autopilot::WornLobbyCostume()},

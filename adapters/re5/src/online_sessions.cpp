@@ -342,8 +342,10 @@ std::atomic<bool> g_hostContinueFight{false};
 constexpr char kLobbyBossProbeKey[] = "RogueMercenariesBossProbe";
 std::atomic<int> g_hostBossProbe{-1};
 // A test build's TEST BUILD row ON (the user's T1 "beta", 2026-12-09): "1" in the host's lobby, for the guest's lobby card.
+constexpr char kLobbyTrialKey[] = "RogueMercenariesTrial";
 constexpr char kLobbyTestBuildKey[] = "RogueMercenariesTestBuild";
 std::atomic<bool> g_hostTestBuild{false};
+std::atomic<bool> g_trialHost{false};
 // A test build's START AT (2026-12-11): the arena the host's runs open at, published only past arena 1 ("4", "8" or "12").
 constexpr char kLobbyStartAtKey[] = "RogueMercenariesStartAt";
 std::atomic<int> g_hostStartAt{1};
@@ -745,6 +747,8 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
         if (set(matchmaking, lobby, kLobbyBossProbeKey, stage.c_str())) RM_LOGI("online lobby: the boss probe %s published for the guest", stage.c_str());
         else RM_LOGW("online lobby: the boss probe could not be published (%s)", stage.c_str());
     }
+    if (g_trialHost.load() && !set(matchmaking, lobby, kLobbyTrialKey, "4"))
+        RM_LOGW("online trial: Steam could not list the extra seats");
     if (g_hostTestBuild.load()) {
         if (set(matchmaking, lobby, kLobbyTestBuildKey, "1")) RM_LOGI("test build: the lobby says bosses and champion fights (TEST BUILD ON) for the guest");
         else RM_LOGW("test build: the lobby's TEST BUILD could not be published");
@@ -1179,7 +1183,27 @@ int __fastcall PingSessionsDetour(std::uintptr_t context, void*, std::uintptr_t 
 }
 
 void __fastcall RequestHostDetour(std::uintptr_t manager, void*, int totalSlots, int privateSlots) {
-    if (autopilot::OnlineEntryRole() == 0 && g_privateHostIntent.load()) {
+    const bool hosting = autopilot::OnlineEntryRole() == 0;
+    g_trialHost = false;
+    if (hosting && g_hostTestBuild.load() && !g_hostDaily.load() && !g_hostRejoin.load()) {
+        const auto root = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
+        const auto work = root ? ReadOr<std::uintptr_t>(root + re5::off::kGameWork, 0) : 0;
+        const bool duo = work && ReadOr<int>(work + re5::off::kGameWorkMercMode, -1) == 1;
+        const int slots = autopilot::entry::HostCapacity(totalSlots, true, false, false, duo && engine::PartySupported());
+        if (slots == 4 && totalSlots < slots) {
+            const auto extra = work + re5::off::kGameWorkSeatKind + 8;
+            const int kind = g_privateHostIntent.load() ? 2 : 1;
+            const int old = ReadOr<int>(extra, -1);
+            if (old >= 0 && old <= 3 && SafeStore<int>(extra, kind)) {
+                if (SafeStore<int>(extra + 4, kind)) {
+                    totalSlots = slots;
+                    g_trialHost = true;
+                } else SafeStore<int>(extra, old);
+            }
+        }
+        RM_LOGI("online trial: host requested %d slots (%s)", totalSlots, g_trialHost.load() ? "four-seat test" : "native pair");
+    }
+    if (hosting && g_privateHostIntent.load()) {
         privateSlots = totalSlots;
         // The game's own seats go private too (game work +0x630 + 4 * seat: 1 public, 2 private; the host slots screen
         // writes them and 0x00A19D70 counts them into this call). A joiner gets only a free seat of its own kind
@@ -1187,7 +1211,7 @@ void __fastcall RequestHostDetour(std::uintptr_t manager, void*, int totalSlots,
         // host answered -2 and the guest's join showed dialog 14 (2026-11-29, after Steam had let the Deck in).
         const auto gw = ReadOr<std::uintptr_t>(ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0) + re5::off::kGameWork, 0);
         int changed = 0;
-        for (std::size_t seat = 0; gw && seat < 2; ++seat) {
+        for (std::size_t seat = 0; gw && seat < (g_trialHost.load() ? 4u : 2u); ++seat) {
             const auto at = gw + re5::off::kGameWorkSeatKind + seat * 4;
             if (ReadOr<std::int32_t>(at, 0) == 1 && SafeStore<std::int32_t>(at, 2)) ++changed;
         }
@@ -2110,6 +2134,7 @@ void ClearPrivateHostIntent() {
 }
 
 void SetHostTestBuild(bool on) { g_hostTestBuild = on; }
+bool TrialHost() { return autopilot::OnlineEntryRole() == 0 && g_trialHost.load(); }
 
 bool HostLobbyTestBuild() {
     const auto on = Digits(HostLobbyValue(kLobbyTestBuildKey), 1);
@@ -2353,6 +2378,7 @@ InvitedLobby ReadInvitedLobby(std::uint64_t lobby) {
     out.rogue = !ReadLobbyText(lobby, kLobbyKey, kBuildLimit).empty();
     out.listing = ListingOf(lobby, DiscoveryTag());
     if (memberCount) out.members = memberCount(matchmaking, lobby);
+    out.trial = ReadLobbyDigits(lobby, kLobbyTrialKey) == "4";
     if (ownerOf) ownerOf(matchmaking, &out.owner, lobby);
     out.daily = !ReadLobbyDigits(lobby, kLobbyDailyKey).empty();
     return out;

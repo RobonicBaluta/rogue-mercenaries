@@ -212,3 +212,52 @@ TEST_CASE("A partner without a Rogue hello is refused after the grace; one with 
     CHECK(rogue.Step(true, 25.0, 30.0) == V::Checking);
     CHECK(rogue.Step(true, 25.0, 36.0) == V::Refused);
 }
+
+TEST_CASE("Trial seats use the guest role and hold the host for every READY", "[online][online_lobby][trial]") {
+    const auto phase = OnlineEntryPhase::WaitingForPartner;
+    CHECK(HostCapacity(2, true, false, false, true) == 4);
+    CHECK(HostCapacity(2, false, false, false, true) == 2);
+    CHECK(HostCapacity(2, true, true, false, true) == 2);
+    CHECK(HostCapacity(2, true, false, true, true) == 2);
+    CHECK(HostCapacity(2, true, false, false, false) == 2);
+    for (const int seat : {1, 2, 3}) {
+        CHECK(Input({Screen::Lobby, 3, 0, 1, seat, 1}, phase) == Button::Confirm);
+        CHECK(Input({Screen::Lobby, 30, 0, 1, seat, 2}, phase, false) == Button::Back);
+        CHECK_FALSE(MatchesRole(0, seat));
+    }
+    CHECK_FALSE(MatchesRole(1, 4));
+    CHECK_FALSE(MatchesRole(1, -1));
+    for (int mask = 0; mask < 8; ++mask) {
+        const auto party = PartyOf({1, 1 + (mask & 1), 1 + ((mask >> 1) & 1), 1 + ((mask >> 2) & 1)});
+        CHECK(party.Players() == 4);
+        const auto press = Input({Screen::Lobby, 3, 0, 0, 0, party.Partner(2)}, phase);
+        CHECK((press == Button::Confirm) == (mask == 7));
+    }
+    CHECK(PartyOf({1, 2, 2, 0}).Partner(2) == 2);
+    CHECK(PartyOf({1, 0, 2, 2}).Partner(2) != 2);
+    CHECK(PartyOf({1, 2, 3, 5}).Players() == 2);
+    CHECK(PartyOf({1, 2, 2, 2}).Partner(1) != 2);
+}
+
+TEST_CASE("Each active guest must answer with the current lobby version", "[online][online_lobby][trial]") {
+    namespace gate = rmre5::online_lobby_gate;
+    rmre5::online_roster::Group group;
+    group.players = 4;
+    group.localRunSeat = 0;
+    group.members = {0, 6, 9, 2};
+    struct Heard { std::uint32_t at = 0; std::string modVersion; };
+    std::array<Heard, 16> heard{};
+    for (const int m : {2, 6, 9}) {
+        gate::Packet pkt{};
+        gate::Hello hello;
+        REQUIRE(gate::Encode({static_cast<std::uint8_t>(m), "0.4.0g"}, pkt));
+        REQUIRE(gate::Decode(pkt.data(), pkt.size(), hello));
+        CHECK_FALSE(gate::AllGuestsHeard(group, heard, 9000, "0.4.0g"));
+        heard[hello.slot] = {9000, hello.modVersion};
+    }
+    CHECK(gate::AllGuestsHeard(group, heard, 9000, "0.4.0g"));
+    heard[6].at = 4999;
+    CHECK_FALSE(gate::AllGuestsHeard(group, heard, 9000, "0.4.0g"));
+    heard[6] = {9000, "0.4.0f"};
+    CHECK_FALSE(gate::AllGuestsHeard(group, heard, 9000, "0.4.0g"));
+}

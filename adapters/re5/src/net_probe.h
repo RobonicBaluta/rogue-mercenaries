@@ -196,6 +196,7 @@ struct LobbyHelloHeard {
     std::string modVersion;
 };
 LobbyHelloHeard LatestLobbyHello();
+bool AllLobbyGuestsHeard(int players, const std::string& version);
 void ForgetLobbyHello();
 
 // Bonus Time online (the Hourglasses online workshop, 2026-12-17; online_bonus.h, "RMG1"), bound as the chest messages are: the

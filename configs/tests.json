@@ -1,7 +1,49 @@
 {
-  "version": "0.4.0f",
-  "made": "2026-12-30T11:36:47+01:00",
+  "version": "0.4.0g",
+  "made": "2026-12-30T12:19:35+01:00",
   "checks": [
+    {
+      "id": "4-player-online-coop#1",
+      "card": "4-player-online-coop",
+      "label": "FOUR-PLAYER TRIAL #1",
+      "text": "Use 0.4.0g on every PC. With TEST BUILD on, choose ONLINE CO-OP > HOST and invite three friends with RB. Wait to press READY. Does the lobby reach 4/4?",
+      "since": "0.4.0g"
+    },
+    {
+      "id": "4-player-online-coop#2",
+      "card": "4-player-online-coop",
+      "label": "FOUR-PLAYER TRIAL #2",
+      "text": "Leave one guest choosing a character. The countdown should wait. Have the last guest press READY, take it back, then ready again. Do all four load the same arena with the right characters?",
+      "since": "0.4.0g"
+    },
+    {
+      "id": "4-player-online-coop#3",
+      "card": "4-player-online-coop",
+      "label": "FOUR-PLAYER TRIAL #3",
+      "text": "Clear an arena with three or four players. Can everyone take a reward, shop with their own Naira, vote and reach the same next arena?",
+      "since": "0.4.0g"
+    },
+    {
+      "id": "4-player-online-coop#4",
+      "card": "4-player-online-coop",
+      "label": "FOUR-PLAYER TRIAL #4",
+      "text": "After a four-player lobby, start a fresh run with just one friend. Do both of you load in and reach the first reward?",
+      "since": "0.4.0g"
+    },
+    {
+      "id": "animation-improvements-that-really-shine#1",
+      "card": "animation-improvements-that-really-shine",
+      "label": "HOOK AND POSES #1",
+      "text": "Try Chris's Hook on a hit and a miss. Does the hit have one thump and a puff of dust, with no thump on a miss? Ask a friend to watch for the lighter dust.",
+      "since": "0.4.0g"
+    },
+    {
+      "id": "animation-improvements-that-really-shine#2",
+      "card": "animation-improvements-that-really-shine",
+      "label": "HOOK AND POSES #2",
+      "text": "Equip a stage-clear pose and finish an arena. Does the pose begin as the tally opens? Try both players on split screen too.",
+      "since": "0.4.0g"
+    },
     {
       "id": "flamethrower#1",
       "card": "flamethrower",
@@ -1402,8 +1444,8 @@
       "id": "online-view#6",
       "card": "online-view",
       "label": "ONLINE VIEW #6",
-      "text": "REMOVE: the host's RB on the partner shows REMOVE? RB AGAIN; RB again: the guest's game leaves the lobby, says it was removed and is back at ONLINE CO-OP (one RB and a 4 s wait: nothing). RB RB during STARTING IN 5 stops the count and no arena starts",
-      "since": "0.4.0a"
+      "text": "With TEST BUILD off, host a new two-player lobby. Press RB twice to remove your guest. Does the seat open up again?",
+      "since": "0.4.0g"
     },
     {
       "id": "online-view#7",

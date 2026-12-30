@@ -1878,6 +1878,16 @@ ONLINE LEADERBOARDS
     - New in 0.4.0f: At higher Ascensions, look for more kinds of elite enemies online.
       Lose the first arena with a Cursed start and your curse follows you into the next
       eligible run.
+    - New in 0.4.0g: Try ONLINE CO-OP with two to four players. Leave TEST BUILD on,
+      choose HOST and use RB to invite friends. Wait for everyone to join before
+      pressing READY. Everyone needs 0.4.0g.
+    - New in 0.4.0g: In a group of three or four, share Naira as you earn it, pick your
+      own rewards and vote on the next route. The team box has 24 spaces. Start a fresh
+      run for this trial.
+    - New in 0.4.0g: Chris plants his feet before the Hook. Listen for the thump when it
+      connects. Teammates see a lighter puff of dust.
+    - New in 0.4.0g: Your stage-clear pose starts as the tally opens, including on split
+      screen.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

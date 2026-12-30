@@ -169,3 +169,17 @@ TEST_CASE("a NOT NOW'd invite says no more notes; the friends' list keeps 5 minu
     CHECK_FALSE(oi::ListExpired(10.0, 10.0 + oi::kKeepSeconds));
     CHECK(oi::ListExpired(10.0, 10.0 + oi::kKeepSeconds + 0.5));
 }
+
+TEST_CASE("A trial invitation stays open for the third and fourth player", "[online][trial]") {
+    auto f = RogueLobby(2);
+    f.trial = true;
+    CHECK(oi::CanJoin(f) == oi::Can::Join);
+    f.members = 3;
+    CHECK(oi::CanJoin(f) == oi::Can::Join);
+    CHECK(oi::SeatsLine(f) == "3 OF 4 PLAYERS");
+    f.members = 4;
+    CHECK(oi::CanJoin(f) == oi::Can::Full);
+    f.members = 2;
+    f.daily = true;
+    CHECK(oi::CanJoin(f) == oi::Can::Full);
+}

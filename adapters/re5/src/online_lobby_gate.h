@@ -61,6 +61,18 @@ inline constexpr double kGraceSeconds = 6.0;
 // A hello heard this long before RE5's lobby showed the partner still counts (the guest's lobby may be up a frame earlier).
 inline constexpr double kHelloBeforeJoin = 1.0;
 
+// Only current guests count, and a previous occupant's hello expires before a
+// five-second countdown can complete. One chatty peer cannot vouch for the others.
+template<class History>
+bool AllGuestsHeard(const online_roster::Group& group, const History& heard, std::uint32_t now, const std::string& version) {
+    if (!group.Host() || group.players < 2 || group.players > 4) return false;
+    for (int i = 1; i < group.players; ++i) {
+        const auto m = group.members[i];
+        if (m >= heard.size() || !heard[m].at || now - heard[m].at > 4000 || heard[m].modVersion != version) return false;
+    }
+    return true;
+}
+
 enum class Verdict { NoPartner, Checking, Rogue, Refused };
 
 inline const char* Name(Verdict v) {

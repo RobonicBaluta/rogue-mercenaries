@@ -131,6 +131,8 @@ struct Facts {
     bool unranked = false;
     int savedArena = 0;   // a saved run going on at this arena (0 a new run)
     bool daily = false;   // DAILY FOR TWO
+    bool trial = false;
+    int Capacity() const { return trial && !daily && !savedArena ? 4 : kSeats; }
     std::string character, skin;  // the host's pick, by name ("" not known)
 };
 
@@ -142,7 +144,7 @@ inline Can CanJoin(const Facts& f) {
     if (!f.rogue) return Can::NotRogue;
     if (f.otherVersion) return Can::OtherVersion;
     if (f.otherFiles) return Can::OtherFiles;
-    if (f.members >= kSeats) return Can::Full;
+    if (f.members >= f.Capacity()) return Can::Full;
     return Can::Join;
 }
 
@@ -191,8 +193,9 @@ inline std::string RunLine(const Facts& f) {
 
 inline std::string SeatsLine(const Facts& f) {
     if (f.members < 0) return {};
-    if (f.members >= kSeats) return "FULL: " + std::to_string(kSeats) + " OF " + std::to_string(kSeats) + " PLAYERS";
-    return std::to_string(f.members) + " OF " + std::to_string(kSeats) + " PLAYERS";
+    const int seats = f.Capacity();
+    if (f.members >= seats) return "FULL: " + std::to_string(seats) + " OF " + std::to_string(seats) + " PLAYERS";
+    return std::to_string(f.members) + " OF " + std::to_string(seats) + " PLAYERS";
 }
 
 inline std::string CanLine(Can c, const std::string& version) {

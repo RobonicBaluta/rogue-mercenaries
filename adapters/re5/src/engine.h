@@ -434,6 +434,9 @@ bool DeleteUnit(std::uintptr_t unit);
 /// each behind its signature): Excella's finisher on a Majini (re5::addr::kDeadBombModeJump); the flamethrower in
 /// the hands of Jill, Excella and Rebecca (re5::addr::kWp21HandLinkBodyCheck).
 void ApplyCodeFixes();
+bool PartySupported();
+bool PartyMode(bool enabled);
+void EndPartyMode();
 /// Writes `size` code bytes at `address` when the bytes there are `expectedHex` ("75 0B"); false,
 /// nothing written, when they differ.
 bool WriteCode(std::uintptr_t address, const char* expectedHex, const unsigned char* bytes, std::size_t size);

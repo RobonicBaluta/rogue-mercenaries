@@ -1,6 +1,12 @@
 # Rogue Mercenaries
 
-A single-player roguelite mod for **Resident Evil 5 Gold Edition (Steam, build 11465250, `re5dx9.exe` 1.0.0.129)**. Each run is three arenas, Mercenaries stages and campaign areas picked on a branching run map, and then a boss, with no game screens in between. Between arenas you take a reward (items, a weapon or Naira), shop with the run's Naira (at the game's own prices since 0.3.2m) and choose the next arena; perks are per-character traits unlocked only in the mod's menu, and a run banks permanent Credits for unlocks.
+A roguelite mod for **Resident Evil 5 Gold Edition (Steam, build 11465250, `re5dx9.exe` 1.0.0.129)**. Each run is three arenas, Mercenaries stages and campaign areas picked on a branching run map, and then a boss, with no game screens in between. Between arenas you take a reward (items, a weapon or Naira), shop with the run's Naira (at the game's own prices since 0.3.2m) and choose the next arena; perks are per-character traits unlocked only in the mod's menu, and a run banks permanent Credits for unlocks.
+
+## 0.4.0g tester build
+
+For the **four-player trial**, put everyone on 0.4.0g. With TEST BUILD on, choose ONLINE CO-OP > HOST for a fresh run. Use RB to invite up to three friends. Wait for everyone to join before pressing READY. The counter shows how many players joined. Each guest can cancel READY during the five-second countdown. Groups of three or four get a 24-slot team box. Daily and saved-run lobbies keep their normal limits. This trial needs live testing, especially late joins, map changes and disconnects.
+
+Try Chris's Hook on a hit and a miss, then check your equipped pose as the stage-clear tally opens.
 
 ## Status (2026-10-27)
 

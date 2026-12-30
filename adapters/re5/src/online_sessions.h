@@ -82,6 +82,7 @@ std::optional<int> HostLobbyBossProbe();
 // have bosses and champion fights (a test build with ONLINE CO-OP's TEST BUILD row ON), and the joined
 // lobby's as its host published it, so the guest's lobby card says so ("Your partner gets your choice").
 void SetHostTestBuild(bool on);
+bool TrialHost();
 bool HostLobbyTestBuild();
 // START AT (test builds, the Online: Next Moves workshop's B1, 2026-12-11): the arena this player's hosted runs open at (1: a
 // normal run; 4, 8 or 12: that boss, its stage the lobby's arena), and the joined lobby's as its host published it (1 when it
@@ -217,6 +218,7 @@ struct InvitedLobby {
     bool rogue = false;  // a Rogue lobby (its build value)
     online_lobby::Listing listing;
     int members = -1;
+    bool trial = false;
     std::uint64_t owner = 0;
     bool daily = false;  // DAILY FOR TWO
 };

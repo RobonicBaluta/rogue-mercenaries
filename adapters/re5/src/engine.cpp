@@ -784,6 +784,67 @@ bool WriteCode(std::uintptr_t address, const char* expectedHex, const unsigned c
     return ok;
 }
 
+// Only while a managed online group occupies an extra seat. Compare every site before
+// changing any of them, and only undo our own changes. Leave normal pairs alone.
+namespace {
+struct PartySite {
+    std::uintptr_t address;
+    const char* before;
+    const char* during;
+    int offset;
+    unsigned char from;
+    unsigned char to;
+};
+constexpr PartySite kPartySites[] = {
+    {re5::addr::kPartyMirror, "83 F9 02 89 4C 24 14 0F 8C D2 FE FF FF", "83 F9 04 89 4C 24 14 0F 8C D2 FE FF FF", 2, 2, 4},
+    // Mercenaries has mode != 1. SETNE supplies one to the loader's 2 + 2 * flag.
+    {re5::addr::kPartyLoad, "83 79 58 01 0F 94 C2 33 DB 33 F6 8D 54 12 02", "83 79 58 01 0F 95 C2 33 DB 33 F6 8D 54 12 02", 5, 0x94, 0x95},
+    {re5::addr::kPartyFall, "39 5A 58 74 54", "39 5A 58 EB 54", 3, 0x74, 0xEB},
+    {re5::addr::kPartyDying, "39 59 58 74 3A", "39 59 58 EB 3A", 3, 0x74, 0xEB},
+};
+std::mutex g_partyLock;
+unsigned g_partySites = 0;
+bool SetPartySite(const PartySite& site, bool on) {
+    if (!BytesMatch(site.address, on ? site.before : site.during)) return false;
+    char expected[3]{};
+    std::snprintf(expected, sizeof(expected), "%02X", static_cast<unsigned>(on ? site.from : site.to));
+    return WriteCode(site.address + site.offset, expected, on ? &site.to : &site.from, 1);
+}
+bool PartyAvailable() {
+    for (const auto& site : kPartySites)
+        if (!BytesMatch(site.address, site.before)) return false;
+    return true;
+}
+}  // namespace
+
+bool PartySupported() {
+    std::lock_guard lock(g_partyLock);
+    return !g_partySites && PartyAvailable();
+}
+bool PartyMode(bool enabled) {
+    std::lock_guard lock(g_partyLock);
+    constexpr unsigned all = (1u << std::size(kPartySites)) - 1;
+    if (enabled && g_partySites == all) return true;
+    if (enabled && !g_partySites && PartyAvailable()) {
+        for (unsigned i = 0; i < std::size(kPartySites); ++i) {
+            if (!SetPartySite(kPartySites[i], true)) break;
+            g_partySites |= 1u << i;
+        }
+        if (g_partySites == all) {
+            RM_LOGI("online trial: four native seats active for this group");
+            return true;
+        }
+    }
+    if (g_partySites) {
+        for (unsigned i = 0; i < std::size(kPartySites); ++i)
+            if ((g_partySites & (1u << i)) && SetPartySite(kPartySites[i], false)) g_partySites &= ~(1u << i);
+        if (!g_partySites) RM_LOGI("online trial: native pair rules restored");
+        else RM_LOGW("online trial: could not restore changed seat rules 0x%X", g_partySites);
+    }
+    return !enabled && !g_partySites;
+}
+void EndPartyMode() { PartyMode(false); }
+
 void ApplyCodeFixes() {
     // Excella's finisher ends a Majini in its bomb death, whose effect in mode 2 is a file the PC
     // game lacks: the death takes the mode-5 (Reunion) choice instead, uEm14's em140a from her own

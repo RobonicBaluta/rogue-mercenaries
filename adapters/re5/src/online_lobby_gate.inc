@@ -25,7 +25,8 @@ online_costume::Hold CheckLobbySeats(bool host, double now) {
         const auto pick = ParseWear(wear);
         wearCostume = pick && g->content ? static_cast<int>(SkinCostume(*g->content, pick->skin)) : -1;
     }
-    autopilot::SetPartnerPickCostume(wearCostume);  // each tick: a new lobby forgets it (SetEntryPhase)
+    // A Steam partner card names one member, not necessarily native seat one.
+    autopilot::SetPartnerPickCostume(host && autopilot::LobbyGroup() ? -1 : wearCostume);  // each tick: a new lobby forgets it (SetEntryPhase)
     static int worn = -1;
     if (const int now_ = autopilot::WornLobbyCostume(); std::exchange(worn, now_) != now_) g_lobbyPickAt = now;
     if (!host) return online_costume::Hold::None;
@@ -86,8 +87,13 @@ void DriveOnlineLobbyGate(double now) {
     // REMOVE: the host's start waits while the removed partner leaves (their game reads it from the lobby's data).
     bool counting = false;
     const bool removing = host && online_sessions::RemovingPartner();
+    const bool waiting = host && autopilot::LobbyGroup() &&
+                         !netprobe::AllLobbyGuestsHeard(autopilot::LobbyPlayers(), g->onlineIdentity.modVersion);
     if (host) {
-        const bool bothReady = !removing && autopilot::RogueLobbyReady() && autopilot::RogueLobbyPartnerState() == 2;
+        static int countingPlayers = 0;
+        if (std::exchange(countingPlayers, autopilot::LobbyPlayers()) != autopilot::LobbyPlayers())
+            g_lobbyCountdownSince = -1.0;
+        const bool bothReady = !removing && !waiting && autopilot::RogueLobbyReady() && autopilot::RogueLobbyPartnerState() == 2;
         if (!bothReady && g_lobbyCountdownSince >= 0.0) {
             if (lobbyrun::CountdownHolds(g_lobbyCountdownSince, now))
                 RM_LOGI("online view: STARTING IN stopped: %s", removing ? "the host removes its partner" : "a READY was taken back");
@@ -102,8 +108,9 @@ void DriveOnlineLobbyGate(double now) {
     const auto holdStart = [&](bool gate) {
         // The partner's game sets this seat by the pick this PC published, which reaches it up to a second after RE5's own word.
         const bool settling = now - g_lobbyPickAt < online_costume::kPickSettles;
-        autopilot::HoldHostStart(gate || settling || counting || removing || seats != online_costume::Hold::None,
-                                 gate       ? "the partner's Rogue hello is heard"
+        autopilot::HoldHostStart(gate || waiting || settling || counting || removing || seats != online_costume::Hold::None,
+                                 waiting    ? "every guest answers on this build"
+                                 : gate       ? "the partner's Rogue hello is heard"
                                  : removing ? "the removed partner leaves"
                                  : counting ? "STARTING IN 5 runs out"
                                  : settling && seats == online_costume::Hold::None ? "the partner's game has this seat's last pick"

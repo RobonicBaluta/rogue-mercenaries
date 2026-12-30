@@ -17,6 +17,12 @@ constexpr std::uint32_t kExpectedSizeOfImage = 0x01929000;
 constexpr std::uintptr_t kImageBase = 0x00400000;
 
 namespace addr {
+// Steam 11465250, research/four-player-online.md. The lobby mirror's loop,
+// the loaded-player count, and the two campaign fall branches.
+constexpr std::uintptr_t kPartyMirror = 0x00A46C61;
+constexpr std::uintptr_t kPartyLoad = 0x00785E65;
+constexpr std::uintptr_t kPartyFall = 0x007E95EE;
+constexpr std::uintptr_t kPartyDying = 0x00B79FA2;
 // Singletons: MT Framework keeps `static T* mpInstance` directly before the
 // class DTI object.
 constexpr std::uintptr_t kSPlayerInstance = 0x011B27DC;  // sPlayer*
@@ -1816,6 +1822,8 @@ constexpr std::uintptr_t kFnU8GrenadeStart = 0x008CE820;
 // sends only its own seat; a seat that joins or leaves is reset to 0 (even seats) or 3 (odd: Sheva) by 0x00C42F80.
 // verified-static (2026-11-29: the guest's Wesker had gone to +0x600, its seat 1 stayed Sheva on both machines)
 constexpr std::size_t kLobbySeat = 0x188;
+constexpr std::size_t kLobbySeatKind = 0x58C;  // mirror skips disabled seats here
+
 constexpr std::size_t kLobbyCostume = 0x62C;
 constexpr std::uintptr_t kFnLobbySeatCostume = 0x00A43360;
 constexpr std::uintptr_t kFnSendSeatCostume = 0x0078FB30;

@@ -22,7 +22,7 @@ inline skillcue::Cue DustCue(const skillcue::Cue& last, const float at[3]) {
     return skillcue::Next(last, skillcue::Kind::Blast, at, 0, 0, 1);
 }
 inline bool IsDust(const skillcue::Cue& c) {
-    return c.kind == skillcue::Kind::Blast && c.amount > 1 && !c.flags && !c.level && !c.tenths;
+    return c.kind == skillcue::Kind::Blast && c.amount == 1 && !c.flags && !c.level && !c.tenths;
 }
 
 // The guest's Haymaker can reach two enemies. A receipt also covers refused requests.

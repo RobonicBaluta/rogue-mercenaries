@@ -195,6 +195,7 @@ struct IntermissionExchange {
 // The partner's last hello in the Rogue lobby (online_lobby_gate.h, 2026-12-10, the 9 Dec tester logs): when it came
 // (GetTickCount, 0 none) and what it said. g_statusMutex.
 LobbyHelloHeard g_lobbyHello;
+std::array<LobbyHelloHeard, 16> g_lobbyHellos{};
 
 // One complete exchange per guest, including fragment assembly, retry state and receipts. These are large
 // (especially the shop inbox). Keep them in static storage and reset individual streams in place.
@@ -327,7 +328,7 @@ bool ReadLiveSession(LiveSession& live) {
 
 // Read the same tables as steam_word's match check. Require the local member to agree with RE5's
 // local player slot. Never reduce a partially populated group to a broadcast pair.
-std::optional<online_roster::Group> ReadGroup(const LiveSession& live) {
+std::optional<online_roster::Group> ReadGroup(const LiveSession& live, bool lobbyHost = false) {
     const auto facade = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
     const auto root = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
     const auto gw = root ? ReadOr<std::uintptr_t>(root + re5::off::kGameWork, 0) : 0;
@@ -338,6 +339,8 @@ std::optional<online_roster::Group> ReadGroup(const LiveSession& live) {
         if (!SafeRead(facade + m * re5::off::kNetworkMemberStride + re5::off::kNetworkMemberSeat, native.seatByte[m])) return std::nullopt;
     for (std::size_t i = 0; i < native.seatState.size(); ++i)
         if (!SafeRead(gw + re5::off::kGameWorkSeatState + 4 * i, native.seatState[i])) return std::nullopt;
+    // In the Mercenaries ready lobby the host is P1. Match setup writes +574/+578 later.
+    if (lobbyHost) return online_roster::Match(native, 0, 0);
     return online_roster::Match(native, ReadOr<std::int32_t>(gw + re5::off::kGameHostSlot, -1),
                                 ReadOr<std::int32_t>(gw + re5::off::kGameOwnSlot, -1));
 }
@@ -934,11 +937,13 @@ void ReceiveLobbyHello(std::uintptr_t manager, const std::uint8_t* bytes, std::u
     LiveSession live;
     if (!ReadLiveSession(live) || live.manager != manager || hello.slot == live.localMember) return;
     std::lock_guard lock(g_statusMutex);
-    const bool fresh = !g_lobbyHello.at || g_lobbyHello.slot != hello.slot || g_lobbyHello.modVersion != hello.modVersion;
+    const auto& previous = g_lobbyHellos[hello.slot];
+    const bool fresh = !previous.at || previous.modVersion != hello.modVersion;
     g_lobbyHello.at = GetTickCount();
     if (!g_lobbyHello.at) g_lobbyHello.at = 1;
     g_lobbyHello.slot = hello.slot;
     g_lobbyHello.modVersion = hello.modVersion;
+    g_lobbyHellos[hello.slot] = g_lobbyHello;
     if (fresh) RM_LOGI("online lobby: Rogue hello from member slot %u (Rogue Mercenaries %s)", hello.slot, hello.modVersion.c_str());
 }
 
@@ -2124,8 +2129,18 @@ LobbyHelloHeard LatestLobbyHello() {
     return g_lobbyHello;
 }
 
+bool AllLobbyGuestsHeard(int players, const std::string& version) {
+    LiveSession live;
+    if (!ReadLiveSession(live)) return false;
+    const auto group = ReadGroup(live, true);
+    if (!group || !group->Host() || group->players != players) return false;
+    std::lock_guard lock(g_statusMutex);
+    return online_lobby_gate::AllGuestsHeard(*group, g_lobbyHellos, GetTickCount(), version);
+}
+
 void ForgetLobbyHello() {
     std::lock_guard lock(g_statusMutex);
+    g_lobbyHellos = {};
     g_lobbyHello = {};
 }
 
