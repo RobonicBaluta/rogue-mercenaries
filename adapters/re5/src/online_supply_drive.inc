@@ -132,7 +132,7 @@ struct OnlineSupply {
         const int sender = host ? netprobe::CurrentPeer() + 1 : 0;
         const auto spot = m->crate.spot;
         const bool onMap = spot < map.chests.size() && online_supply::SameSpot(m->crate.at, map.chests[spot]);
-        spotsBySeat[sender] = online_supply::ShowPartnerCrate(m->crate, onMap) ? static_cast<std::uint8_t>(spot + 1) : 0;
+        spotsBySeat[sender] = online_supply::SiteCode(m->crate, onMap);
         if (host) {
             guestRounds.Note(netprobe::CurrentPeer(), epoch, m->rounds);
             if (m->flareCrate) OnlineFlareGuestBroke(epoch);  // the Signal Flare's crate, broken open on the guest's PC
@@ -160,7 +160,7 @@ struct OnlineSupply {
             const auto bit = UINT64_C(1) << i;
             out[i] = ((g_onlineChests.state.sites & bit) && !(g_onlineChests.state.opened & bit)) ||
                      (partner.state != State::None && partner.spot == i) || OnlineFlareKeepsFree(spots[i]);
-            for (int s = 0; s < players; ++s) if (spotsBySeat[s] == i + 1) out[i] = true;
+            for (int s = 0; s < players; ++s) if (online_supply::SiteIndex(spotsBySeat[s]) == static_cast<int>(i)) out[i] = true;
             for (std::size_t s = 0; s < std::min<std::size_t>(glasses.siteCount, glasses.sites.size()); ++s) {
                 const auto& at = glasses.sites[s].at;
                 out[i] = out[i] || std::hypot(at[0] - spots[i][0], at[2] - spots[i][2]) < 100.0;
@@ -321,9 +321,10 @@ struct OnlineSupply {
     // on this PC's own crate's spot: the guest's moves).
     void DrivePartner(const rm::MapDef& map, bool active, double now, int seat) {
         auto& [partnerUnit, partnerAt, partnerSpot, partnerPlaceAt, partnerFailures] = statues[seat];
-        const int site = static_cast<int>(spotsBySeat[seat]) - 1;
+        const int site = online_supply::SiteIndex(spotsBySeat[seat]);
         const bool mineThere = mine.state != State::None && mine.spot == site;
-        const bool show = active && seat != local && site >= 0 && static_cast<std::size_t>(site) < map.chests.size() &&
+        const bool show = active && seat != local && online_supply::StandingSite(spotsBySeat[seat]) &&
+                          static_cast<std::size_t>(site) < map.chests.size() &&
                           !mineThere && !online_supply::EarlierClaim(spotsBySeat, seat, site);
         if (partnerUnit && (!show || partnerSpot != site)) Retire(partnerUnit, partnerAt);
         if (!show) {

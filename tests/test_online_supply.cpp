@@ -235,7 +235,7 @@ TEST_CASE("online supply: where crates drop, the take's length, which crate move
 TEST_CASE("group supply includes only the other guests in seat order, even at spot 64", "[online-supply][coop]") {
     const supply::GroupSpots all{0, 64, 34, 1};
     auto trial = HostMessage();
-    for (std::uint8_t a = 0; a <= 64; ++a) for (std::uint8_t b = 0; b <= 64; ++b) {
+    for (std::uint8_t a = 0; a <= 128; ++a) for (std::uint8_t b = 0; b <= 128; ++b) {
         trial.others = {a, b};
         supply::Packet wire;
         supply::Message received;
@@ -260,6 +260,33 @@ TEST_CASE("group supply includes only the other guests in seat order, even at sp
     supply::Packet packet;
     CHECK_FALSE(supply::Encode(kGuest, m, packet));
     m = HostMessage();
-    m.others = {0, 65};
+    m.others = {0, 129};
     CHECK_FALSE(supply::Encode(kHost, m, packet));
+}
+
+TEST_CASE("P3 keeps the crate site while taking, including on other guests", "[online-supply][coop]") {
+    auto owner = GuestMessage().crate;
+    owner.state = State::Taking;
+    owner.spot = 63;
+    supply::GroupSpots spots{};
+    spots[2] = supply::SiteCode(owner, true);
+    CHECK(supply::SiteIndex(spots[2]) == 63);
+    CHECK_FALSE(supply::StandingSite(spots[2]));
+    CHECK(supply::EarlierClaim(spots, 3, 63));
+    for (int recipient : {1, 3}) {
+        auto host = HostMessage();
+        host.others = supply::Relay(spots, recipient);
+        supply::Packet packet;
+        REQUIRE(supply::Encode(kHost, host, packet));
+        supply::Message received;
+        REQUIRE(supply::Decode(kGuest, packet, received));
+        const auto guest = supply::ForGuest(received.others, recipient);
+        CHECK(supply::SiteIndex(guest[2]) == 63);
+        CHECK_FALSE(supply::StandingSite(guest[2]));
+    }
+    owner.state = State::Standing;
+    CHECK(supply::StandingSite(supply::SiteCode(owner, true)));
+    CHECK(supply::SiteIndex(supply::SiteCode(owner, false)) == -1);
+    owner.state = State::None;
+    CHECK(supply::SiteIndex(supply::SiteCode(owner, true)) == -1);
 }
