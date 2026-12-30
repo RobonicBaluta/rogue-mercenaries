@@ -4,6 +4,7 @@
 #include "../adapters/re5/src/online_lobby_input.h"
 #include "../adapters/re5/src/online_lobby_roster.h"
 #include "../adapters/re5/src/online_maps.h"
+#include "../adapters/re5/src/online_return_menu.h"
 
 using namespace rmre5::autopilot;
 using namespace rmre5::autopilot::entry;
@@ -138,6 +139,31 @@ TEST_CASE("After a match the guest leaves RE5's lobby only after the host", "[on
     ScreenState error{Screen::Lobby, 0x46, 0, 1, 1, 1};
     error.afterMatch = true;
     CHECK(Input(error, phase) == Button::Confirm);        // the host's leaving shows the guest an error: answered
+}
+
+TEST_CASE("The run questionnaire completes the menu return for hosts and guests", "[online][online_lobby][online_return]") {
+    using rmre5::nativemenu::ScreenId;
+    constexpr auto phase = OnlineEntryPhase::Returning;
+    const auto questions = [](ScreenId id) { return id == ScreenId::OnlineRunAsk; };
+    for (int seat : {0, 1, 2, 3}) {
+        CAPTURE(seat);
+        // The host backs out first, then each guest once the host has left.
+        ScreenState lobby{Screen::Lobby, 3, 0, seat ? 1 : 0, seat, seat ? -1 : 1, true};
+        REQUIRE(Input(lobby, phase) == Button::Back);
+        CHECK_FALSE(AtReturnMenu(phase, lobby.afterMatch, [](ScreenId) { return false; }));
+        CHECK(AtReturnMenu(phase, lobby.afterMatch, questions));
+        CHECK(AtReturnMenu(phase, lobby.afterMatch, [](ScreenId id) { return id == ScreenId::OnlineLogsAsk; }));
+    }
+    const auto coop = [](ScreenId id) { return id == ScreenId::OnlineCoop; };
+    CHECK(AtReturnMenu(phase, true, coop));
+    CHECK(AtReturnMenu(phase, false, coop));
+    CHECK_FALSE(AtReturnMenu(phase, false, questions)); // cancelling a lobby before any match
+    CHECK_FALSE(AtReturnMenu(phase, true, [](ScreenId id) { return id == ScreenId::Main; }));
+    for (auto other : {OnlineEntryPhase::Idle, OnlineEntryPhase::Connecting, OnlineEntryPhase::WaitingForPartner,
+                       OnlineEntryPhase::ChoosingStage, OnlineEntryPhase::Starting, OnlineEntryPhase::Failed}) {
+        CHECK_FALSE(AtReturnMenu(other, true, questions));
+        CHECK_FALSE(AtReturnMenu(other, true, coop));
+    }
 }
 
 // A joiner without the mod (the 9 Dec tester logs: a player with no Rogue handshake took SUPER HOT's public seat, was ready,

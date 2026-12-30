@@ -419,12 +419,17 @@ int Director::ForSeat(int seat) const {
 }
 
 std::size_t Director::PickSeat(const std::vector<PlayerSpot>& players) const {
-    std::size_t best = 0;
-    int fewest = players.empty() ? 0 : ForSeat(players[0].seat);
-    for (std::size_t i = 1; i < players.size(); ++i) {
+    if (players.size() < 2) return 0;
+    // Break ties in standing-player order after the last spawn. Always starting
+    // the search at P1 alternated only P1 and P2 when the whole group cleared fast.
+    const auto last = std::find_if(players.begin(), players.end(), [this](const PlayerSpot& p) { return p.seat == last_seat_; });
+    const auto first = last == players.end() ? 0u : (static_cast<std::size_t>(last - players.begin()) + 1) % players.size();
+    std::size_t best = first;
+    int fewest = ForSeat(players[best].seat);
+    for (std::size_t step = 1; step < players.size(); ++step) {
+        const auto i = (first + step) % players.size();
         const int n = ForSeat(players[i].seat);
-        // Fewer first; even, the one the last spawn did not go to.
-        if (n < fewest || (n == fewest && players[best].seat == last_seat_ && players[i].seat != last_seat_)) {
+        if (n < fewest) {
             best = i;
             fewest = n;
         }

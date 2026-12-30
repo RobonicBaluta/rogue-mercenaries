@@ -32,6 +32,7 @@
 #include "online_costume_watch.h"
 #include "online_join_reason.h"
 #include "online_maps.h"
+#include "online_return_menu.h"
 #include "online_sessions.h"
 #include "online_try.h"
 #include "re5_layout.h"
@@ -1754,7 +1755,7 @@ bool ReturningToTitle() { return g_toTitle.load(); }
 void OnGameTick() {
     if (g_armed.load() && GetTickCount() - g_armedAt.load() > kTimeoutMs) Disarm("timed out");
     const auto phase = OnlineEntryStatus();
-    if (phase == OnlineEntryPhase::Returning && nativemenu::IsShowing(nativemenu::ScreenId::OnlineCoop)) {
+    if (entry::AtReturnMenu(phase, ReturningFromOnlineMatch(), nativemenu::IsShowing)) {
         FinishOnlineEntry();
     } else if (const DWORD trip = g_tripReturnAt.load();
                phase == OnlineEntryPhase::Returning && trip && GetTickCount() - trip > kTripReturnMs) {

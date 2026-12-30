@@ -600,6 +600,44 @@ TEST_CASE("in co-op the spawns are shared evenly between the players, each near 
     CHECK(d.ForSeat(seat) == before - 1);
 }
 
+TEST_CASE("Refills after a fast clear rotate through every standing player", "[director][online][spawn_rotation]") {
+    // At one enemy at a time every refill is tied. The previous pair tie-break alternated
+    // the first two players forever, even with three or four standing.
+    for (const auto& seats : std::vector<std::vector<int>>{{0, 1}, {0, 1, 2}, {0, 1, 2, 3}, {0, 2, 3}, {3, 1}}) {
+        CAPTURE(seats);
+        std::vector<PlayerSpot> players;
+        for (int seat : seats) players.push_back({seat, {0, 0, 0}});
+        Director d(TestMap(1), 12, 1, 7);
+        for (std::size_t i = 0; i < 12; ++i) {
+            const auto wave = d.Tick(static_cast<double>(i), players);
+            REQUIRE(wave.size() == 1);
+            CHECK(wave.front().seat == seats[i % seats.size()]);
+            const auto id = std::to_string(wave.front().ticket);
+            d.Spawned(wave.front().ticket, id);
+            REQUIRE(d.Died(id));
+        }
+    }
+}
+
+TEST_CASE("Fewer enemies takes priority over rotating ties, ignoring fallen seats", "[director][online][spawn_rotation]") {
+    Director d(TestMap(4), 10, 1, 7);
+    std::vector<PlayerSpot> players{{0, {}}, {1, {}}, {2, {}}, {3, {}}};
+    const auto first = d.Tick(0.0, players);
+    REQUIRE(first.size() == 4);
+    for (const auto& r : first) d.Spawned(r.ticket, std::to_string(r.seat));
+    REQUIRE(first.back().seat == 3);
+    REQUIRE(d.Died("3"));
+    const auto refill = d.Tick(1.0, players);
+    REQUIRE(refill.size() == 1);
+    CHECK(refill.front().seat == 3); // P4 is the last pick but has the fewest
+    d.Spawned(refill.front().ticket, "new");
+    REQUIRE(d.Died("new"));
+    players.pop_back();
+    const auto next = d.Tick(2.0, players);
+    REQUIRE(next.size() == 1);
+    CHECK(next.front().seat == 0); // the last recipient is no longer standing
+}
+
 TEST_CASE("with one player standing every spawn is theirs", "[director]") {
     Director d(TestMap(3), 10, 1, 3);
     const auto spawns = d.Tick(0.0, std::vector<PlayerSpot>{{1, {0, 0, 0}}});
