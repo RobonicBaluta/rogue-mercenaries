@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-30T16:37:25+01:00",
+ "updated": "2026-12-30T17:37:20+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -37207,7 +37207,7 @@
    "rank": 30,
    "stage": "testing",
    "created": "2026-12-30T14:19:53+01:00",
-   "updated": "2026-12-30T16:32:49+01:00",
+   "updated": "2026-12-30T17:37:19+01:00",
    "history": [
     {
      "at": "2026-12-30T14:19:53+01:00",
@@ -37323,9 +37323,29 @@
      "stage": "testing",
      "text": "Installed the first group test build 6BE47A0947A8604E on this PC. The existing views now show group search, lobby seats, health, crate owners, votes, stakes and retry state. Josh can call one Sheva and one Jill at either size. The host controls their shots. New group missions, late draws, capped weapon hits, delayed markers and unanimous rematch are ready to try. All 40 tests passed on Win32 and x64, with 143 service tests locally. No live run or server rollout yet. The 94-item sheet lists 41 changed, 30 relying on existing behavior and 23 open, including trading, disconnections and post-run d",
      "commit": "9d6c196d50856c03e19e30518aab10ae0f12cc21"
+    },
+    {
+     "at": "2026-12-30T17:03:22+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Finishing the workshop choices for 0.4.0i. Checking each host and guest path against the 94 decisions, including inventory, interruptions and results."
+    },
+    {
+     "at": "2026-12-30T17:37:19+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "Group controls, per-seat results and recovery built. Check a trio and squad in game using the 0.4.0i playtest sheet.",
+     "commit": "f049632c"
+    },
+    {
+     "at": "2026-12-30T17:37:19+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "In 0.4.0i",
+     "version": "0.4.0i"
     }
    ],
-   "progress": "Installed the first group test build 6BE47A0947A8604E on this PC. The existing views now show group search, lobby seats, health, crate owners, votes, stakes and retry state. Josh can call one Sheva and one Jill at either size. The host controls their shots. New group missions, late draws, capped weapon hits, delayed markers and unanimous rematch are ready to try. All 40 tests passed on Win32 and x64, with 143 service tests locally. No live run or server rollout yet. The 94-item sheet lists 41 changed, 30 relying on existing behavior and 23 open, including trading, disconnections and post-run d",
+   "progress": "In 0.4.0i",
    "workshop": {
     "url": "/workshops/three-and-four-player-experience",
     "title": "Three and four players"
@@ -37603,8 +37623,10 @@
     }
    ],
    "commits": [
-    "9d6c196d50856c03e19e30518aab10ae0f12cc21"
-   ]
+    "9d6c196d50856c03e19e30518aab10ae0f12cc21",
+    "f049632c"
+   ],
+   "version": "0.4.0i"
   },
   {
    "id": "change-the-sound-for-skill-ready-to-the",
@@ -37616,7 +37638,7 @@
    "rank": 154,
    "stage": "testing",
    "created": "2026-12-30T15:54:48+01:00",
-   "updated": "2026-12-30T16:06:34+01:00",
+   "updated": "2026-12-30T17:37:20+01:00",
    "history": [
     {
      "at": "2026-12-30T15:54:48+01:00",
@@ -37672,9 +37694,16 @@
      "stage": "testing",
      "text": "Skill ready now plays Candidate 2, the 0.58-second low tone from RE5’s core bank (sound 32). Installed and verified just skill_ready.wav on this PC. Both the CUES preview and the recharge use it. All 40 groups passed on x64 and Win32. The DLL, settings and other sounds stayed unchanged.",
      "commit": "40302e18"
+    },
+    {
+     "at": "2026-12-30T17:37:20+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "In 0.4.0i",
+     "version": "0.4.0i"
     }
    ],
-   "progress": "Skill ready now plays Candidate 2, the 0.58-second low tone from RE5’s core bank (sound 32). Installed and verified just skill_ready.wav on this PC. Both the CUES preview and the recharge use it. All 40 groups passed on x64 and Win32. The DLL, settings and other sounds stayed unchanged.",
+   "progress": "In 0.4.0i",
    "waiting": "",
    "checks": [
     {
@@ -37690,7 +37719,8 @@
    ],
    "commits": [
     "40302e18"
-   ]
+   ],
+   "version": "0.4.0i"
   }
  ],
  "workshops": [
