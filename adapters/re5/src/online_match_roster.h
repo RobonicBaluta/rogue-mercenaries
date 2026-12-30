@@ -40,9 +40,20 @@ struct Group {
         if (host || Pair() || relayed < 1 || relayed >= players || relayed == localRunSeat) return -1;
         return relayed;
     }
-    // Slot 0 means no backup on the wire. Reserve every human slot even while its actor is absent.
+    // Pairs use zero for absence. A trio can also use native slot zero, provided all
+    // three human seats are bound elsewhere. Never borrow a temporarily absent human.
     bool CanAddBackup(int slot) const {
-        return slot > 0 && slot < kMaxPlayers && RunSeat(slot) < 0;
+        if (players == 2) return slot > 0 && slot < kMaxPlayers && RunSeat(slot) < 0;
+        if (players != 3 || slot < 0 || slot >= kMaxPlayers) return false;
+        for (int i = 0; i < players; ++i)
+            if (RunSeat(seats[i]) != i) return false;
+        return RunSeat(slot) < 0;
+    }
+    template<class Empty>
+    int BackupSlot(int wanted, Empty empty) const {
+        for (int slot = 0; slot < kMaxPlayers; ++slot)
+            if ((wanted < 0 || wanted == slot) && CanAddBackup(slot) && empty(slot)) return slot;
+        return -1;
     }
     int RunSeat(int slot) const {
         if (slot >= 0 && slot < kMaxPlayers)

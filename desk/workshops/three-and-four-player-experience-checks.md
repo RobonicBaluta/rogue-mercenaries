@@ -10,7 +10,7 @@ All 94 choices are mapped below. Each one needs an in-game check. Reconnecting r
 
 1. Start a trial with three people. Leave P4 available until countdown. Have P4 join and leave before countdown. Check whether P1–P3 can still ready up. Press Back once as P3 to check the remaining seats, then cancel. Confirm a boss start says NO POST.
 2. Repeat as four. Hold RB or Shift while selecting Quick Join to prefer an open 3/4 room. Press A after five seconds to widen the search.
-3. Put Josh in different seats. Call for Backup twice in one fight. Check for one Sheva and one Jill on each PC. Confirm that a third request fails without consuming its charge. These helpers use animated models and the host applies their shots. They do not occupy native player slots or carry player inventories.
+3. Put Josh in different seats. Call for Backup twice in one fight. Check for one Sheva and one Jill on each PC. In a trio look for Sheva in the vacant player slot. The host moves Jill separately and controls both fighters in a four-player group. Turn Josh in place and run behind cover. Check that the helpers move on their own and stop firing through cover. Let them fight while everyone holds fire and compare the host’s logged enemy HP drops with the kills and damage credited to the callers. Check that the third call keeps its charge.
 4. Trigger two hourglasses close together. Record who gets the active card, the next card, the last assist and the odd coin. Alternate boss hits between two seats with a third firing in between.
 5. Claim two chests as the same guest. Expect two public notices and private loot. Close a 2,000 Naira bounty vote with P3 last and all wallets full. Check 668, 666 and 666 for three, or 500 each for four.
 6. Give money to P3 or P4. Compare all balances. Submit simultaneous ballots, including 2–2. Test unanimous rematch, then decline from a single guest.
@@ -26,7 +26,7 @@ The Win32 and x64 suites each passed all 40 CTest entries. The Win32 stack repor
 | What to compare in game | Automated checks |
 | --- | --- |
 | Trio and squad budgets, live caps, fewer enemies assigned to a seat before tie rotation | [Co-op scaling](../../tests/test_coop.cpp) and [spawn rotation](../../tests/test_director.cpp). The [workshop comparison](group-balance.md) has the Estate Hall numbers. |
-| No displaced player when both backup escorts are present, including calls from a guest | [Backup slots, callers and receipts](../../tests/test_online_specials.cpp) and [per-seat panels](../../tests/test_own_hud.cpp). The models, shots and sound need game verification. |
+| No displaced player when both backup fighters are present, including calls from a guest | [Backup slots, movement, firing and receipts](../../tests/test_online_specials.cpp) and [per-seat panels](../../tests/test_own_hud.cpp). Check guest movement, shots and damage in game. |
 | No stale P4 blocking the trio, and the same roster before and after a hold | [Lobby seats](../../tests/test_online_lobby_input.cpp), [group startup and shop](../../tests/test_four_players.cpp) and [retry choice](../../tests/test_online_stuck.cpp). |
 | Stake and actual debit match, including a late P3 ballot. Only the owner sees delivery. | [Bounty vote](../../tests/test_online_stop_fights.cpp), [chest receipts](../../tests/test_online_chest_guns.cpp) and [crate locations](../../tests/test_online_supply.cpp). Relay tests cover all 16,641 combinations of empty, standing and taking locations for the other two guests. |
 | Count only eligible alternating hits and valid assists | [Mission scoring](../../tests/test_pair_cards.cpp) and [online mission state](../../tests/test_online_bonus.cpp). Disabling Duo Burst scoring made the new hit-count assertions fail. |
@@ -83,7 +83,7 @@ The primary Monarch Room bar has 32,767 HP. The intended gun factors there are 3
 | 17. Leave lobby and host controls | Explain the effect. Keep a confirmation that names the affected seat and who stays | **Changed** The leave prompt identifies the departing seat and occupants. Group removal remains unavailable. |
 | 18. Map loading and connection check | Portrait strip. Keep the map large and put a short state below each portrait | **Changed** Loading shows cached portraits and their last known readiness. |
 | 19. Mode readiness and host test tools | Persistent rule badges. Show mode, start point and ranking consequence beside the ready button. Less room for the map | **Changed** The first lobby chip and rule strip show the start, mode and ranking consequence. A test start cannot advertise a ranked run. |
-| 20. Josh’s Call for Backup | Allow Call for Backup in both group sizes. Limit helpers to one Sheva and one Jill, with six seats maximum. | **Changed** Two helpers total across all callers. Test the host-owned shots, refusal and refund. |
+| 20. Josh’s Call for Backup | Allow Call for Backup in both group sizes. Limit helpers to one Sheva and one Jill, with six seats maximum. | **Changed** A trio uses the fourth player slot for Sheva. The host runs the extra fighters. Test movement, damage, refusal and refund. |
 
 ### Inside the arena
 

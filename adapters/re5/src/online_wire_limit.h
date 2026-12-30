@@ -46,7 +46,7 @@ constexpr bool RoomFor(std::size_t used, std::size_t capacity, std::size_t size,
 // this PC no longer ready).
 enum class Say { Again, Pulse, Last };
 // Keep space for readiness and the largest HUD, including uneven deposits in a pair.
-inline constexpr std::size_t kPulseShare = (652 + kQueued) + (720 + kQueued);
+inline constexpr std::size_t kPulseShare = (652 + kQueued) + (736 + kQueued);
 
 // What goes into the queue now. Messages that only say something together (the shop's 8, a reward's parts) go in all at once or
 // not at all. While such a group waits for room the others leave it theirs, or on a bad link they would fill each gap; but a

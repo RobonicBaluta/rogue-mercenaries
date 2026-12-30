@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-30T17:47:45+01:00",
+ "updated": "2026-12-30T19:21:19+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -37207,7 +37207,7 @@
    "rank": 30,
    "stage": "testing",
    "created": "2026-12-30T14:19:53+01:00",
-   "updated": "2026-12-30T17:37:19+01:00",
+   "updated": "2026-12-30T19:21:19+01:00",
    "history": [
     {
      "at": "2026-12-30T14:19:53+01:00",
@@ -37567,9 +37567,10 @@
      "note": ""
     },
     {
-     "text": "Use Josh from P3 or P4 and call twice with teammates. Check one Sheva and one Jill, visible on host and guests, then a third call refused without losing its charge. Look for 'online backup:' escort and host shot lines. No helper may take a human seat.",
+     "text": "Call for backup from P3 or P4. Turn Josh in place and let Sheva and Jill fight. Do both move on their own and hurt enemies on the host and guest screens? A third call should keep its charge.",
      "result": "",
-     "note": ""
+     "note": "",
+     "again": "0.4.0j"
     },
     {
      "text": "At 3P and 4P check two and three partner panels respectively. Have a teammate go down, use Drone View and revive. The seat should stay put and the local weapon and skill line should stay readable.",

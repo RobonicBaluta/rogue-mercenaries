@@ -1,131 +1,184 @@
-// An RE5 player number only addresses four entries. Leave human slots and their inventories alone.
-// In groups even slot zero can be the only vacancy. Both helpers follow their callers as animated
-// model units, with the host alone firing and attributing hits. Their entire lifetime is one arena.
-struct BackupEscort {
-    int generation = -1;
+// Only helpers beyond RE5's four players need this controller. The host walks the level,
+// selects a visible enemy and confirms damage. Guests display the poses in its heartbeat.
+struct BackupFighter {
+    using Point = backup_ai::Point;
+    using Action = backup_ai::Action;
+    backup_ai::Fighter ai;
+    Point shown{};
+    std::uintptr_t body = 0, model = 0, pistol = 0;
     std::uint64_t epoch = 0;
-    std::uintptr_t parent = 0, body = 0, gun = 0;
-    int motion = -1;
-    double nextShot = 0.0, settleAt = 0.0, damage = 100.0;
-    int shots = 0;
+    int generation = -1, motion = -1, playing = -1, hits = 0;
+    double damage = 100.0, lastTick = 0.0, lastThink = 0.0, fireUntil = 0.0, runUntil = 0.0;
+    std::uint8_t shownShots = 0;
 
     bool Current(std::uint64_t arena) const {
-        return arena && epoch == arena && generation == g->matchGeneration && g->match.inMatch && body;
+        return arena && epoch == arena && generation == g->matchGeneration && g->match.inMatch &&
+               engine::WorldPropMatches(body, model) && engine::PropAttachedTo(pistol, body);
     }
+
     void Drop() {
-        if (generation == g->matchGeneration && g->match.inMatch && engine::PropAttachedTo(body, parent)) {
-            if (engine::PropAttachedTo(gun, body)) engine::DeleteUnit(gun);
+        if (generation == g->matchGeneration && g->match.inMatch && engine::WorldPropMatches(body, model)) {
+            if (engine::PropAttachedTo(pistol, body)) engine::DeleteUnit(pistol);
             engine::DeleteUnit(body);
         }
         *this = {};
     }
 
-    bool Create(int which, std::uintptr_t player, std::uint64_t arena, double now) {
-        Drop();
-        if (!player || !arena || !engine::Caps().models || !engine::Caps().motions) return false;
-        generation = g->matchGeneration;
-        parent = player;
-        const auto model = engine::LoadedModel(which ? "pawn\\pl\\pl02\\model\\pl0200" : "pawn\\pl\\pl01\\model\\pl0100");
-        const auto list = engine::LoadedMotionList("pawn\\pl\\pl01\\motion\\pl01wp02");
-        const auto pistol = engine::LoadedModel("pawn\\wp\\wp02\\model\\wp0200");
-        if (model && list && pistol) {
-            body = engine::CreateProp(model, parent, -1);
-            if (body) motion = engine::BindMotionList(body, list);
-            // The common handgun aim and fire motions, checked against both models' bone maps.
-            if (motion >= 0 && engine::PlayLayerMotion(body, motion, 0x1a, 0.0f, 1.0f, true))
-                gun = engine::CreateProp(pistol, body, -1);
+    static std::optional<Point> Walk(const Point& from, float dx, float dz, float distance) {
+        Point to{};
+        std::string why;
+        if (ClearDistance(from.data(), dx, dz, distance, to.data(), why) < 1.0f || !backup_ai::InBounds(to))
+            return std::nullopt;
+        return to;
+    }
+
+    // Find actual ground beside the caller, including when one side faces a wall.
+    static std::optional<Point> Beside(int which, const Point& caller, float facing) {
+        const float side = which ? 1.0f : -1.0f;
+        for (const float angle : {side * 1.9f, -side * 1.9f, 3.14f, 0.0f}) {
+            const auto to = Walk(caller, std::sin(facing + angle), std::cos(facing + angle), 155.0f);
+            if (to && backup_ai::Distance(*to, caller) >= 70.0f) return to;
         }
-        for (auto held : {model, list, pistol}) if (held) engine::ReleaseResource(held);
-        if (!gun) {
-            RM_LOGW("online backup: %s escort unavailable (body %d motion %d pistol %d)", AllyName(which),
-                    model != 0, motion, pistol != 0);
+        return std::nullopt;
+    }
+
+    void Display(double now) {
+        const auto& state = ai.state;
+        const float dt = static_cast<float>(std::clamp(now - lastTick, 0.0, 0.2));
+        lastTick = now;
+        const float gap = backup_ai::Distance(shown, state.at);
+        const float share = gap > 800.0f || gap < 1.0f ? 1.0f : std::min(1.0f, dt * 500.0f / gap);
+        for (int k = 0; k < 3; ++k) shown[k] += share * (state.at[k] - shown[k]);
+        const float half = state.yaw * 0.5f;
+        const float q[] = {0.0f, std::sin(half), 0.0f, std::cos(half)};
+        SafeWrite(body + re5::off::kUnitPosition, shown.data(), sizeof(shown));
+        SafeWrite(body + re5::off::kUnitRotation, q, sizeof(q));
+        if (shownShots != state.shots) {
+            shownShots = state.shots;
+            fireUntil = now + 0.38;
+        }
+        // Keep the run looping between decisions, but stop if the host stops reporting movement.
+        if (gap > 1.0f) runUntil = now + 0.16;
+        const int action = now < fireUntil ? 0x1d : state.action == Action::Reload ? 0x20 :
+                           state.action == Action::Run && now < runUntil ? 0x04 : 0x1a;
+        if (action == playing) return;
+        if (engine::PlayLayerMotion(body, motion, action, 3.0f, 1.0f, action == 0x04 || action == 0x1a)) {
+            playing = action;
+            // Offsets are relative to the fighter's own root. Only her gun is attached.
+            const Point grip = action == 0x04 ? Point{-24, 100, 25} : Point{-16, 141, 48};
+            SafeWrite(pistol + re5::off::kUnitPosition, grip.data(), sizeof(grip));
+        }
+    }
+
+    bool Create(int which, int seat, std::uint64_t arena, const backup_ai::State& start, double now) {
+        Drop();
+        if (!arena || !engine::Caps().models || !engine::Caps().motions) return false;
+        epoch = arena;
+        generation = g->matchGeneration;
+        model = engine::LoadedModel(which ? "pawn\\pl\\pl02\\model\\pl0200" : "pawn\\pl\\pl01\\model\\pl0100");
+        const auto list = engine::LoadedMotionList("pawn\\pl\\pl01\\motion\\pl01wp02");
+        const auto gun = engine::LoadedModel("pawn\\wp\\wp02\\model\\wp0200");
+        if (model && list && gun) {
+            body = engine::CreateWorldProp(model);
+            if (body) motion = engine::BindMotionList(body, list);
+            if (motion >= 0) pistol = engine::CreateProp(gun, body, -1);
+        }
+        // The units and their motion slots now hold the resources. model is an identity check only.
+        for (auto held : {model, list, gun}) if (held) engine::ReleaseResource(held);
+        ai.state = start;
+        shownShots = start.shots;
+        shown = start.at;
+        lastTick = lastThink = now;
+        ai.nextShot = now + 0.5;
+        if (Current(arena)) Display(now);
+        if (playing < 0) {
+            RM_LOGW("online backup: %s could not start (model %d, motion %d, pistol %d)", AllyName(which), model != 0, motion, pistol != 0);
             Drop();
             return false;
         }
-        // Both models' left hand centres in pl01wp02 aim, in centimetres from the root.
-        SafeStore<float>(gun + re5::off::kUnitPosition, -16.0f);
-        SafeStore<float>(gun + re5::off::kUnitPosition + 4, 141.0f);
-        SafeStore<float>(gun + re5::off::kUnitPosition + 8, 48.0f);
-        SafeStore<float>(body + re5::off::kUnitPosition, which ? 105.0f : -105.0f);
-        SafeStore<float>(body + re5::off::kUnitPosition + 8, -40.0f);
-        nextShot = now + 0.55;
-        epoch = arena;
+        RM_LOGI("online backup: %s: %s independent fighter for P%d at %.0f %.0f %.0f",
+                g->onlineWave.isHost ? "host" : "guest", AllyName(which), seat + 1, shown[0], shown[1], shown[2]);
         return true;
     }
 
-    void Tick(int which, int caller, double now) {
-        if (!Current(epoch) || !g_onlineStageStartup || epoch != g_onlineStageStartup->epoch ||
-            !OnlineArenaOwnsMatch() || g->onlineWave.displayPhase != 1 || !engine::PropAttachedTo(body, parent)) {
-            Drop();
-            return;
-        }
-        if (settleAt && now >= settleAt) {
-            engine::PlayLayerMotion(body, motion, 0x1a, 3.0f, 1.0f, true);
-            settleAt = 0.0;
-        }
-        if (now < nextShot) return;
-        nextShot = now + 0.25;
+    void Think(int which, int seat, double now, const std::optional<Point>& teammate) {
         auto& combat = g_onlineStageCombat;
-        const bool host = g->onlineWave.isHost;
-        if (host && (!OnlineHostSpecialsSession() || !combat.started || combat.aborted || combat.cleared ||
-                     !combat.context.HasSeat(caller) || !combat.tracker || combat.context.actors[caller].object != parent)) return;
-        float here[3];
-        if (!engine::UnitWorldPosition(body, here)) return;
-        for (const auto& [enemy, distance] : EnemiesNear(here, 1800.0f, 0)) {
-            if (host && (!combat.tracker->Find(enemy) || BossIsDown(enemy))) continue;
-            float target[3], local[3];
-            UnitPosition(enemy, target);
-            if (!OpenToPlayer({here[0], here[1], here[2]}, {target[0], target[1], target[2]}) ||
-                !ToParentFrame(parent, {target[0], target[1], target[2]}, local)) continue;
-            const float half = 0.5f * std::atan2(local[0] - (which ? 105.0f : -105.0f), local[2] + 40.0f);
-            SafeStore<float>(body + re5::off::kUnitRotation + 4, std::sin(half));
-            SafeStore<float>(body + re5::off::kUnitRotation + 12, std::cos(half));
-            engine::PlayLayerMotion(body, motion, 0x1d, 2.0f, 1.0f, false);
-            settleAt = now + 0.38;
-            nextShot = now + 1.25;
-            // Guests animate the shot only. The same owner path as other host-applied mod damage
-            // supplies the kill, Tag Team, and boss-hit credit. Never enqueue a guest attack here.
-            if (host) {
-                const int before = std::exchange(g_procSeat, caller);
-                const auto live = engine::ReadHp(enemy);
-                const bool hit = ElementDamage(enemy, damage, now, Reaction::Flyoff);
-                g_procSeat = before;
-                if (hit && live && live->hp > 0 && caller >= 0 && caller < combat.context.players) {
-                    const auto after = engine::ReadHp(enemy);
-                    if (after) combat.personal[caller].Damage(std::clamp(live->hp - after->hp, 0, live->hp), now);
-                }
-                if (hit && ++shots <= 3)
-                    RM_LOGI("online backup: host: %s covers P%d, shot %d (%.1f m)", AllyName(which), caller + 1, shots, distance * 0.01f);
+        if (!OnlineHostSpecialsSession() || !combat.started || combat.aborted || combat.cleared ||
+            !combat.context.HasSeat(seat) || !combat.tracker) return;
+        const auto owner = combat.context.actors[seat].object;
+        Point caller{};
+        if (!owner || !SafeRead(owner + re5::off::kUnitPosition, caller) || !backup_ai::InBounds(caller)) return;
+        const float elapsed = static_cast<float>(now - lastThink);
+        lastThink = now;
+        const Point& at = ai.state.at;
+        // Regroup after ladders, jumps or getting stuck on scenery. Never copy the caller's transform.
+        if (std::abs(at[1] - caller[1]) > 350.0f || backup_ai::Distance(at, caller) > 1600.0f ||
+            (ai.blockedSince >= 0 && now - ai.blockedSince > 2.0)) {
+            if (const auto place = Beside(which, caller, ai.state.yaw)) {
+                ai.state.at = shown = *place;
+                ai.blockedSince = -1.0;
             }
+        }
+        std::uintptr_t enemy = 0;
+        std::optional<Point> target;
+        // A guarded or paused champion refuses damage. Let his guards be valid targets.
+        for (const auto& candidate : EnemiesNear(at.data(), 1800.0f, OnlineGuardedChampion())) {
+            const auto unit = candidate.first;
+            if (!combat.tracker->Find(unit) || BossIsDown(unit)) continue;
+            Point feet{};
+            if (!SafeRead(unit + re5::off::kUnitPosition, feet) || !backup_ai::InBounds(feet)) continue;
+            const float from[] = {at[0], at[1] + 140, at[2]}, to[] = {feet[0], feet[1] + 110, feet[2]};
+            const auto wall = engine::CastSegment(from, to, engine::StageMesh::Seen);
+            if (!wall || wall->flags) continue;
+            enemy = unit;
+            target = feet;
             break;
         }
-    }
-};
-std::array<BackupEscort, 2> g_escorts;
-void DriveBackupEscorts(double now) {
-    for (int i = 0; i < 2; ++i)
-        if (g_escorts[i].body) g_escorts[i].Tick(i, g_onlineAllies[i].seat, now);
-}
-
-bool BackupPresent(int which) {
-    return PartnerOut(which) || (g_onlineStageStartup && g_escorts[which].Current(g_onlineStageStartup->epoch));
-}
-
-bool AddEscort(int which, int seat, std::uintptr_t player, double now) {
-    if (!g_onlineStageStartup || !g_escorts[which].Create(which, player, g_onlineStageStartup->epoch, now)) return false;
-    auto& a = g_onlineAllies[which];
-    a.epoch = g_onlineStageStartup->epoch;
-    a.seat = seat;
-    a.slot = netprobe::CompanionSlot(which);
-    if (auto* session = OnlineHostSpecialsSession()) {
-        session->WithSeatRun(seat, [&](rm::RunController& run) {
-            const int slot = run.MoveSlotOf("backup");
-            if (slot < 0 || run.MoveLevel(slot) < 1) return;
-            if (const auto* best = run.BestGun()) g_escorts[which].damage *= run.GunShare(*best);
+        if (ai.Move(caller, target, elapsed, now, Walk, teammate) || !target) return;
+        ai.Fire(*target, now, [&] {
+            const auto before = engine::ReadHp(enemy);
+            if (!before || before->hp <= 0) return false;
+            const int previous = std::exchange(g_procSeat, seat);
+            const bool hit = ElementDamage(enemy, damage, now, Reaction::Flyoff);
+            g_procSeat = previous;
+            const auto after = engine::ReadHp(enemy);
+            if (!hit || !after || after->hp >= before->hp) return false;
+            const int removed = before->hp - std::max(0, after->hp);
+            combat.personal[seat].Damage(removed, now);
+            if (++hits <= 6)
+                RM_LOGI("online backup: host: %s for P%d hit %s hp %d -> %d from %.1f m", AllyName(which), seat + 1,
+                        engine::ClassName(enemy).c_str(), before->hp, after->hp, backup_ai::Distance(at, *target) * 0.01f);
+            return true;
         });
     }
-    g->notice = std::string(AllyCaps(which)) + " COVERS P" + std::to_string(seat + 1) + " THIS ARENA";
-    g->noticeUntil = now + 2.5;
-    RM_LOGI("online backup: %s: %s escort for P%d (no player slot)", g->onlineWave.isHost ? "host" : "guest", AllyName(which), seat + 1);
-    return true;
+};
+
+std::array<BackupFighter, 2> g_backupFighters;
+
+bool BackupPresent(int which) {
+    return PartnerOut(which) || (g_onlineStageStartup && g_backupFighters[which].Current(g_onlineStageStartup->epoch));
+}
+
+void DriveBackupFighters(double now) {
+    for (int which = 0; which < 2; ++which) {
+        auto& f = g_backupFighters[which];
+        if (!f.body) continue;
+        if (!g_onlineStageStartup || !f.Current(g_onlineStageStartup->epoch) ||
+            !OnlineArenaOwnsMatch() || g->onlineWave.displayPhase != 1) {
+            f.Drop();
+            continue;
+        }
+        if (g->onlineWave.isHost && now - f.lastThink >= 0.1) {
+            std::optional<backup_ai::Point> teammate;
+            if (which == 1) {
+                if (g_backupFighters[0].Current(f.epoch)) teammate = g_backupFighters[0].ai.state.at;
+                else if (PartnerOut(0)) {
+                    backup_ai::Point at{};
+                    if (SafeRead(g_partners[0].unit + re5::off::kUnitPosition, at) && backup_ai::InBounds(at)) teammate = at;
+                }
+            }
+            f.Think(which, g_onlineAllies[which].seat, now, teammate);
+        }
+        f.Display(now);
+    }
 }

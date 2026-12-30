@@ -1,6 +1,6 @@
 {
-  "version": "0.4.0i",
-  "made": "2026-12-30T16:45:58+01:00",
+  "version": "0.4.0j",
+  "made": "2026-12-30T19:21:19+01:00",
   "checks": [
     {
       "id": "three-and-four-player-experience#1",
@@ -34,8 +34,8 @@
       "id": "three-and-four-player-experience#5",
       "card": "three-and-four-player-experience",
       "label": "GROUP PLAY #5",
-      "text": "As Josh, try calling for backup from P3 or P4. Can the team bring in one Sheva and one Jill? With both present, another call should leave your charge intact.",
-      "since": "0.4.0i"
+      "text": "Call for backup from P3 or P4. Turn Josh in place and let Sheva and Jill fight. Do both move on their own and hurt enemies on the host and guest screens? A third call should keep its charge.",
+      "since": "0.4.0j"
     },
     {
       "id": "three-and-four-player-experience#6",

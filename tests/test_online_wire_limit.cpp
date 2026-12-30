@@ -243,8 +243,8 @@ TEST_CASE("Online messages: a waiting view is left its room, the pair's pulses w
     CHECK(gate.Takes(3000, 0x2000, 524, 2, 11010));
     CHECK_FALSE(gate.Takes(3000, 0x2000, 464, 1, 11020));
     // Near the end a retryable message must still leave room for both pulses.
-    CHECK(gate.Takes(5308, 0x2000, 464, 1, 20000));
-    CHECK_FALSE(gate.Takes(5309, 0x2000, 464, 1, 20000));
+    CHECK(gate.Takes(5292, 0x2000, 464, 1, 20000));
+    CHECK_FALSE(gate.Takes(5293, 0x2000, 464, 1, 20000));
     CHECK(gate.Takes(6508, 0x2000, 652, 1, 20000, Say::Pulse));
     CHECK_FALSE(gate.Takes(6509, 0x2000, 652, 1, 20000, Say::Pulse));
     CHECK(gate.Takes(7276, 0x2000, 652, 1, 20000, Say::Last));
@@ -254,10 +254,10 @@ TEST_CASE("Online messages: a waiting view is left its room, the pair's pulses w
 TEST_CASE("the queue reserves readiness and an extended heartbeat together", "[online][online_wire]") {
     using online_wire::Say;
     constexpr auto ready = netprobe::arena_wire::kPacketSize, hud = netprobe::arena_wire::kGroupPacketSize;
-    for (std::size_t used : {5708u, 5709u, 5776u}) {
+    for (std::size_t used : {5692u, 5693u, 5760u}) {
         online_wire::Gate gate;
         const bool sent = gate.Takes(used, 8192, online_supply::kPacketSize, 1, 100, Say::Again);
-        CHECK(sent == (used == 5708));
+        CHECK(sent == (used == 5692));
         if (sent) used += online_supply::kPacketSize + online_wire::kQueued;
         REQUIRE(gate.Takes(used, 8192, ready, 1, 101, Say::Pulse));
         used += ready + online_wire::kQueued;

@@ -21,6 +21,40 @@ using rmre5::online_run::HostSession;
 using rmre5::online_run::kGiveNaira;
 using rmre5::online_run::Player;
 
+TEST_CASE("A connection with a zero vtable cannot reach the native session update", "[online][transport]") {
+    namespace transport = rmre5::online_transport;
+    constexpr std::uintptr_t session = 0x2DE82F80;
+    constexpr auto first = session + 0x508C4;
+    std::array<std::uintptr_t, 16> connections{0x10000, 0x20000, 0x30000, 0x40000, 0x50000};
+    connections.back() = 0x60000;
+    int changing = 0;
+    const auto read = [&](std::uintptr_t address, std::uintptr_t& value) {
+        if (address >= first) {
+            REQUIRE((address - first) % 0x2170 == 0);
+            value = connections.at((address - first) / 0x2170);
+            return true;
+        }
+        if (address == 0x30000) return false;  // failed read is not proof of a null table
+        value = (address == 0x20000 || (address == 0x40000 && ++changing == 2)) ? 0x10A91D8 : 0;
+        return true;
+    };
+    const auto detach = [&](std::uintptr_t entry, std::uintptr_t expected) {
+        auto& current = connections.at((entry - first) / 0x2170);
+        if (current == 0x50000) current = 0x70000;  // a replacement raced the final check
+        if (current != expected) return false;
+        current = 0;
+        return true;
+    };
+    CHECK(transport::DetachDeadConnections(0, read, detach) == 0);
+    CHECK(transport::DetachDeadConnections(session, read, detach) == 0x8001);
+    CHECK(connections[0] == 0);
+    CHECK(connections[1] == 0x20000);
+    CHECK(connections[2] == 0x30000);
+    CHECK(connections[3] == 0x40000);
+    CHECK(connections[4] == 0x70000);
+    CHECK(connections.back() == 0);
+}
+
 namespace {
 
 // The shipped content, `players` in one run, their first arena won and everyone in the shop. `revision`: each seat's last command.

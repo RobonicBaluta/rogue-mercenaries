@@ -51,6 +51,7 @@
 #include "look_pack.h"
 #include "motion_edits.h"
 #include "file_redirect.h"
+#include "file_redirect_match.h"
 #include "mod_file_scan.h"
 #include "mod_unpack.h"
 #include "mod_extract.h"
@@ -4682,7 +4683,8 @@ void UpdateModRedirects() {
             redirects.push_back({fileredirect::NormaliseTail(std::wstring(tail.begin(), tail.end())), effectspack::Ready(name).wstring()});
         }
     }
-    fileredirect::SetRedirects(redirects);
+    fileredirect::KeepQueuedFinishes(fileredirect::Redirects(), redirects);
+    fileredirect::SetRedirects(std::move(redirects));
     // A mod skin no longer worn (an armed daily's outfit over the menu's pick, another pick, a run's end): its slot's
     // archive is the game's own again from the next load.
     static std::vector<std::string> woreBefore;
@@ -34888,17 +34890,9 @@ std::uintptr_t AddPartner(int character, int costume, const char* why, std::uint
     // A free slot: the Port stage's own Josh takes 2.
     const auto players = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
     const auto group = online ? netprobe::CurrentGroup() : online_roster::Group{};
-    const auto slotFree = [players, &group](int s) {
-        return group.CanAddBackup(s) && players && ReadOr<std::uintptr_t>(players + re5::off::kSPlayerList + static_cast<std::size_t>(s) * 4, 1) == 0;
-    };
-    int slot = -1;
-    if (slotWanted >= 0) {
-        if (slotWanted >= 1 && slotWanted < 4 && slotFree(slotWanted)) slot = slotWanted;
-    } else {
-        for (int s = 1; s < 4 && slot < 0; ++s) {
-            if (slotFree(s)) slot = s;
-        }
-    }
+    const int slot = group.BackupSlot(slotWanted, [players](int s) {
+        return players && ReadOr<std::uintptr_t>(players + re5::off::kSPlayerList + static_cast<std::size_t>(s) * 4, 1) == 0;
+    });
     if (slot < 0) {
         if (slotWanted >= 0) RM_LOGW("partner: not added (%s): player slot %d is not free here", why, slotWanted);
         else RM_LOGW("partner: not added (%s): no free player slot", why);
@@ -35108,7 +35102,7 @@ struct OnlineAlly {
     std::uint64_t epoch = 0;  // the online arena (the host's epoch)
     int seat = -1;            // the host's: the seat that called her
     std::uintptr_t unit = 0;  // her unit on this PC
-    std::uint8_t slot = 0;    // her player slot (the heartbeat's half byte), 0 none
+    std::uint8_t slot = 0;    // native player slot, valid while unit is set
     bool mine = false;        // the guest's: its own call brought her (she comes beside its player)
     int tries = 0;            // the guest's adds of its copy
     double retryAt = 0.0;
@@ -35156,8 +35150,12 @@ void OnlineBackupRefusalsForHeartbeat(std::uint64_t epoch, netprobe::ArenaSpecia
     if (netprobe::GroupSize() <= 2) return;
     for (int which = 0; which < 2; ++which) {
         const auto& ally = g_onlineAllies[which];
-        if ((which ? specials.ally2 : specials.ally) && ally.epoch == epoch && ally.seat >= 0)
+        const auto token = which ? specials.ally2 : specials.ally;
+        if (token && ally.epoch == epoch && ally.seat >= 0) {
             specials.callers[which] = static_cast<std::uint8_t>(ally.seat);
+            if (token == netprobe::FighterToken(which))
+                specials.poses[which] = backup_ai::Pack(g_backupFighters[which].ai.state);
+        }
     }
 }
 
@@ -35187,17 +35185,17 @@ int OnlineAllySeatOf(std::uintptr_t unit) {
     return a.unit == unit ? a.seat : -1;
 }
 
-// The host's heartbeat: each partner's player slot in the arena `epoch` (0: not out).
+// The host's heartbeat carries each partner's slot token for this arena (zero means absent).
 std::array<std::uint8_t, 2> OnlineAllySlotsForHeartbeat(std::uint64_t epoch) {
     std::array<std::uint8_t, 2> slots{};
     const auto group = netprobe::CurrentGroup();
     for (int which = 0; which < 2; ++which) {
         const OnlineAlly& a = g_onlineAllies[which];
-        if (netprobe::UsesCompanion(group.players, which) && a.epoch == epoch && g_escorts[which].Current(epoch)) {
-            slots[which] = netprobe::CompanionSlot(which);
+        if (backup_ai::Independent(group.players, which) && a.epoch == epoch && g_backupFighters[which].Current(epoch)) {
+            slots[which] = netprobe::FighterToken(which);
         } else if (epoch != 0 && a.epoch == epoch && a.unit != 0 && a.unit == g_partners[which].unit && PartnerOut(which) &&
             group.CanAddBackup(a.slot)) {
-            slots[static_cast<std::size_t>(which)] = a.slot;
+            slots[static_cast<std::size_t>(which)] = netprobe::BackupToken(group.players, a.slot);
         }
     }
     if (slots[0] != 0 && slots[0] == slots[1]) slots[1] = 0;  // never: two units in one slot
@@ -35215,10 +35213,28 @@ std::string HostAddsAlly(int seat, double now, int& which) {
     if (!caller) return "THE CALLER IS NOT KNOWN HERE";
     const int next = netprobe::NextBackup(BackupPresent(0), BackupPresent(1));
     if (next < 0) return "BOTH ARE HERE";
-    if (netprobe::UsesCompanion(combat.context.players, next)) {
-        if (!AddEscort(next, seat, caller, now)) return "NOT LOADED HERE";
+    if (backup_ai::Independent(combat.context.players, next)) {
+        backup_ai::Point feet{};
+        if (!SafeRead(caller + re5::off::kUnitPosition, feet) || !backup_ai::InBounds(feet)) return "NOT READY YET";
+        float fx = 0.0f, fz = 1.0f;
+        const float yaw = PlayerFacing(caller, fx, fz) && std::isfinite(fx) && std::isfinite(fz) ? std::atan2(fx, fz) : 0.0f;
+        const auto position = BackupFighter::Beside(next, feet, yaw);
+        if (!position) return "NO ROOM BESIDE YOU";
+        auto& fighter = g_backupFighters[next];
+        const auto epoch = g_onlineStageStartup->epoch;
+        if (!fighter.Create(next, seat, epoch, {*position, yaw}, now)) return "NOT LOADED HERE";
+        if (auto* session = OnlineHostSpecialsSession()) session->WithSeatRun(seat, [&](rm::RunController& run) {
+            const int move = run.MoveSlotOf("backup");
+            if (move >= 0 && run.MoveLevel(move) >= 1)
+                if (const auto* best = run.BestGun()) fighter.damage *= run.GunShare(*best);
+        });
+        g_onlineAllies[next] = {epoch, seat};
         g_onlineStageCombat.nextSnapshot = 0.0;
         which = next;
+        if (seat > 0) {
+            g->notice = std::string(AllyCaps(next)) + " JOINS P" + std::to_string(seat + 1);
+            g->noticeUntil = now + 2.5;
+        }
         return {};
     }
     if (OtherPartnerSettingUp(next)) return kAllyWaits;
@@ -35404,17 +35420,37 @@ void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& 
             a = {};
             a.epoch = epoch;
         }
-        const std::uint8_t slot = slots[static_cast<std::size_t>(which)];
-        if (netprobe::UsesCompanion(group.players, which) && (!slot || a.seat != specials.callers[which])) {
-            g_escorts[which].Drop();
-            a = {};
-            a.epoch = epoch;
+        const auto token = slots[static_cast<std::size_t>(which)];
+        if (backup_ai::Independent(group.players, which)) {
+            auto& fighter = g_backupFighters[which];
+            const auto pose = backup_ai::Unpack(specials.poses[which]);
+            if (!token || !pose || a.seat != specials.callers[which]) {
+                fighter.Drop();
+                a = {};
+                a.epoch = epoch;
+            }
+            if (!token || !pose) continue;
+            a.seat = specials.callers[which];
+            a.mine = a.seat == ownSeat;
+            if (fighter.Current(epoch)) {
+                fighter.ai.state = *pose;
+            } else if (a.tries < kAllyTries && now >= a.retryAt) {
+                ++a.tries;
+                a.retryAt = now + kAllyRetry;
+                if (fighter.Create(which, a.seat, epoch, *pose, now)) {
+                    g->notice = std::string(AllyCaps(which)) + (a.mine ? " JOINS YOU" : " JOINS YOUR PARTNER");
+                    g->noticeUntil = now + 2.5;
+                }
+            }
+            continue;
         }
-        if (!group.Pair() && slot) {
+        const int slot = netprobe::NativeBackupSlot(group.players, token);
+        if (!group.CanAddBackup(slot)) continue;
+        if (!group.Pair()) {
             a.seat = specials.callers[which];
             a.mine = a.seat == ownSeat;
         } else if (answered && specials.Joined(which, ownSeat, group.players, c.slotsBefore[which])) a.mine = true;
-        if (slot != 0 && !BackupPresent(which) && a.tries < kAllyTries && now >= a.retryAt) {
+        if (!PartnerOut(which) && a.tries < kAllyTries && now >= a.retryAt) {
             ++a.tries;
             a.retryAt = now + kAllyRetry;
             // Beside the player who called her: this PC's when its call brought her, else the host's (the network's player here).
@@ -35426,17 +35462,12 @@ void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& 
                         group.RunSeat(actor.number) == a.seat) beside = actor.object;
                 if (!beside) { --a.tries; continue; }
             }
-            if (netprobe::UsesCompanion(group.players, which)) {
-                if (!AddEscort(which, a.seat, a.mine ? engine::LocalPlayer() : beside, now) && a.tries >= kAllyTries)
-                    RM_LOGW("online backup: guest: P%d's %s escort could not be shown", a.seat + 1, AllyName(which));
-                continue;
-            }
             const Ally& ally = AllyOf(which);
             std::string refused;
             if (const std::uintptr_t unit = AddPartner(ally.character, ally.costume, which == 1 ? "backup online, the host's Jill" : "backup online, the host's Sheva",
                                                        beside, slot, which, &refused)) {
                 a.unit = unit;
-                a.slot = slot;
+                a.slot = static_cast<std::uint8_t>(slot);
                 g->notice = std::string(AllyCaps(which)) + (a.mine ? " JOINS YOU" : " JOINS YOUR PARTNER");
                 g->noticeUntil = now + 2.5;
                 const int control = ReadOr<std::int32_t>(unit + re5::off::kPlayerControl, -1);
@@ -47617,7 +47648,7 @@ private:
         { ProfileScope p("tick:DriveOnlineLobbyGate"); DriveOnlineLobbyGate(now); }  // a joiner without the mod (2026-12-10)
         { ProfileScope p("tick:UpdateModRedirects"); UpdateModRedirects(); }
         { ProfileScope p("tick:TraceTwinShots"); TraceTwinShots(now); }
-        { ProfileScope p("tick:DrivePartner"); DrivePartner(now); StepQueuedAllyCalls(now); DriveBackupEscorts(now); }
+        { ProfileScope p("tick:DrivePartner"); DrivePartner(now); StepQueuedAllyCalls(now); DriveBackupFighters(now); }
         { ProfileScope p("tick:DriveOnlineDrops"); DriveOnlineDrops(); }
         { ProfileScope p("tick:DriveDyingView"); DriveDyingView(); }
         { ProfileScope p("tick:DriveFallenPartnerCamera"); DriveFallenPartnerCamera(); }

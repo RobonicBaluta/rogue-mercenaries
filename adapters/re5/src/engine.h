@@ -144,6 +144,7 @@ struct Verified {
     bool stage207Setup = false; // s207's setup can be left out: the fires on its pipes (stage_fixes.cpp)
     bool storyGuests = false;   // the stages' own calls for a story ally can be refused (stage_guests.h)
     bool onlineProbe = false;   // developer: native online custom-message ping hook
+    bool networkSessionUpdate = false;
     bool onlineSessions = false; // Steam lobby create/join/search/QoS entry points
     bool onlineSessionActions = false; // native high-level host/search/join request helpers
 };
@@ -289,6 +290,9 @@ bool SetModel(std::uintptr_t unit, std::uintptr_t model);
 /// motion layer, attached to `parent`'s `joint` (-1: its root) at no offset, registered as the game registers its
 /// copies' guns; 0 when refused or faulted. DeleteUnit takes it away.
 std::uintptr_t CreateProp(std::uintptr_t model, std::uintptr_t parent, int joint);
+/// Registered independently in world space. Check identity before updating or removing it.
+std::uintptr_t CreateWorldProp(std::uintptr_t model);
+bool WorldPropMatches(std::uintptr_t prop, std::uintptr_t model);
 /// Links joints of `unit` to joints of `parent`, the way Uroboros Wesker's arm takes his body's every frame (uEm8c's
 /// start, 0x0094FED0): a ConstraintJointToJoint (vtable 0x00F71918, 0x30 bytes: +4 the parent model, +8 its bone id,
 /// +0x10 an offset, +0x20 a turn) on each joint's +0xC, which the matrix update applies (0x0058B340). `links` (count x
@@ -379,7 +383,7 @@ std::optional<BodyMotion> ReadBodyMotion(std::uintptr_t unit);
 
 /// A computer-controlled player (ROADMAP E22: Josh's backup), added the way the Port stage adds its
 /// Josh (re5::addr::kFnPlayerAdd): `character` (0 Chris, 1 Sheva, 2 Jill, 3 Wesker, 4 Josh ...)
-/// in `costume`, in `slot` (1..3, free). The game fills the save's player entry of that slot and
+/// in `costume`, in a free `slot` (0..3, slot 0 only for a trio seated elsewhere). The game fills the save's player entry and
 /// game work's slot fields on the way: the caller keeps copies (SavePlayerArea) and puts them
 /// back. 0 when refused or faulted. The class's archive must be loaded, else the game ends.
 std::uintptr_t AddPlayer(int slot, int character, int costume);

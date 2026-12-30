@@ -36,6 +36,7 @@ struct OnlineStageCombat {
     std::unordered_map<std::uint64_t, Watch> watches;
     std::shared_ptr<const netprobe::TeamRound> report;
     std::array<std::uint16_t, 4> assists{}, downs{}, rescued{}, missionPicks{};
+    std::array<int, 2> backupHits{};
     int metMissions = 0;
     std::array<bool,4> needsRescue{};
     void FinishReport(const rm::ArenaMetrics& metrics) {
@@ -1885,16 +1886,17 @@ struct OnlineStageCombat {
         if (!session || !ReadMercTimer().recent || LiveProblem(startup, now, spots) ||
             (ReadOr<std::uint32_t>(hit.enemy + 0xD80, 0) & 0xFFFFu) != enemy.networkId) return;
         const int removed = watches[enemy.ticket].accountedHealth.Observe(hit.hpBefore, hit.hpAfter, hit.appliedDamage);
-        if (removed && hit.attackerIsPlayer) {
-            if (const int seat = context.SeatFor(hit.attacker); seat >= 0) personal[seat].Damage(removed, now);
-        }
-        // Josh's backup partner (desk josh-online): a third player this game runs, neither seat's actor; what she hurts and
-        // kills is the seat's that called her (an unknown player's kill stops the arena: the tracker wants a seat's slot).
+        // A native backup has a player slot but no run seat. Her caller earns the damage and kills.
         const int allySeat = hit.attackerIsPlayer ? OnlineAllySeatOf(hit.attacker) : -1;
         // A thrown grenade's or a bomb's hit names the grenade: its thrower's.
         const int thrower = hit.attackerIsPlayer || hit.attacker == 0 ? -1 : OnlineGrenadeThrower(*session, engine::ClassName(hit.attacker));
         if (removed) {
             const int seat = !hit.attackerIsPlayer ? thrower : allySeat >= 0 ? allySeat : context.SeatFor(hit.attacker);
+            if (hit.attackerIsPlayer && context.HasSeat(seat)) personal[seat].Damage(removed, now);
+            if (const int which = allySeat >= 0 ? BackupIndexOf(hit.attacker) : -1;
+                which >= 0 && which < 2 && ++backupHits[which] <= 6)
+                RM_LOGI("online backup: host: native %s for P%d hit %s hp %d -> %d", BackupNameOf(hit.attacker), seat + 1,
+                        engine::ClassName(hit.enemy).c_str(), hit.hpBefore, hit.hpAfter);
             NoteHurt(*session, hit.enemy, seat, removed, hit.maxHp, now);
             // Frailty online (the Frailty Rework workshop, "each player pays for their own shots"); Sheva's hits are no one's gun.
             if (hit.attackerIsPlayer && allySeat < 0) OnlineChargeGunHit(*session, seat, hit.attacker, removed, hit.rawDamage);

@@ -736,10 +736,10 @@ TEST_CASE("P3 Backup waits for a real summon and only the caller sees an acknowl
         frame.snapshot.epoch = 77;
         auto& view = frame.snapshot.hud.emplace().specials.emplace();
         view.guestAck = recipient == 2 ? in.applied : 0;
-        view.ally = np::CompanionSlot(0);
+        view.ally = np::BackupToken(3, 3);
         view.callers[0] = static_cast<std::uint8_t>(joined);
         auto invalid = view;
-        invalid.ally = 3;  // the fourth native slot may belong to a human in this trio
+        invalid.ally = 5;
         CHECK_FALSE(np::ValidBackup(invalid, 3));
         replies.ForGuest(77, recipient, view);
         aw::Packet packet{};
@@ -750,13 +750,13 @@ TEST_CASE("P3 Backup waits for a real summon and only the caller sees an acknowl
         REQUIRE(copy.snapshot.hud);
         REQUIRE(copy.snapshot.hud->specials);
         const auto& seen = *copy.snapshot.hud->specials;
-        CHECK(seen.ally == np::CompanionSlot(0));
+        CHECK(np::NativeBackupSlot(3, seen.ally) == 3);
         CHECK(seen.Joined(0, recipient, 3, 0) == (recipient == 2));
-        CHECK_FALSE(seen.Joined(0, recipient, 3, np::CompanionSlot(0)));
+        CHECK_FALSE(seen.Joined(0, recipient, 3, view.ally));
         CHECK(seen.refusedGuest == 0);
         out.Acknowledged(seen.guestAck);
         CHECK(out.count == (recipient == 2 ? 0 : 1));
-        packet[aw::kSpecialsAt + 3] = 4;  // P4 is absent
+        packet[aw::kSpecialsAt + 3] = 13;  // P4 is absent
         CHECK_FALSE(aw::Decode(packet.data(), packet.size(), copy));
     }
 }
@@ -1064,9 +1064,23 @@ TEST_CASE("Josh's backup reaches a pair occupying native slots 2 and 3", "[onlin
     CHECK(conventional.CanAddBackup(3));
 }
 
-TEST_CASE("three and four humans share one Sheva and one Jill, with independent receipts", "[online][online_specials]") {
+TEST_CASE("Josh's online backup uses every vacant native slot before adding independent fighters", "[online][online_specials]") {
     namespace np = rmre5::netprobe;
-    for (int players : {3, 4}) {
+    namespace ai = rmre5::backup_ai;
+    using rmre5::online_roster::Group;
+    Group pair;
+    pair.seats = {0, 1, -1, -1};
+    CHECK(pair.BackupSlot(-1, [](int) { return true; }) == 2);
+    CHECK(pair.BackupSlot(-1, [](int slot) { return slot != 2; }) == 3);
+    CHECK(pair.BackupSlot(2, [](int slot) { return slot != 2; }) == -1);
+    for (int vacant = 0; vacant <= 4; ++vacant) {
+        Group group;
+        group.players = 0;
+        for (int slot = 0; slot < 4; ++slot)
+            if (slot != vacant) group.seats[group.players++] = slot;
+        const int players = group.players;
+        const auto full = np::BackupWhyCode("BOTH ARE HERE");
+        CHECK(group.BackupSlot(-1, [](int) { return false; }) == -1);
         np::BackupReplies replies;
         auto frame = ActiveArena();
         frame.snapshot.players = static_cast<std::uint8_t>(players);
@@ -1074,8 +1088,15 @@ TEST_CASE("three and four humans share one Sheva and one Jill, with independent 
         int adds = 0;
         auto call = [&](int seat) -> std::uint8_t {
             const int which = np::NextBackup(view.ally != 0, view.ally2 != 0);
-            if (which < 0) return np::BackupWhyCode("BOTH ARE HERE");
-            (which ? view.ally2 : view.ally) = np::UsesCompanion(players, which) ? np::CompanionSlot(which) : 3;
+            if (which < 0) return full;
+            const int slot = group.BackupSlot(-1, [&](int) { return adds == 0; });
+            REQUIRE(ai::Independent(players, which) == (slot < 0));
+            if (slot < 0) {
+                (which ? view.ally2 : view.ally) = np::FighterToken(which);
+                view.poses[which] = ai::Pack({{200, -100, which ? 120.0f : -120.0f}, 1.0f, ai::Action::Run, 5});
+            } else {
+                view.ally = np::BackupToken(players, slot);
+            }
             view.callers[which] = static_cast<std::uint8_t>(seat);
             ++adds;
             return 0;
@@ -1083,25 +1104,86 @@ TEST_CASE("three and four humans share one Sheva and one Jill, with independent 
         REQUIRE(replies.Try(77, players, players - 1, 1, 1, call) == 0);
         REQUIRE(replies.Try(77, players, players - 1, 1, 2, call) == 0);
         REQUIRE(adds == 1);
-        REQUIRE(call(0) == 0);
-        CHECK(replies.Try(77, players, 1, 1, 3, call) == np::BackupWhyCode("BOTH ARE HERE"));
+        CHECK(call(0) == 0);
+        CHECK(replies.Try(77, players, 1, 1, 3, call) == full);
         CHECK(adds == 2);
         for (int seat = 1; seat < players; ++seat) {
             replies.ForGuest(77, seat, view);
-            aw::Packet packet{};
+            aw::GroupPacket packet{};
             REQUIRE(aw::Encode(frame, packet));
             aw::Message received;
             REQUIRE(aw::Decode(packet.data(), packet.size(), received));
             const auto& seen = *received.snapshot.hud->specials;
             CHECK(seen == view);
-            CHECK(seen.ally == 4);
-            CHECK(seen.ally2 == 5);
+            if (players == 3) {
+                const int wanted = np::NativeBackupSlot(players, seen.ally);
+                CHECK(wanted == vacant);
+                CHECK(group.BackupSlot(wanted, [](int) { return true; }) == vacant);
+            } else {
+                CHECK(seen.ally == np::FighterToken(0));
+            }
+            CHECK(seen.ally2 == np::FighterToken(1));
             CHECK(seen.Joined(0, seat, players, 0) == (seat == players - 1));
-            CHECK(seen.refusedGuest == (seat == 1));
+            CHECK((seen.refusedGuest != 0) == (seat == 1));
+            if (seat == 1) CHECK(seen.refusedWhy == full);
+            auto bad = packet;
+            bad.back() = 0; // Jill is present but has no valid action
+            CHECK_FALSE(aw::Decode(bad.data(), bad.size(), received));
             packet[aw::kSpecialsAt + 3] |= 0xf0;
             CHECK_FALSE(aw::Decode(packet.data(), packet.size(), received));
         }
         view.ally2 = 4;
         CHECK_FALSE(np::ValidBackup(view, players));
     }
+}
+
+TEST_CASE("Backup can hold position, follow around a wall, fire confirmed hits and reload", "[online][online_specials]") {
+    namespace ai = rmre5::backup_ai;
+    ai::Fighter f;
+    f.state.at = {-150, 0, 0};
+    int tries = 0;
+    auto step = [&](ai::Point from, float dx, float dz, float distance) -> std::optional<ai::Point> {
+        if (++tries == 1) return std::nullopt;
+        return ai::Point{from[0] + distance * dx, from[1], from[2] + distance * dz};
+    };
+    CHECK_FALSE(f.Move({0, 0, 0}, {}, 0.1f, 0.0, step));
+    CHECK(f.state.at[0] == -150);
+    CHECK(f.Move({800, 0, 0}, {}, 0.1f, 0.1, step));
+    CHECK(tries == 2);
+    CHECK(f.state.at[0] > -150);
+    CHECK(f.state.at[0] < -108);
+    CHECK(f.state.action == ai::Action::Run);
+    const ai::Point enemy{0, 0, 900};
+    CHECK_FALSE(f.Fire(enemy, 0.1, [] { return true; }));
+    CHECK_FALSE(f.Move({0, 0, 0}, enemy, 0.1f, 0.2, step));
+    CHECK_FALSE(f.Fire(enemy, 0.2, [] { return false; }));
+    CHECK(f.state.shots == 0);
+    CHECK(f.rounds == 10);
+    int hp = 1100;
+    auto damage = [&] { hp -= 100; return true; };
+    for (int i = 1; i <= 10; ++i) {
+        REQUIRE(f.Fire(enemy, 1.25 * i, damage));
+        CHECK_FALSE(f.Fire(enemy, 1.25 * i + 0.1, damage));
+    }
+    CHECK(hp == 100);
+    CHECK_FALSE(f.Move({0, 0, 0}, enemy, 0.1f, 13.0, step));
+    REQUIRE(f.state.action == ai::Action::Reload);
+    CHECK_FALSE(f.Fire(enemy, 14.0, damage));
+    const auto copy = ai::Unpack(ai::Pack(f.state));
+    REQUIRE(copy);
+    CHECK(copy->shots == 10);
+    CHECK(copy->action == ai::Action::Reload);
+    CHECK(ai::Distance(copy->at, f.state.at) <= 3.0f);
+    CHECK_FALSE(f.Move({0, 0, 0}, enemy, 0.1f, 15.0, step));
+    CHECK(f.Fire(enemy, 15.0, damage));
+    CHECK(hp == 0);
+    CHECK(f.Move({0, 0, 0}, ai::Point{-90, 0, 0}, 0.1f, 16.0, step));
+    const auto caller = f.state.at;
+    CHECK(f.Move(caller, {}, 0.1f, 16.1, step));
+    CHECK(ai::Distance(f.state.at, caller) > 40.0f);
+    const auto teammate = f.state.at;
+    CHECK(f.Move({0, 0, 0}, {}, 0.1f, 16.2, step, teammate));
+    CHECK(ai::Distance(f.state.at, teammate) > 40.0f);
+    f.state.at[0] = 1000000.0f;
+    CHECK_FALSE(ai::Unpack(ai::Pack(f.state)));
 }

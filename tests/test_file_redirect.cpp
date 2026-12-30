@@ -24,6 +24,23 @@ std::vector<Redirect> HunkWorn() { return {{L"image\\archive\\upl00chriscos2.arc
 
 }  // namespace
 
+TEST_CASE("A finish queued before a lobby pick changes still opens during the stage load", "[mods][online]") {
+    const auto tail = LowerPath(L"Image/Archive/rmFinish_fwp01arctic.arc");
+    const auto path = L"nativepc_mt\\" + tail;
+    auto active = HunkWorn();
+    active.push_back({tail, L"generated\\finish\\fwp01arctic.arc"});
+    std::vector<Redirect> noneWorn;
+    rmre5::fileredirect::KeepQueuedFinishes(active, noneWorn);
+    REQUIRE(noneWorn.size() == 1);
+    const auto* queued = FileRedirectFor(path, noneWorn, kMods);
+    REQUIRE(queued);
+    CHECK(queued->target == active.back().target);
+    std::vector<Redirect> changed{{tail, L"new.arc"}};
+    rmre5::fileredirect::KeepQueuedFinishes(noneWorn, changed);
+    REQUIRE(changed.size() == 1);
+    CHECK(changed.front().target == L"new.arc");
+}
+
 TEST_CASE("A worn skin's file stands in for the game's own file of that name", "[mods]") {
     const auto redirects = HunkWorn();
     const auto game = LowerPath(L"D:\\steamapps\\common\\Resident Evil 5\\nativePC_MT\\Image\\Archive\\uPl00ChrisCos2.arc");

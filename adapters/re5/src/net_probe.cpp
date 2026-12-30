@@ -82,7 +82,7 @@ static_assert(online_chest::Packet{}.size() == 88, "Update the native chest pack
 // below; it takes a macro's number, not a constant's name), held to the packets' own here. A message whose size the hook does not
 // know goes to the game and never to the partner's mod (2026-12-21: the skills' cues made both longer, the hook still had 520 and 384).
 #define RM_NATIVE_ARENA_SIZE 652
-#define RM_NATIVE_GROUP_ARENA_SIZE 720
+#define RM_NATIVE_GROUP_ARENA_SIZE 736
 static_assert(arena_wire::kGroupPacketSize == RM_NATIVE_GROUP_ARENA_SIZE);
 static_assert(online_wire::kPulseShare == arena_wire::kPacketSize + arena_wire::kGroupPacketSize + 2 * online_wire::kQueued);
 #define RM_NATIVE_SPECIALS_SIZE 404
@@ -104,6 +104,7 @@ Status g_status;
 online::Identity g_identity;
 std::uintptr_t g_handshakeManager = 0;
 std::uintptr_t g_handshakeSession = 0;
+std::atomic<std::uintptr_t> g_failedTransport{0};
 DWORD g_handshakeStarted = 0;
 bool g_handshakeArmed = false;
 
@@ -257,6 +258,7 @@ void ResetArenaStreamsLocked() {
 void ResetArenaLocked() { Link().arena = {}; ResetArenaStreamsLocked(); }
 
 void ClearHandshakeLocked() {
+    g_failedTransport = 0;
     g_group = {};
     g_groupSize = 2;
     g_identity = {};
@@ -304,6 +306,29 @@ std::atomic<std::uintptr_t> g_partnerWordManager{0};
 std::atomic<std::uintptr_t> g_pairedManager{0}, g_pairedSession{0};
 std::atomic<DWORD> g_noLiveSince{0};
 
+using SessionUpdateFn = void(__thiscall*)(std::uintptr_t);
+SessionUpdateFn g_sessionUpdate = nullptr;
+
+// Only touch a session already paired by Rogue. RE5 also dispatches through the connection
+// during destruction, so never call its virtual destructor after the vtable has disappeared.
+void __fastcall SessionUpdateDetour(std::uintptr_t session, void*) {
+    const auto manager = g_pairedManager.load();
+    if (session && manager && session == g_pairedSession.load() && ReadOr<std::uintptr_t>(manager + kManagerSession, 0) == session) {
+        const unsigned lost = online_transport::DetachDeadConnections(session, SafeRead<std::uintptr_t>,
+            [](std::uintptr_t entry, std::uintptr_t expected) {
+                auto* slot = reinterpret_cast<void* volatile*>(entry);
+                auto* connection = reinterpret_cast<void*>(expected);
+                return InterlockedCompareExchangePointer(slot, nullptr, connection) == connection;
+            });
+        if (lost) {
+            g_failedTransport = session;  // the existing session-loss path stops the arena and preserves the run
+            RM_LOGE("online connection: session %08X lost connection table (slot mask %04X), stopping the exchange",
+                    static_cast<unsigned>(session), lost);
+        }
+    }
+    g_sessionUpdate(session);
+}
+
 void NoteNativeMessage(const std::uint8_t* bytes, std::uint32_t size) {
     std::uint8_t kind = 0;
     if (!bytes || size == 0 || !SafeRead(reinterpret_cast<std::uintptr_t>(bytes), kind) || kind == kProbeMessageKind) return;
@@ -320,7 +345,7 @@ bool ReadLiveSession(LiveSession& live) {
     if (!manager || ReadOr<std::uintptr_t>(manager, 0) != kSteamTransportVtable) return false;
     std::uintptr_t session = 0, table = 0, send = 0;
     std::uint8_t local = 0xFF;
-    if (!SafeRead(manager + kManagerSession, session) || session < 0x10000 ||
+    if (!SafeRead(manager + kManagerSession, session) || session < 0x10000 || session == g_failedTransport.load() ||
         !SafeRead(session, table) || table < 0x10000 ||
         !SafeRead(table + kSessionSendCustomMessage, send) || !IsGameCode(send) ||
         !SafeRead(manager + kManagerLocalMember, local) || local >= 16) return false;
@@ -369,9 +394,9 @@ SendQueue ReadSendQueue(std::uintptr_t session, int destination) {
     SendQueue fullest;
     for (std::uintptr_t slot = 0; session && slot < 16; ++slot) {
         if (destination >= 0 && slot != static_cast<std::uintptr_t>(destination)) continue;
-        const std::uintptr_t at = session + slot * 0x2170;
+        const std::uintptr_t at = session + slot * online_transport::kSlotStride;
         std::uint32_t connection = 0, capacity = 0, used = 0;
-        if (!SafeRead(at + 0x508C4, connection) || !connection || !SafeRead(at + 0x50924, capacity) ||
+        if (!SafeRead(at + online_transport::kConnection, connection) || !connection || !SafeRead(at + 0x50924, capacity) ||
             !SafeRead(at + 0x50928, used) || capacity != 0x2000 || used > capacity) continue;
         if (!fullest.capacity || used > fullest.used) fullest = {used, capacity};
     }
@@ -462,6 +487,9 @@ bool SendToPartnerRaw(const LiveSession& live, const std::uint8_t* bytes, std::s
     const int destination = TransportDestination(live, CurrentGroup(), CurrentPeer());
     if (destination == online_roster::kNowhere) return false;
     const SendQueue queue = ReadSendQueue(live.session, destination);
+    // A directed route can disappear between reading the manager and reading the session.
+    // An unreadable or corrupt queue must never be treated as unlimited space.
+    if ((destination >= 0 && !queue.capacity) || live.session == g_failedTransport.load()) return false;
     const DWORD now = std::max<DWORD>(GetTickCount(), 1);
     if (queue.capacity) {
         g_sendQueueSeen = queue.used;
@@ -894,8 +922,11 @@ void ReceiveArena(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32
     const auto phase = message.snapshot.phase;
     if (phase != ArenaPhase::Ready && (localHost || !message.senderIsHost || message.snapshot.players != g_group.players)) return;
     if (const auto& hud = message.snapshot.hud; hud && hud->specials) {
-        for (auto slot : {hud->specials->ally, hud->specials->ally2})
-            if (slot && slot < CompanionSlot(0) && !g_group.CanAddBackup(slot)) return;
+        for (int which = 0; which < 2; ++which) {
+            const auto token = which ? hud->specials->ally2 : hud->specials->ally;
+            if (token && !backup_ai::Independent(g_group.players, which) &&
+                !g_group.CanAddBackup(NativeBackupSlot(g_group.players, token))) return;
+        }
     }
     if ((phase == ArenaPhase::Preparing || phase == ArenaPhase::Active) &&
         (!Recent(Link().arena.localReady, Link().arena.localReadyAt, now) ||
@@ -1481,6 +1512,13 @@ bool Install() {
         g_status.message = "Ready. Join the same online lobby as your tester.";
     }
     RM_LOGI("online probe: passive native custom-message hook queued");
+    if (engine::Caps().networkSessionUpdate) {
+        void* const update = reinterpret_cast<void*>(re5::addr::kFnNetworkSessionUpdate);
+        status = CreateHookWaiting(update, reinterpret_cast<void*>(&SessionUpdateDetour), reinterpret_cast<void**>(&g_sessionUpdate));
+        if (status == MH_OK) status = MH_QueueEnableHook(update);
+        if (status == MH_OK) RM_LOGI("online connection: session update guard queued");
+        else RM_LOGW("online connection: session update guard unavailable (%s)", MH_StatusToString(status));
+    }
     return true;
 }
 

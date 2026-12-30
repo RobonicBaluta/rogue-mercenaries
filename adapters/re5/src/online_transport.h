@@ -4,6 +4,22 @@
 
 namespace rmre5::online_transport {
 
+// NetworkSession::update iterates all 16 connections, including the host's own slot.
+// A null connection is skipped. A non-null connection with a zero vtable faults at 00417F11
+// and again in the later pass at 00418D60. Detach only a confirmed, unchanged dead entry.
+inline constexpr std::uintptr_t kConnection = 0x508C4, kSlotStride = 0x2170;
+template<class Read, class Detach>
+unsigned DetachDeadConnections(std::uintptr_t session, Read read, Detach detach) {
+    unsigned lost = 0;
+    for (int i = 0; session && i < match_check::kMembers; ++i) {
+        const auto entry = session + i * kSlotStride + kConnection;
+        std::uintptr_t connection = 0, table = 0;
+        if (!read(entry, connection) || !connection || !read(connection, table) || table) continue;
+        if (read(connection, table) && !table && detach(entry, connection)) lost |= 1u << i;
+    }
+    return lost;
+}
+
 // RE5's Steam manager names players by member ID. NetworkSession routes by a
 // connection index local to this machine. In particular, connection 0 can be
 // this guest, even though member 0 is the host.

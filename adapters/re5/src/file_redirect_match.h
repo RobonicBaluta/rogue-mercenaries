@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cwctype>
 #include <string>
 #include <vector>
@@ -42,6 +43,16 @@ inline const Redirect* FileRedirectFor(const std::wstring& lower, const std::vec
         if (FileTailMatches(lower, r.tail)) return &r;
     }
     return nullptr;
+}
+
+// RE5 can reopen a queued finish after the lobby has changed outfits. These generated names
+// have no file in the game directory. Keep their resolution independent of which models are worn.
+inline void KeepQueuedFinishes(const std::vector<Redirect>& previous, std::vector<Redirect>& next) {
+    for (const auto& file : previous) {
+        if (!file.tail.starts_with(L"image\\archive\\rmfinish_") || !file.tail.ends_with(L".arc")) continue;
+        if (std::none_of(next.begin(), next.end(), [&](const Redirect& r) { return r.tail == file.tail; }))
+            next.push_back(file);
+    }
 }
 
 }  // namespace rmre5::fileredirect

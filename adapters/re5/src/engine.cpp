@@ -242,6 +242,7 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.storyGuests = SignatureOk("player_add") && SignatureOk("s203_guest") && SignatureOk("s204_guest") && SignatureOk("s207_guest") &&
                          SignatureOk("s209_guest");
     g_caps.onlineProbe = SignatureOk("network_custom_message");
+    g_caps.networkSessionUpdate = SignatureOk("network_session_update") && SignatureOk("network_connection_update");
     g_caps.onlineSessions = SignatureOk("network_create_session") && SignatureOk("network_join_session") &&
                             SignatureOk("network_search_sessions") && SignatureOk("network_inquire_sessions") &&
                             SignatureOk("network_ping_sessions");
@@ -1689,7 +1690,7 @@ std::uintptr_t MakeProp(std::uintptr_t model, std::uintptr_t parent, int joint, 
             float& scale = *reinterpret_cast<float*>(obj + re5::off::kUnitScale + k * 4);
             if (!(scale > 0.01f)) scale = 1.0f;
         }
-        reinterpret_cast<UnitAttachFn>(re5::addr::kFnUnitAttach)(obj, parent, joint);
+        if (parent) reinterpret_cast<UnitAttachFn>(re5::addr::kFnUnitAttach)(obj, parent, joint);
         return obj;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return 0;
@@ -1848,6 +1849,21 @@ std::uintptr_t CreateProp(std::uintptr_t model, std::uintptr_t parent, int joint
         return 0;
     }
     return obj;
+}
+
+bool WorldPropMatches(std::uintptr_t prop, std::uintptr_t model) {
+    return prop && model && ReadOr<std::uintptr_t>(prop, 0) == re5::addr::kVtableProp &&
+           ReadOr<std::uintptr_t>(prop + kUnitParent, 1) == 0 &&
+           ReadOr<std::uintptr_t>(prop + re5::addr::kUnitModel, 0) == model;
+}
+
+std::uintptr_t CreateWorldProp(std::uintptr_t model) {
+    if (!g_caps.models || !model) return 0;
+    std::uintptr_t made = 0;
+    const auto unit = MakeProp(model, 0, -1, made);
+    if (WorldPropMatches(unit, model)) return unit;
+    if (unit) DeleteUnit(unit);
+    return 0;
 }
 
 int LinkJoints(std::uintptr_t unit, std::uintptr_t parent, const JointLink* pairs, int count, void* links) {
@@ -2033,7 +2049,7 @@ bool PlayLayerMotion(std::uintptr_t unit, int slot, int index, float blend, floa
 }
 
 std::uintptr_t AddPlayer(int slot, int character, int costume) {
-    if (!g_caps.partner || slot < 1 || slot > 3 || character < 0 || character > 0x20 || costume < 0 || costume > 0x10) return 0;
+    if (!g_caps.partner || slot < 0 || slot > 3 || character < 0 || character > 0x20 || costume < 0 || costume > 0x10) return 0;
     const auto players = ReadOr<std::uintptr_t>(re5::addr::kSPlayerInstance, 0);
     if (!players || !PlayerAreaBase()) return 0;
     std::uintptr_t unit = 0;

@@ -14,6 +14,7 @@
 #include "rm/economy.h"
 #include "rm/rarity.h"
 #include "online_champion.h"
+#include "online_backup_ai.h"
 #include "online_elites.h"
 #include "online_extras.h"
 #include "online_maps.h"
@@ -89,9 +90,10 @@ struct ArenaSpecials {
     std::uint8_t refusedGuest = 0;  // 0/1, the same for the guest's
     std::uint8_t refusedSeat = 0;   // the last refusal's: 0 the host's own call, 1 the guest's
     std::uint8_t refusedWhy = 0;    // the last refusal's, 0..15 (BackupWhyCode)
-    // Each ally has one field for the whole arena. Only slots 1..3 can name RE5 players.
-    // 4 and 5 are non-player companions, never passed to RE5's player table.
+    // A group identifies the caller of each helper and sends the host's world poses
+    // only for helpers beyond the game's four native players.
     std::array<std::uint8_t, 2> callers{};
+    std::array<backup_ai::Pose, 2> poses{};
     bool Joined(int which, int seat, int players, std::uint8_t previous) const {
         const auto slot = which ? ally2 : ally;
         return slot && slot != previous && (players == 2 || callers[which] == seat);
@@ -105,37 +107,48 @@ inline bool ValidAllies(std::uint8_t ally, std::uint8_t ally2) {
     return ValidAllySlot(ally) && ValidAllySlot(ally2) && (ally == 0 || ally != ally2);
 }
 inline std::uint8_t AlliesByte(std::uint8_t ally, std::uint8_t ally2) { return static_cast<std::uint8_t>((ally & 0x0F) | (ally2 << 4)); }
-// P3/P4 can be absent from early preload picks. Both classes must be available on every PC.
-constexpr std::uint8_t CompanionSlot(int which) { return static_cast<std::uint8_t>(4 + which); }
-constexpr bool UsesCompanion(int players, int which) { return (players == 3 || players == 4) && (which == 0 || which == 1); }
 constexpr int NextBackup(bool sheva, bool jill) { return !sheva ? 0 : !jill ? 1 : -1; }
+constexpr std::uint8_t FighterToken(int which) { return static_cast<std::uint8_t>(5 + which); }
 
-// Native slots keep their two slot and two caller bits. A companion's identity is implicit
-// in the field and the roster size. Its nibble stores only the caller + 1 (0 means absent).
+// Preserve the pair's original slot numbers. In a trio, tokens 1..4 identify slots 0..3
+// and each caller has four consecutive codes. Zero always means absent.
+constexpr std::uint8_t BackupToken(int players, int slot) {
+    return static_cast<std::uint8_t>(players == 3 ? slot + 1 : slot);
+}
+constexpr int NativeBackupSlot(int players, std::uint8_t token) {
+    return token ? (players == 3 ? token - 1 : token) : -1;
+}
 inline std::uint8_t BackupNibble(const ArenaSpecials& s, int players, int which) {
     const auto slot = which ? s.ally2 : s.ally;
-    const auto caller = s.callers[which];
-    if (!slot) return 0;
-    return static_cast<std::uint8_t>(UsesCompanion(players, which) ? caller + 1 : slot | (caller << 2));
+    if (backup_ai::Independent(players, which)) return slot ? s.callers[which] + 1 : 0;
+    return static_cast<std::uint8_t>(players == 3 && slot ? slot + 4 * s.callers[which] : slot);
 }
 inline void ReadBackup(ArenaSpecials& s, int players, std::uint8_t packed) {
     for (int which = 0; which < 2; ++which) {
         const auto field = (packed >> (which * 4)) & 15;
-        const bool extra = UsesCompanion(players, which);
-        (which ? s.ally2 : s.ally) = static_cast<std::uint8_t>(extra && field ? CompanionSlot(which) : field & 3);
-        s.callers[which] = static_cast<std::uint8_t>(extra && field ? field - 1 : field >> 2);
+        if (backup_ai::Independent(players, which) && field) {
+            (which ? s.ally2 : s.ally) = FighterToken(which);
+            s.callers[which] = static_cast<std::uint8_t>(field - 1);
+            continue;
+        }
+        const int caller = players == 3 && field ? (field - 1) / 4 : 0;
+        (which ? s.ally2 : s.ally) = static_cast<std::uint8_t>(field - 4 * caller);
+        s.callers[which] = static_cast<std::uint8_t>(caller);
     }
 }
 inline int BackupLoads(int players, int knownCallers) {
+    // P3/P4 can be missing from the preload picks. Load both bodies on every machine.
     return players == 3 || players == 4 ? 2 : knownCallers;
 }
 inline bool ValidBackup(const ArenaSpecials& s, int players) {
-    if (players == 2) return ValidAllies(s.ally, s.ally2) && !s.callers[0] && !s.callers[1];
+    if (players == 2) return ValidAllies(s.ally, s.ally2) && !s.callers[0] && !s.callers[1] && s.poses == decltype(s.poses){};
     if (players < 3 || players > 4) return false;
     for (int which = 0; which < 2; ++which) {
-        const auto slot = which ? s.ally2 : s.ally;
-        if (s.callers[which] >= players || (!slot && s.callers[which])) return false;
-        if (slot && (UsesCompanion(players, which) ? slot != CompanionSlot(which) : !ValidAllySlot(slot))) return false;
+        const auto token = which ? s.ally2 : s.ally;
+        if (s.callers[which] >= players || (!token && s.callers[which])) return false;
+        if (token && backup_ai::Independent(players, which)) {
+            if (token != FighterToken(which) || !backup_ai::Unpack(s.poses[which])) return false;
+        } else if (token > 4 || s.poses[which] != backup_ai::Pose{}) return false;
     }
     return true;
 }
@@ -148,7 +161,7 @@ inline std::uint8_t SpecialsFlagByte(const ArenaSpecials& s) {
 }
 // Why a backup call brought nobody (the screen's words, mod.cpp HostAddsAlly and AddPartner), as one half byte on the wire: 0
 // none, 15 words not in the list (BackupWhyWords names it THE HOST'S GAME REFUSED).
-inline constexpr std::array<const char*, 11> kBackupWhy = {"",
+inline constexpr std::array<const char*, 12> kBackupWhy = {"",
                                                            "NO ONLINE ARENA",
                                                            "THE ARENA IS NOT ON",
                                                            "THE CALLER IS NOT KNOWN HERE",
@@ -158,7 +171,8 @@ inline constexpr std::array<const char*, 11> kBackupWhy = {"",
                                                            "NO FREE SLOT",
                                                            "THE GAME REFUSED",
                                                            "NOT POSSIBLE HERE",
-                                                           "SHE IS HERE"};
+                                                           "SHE IS HERE",
+                                                           "NO ROOM BESIDE YOU"};
 inline constexpr std::uint8_t kBackupWhyOther = 15;
 inline std::uint8_t BackupWhyCode(std::string_view words) {
     if (words.empty()) return kBackupWhyOther;
@@ -827,7 +841,8 @@ constexpr std::size_t kTeamAt = kSpecialsAt + 8, kMemberBytes = 22;
 constexpr std::size_t kTeamEnd = kTeamAt + 2 + 4 * kMemberBytes;
 static_assert(kTeamEnd <= kPacketSize);
 constexpr std::size_t kGroupDepositsAt = kPacketSize + 3 * skillcue::kSize;
-constexpr std::size_t kGroupPacketSize = kGroupDepositsAt + 8;
+constexpr std::size_t kFightersAt = kGroupDepositsAt + 8;
+constexpr std::size_t kGroupPacketSize = kFightersAt + 2 * backup_ai::Pose{}.size();
 using GroupPacket = std::array<std::uint8_t, kGroupPacketSize>;
 
 struct Message {
@@ -1035,6 +1050,7 @@ inline bool Encode(const Message& m, std::array<std::uint8_t, Size>& out) {
     if constexpr (Size == kGroupPacketSize) {
         if (!m.snapshot.hud || (m.snapshot.players <= 2 && !(m.snapshot.hud->stop && m.snapshot.hud->stop->deposits))) return false;
     } else if (m.snapshot.hud && (m.snapshot.hud->guestCues != std::array<skillcue::Cue, 3>{} ||
+                                  (m.snapshot.hud->specials && m.snapshot.hud->specials->poses != std::array<backup_ai::Pose, 2>{}) ||
                                   (m.snapshot.hud->stop && m.snapshot.hud->stop->deposits))) return false;
     out.fill(0);
     out[0] = 15; out[1] = m.slot; out[2] = 4;
@@ -1210,6 +1226,12 @@ inline bool Encode(const Message& m, std::array<std::uint8_t, Size>& out) {
         skillcue::Write(out.data() + kCueAt, h.cue);
         if constexpr (Size == kGroupPacketSize) {
             out[7] = '3';
+            if (h.specials) {
+                for (std::size_t i = 0; i < h.specials->poses.size(); ++i) {
+                    const auto& pose = h.specials->poses[i];
+                    std::copy(pose.begin(), pose.end(), out.data() + kFightersAt + i * pose.size());
+                }
+            }
             if (h.stop && h.stop->deposits) WriteWalletParts(out.data() + kGroupDepositsAt, *h.stop->deposits);
             for (std::size_t i = 0; i < h.guestCues.size(); ++i)
                 skillcue::Write(out.data() + kPacketSize + i * skillcue::kSize, h.guestCues[i]);
@@ -1449,8 +1471,15 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
                                        static_cast<std::uint8_t>(sp[0] >> 2 & 1u), static_cast<std::uint8_t>(sp[0] >> 3 & 1u),
                                        static_cast<std::uint8_t>(sp[0] >> 4)};
             ReadBackup(*h.specials, value.snapshot.players, sp[3]);
+            if (extended) {
+                for (std::size_t i = 0; i < h.specials->poses.size(); ++i) {
+                    auto& pose = h.specials->poses[i];
+                    std::copy_n(bytes + kFightersAt + i * pose.size(), pose.size(), pose.begin());
+                }
+            }
             if (!ValidBackup(*h.specials, value.snapshot.players)) return false;
-        } else if (sp[0] || sp[1] || sp[2] || sp[3] || Read32(sp + 4)) {
+        } else if (sp[0] || sp[1] || sp[2] || sp[3] || Read32(sp + 4) ||
+                   (extended && std::any_of(bytes + kFightersAt, bytes + size, [](std::uint8_t b) { return b != 0; }))) {
             return false;
         }
         if (const auto* cp = bytes + kChampionAt; cp[0] == 1) {

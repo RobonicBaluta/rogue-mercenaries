@@ -1955,6 +1955,16 @@ ONLINE LEADERBOARDS
     - New in 0.4.0i: Arena results wait for your stage-clear taunt or pose, including
       both players on split screen. Nearby enemies or a five-second limit can still end
       the wait early.
+    - New in 0.4.0j: Added a safeguard for a host crash during online play. A broken
+      connection can still end the session.
+    - New in 0.4.0j: Changing a gun finish while an arena loads should no longer cause a
+      missing file crash.
+    - New in 0.4.0j: Josh's backup can move away from him and fight on its own. In a
+      trio, Sheva uses the last available player slot.
+    - New in 0.4.0j: The host controls Jill in trios and both helpers in groups of four.
+      Their shots should now match the damage enemies take.
+    - New in 0.4.0j: Backup damage and kills count toward the teammate who called for
+      help. A third call keeps its charge while both helpers are out.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

@@ -29,6 +29,7 @@ constexpr std::uintptr_t kSPlayerInstance = 0x011B27DC;  // sPlayer*
 constexpr std::uintptr_t kSEnemyInstance = 0x011B1FCC;   // sEnemy*
 constexpr std::uintptr_t kGameRoot = 0x012340A4;         // app object; +0x1042C -> game work
 constexpr std::uintptr_t kFnNetworkProcessCustomMessage = 0x00411450;  // NetworkSessionManagerSteam parser
+constexpr std::uintptr_t kFnNetworkSessionUpdate = 0x00417EC0;  // NetworkSession, thiscall with no arguments
 constexpr std::uintptr_t kFnNetworkCreateSession = 0x0040E580;  // async Steam lobby creation
 constexpr std::uintptr_t kFnNetworkJoinSession = 0x0040EDE0;    // async Steam lobby join
 constexpr std::uintptr_t kFnNetworkSearchSessions = 0x0040EB80;  // Steam RequestLobbyList and filters
@@ -2339,6 +2340,9 @@ inline constexpr Signature kSignatures[] = {
     // Native online custom-message parser. Developer probe reserves currently-unhandled kind 15.
     {"network_custom_message", addr::kFnNetworkProcessCustomMessage,
      "55 8B EC 83 E4 F8 83 EC 08 53 8B 5D 08 83 FB 01 56 8B F0 72 37 83 C3 FF 8A 07 88 44 24 0B 74 0E"},
+    {"network_session_update", addr::kFnNetworkSessionUpdate, "55 8B EC 83 E4 F8 81 EC 80 00 00 00 53 55 56 57 8B F9 8B 0D"},
+    {"network_connection_update", addr::kFnNetworkSessionUpdate + 0x30,
+     "0F BE C0 69 C0 70 21 00 00 8B 9C 38 C4 08 05 00 85 DB 8D 2C 38 89 5C 24 24 0F 84 CD 0B 00 00 8B 13 8B 42 10 8B CB FF D0"},
     // Lobby/session coroutines, observed by online_sessions. UI actions use the high-level manager
     // helpers below to queue them; do not call a coroutine with a fabricated request object.
     {"network_create_session", addr::kFnNetworkCreateSession,
