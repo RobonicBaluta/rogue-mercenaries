@@ -1604,6 +1604,8 @@ struct ReplayWindow {
     std::uint32_t readinessSequence = 0;
     bool hasSnapshot = false;
     ArenaSnapshot lastSnapshot{};
+    // Cleared has no HUD. Keep the final receipt locally if both packets arrive between ticks.
+    std::uint32_t guestAck = 0, guestDamage = 0;
     bool HasFreshWipe(std::uint32_t at, std::uint32_t now, std::uint32_t timeout) const {
         return Fresh(hasSnapshot, at, now, timeout) && lastSnapshot.phase == ArenaPhase::Aborted &&
                lastSnapshot.playerDied && lastSnapshot.AllDown() && lastSnapshot.wipe.has_value();
@@ -1616,6 +1618,7 @@ struct ReplayWindow {
         if (!hasSnapshot || lastSnapshot.phase != ArenaPhase::Cleared || !Valid(m) ||
             s.phase != ArenaPhase::Preparing || lastSnapshot.epoch == UINT64_MAX ||
             s.epoch != lastSnapshot.epoch + 1 || s.stage != lastSnapshot.stage || s.players != lastSnapshot.players) return false;
+        guestAck = guestDamage = 0;
         lastSnapshot = s;
         return true;
     }
@@ -1659,6 +1662,10 @@ struct ReplayWindow {
             } else if (s.phase != prev.phase) {
                 return false;
             }
+        }
+        if (s.hud && s.hud->specials) {
+            guestAck = s.hud->specials->guestAck;
+            guestDamage = s.hud->seats[1].offense.damageDealt;
         }
         lastSnapshot = s;
         hasSnapshot = true;

@@ -133,6 +133,7 @@ struct ArenaExchangeStatus {
         if (peerLoads && other.peerLoads) peerLoads = online_new_enemies::Both(*peerLoads, *other.peerLoads);
         else peerLoads.reset();
     }
+    std::uint32_t guestAck = 0, guestDamage = 0;  // last active receipt, including on the clear tick
 };
 inline std::optional<ArenaHud> ActiveHud(const ArenaExchangeStatus& status, std::uint64_t epoch, int stage) {
     if (!status.armed || !status.localReady || !status.peerReady || !status.hasSnapshot || status.snapshotStale ||

@@ -62,6 +62,8 @@
 #include "icons.h"
 #include "boss_holds.h"
 #include "clear_pose.h"
+#include "hook_impact.h"
+#include "rm/chris_hook.h"
 #include "fair_play.h"
 #include "coop_targets.h"
 #include "lone_enemy.h"
@@ -4499,7 +4501,7 @@ void UpdateModRedirects() {
                 if (j == i || worn[j].empty() || worn[j] == worn[i] || std::find(others.begin(), others.end(), worn[j]) != others.end()) continue;
                 others.push_back(worn[j]);
             }
-            if (others.empty() && !anyEdits) continue;
+            if (others.empty() && !anyEdits && !rm::chris_hook::Outfit(shown[i])) continue;
             lookpack::RequestMoves(g->paths, shown[i], worn[i], others, anyEdits ? edits.edits : nullptr, edits.key);
             const auto own = lookpack::ReadyMoves(shown[i]);
             if (!own || own->lists.empty()) continue;  // none differs, or the game's until worked out (from the loads after that)
@@ -22030,6 +22032,7 @@ struct OnlineGuestSpecials {
     double retryAt = 0.0;   // a shadow that could not be made is tried again from here
     int failures = 0;
     online_specials::Outbox out;
+    hookimpact::Pending pendingHook;
     double nextSend = 0.0, lastSent = -1.0e9, waitingSince = -1.0;
     int lastStacks = -1;
     bool warned = false;
@@ -29007,6 +29010,69 @@ struct ElementArc {
     std::uint32_t seed = 0;
 };
 std::vector<ElementArc> g_arcs;
+std::array<hookimpact::Burst, hookimpact::kPartner + 1> g_hookDust;
+std::array<hookimpact::Contact, hookimpact::kPartner + 1> g_hookContacts;
+bool g_hookWaiting = false;
+double g_hookDustUntil = 0.0;
+
+// Only the list made for this Chris can carry a Hook tag. Use the actual playing slot even in the
+// Straight/Hook swap and the skill chain. No hit is inferred from crossing an animation frame.
+bool PlayingHook(const engine::BodyMotion& body, std::uintptr_t player) {
+    const int index = body.id & 255;
+    if (index != rm::chris_hook::kHook && index != rm::chris_hook::kSwapped) return false;
+    return rm::chris_hook::Playing(engine::MotionListPathAt(player, (body.id >> 8) & 15), index, body.frames);
+}
+
+std::uintptr_t OnlinePartnerUnit();
+void HookImpact(std::uintptr_t player, std::uintptr_t enemy, double now, bool partner = false) {
+    if (!player || (partner && player != OnlinePartnerUnit())) return;
+    const int seat = partner ? hookimpact::kPartner : engine::HumanPlayerSlot(player);
+    if (seat < 0 || seat >= static_cast<int>(g_hookDust.size())) return;
+    const auto body = engine::ReadBodyMotion(player);
+    if (!body || !PlayingHook(*body, player)) return;
+    auto& contact = g_hookContacts[static_cast<std::size_t>(seat)];
+    if (contact.owner) return;
+    contact = {player, g->matchGeneration, body->id, now + 0.45};
+    UnitPosition(enemy, contact.target);
+    contact.target[1] += 133.0f;
+    g_hookWaiting = true;
+}
+
+void PlayHookImpact(std::size_t seat, std::uintptr_t player, const engine::BodyMotion& body, double now) {
+    auto& burst = g_hookDust[seat];
+    if (!burst.Begin(g->matchGeneration, now)) return;
+    // Knuckles on the striking hand (31). A chain can reach further than the fist, so use the
+    // struck enemy's chest when the bone is missing or still well away from the contact.
+    const auto& target = g_hookContacts[seat].target;
+    if (!engine::JointPosition(player, 31, burst.spot) ||
+        !(std::hypot(burst.spot[0] - target[0], burst.spot[2] - target[2]) < 72 &&
+          std::fabs(burst.spot[1] - target[1]) < 65)) {
+        std::copy_n(target, 3, burst.spot);
+    }
+    g_hookDustUntil = now + hookimpact::kLife;
+    if (seat == hookimpact::kPartner) {
+        RM_LOGI("heavy Hook: partner motion %04X frame %.1f, light dust", body.id, body.frame);
+        return;
+    }
+    const auto& mix = g->settings.sound;
+    const int effects = engine::OptionsEffectsVolume();
+    voiceout::HookThump((effects < 0 ? 1.0 : effects / 100.0) * rm::soundmix::GameScale(mix.effects, mix.master));
+    RM_LOGI("heavy Hook: local seat %zu motion %04X frame %.1f, one impact at %.0f %.0f %.0f", seat, body.id, body.frame,
+            burst.spot[0], burst.spot[1], burst.spot[2]);
+}
+
+void DriveHookImpacts(double now) {
+    g_hookWaiting = false;
+    for (std::size_t i = 0; i < g_hookContacts.size(); ++i) {
+        auto& contact = g_hookContacts[i];
+        if (!contact.owner) continue;
+        const auto player = !g->match.inMatch ? 0 : i == hookimpact::kPartner ? OnlinePartnerUnit() : engine::HumanPlayerInSlot(static_cast<int>(i));
+        const auto body = engine::ReadBodyMotion(player);
+        if (contact.Take(g->matchGeneration, player, body ? body->id : -1, body ? body->frame : 0, now) &&
+            body && PlayingHook(*body, player)) PlayHookImpact(i, player, *body, now);
+        if (contact.owner) g_hookWaiting = true;
+    }
+}
 constexpr float kArcHeight = 120.0f;  // an arc's ends: chest high
 constexpr std::size_t kMaxArcs = 48;
 
@@ -29324,6 +29390,10 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
                 continue;
             }
             const int reaction = OnlineSpecialReaction(hit.reaction);
+            if (use.move == online_specials::Move::Skill) {
+                if (const auto after = engine::ReadHp(*unit); after && after->hp < hp->hp)
+                    HookImpact(combat.context.actors[1].object, *unit, now, true);
+            }
             bool reacts = !lethal && reaction >= 0 && engine::StartAction(*unit, reaction, ReactionClass(reaction));
             if (!lethal && reaction == online_specials::kShock && !IsArenaBoss(*unit)) reacts = ShockReact(*unit, now);  // a stun
             if (reacts) ++reacted;
@@ -29424,6 +29494,11 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
         if (reacted) results = " " + std::to_string(reacted) + " reacting;" + results;
         netprobe::GuestSpecialApplied(epoch, use.revision);
         combat.nextSnapshot = 0.0;  // the acknowledgement and the stacks go out at once
+        // A lethal skill may finish the arena before its next heartbeat. Send the receipt while
+        // the fight still has a HUD. This extra pulse is cosmetic and must never stop the arena.
+        if (use.move == online_specials::Move::Skill && kills && session.remaining() > 0 &&
+            session.remaining() <= kills && g_onlineStageStartup)
+            combat.Publish(*g_onlineStageStartup, netprobe::ArenaPhase::Active, session.remaining());
         if (logged++ < 40) {
             RM_LOGI("online specials: seat %d use %u (%s): %d applied, %d refused%s%s%s, %d killed%s%s%s", seat, use.revision,
                     SpecialsMoveName(use.move), applied, refused, refused ? " (" : "", why, refused ? ")" : "", kills,
@@ -29451,6 +29526,18 @@ void DriveOnlineSpecials(double now) {
     const auto hud = OnlineCombatHud();
     const auto arena = netprobe::GetArenaExchangeStatus();
     const bool active = hud && arena.hasSnapshot && !arena.snapshotStale && arena.snapshot.phase == netprobe::ArenaPhase::Active;
+    auto& pending = gs.pendingHook;
+    if (arena.hasSnapshot && !arena.snapshotStale && arena.snapshot.epoch == gs.out.epoch &&
+        (active || arena.snapshot.phase == netprobe::ArenaPhase::Cleared) &&
+        pending.Ready(arena.guestAck, arena.guestDamage, now)) {
+        for (const auto& enemy : engine::ReadEnemyStates()) {
+            const auto id = ReadOr<std::uint32_t>(enemy.object + re5::off::kUnitNetworkId, 0) & 0xFFFFu;
+            if (!pending.LostHealth(arena.guestAck, id, enemy.hp)) continue;
+            HookImpact(engine::LocalPlayer(), enemy.object, now);
+            pending = {};
+            break;
+        }
+    }
     const bool was = shadow->phase() == rm::Phase::ArenaActive;
     const int number = std::max(1, g->onlineWave.arenaNumber);
     if (shadow->state().arena_index != number) {
@@ -29472,6 +29559,7 @@ void DriveOnlineSpecials(double now) {
     if (!active) return;
     if (gs.out.epoch != arena.snapshot.epoch) {
         gs.out.Reset(arena.snapshot.epoch);
+        gs.pendingHook = {};
         gs.waitingSince = -1.0;
         gs.warned = false;
         ForgetPartnerHeals();  // a new arena: the host's Field Surgery count starts again from 0
@@ -38521,6 +38609,15 @@ bool DriveClearPose(double now) {
             return true;
         }
     }
+    if (s.beat.WaitForFeet(now)) {
+        for (int i = 0; i < s.beat.count; ++i) {
+            const auto seat = static_cast<std::size_t>(i);
+            const auto unit = g->match.inMatch ? ClearPoseUnit(i) : 0;
+            if (!unit || unit != s.units[seat] || s.beat.players[seat].stage != clearpose::Stage::Settling) continue;
+            const auto hp = engine::ReadHp(unit);
+            if (hp && hp->hp > 0 && g_uro.player != unit && !clearpose::Calm(engine::CurrentActionName(unit))) return false;
+        }
+    }
     for (int i = 0; i < s.beat.count; ++i) {
         clearpose::Player& p = s.beat.players[static_cast<std::size_t>(i)];
         if (p.stage == clearpose::Stage::Done) continue;
@@ -38535,6 +38632,16 @@ bool DriveClearPose(double now) {
                           (ReadOr<std::uint32_t>(unit + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
         if (!clearpose::Step(p, since, action, !down && g_uro.player != unit)) {
             if (i == 0) StepClearPoseMotion(now, action);  // a pose bought for Credits: its motion once the hold runs, its end
+            if (p.stage == clearpose::Stage::Posing && p.seen) {
+                const auto body = engine::ReadBodyMotion(unit);
+                const auto& m = g_clearPoseMotion;
+                if (body && p.as == clearpose::kTauntClass && since - p.startedAt >= 0.25) {
+                    clearpose::Highlight(p, "", body->frame, body->frames);
+                } else if (body && i == 0 && m.playing && body->id == (m.slot << 8 | m.index)) {
+                    const float cut = std::min(body->frames - m.start, static_cast<float>(m.seconds * m.speed * 60));
+                    clearpose::Highlight(p, m.pose, body->frame - m.start, cut);
+                }
+            }
             continue;
         }
         // Player 1's pose bought for Credits (clear_pose_borrowed.inc), else their own taunt.
@@ -38554,7 +38661,7 @@ bool DriveClearPose(double now) {
     }
     if (s.beat.Holds(now)) return false;
     s.beat.Finish();
-    EndClearPoseMotion("the beat is over");
+    EndClearPoseMotion(s.beat.players[0].end == clearpose::End::Highlight ? "on the highlight" : "the beat is over");
     g_clearPoseUntil = 0;
     std::string ends;
     for (int i = 0; i < s.beat.count; ++i) {
@@ -39587,7 +39694,22 @@ void LandSkillStrike(std::uintptr_t local, std::size_t index, double now) {
         const float dx = e[0] - at[0], dz = e[2] - at[2];
         const bool ahead = d <= k.reach && (k.cone <= -1.0f || d < 1.0f || (dx * fx + dz * fz) / d >= k.cone);
         if (!ahead && !(k.behind > 0.0f && d <= k.behind)) continue;
+        const auto beforeHook = kind == "haymaker" && !last ? engine::ReadHp(enemy) : std::nullopt;
         const std::string result = StrikeEnemy(enemy, damage, IsArenaBoss(enemy) ? -1 : k.reaction, now);
+        if (beforeHook && beforeHook->hp > 0) {
+            if (result == "sent") {
+                const auto* use = g_onlineGuest.out.Open();
+                const auto body = engine::ReadBodyMotion(local);
+                if (use && use->count && body && PlayingHook(*body, local)) {
+                    if (const auto hud = OnlineCombatHud()) {
+                        g_onlineGuest.pendingHook.Watch({use->revision, use->hits[use->count - 1].enemy, beforeHook->hp},
+                                                       hud->seats[1].offense.damageDealt, now);
+                    }
+                }
+            } else if (const auto after = engine::ReadHp(enemy); after && after->hp < beforeHook->hp) {
+                HookImpact(local, enemy, now);
+            }
+        }
         results += " " + result;
         hit.insert(enemy);
         if (result == "killed") ++kills;
@@ -46497,9 +46619,18 @@ private:
         const std::string thrownBy =
             !r.attackerIsLocal && r.attacker != 0 && !r.onlineBinding.epoch ? engine::ClassName(r.attacker) : std::string();
         const bool thrown = killcredit::ThrownExplosive(thrownBy);
-        if (!r.killed && !r.attackerIsLocal && !thrown && !r.onlineBinding.epoch) return;
+        const bool remote = !r.attackerIsLocal && r.attackerIsPlayer && r.attacker && r.enemy && r.appliedDamage > 0 &&
+                            r.hpBefore > 0 && r.hpAfter < r.hpBefore && engine::InMeleeAction(r.attacker);
+        const bool ignore = !r.killed && !r.attackerIsLocal && !thrown && !r.onlineBinding.epoch;
+        if (ignore && !remote) return;
         std::lock_guard lock(g->mutex);
+        if (remote) HookImpact(r.attacker, r.enemy, Now(), true);
+        if (ignore) return;
         // Fighting: their hourglass signs wait (hourglass_signs.h); a grenade or a bomb is its thrower's hit.
+        if (r.enemy && r.attacker && r.attackerIsLocal && r.appliedDamage > 0 &&
+            hookimpact::Connected(r.attackerIsLocal, engine::InMeleeAction(r.attacker), r.hpBefore, r.hpAfter)) {
+            HookImpact(r.attacker, r.enemy, Now());
+        }
         if (r.attackerIsLocal && r.attacker) {
             g_signHits[r.attacker] = Now();
         } else if (thrown) {
@@ -46871,6 +47002,7 @@ private:
         std::lock_guard lock(g->mutex);
         const double now = Now();
         { ProfileScope p("tick:ObserveMatch"); ObserveMatch(now); }
+        if (g_hookWaiting) DriveHookImpacts(now);
         // The pose at the stage clear (clear_pose.h), first so nothing below skips its end: as it ends, the stage's end opens
         // (offline here; online the gateway's TryOpen sees it).
         if (DriveClearPose(now) && !g_clearPose.online && g->run->phase() == rm::Phase::ArenaResults && g->match.inMatch &&
@@ -48775,7 +48907,7 @@ void ModDraw() {
 // Each arc over the picture: its two ends where the game's camera shows them (rm::screenfx, the
 // game's own maths), a jagged path between them that changes every 50 ms, a wide faint glow and a
 // thin bright core, fading out at its end. Once a match the camera is logged as read.
-void DrawElementArcsIn(const engine::CameraView& cam, float x0, float y0, float width, float height, double now);
+void DrawElementArcsIn(const engine::CameraView& cam, float x0, float y0, float width, float height, double now, bool split);
 
 // The arcs in every view: one in solo, each player's on their half of a split screen (M10).
 // The last enemies, shown (the user, 2026-11-28, of the dogs: "can't find the last one"): with kMarkLastEnemies or fewer
@@ -49587,10 +49719,11 @@ void DrawFloorRings() {
 }
 
 void DrawElementArcs() {
-    if (g_arcs.empty()) return;
+    if (g_arcs.empty() && g_hookDustUntil == 0) return;
     const double now = Now();
+    if (now >= g_hookDustUntil || !g->match.inMatch) g_hookDustUntil = 0;
     std::erase_if(g_arcs, [now](const ElementArc& a) { return now >= a.until; });
-    if (g_arcs.empty() || !g->match.inMatch) {
+    if ((g_arcs.empty() && g_hookDustUntil == 0) || !g->match.inMatch) {
         g_arcs.clear();
         return;
     }
@@ -49614,7 +49747,7 @@ void DrawElementArcs() {
         const float h = region ? static_cast<float>(cam.region[3] - cam.region[1]) : display.y;
         if (views.size() > 1 && !region) continue;
         list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
-        DrawElementArcsIn(cam, x0, y0, w, h, now);
+        DrawElementArcsIn(cam, x0, y0, w, h, now, views.size() > 1);
         list->PopClipRect();
     }
     if (loggedGeneration != g->matchGeneration) {
@@ -49623,7 +49756,7 @@ void DrawElementArcs() {
     }
 }
 
-void DrawElementArcsIn(const engine::CameraView& cam, float x0, float y0, float width, float height, double now) {
+void DrawElementArcsIn(const engine::CameraView& cam, float x0, float y0, float width, float height, double now, bool split) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     static int loggedViews = 0;
     if (loggedViews < 4) {
@@ -49639,6 +49772,27 @@ void DrawElementArcsIn(const engine::CameraView& cam, float x0, float y0, float 
                                rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
     const auto player = engine::LocalPlayer();
     ImDrawList* list = ImGui::GetBackgroundDrawList();
+    if (g_hookDustUntil > now) {
+        for (std::size_t seat = 0; seat < g_hookDust.size(); ++seat) {
+            const auto& dust = g_hookDust[seat];
+            if (!dust.Visible(g->matchGeneration, now)) continue;
+            const auto point = rm::screenfx::Project(viewProj, dust.spot, width, height);
+            if (!point) continue;
+            const float life = static_cast<float>((now - dust.born) / hookimpact::kLife);
+            const float scale = height / 1080.0f * std::clamp(320.0f / std::max(1.0f, point->depth), 0.5f, 1.4f);
+            const float spread = scale * (4 + 30 * (2 - life) * life);
+            const int alpha = static_cast<int>(110 * (1 - life) * (1 - life));
+            for (int i = 0; i < hookimpact::Motes(static_cast<int>(seat), cam.viewport, split); ++i) {
+                const float angle = 2.4f * static_cast<float>(i);
+                const float r = spread * (i % 2 ? 0.54f : 1.0f);
+                const ImVec2 centre{x0 + point->x + std::cos(angle) * r,
+                                    y0 + point->y + std::sin(angle) * r * 0.66f - 10 * scale * life};
+                const float radius = scale * ((i % 2 ? 6.5f : 3.5f) + life * 6);
+                list->AddCircleFilled(centre, radius, IM_COL32(212, 184, 145, alpha / 2));
+                list->AddCircleFilled(centre, radius * 0.56f, IM_COL32(252, 227, 191, alpha));
+            }
+        }
+    }
     static int drawnLogs = 0;
     for (const ElementArc& arc : g_arcs) {
         float a[3], b[3];

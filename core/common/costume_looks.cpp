@@ -7,6 +7,7 @@
 #include <map>
 
 #include "arc_entries.h"
+#include "rm/chris_hook.h"
 #include "rm/effects.h"
 
 namespace rm::looks {
@@ -219,7 +220,6 @@ std::optional<MovesArchive> BuildMovesArchive(const Bytes& own, const std::vecto
                 if (made) {
                     l.data = std::move(*made);
                     editedBy = fit->name;
-                    out.edited[to] = fit->name;
                 } else {
                     say("the edit \"" + fit->name + "\" could not be put on " + l.path + ": " + why);
                 }
@@ -228,7 +228,18 @@ std::optional<MovesArchive> BuildMovesArchive(const Bytes& own, const std::vecto
                     ") than any edit of it was made from: it stays as it is");
             }
         }
-        if (editedBy.empty()) {
+        int hook = -1;
+        if (chris_hook::Outfit(skin_id) && l.lower == chris_hook::kAction) {
+            hook = chris_hook::Polish(l.data);
+            if (hook >= 0) {
+                to += chris_hook::Suffix(hook);
+                say("heavy Hook in slot " + std::to_string(hook) + ", original travel and events");
+            } else {
+                say("heavy Hook skipped on a custom action list");
+            }
+        }
+        if (!editedBy.empty()) out.edited[to] = editedBy;
+        if (editedBy.empty() && hook < 0) {
             const auto it = theirs.find(l.lower);
             if (it == theirs.end()) continue;  // no other player's archive holds it: the game's one copy is this one
             const bool differs = std::any_of(it->second.begin(), it->second.end(),

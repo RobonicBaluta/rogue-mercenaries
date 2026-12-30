@@ -328,7 +328,7 @@ def still_settings(path):
     scene.render.filepath = path
 
 
-def render_clip(clip):
+def render_clip(clip, reference=None):
     t0 = time.time()
     clear()
     world_setup()
@@ -388,6 +388,8 @@ def render_clip(clip):
     sample = [f for f, _, _ in keyed][:: max(1, len(keyed) // 12)] + [keyed[-1][0]]
     per_frame = posed_points(meshes, sample)
     pts = np.concatenate([p - np.array([offsets[f][0], offsets[f][1], 0.0]) for f, p in per_frame.items()])
+    if reference is not None:  # paired takes use the original's camera, lights and floor
+        pts = reference
     width = int(clip.get("width", JOB.get("size", 480)))
     height = int(clip.get("height", JOB.get("size", 480)))
     width, height = width - width % 2, height - height % 2
@@ -440,7 +442,11 @@ def render_clip(clip):
         "leg_miss_cm": round(max(miss), 1) if miss else 0.0, "camera": mode, "travel_m": round(travel, 2),
     }
     print("CLIP " + json.dumps(info), flush=True)
+    return pts
 
 
+reference = None
 for clip in JOB["clips"]:
-    render_clip(clip)
+    points = render_clip(clip, reference)
+    if JOB.get("lock_camera"):
+        reference = points

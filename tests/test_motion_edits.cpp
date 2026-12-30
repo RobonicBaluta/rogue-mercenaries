@@ -11,12 +11,39 @@
 #include <catch_amalgamated.hpp>
 
 #include "rm/costume_looks.h"
+#include "rm/chris_hook.h"
 #include "rm/effects.h"
 #include "rm/motion_edits.h"
 
 using namespace rm;
 using rm::motionedit::Bytes;
 namespace me = rm::motionedit;
+
+TEST_CASE("the Hook carries through contact without retiming the move or other players", "[motion_edits]") {
+    namespace hook = rm::chris_hook;
+    CHECK(hook::Outfit("chris_bsaa"));
+    CHECK_FALSE(hook::Outfit("josh_bsaa"));
+    CHECK_FALSE(hook::Outfit("leon_dsc"));
+    CHECK(hook::SourceFrame(15, 24) > 24);
+    CHECK(hook::SourceFrame(6, 24) < 24);
+    CHECK(hook::SourceFrame(6, 34) == 34);
+    CHECK(hook::SourceFrame(8, 40) < 35);
+    for (int bone = 1; bone <= 15; ++bone) {
+        CHECK(hook::SourceFrame(bone, 0) == 0);
+        CHECK(hook::SourceFrame(bone, 85) == 85);
+        for (int i = 1; i < 86; ++i) REQUIRE(hook::SourceFrame(bone, i) > hook::SourceFrame(bone, i - 1));
+    }
+    const std::string path = looks::MovesFolder("chris_bsaa") + "\\pl00action";
+    CHECK(hook::Playing(path + "_hook12", 0x12, 86));
+    CHECK_FALSE(hook::Playing(path + "_hook12", 0x0A, 110));
+    CHECK_FALSE(hook::Playing(path + "_hook12", 0x0A, 86));
+    CHECK_FALSE(hook::Playing(hook::kAction, 0x0A, 86));
+    CHECK(hook::Playing(path + "_hook0a", 0x0A, 86));
+    Bytes custom(1698524, 0x7F);
+    const Bytes saved = custom;
+    CHECK(hook::Polish(custom) == -1);
+    CHECK(custom == saved);
+}
 
 namespace {
 

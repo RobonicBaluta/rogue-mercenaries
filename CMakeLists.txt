@@ -71,6 +71,7 @@ add_library(rm_core STATIC
     core/common/gun_models.cpp
     core/common/gun_finish.cpp
     core/common/costume_looks.cpp
+    core/common/chris_hook.cpp
     core/common/motion_edits.cpp
     core/common/music.cpp
     core/common/albums.cpp

@@ -2848,6 +2848,8 @@ static ArenaExchangeStatus PeerArenaStatus() {
     const auto& window = localHost ? Link().arena.sent : Link().arena.received;
     result.hasSnapshot = window.hasSnapshot;
     result.snapshot = window.lastSnapshot;
+    result.guestAck = window.guestAck;
+    result.guestDamage = window.guestDamage;
     if (window.CanReturn(Link().arena.peerReturnEpoch)) result.peerReturnEpoch = Link().arena.peerReturnEpoch;
     result.snapshotStale = !localHost && result.hasSnapshot && now - Link().arena.snapshotAt > kArenaHeartbeatMs;
     result.peerLoads = Link().arena.peerLoads;

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
@@ -104,6 +105,7 @@ struct Command {
     int cue = -1;            // a cue (rm::soundmix::Cue) on the cues' stream, not a voice's line
     std::string sample;      // or a SOUND row's sample: a file under the mod's folder ("sounds/cues/sample_effects")
     double sampleGain = 0.0;
+    double hookGain = 0.0;
 };
 
 struct Line {
@@ -137,7 +139,7 @@ rm::voices::Caller g_caller;
 std::map<std::string, std::optional<Clip>> g_clips;           // "pack/moment/stem": loaded, or nullopt when unusable
 std::map<std::string, std::vector<std::string>> g_takes;      // "pack/moment": its take stems, in order
 std::set<std::string> g_missing;                              // logged once
-Channel g_channels[3];  // the Merchant, the announcer, the cues
+Channel g_channels[4];  // the Merchant, the announcer, the cues, the local Hook
 // MOD SETTINGS' SOUND tab (SetMix): MASTER's share on every line, the cues' gain, the game in front; and whether the Merchant
 // or the announcer is speaking (the worker's, for the music's dip).
 std::atomic<double> g_master{1.0}, g_cueGain{0.0};
@@ -269,7 +271,8 @@ void Start(Channel& ch, const Line& line, bool announcer) {
         f.nAvgBytesPerSec = f.nSamplesPerSec * f.nBlockAlign;
         if (waveOutOpen(&ch.out, WAVE_MAPPER, &f, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
             ch.out = nullptr;
-            RM_LOGW("voices: no sound output for the %s", &ch == &g_channels[2] ? "cues" : announcer ? "announcer" : "Merchant");
+            RM_LOGW("voices: no sound output for the %s", &ch == &g_channels[3] ? "Hook" :
+                    &ch == &g_channels[2] ? "cues" : announcer ? "announcer" : "Merchant");
             return;
         }
         ch.rate = c.rate;
@@ -299,6 +302,25 @@ void Start(Channel& ch, const Line& line, bool announcer) {
 // One command: who says it, whether it speaks, which take. Worker thread, with the setup as it was queued.
 void Handle(const Command& cmd, const Setup& setup, std::mt19937& rng) {
     if (!g_front.load()) return;  // queued as the game went behind other windows: not said
+    if (cmd.hookGain > 0) {
+        // A 140 ms, 115 to 55 Hz drop with a short knock at the front. Make the PCM once, off the game thread.
+        static const Clip thump = [] {
+            Clip c;
+            c.rate = 44100;
+            c.channels = 1;
+            c.pcm.resize(6174);
+            for (std::size_t i = 0; i < c.pcm.size(); ++i) {
+                const double t = static_cast<double>(i) / c.rate;
+                const double env = std::min({1.0, t * 850, (0.14 - t) * 150});
+                const double bass = std::sin(6.2831853 * (115 - 214 * t) * t) * std::exp(-27 * t);
+                const double knock = std::sin(6.2831853 * 310 * t) * std::exp(-120 * t);
+                c.pcm[i] = static_cast<std::int16_t>(env * (19500 * bass + 5700 * knock));
+            }
+            return c;
+        }();
+        if (Seconds() - cmd.at < 0.2) Start(g_channels[3], Line{&thump, cmd.hookGain, {}}, false);
+        return;
+    }
     if (!cmd.sample.empty()) {
         const Clip* clip = SoundClip(g_modDir / std::filesystem::path(cmd.sample), cmd.sample);
         if (clip != nullptr && cmd.sampleGain > 0.0) Start(g_channels[2], Line{clip, cmd.sampleGain, {}}, false);
@@ -420,7 +442,7 @@ void Worker() {
         }
         // A line waiting for the one before it starts once that ends.
         try {
-            for (int k = 0; k < 3; ++k) {
+            for (std::size_t k = 0; k < std::size(g_channels); ++k) {
                 Channel& ch = g_channels[k];
                 if (ch.prepared && (ch.header.dwFlags & WHDR_DONE) != 0) {
                     waveOutUnprepareHeader(ch.out, &ch.header, sizeof(ch.header));
@@ -531,6 +553,18 @@ void PlaySample(const std::string& file, double gain) {
         Command c;
         c.sample = file;
         c.sampleGain = gain;
+        c.at = Seconds();
+        g_queue.push_back(std::move(c));
+    }
+    g_wake.notify_one();
+}
+
+void HookThump(double gain) {
+    {
+        std::lock_guard lock(g_mutex);
+        if (!g_started || !g_front.load() || gain <= 0.0) return;
+        Command c;
+        c.hookGain = gain;
         c.at = Seconds();
         g_queue.push_back(std::move(c));
     }

@@ -6,6 +6,7 @@
 #include "../adapters/re5/src/online_match_roster.h"
 #include "../adapters/re5/src/online_run_session.h"
 #include "../adapters/re5/src/online_specials_codec.h"
+#include "../adapters/re5/src/hook_impact.h"
 #include "rm/content.h"
 #include "test_support.h"
 
@@ -57,6 +58,89 @@ std::unique_ptr<RunController> Shadow(const std::shared_ptr<const Content>& cont
 }
 
 }  // namespace
+
+TEST_CASE("only the striking PC accents a damaging Hook, once per swing", "[online][online_specials]") {
+    namespace impact = rmre5::hookimpact;
+    for (int owner : {0, 1}) {
+        CHECK(impact::Connected(owner == 0, true, 600, 100) == (owner == 0));
+        CHECK(impact::Connected(owner == 1, true, 600, 0) == (owner == 1));
+        CHECK(impact::Motes(owner, owner, true) > impact::Motes(owner, 1 - owner, true));
+        CHECK(impact::Motes(owner, 0, false) == 7);
+        CHECK(impact::Motes(impact::kPartner, owner, false) == 2);
+    }
+    CHECK_FALSE(impact::Connected(true, true, 600, 600));
+    CHECK_FALSE(impact::Connected(true, true, 0, -50));
+    CHECK_FALSE(impact::Connected(true, false, 600, 0));
+    impact::Burst b;
+    REQUIRE(b.Begin(2, 1.0));
+    CHECK_FALSE(b.Begin(2, 1.02));
+    CHECK(b.Visible(2, 1.1));
+    CHECK_FALSE(b.Visible(2, 1.18));
+    CHECK_FALSE(b.Visible(3, 1.1));
+    CHECK(b.Begin(2, 2.0));
+    CHECK(b.Begin(3, 2.05));
+    impact::Contact hit{1, 2, 0x10A, 4.45};
+    CHECK_FALSE(hit.Take(2, 1, 0x10A, 20, 4.0));
+    CHECK(hit.Take(2, 1, 0x10A, 35, 4.18));
+    CHECK_FALSE(hit.Take(2, 1, 0x10A, 36, 4.2));
+    hit = {1, 2, 0x112, 5.45};
+    CHECK_FALSE(hit.Take(2, 1, 0x10A, 35, 5.1));
+    CHECK_FALSE(hit.Take(2, 1, 0x112, 35, 5.2));
+    hit = {1, 2, 0x112, 6.45};
+    CHECK_FALSE(hit.Take(2, 1, 0x112, 35, 6.5));
+}
+
+TEST_CASE("a guest Hook waits for the host and a health drop on its target", "[online][online_specials]") {
+    sp::Message request;
+    request.epoch = 77;
+    request.revision = 8;
+    request.count = 1;
+    request.actions[0] = Use(4, sp::Move::Skill, {{321, 100, -1}, {322, 100, -1}});
+    sp::Packet packet{};
+    sp::Message host;
+    REQUIRE(sp::Encode(kGuest, request, packet));
+    REQUIRE(sp::Decode(kHost, packet, host));
+    const auto& action = host.actions[0];
+    rmre5::hookimpact::Pending pending;
+    pending.Watch({4, 321, 600}, 200, 1.0);
+    pending.Watch({4, 322, 500}, 200, 1.0);
+    CHECK_FALSE(pending.Ready(3, 300, 1.1));
+    CHECK_FALSE(pending.Ready(action.revision, 200, 1.1));  // host killed the target, guest hit refused
+    auto answer = ActiveArena();
+    answer.snapshot.epoch = host.epoch;
+    answer.senderChallenge = kHost.localChallenge;
+    answer.recipientChallenge = kHost.peerChallenge;
+    auto& hud = answer.snapshot.hud.emplace();
+    hud.specials.emplace().guestAck = action.revision;
+    hud.seats[1].offense.damageDealt = 300;
+    aw::Packet heartbeat{};
+    aw::Message guest;
+    REQUIRE(aw::Encode(answer, heartbeat));
+    REQUIRE(aw::Decode(heartbeat.data(), heartbeat.size(), guest));
+    aw::ReplayWindow window;
+    REQUIRE(window.Accept(guest));
+    auto clear = guest;
+    clear.snapshot.hud.reset();
+    clear.snapshot.phase = rmre5::netprobe::ArenaPhase::Cleared;
+    clear.snapshot.remaining = 0;
+    ++clear.snapshot.sequence;
+    REQUIRE(window.Accept(clear));
+    REQUIRE(pending.Ready(window.guestAck, window.guestDamage, 1.15));
+    clear.snapshot.phase = rmre5::netprobe::ArenaPhase::Preparing;
+    clear.snapshot.remaining = clear.snapshot.target;
+    ++clear.snapshot.epoch;
+    REQUIRE(window.BeginContinuation(clear));
+    CHECK_FALSE(pending.Ready(window.guestAck, window.guestDamage, 1.16));
+    const auto& seen = *guest.snapshot.hud;
+    REQUIRE(pending.Ready(seen.specials->guestAck, seen.seats[1].offense.damageDealt, 1.1));
+    CHECK_FALSE(pending.LostHealth(action.revision, 323, 0));
+    CHECK_FALSE(pending.LostHealth(action.revision, 321, 600));
+    CHECK(pending.LostHealth(action.revision, 322, 400));  // second hit alone
+    CHECK(pending.LostHealth(action.revision, action.hits[0].enemy, 600 - action.hits[0].damage));
+    CHECK_FALSE(pending.Ready(action.revision, 300, 1.4));
+    pending = {};
+    CHECK_FALSE(pending.Ready(action.revision, 300, 1.15));
+}
 
 TEST_CASE("an online guest's special uses cross the wire intact, bound to its session", "[online][online_specials]") {
     sp::Message m;

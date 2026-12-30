@@ -121,6 +121,36 @@ TEST_CASE("the pose at the stage clear: one player's taunt, then the panel", "[c
     }
 }
 
+TEST_CASE("the tally catches the gesture on the playing motion, including a cut and a later split seat", "[clear_pose]") {
+    clearpose::Beat beat;
+    beat.Begin(0.0, 2);
+    auto& p = beat.players[0];
+    auto& second = beat.players[1];
+    REQUIRE(beat.WaitForFeet(1.0));
+    CHECK_FALSE(beat.WaitForFeet(clearpose::kSettleSeconds));
+    REQUIRE(clearpose::Step(p, 0.1, kWait, true));
+    p.as = "cPlAction_pl_act_test";
+    clearpose::Started(p, true, 0.1);
+    CHECK_FALSE(clearpose::Highlight(p, "pose-point", 95, 210));  // request still pending
+    clearpose::Step(p, 0.2, p.as, true);
+    CHECK_FALSE(clearpose::Highlight(p, "pose-point", 0, 0));
+    CHECK_FALSE(clearpose::Highlight(p, "pose-point", 83, 210));
+    REQUIRE(clearpose::Highlight(p, "pose-point", 84, 210));
+    CHECK_FALSE(clearpose::Highlight(p, "pose-point", 85, 210));
+    CHECK(p.end == End::Highlight);
+    CHECK_FALSE(beat.Holds(1.6));  // a late seat cannot make player one relax before the tally
+    beat.Begin(0.0, 2);
+    clearpose::Gone(p);
+    REQUIRE(clearpose::Step(second, 1.6, kWait, true));
+    clearpose::Started(second, true, 1.6);
+    clearpose::Step(second, 1.7, clearpose::kTauntClass, true);
+    CHECK_FALSE(clearpose::Highlight(second, "", 70, 140));
+    CHECK(clearpose::Highlight(second, "", 76, 140));
+    CHECK_FALSE(beat.Holds(3.0));
+    CHECK(clearpose::HighlightFrame("pose-turnback", 568) == 108);
+    CHECK(clearpose::HighlightFrame("pose-glasses", 240) == 108);
+}
+
 TEST_CASE("the pose at the stage clear: split screen's two players", "[clear_pose]") {
     clearpose::Beat beat;
     beat.Begin(0.0, 2);

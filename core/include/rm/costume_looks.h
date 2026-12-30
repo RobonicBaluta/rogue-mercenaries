@@ -99,7 +99,7 @@ std::optional<LookArchive> BuildLookArchive(const Bytes& source, std::string_vie
 // that differ, renamed under "pawn\pl\rm\m<8 hex>\", loaded with the stage and put in their motion slots.
 
 /// Raised when what BuildMovesArchive makes changes.
-inline constexpr int kMovesBuilderVersion = 1;
+inline constexpr int kMovesBuilderVersion = 2;
 
 /// Where an archive's motion lists lie, from its head (the whole table): each one's path, offset, packed and full size.
 struct ListSpan {

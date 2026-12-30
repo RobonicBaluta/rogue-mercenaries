@@ -8,6 +8,8 @@
 //         the edited list a player's game builds from their own archive and the edit (refused when their copy is another)
 //     rm_motionedit show <edit.rmedit>
 //         what the edit names: its list, the copy it was made from, the list it makes, its ops
+//     rm_motionedit hook <archive.arc> <skin> <out.arc> [<edit.rmedit>]
+//         build the same private Chris list as the adapter, for a local comparison on the original outfit
 //
 // Exit 0 when done, 1 when refused (why on stderr), 2 for bad arguments or unreadable files.
 #include <cstdio>
@@ -18,6 +20,7 @@
 #include <string>
 
 #include "rm/costume_looks.h"
+#include "rm/chris_hook.h"
 #include "rm/inflate.h"
 #include "rm/motion_edits.h"
 
@@ -67,6 +70,27 @@ void Describe(const me::Edit& e) {
 
 int main(int argc, char** argv) {
     const std::string verb = argc > 1 ? argv[1] : "";
+    if (verb == "hook" && (argc == 5 || argc == 6)) {
+        const auto archive = ReadFile(argv[2]);
+        if (!archive || !rm::chris_hook::Outfit(argv[3])) return 2;
+        std::vector<me::Edit> edits;
+        if (argc == 6) {
+            const auto file = ReadFile(argv[5]);
+            const auto edit = file ? me::Read(*file) : std::nullopt;
+            if (!edit) return std::fputs("cannot read the edit\n", stderr), 2;
+            edits.push_back(*edit);
+            edits.back().name = "preview";
+        }
+        std::vector<std::string> log;
+        const auto built = rm::looks::BuildMovesArchive(*archive, {}, argv[3], &log, &edits);
+        for (const auto& line : log) std::puts(line.c_str());
+        if (!built || (argc == 6 && built->edited.empty())) return 1;
+        for (const auto& [from, to] : built->lists) {
+            if (from == rm::chris_hook::kAction && (to.ends_with("_hook0a") || to.ends_with("_hook12")))
+                return WriteFile(argv[4], built->archive) ? 0 : 2;
+        }
+        return 1;
+    }
     if (verb == "show" && argc == 3) {
         const auto file = ReadFile(argv[2]);
         if (!file) return std::fputs("cannot read the edit\n", stderr), 2;
@@ -118,7 +142,8 @@ int main(int argc, char** argv) {
     }
     std::fputs("usage: rm_motionedit make <archive.arc> <list path> <edited.lmt> [<out.rmedit>]\n"
                "       rm_motionedit apply <archive.arc> <edit.rmedit> <out.lmt>\n"
-               "       rm_motionedit show <edit.rmedit>\n",
+               "       rm_motionedit show <edit.rmedit>\n"
+               "       rm_motionedit hook <archive.arc> <skin> <out.arc> [<edit.rmedit>]\n",
                stderr);
     return 2;
 }

@@ -1,4 +1,5 @@
 #include "look_pack.h"
+#include "rm/chris_hook.h"
 
 #include <windows.h>
 
@@ -371,7 +372,7 @@ void RequestMoves(const Paths& paths, const std::string& skinId, const std::file
                   const std::vector<std::filesystem::path>& others, std::shared_ptr<const std::vector<rm::motionedit::Edit>> edits,
                   const std::string& editsKey) {
     if (edits && edits->empty()) edits = nullptr;
-    if (skinId.empty() || skinArchive.empty() || (others.empty() && !edits)) return;
+    if (skinId.empty() || skinArchive.empty() || (others.empty() && !edits && !rm::chris_hook::Outfit(skinId))) return;
     std::string key = rm::PathText(skinArchive);
     for (const std::filesystem::path& other : others) key += "|" + rm::PathText(other);
     if (edits) key += "|edits:" + editsKey;

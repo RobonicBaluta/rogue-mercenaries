@@ -48,6 +48,8 @@ void PlayCue(rm::soundmix::Cue cue);
 /// A SOUND row's sample at `gain` on the cues' stream: `file` under the mod's folder without its extension ("sounds/cues/
 /// sample_effects"; .ogg, else .wav).
 void PlaySample(const std::string& file, double gain);
+/// Short local hit accent on its own stream, so the last-enemy cue and voices keep playing.
+void HookThump(double gain);
 
 /// The announcer's words on the HUD: as its voice starts they land (the Stamp of Style's letters), hold to the line's
 /// end and a moment more, then fade.
