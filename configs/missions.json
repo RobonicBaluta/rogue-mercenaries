@@ -75,6 +75,9 @@
     {"id": "pm_step", "name": "In Step", "kind": "pair_step", "ask": "A kill each within 3 seconds, {n} times", "count": [3, 3], "seconds": 45, "bonus": 15},
     {"id": "pm_share", "name": "Fair Share", "kind": "pair_share", "ask": "{n} kills each", "count": [4, 4], "seconds": 50, "bonus": 15},
     {"id": "pm_five", "name": "High Five", "kind": "pair_taunt", "ask": "Both taunt, within 5 m and 3 seconds", "count": [1, 1], "seconds": 30, "bonus": 10},
-    {"id": "pm_boss", "name": "Double Trouble", "kind": "pair_boss", "ask": "Each take {n}% of its health", "count": [5, 5], "seconds": 25, "bonus": 10}
+    {"id": "pm_boss", "name": "Double Trouble", "kind": "pair_boss", "ask": "Each take {n}% of its health", "count": [5, 5], "seconds": 25, "bonus": 10},
+    {"id": "gm_relay", "name": "Relay", "kind": "relay", "ask": "Two seats kill within 3s, {n} times", "count": [3, 3], "seconds": 45, "bonus": 15},
+    {"id": "gm_shared", "name": "Shared Takedowns", "kind": "shared_takedowns", "ask": "Any two seats get {n} kills each", "count": [4, 4], "seconds": 50, "bonus": 15},
+    {"id": "gm_burst", "name": "Duo Burst", "kind": "duo_burst", "ask": "Alternate {n} hits on the boss", "count": [5, 5], "seconds": 25, "bonus": 10}
   ]
 }

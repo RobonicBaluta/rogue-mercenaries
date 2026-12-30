@@ -1631,6 +1631,28 @@ bool ServiceOnlineStageReturn(double now) {
     const bool peerReturning = arena.peerReturnEpoch == startup.epoch && startup.epoch != 0;
     if (!g_onlineStageReturn) {
         if (!g_onlineStageResults->leaveRequested() && !(peerReturning && g_onlineStageUiHost.ViewModel().AtSessionEnd())) return false;
+        bool chosen = g_onlineStageResults->leaveRequested() && g_onlineStageUiHost.ViewModel().AgainChosen();
+        if (startup.groupPlayers >= 3 && g_onlineStageResults->finished()) {
+            // Keep the final stream alive until each player independently votes Y, someone
+            // returns, or the wait expires. Missing members never count as a yes.
+            if (startup.rematchStart < 0.0) startup.rematchStart = now;
+            if (chosen && now < startup.rematchPoll) return true;
+            const auto responses = online_sessions::GroupResponses(false, startup.epoch, startup.groupPlayers, startup.ownRunSeat,
+                                                                    chosen, !chosen || now >= startup.rematchPublish);
+            startup.rematchPoll = now + 0.2;
+            if (now >= startup.rematchPublish) startup.rematchPublish = now + 1.0;
+            if (chosen && !responses.no && !responses.Unanimous(startup.groupPlayers) && !peerReturning &&
+                now - startup.rematchStart < 30.0) {
+                if (startup.rematchYes != responses.Count()) {
+                    startup.rematchYes = responses.Count();
+                    g->toasts.Push("Again Together   " + std::to_string(startup.rematchYes) + " / " + std::to_string(startup.groupPlayers));
+                }
+                return true;
+            }
+            chosen = chosen && responses.Unanimous(startup.groupPlayers);
+            RM_LOGI("online again: %dP vote yes=%X no=%X, %s", startup.groupPlayers, responses.yes, responses.no,
+                    chosen ? "unanimous" : "return to Online");
+        } else if (startup.groupPlayers >= 3) chosen = false;
         auto& transfer = g_onlineStageReturn.emplace();
         transfer.startedAt = now;
         SettleOnlineProfile();
@@ -1638,8 +1660,7 @@ bool ServiceOnlineStageReturn(double now) {
             RM_LOGW("online return: automatic Duo menu navigation unavailable on this game build");
         // AGAIN TOGETHER (the Online view's q-again): this player's choice goes into the Steam lobby both are still in; either
         // way this PC looks for its partner's while the return runs (online_rejoin.inc).
-        NoteOnlineReturn(startup.host, startup.firstEpoch,
-                         g_onlineStageResults->leaveRequested() && g_onlineStageUiHost.ViewModel().AgainChosen(), now);
+        NoteOnlineReturn(startup.host, startup.firstEpoch, chosen, now, startup.groupPlayers);
         g_onlineStageUiHost.RequestClose();
         g->onlineWave.message = "Returning to Rogue Mercenaries.";
         RM_LOGI("online return: %s armed%s", startup.host ? "host" : "guest", peerReturning ? " after partner request" : "");
@@ -2069,8 +2090,7 @@ void DriveOnlineStage(double now) {
             g_onlineStageUiHost.ViewModel().SetHealth(LocalHealth);  // this PC's health in the shop (the QoL Ideas workshop)
             g_onlineStageUiHost.ViewModel().SetShopGuns(OnlineShopGuns);  // the shop's strip: this PC's guns and rounds (Refine shop)
             g_onlineStageUiHost.ViewModel().SetShort([] { voiceout::Say(rm::voices::Moment::Broke); });  // the Merchant: "you're short"
-            // AGAIN TOGETHER has one partner reply and opens a pair. A group uses HOST again.
-            g_onlineStageUiHost.ViewModel().SetAgainOffered(startup.groupPlayers == 2 && OnlineDailyHere(wave.isHost).empty());
+            g_onlineStageUiHost.ViewModel().SetAgainOffered(OnlineDailyHere(wave.isHost).empty(), startup.groupPlayers);
             bool begun = false;
             if (wave.isHost) {
                 auto* session = startup.bridge->Session();
@@ -2084,6 +2104,23 @@ void DriveOnlineStage(double now) {
             if (wave.isHost && g_onlineStageCombat.Publish(startup, netprobe::ArenaPhase::Cleared, 0))
                 exchange = netprobe::GetArenaExchangeStatus();
         }
+        if (startup.groupPlayers >= 3 && !startup.wonStart) {
+            if (startup.poseEpoch != startup.epoch) {
+                startup.poseEpoch = startup.epoch;
+                g_groupPoseUntil = GetTickCount64() + 5500;
+                startup.posePoll = startup.posePublish = 0.0;
+            }
+            if (!ClearPoseHolding() && GetTickCount64() < g_groupPoseUntil.load() && now >= startup.posePoll) {
+                const auto replies = online_sessions::GroupResponses(true, startup.epoch, startup.groupPlayers, startup.ownRunSeat,
+                                                                      true, now >= startup.posePublish);
+                startup.posePoll = now + 0.15;
+                if (now >= startup.posePublish) startup.posePublish = now + 1.0;
+                if (replies.Unanimous(startup.groupPlayers)) {
+                    g_groupPoseUntil = 0;
+                    RM_LOGI("online pose: all %d players finished", startup.groupPlayers);
+                }
+            }
+        } else g_groupPoseUntil = 0;
         CheckpointOnlineArena(startup, exchange);
         OnlineRunCardSaveWon(now);  // the run saved as the arena is won, each PC's bag before its reward (online_save_mark.h)
         if (exchange.snapshot.result && g_onlineStageUiHost.ViewModel().ShowClear(startup.epoch, netprobe::ClearFor(*exchange.snapshot.result, wave.isHost, exchange.snapshot.players))) {

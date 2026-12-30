@@ -894,7 +894,7 @@ void ReceiveArena(std::uintptr_t manager, const std::uint8_t* bytes, std::uint32
     if (phase != ArenaPhase::Ready && (localHost || !message.senderIsHost || message.snapshot.players != g_group.players)) return;
     if (const auto& hud = message.snapshot.hud; hud && hud->specials) {
         for (auto slot : {hud->specials->ally, hud->specials->ally2})
-            if (slot && !g_group.CanAddBackup(slot)) return;
+            if (slot && slot < CompanionSlot(0) && !g_group.CanAddBackup(slot)) return;
     }
     if ((phase == ArenaPhase::Preparing || phase == ArenaPhase::Active) &&
         (!Recent(Link().arena.localReady, Link().arena.localReadyAt, now) ||

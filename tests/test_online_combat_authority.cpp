@@ -361,3 +361,25 @@ TEST_CASE("a group kill needs the actor and member of the same seat", "[online][
     c.actors[2] = {c.actors[0].object, 12, 2};
     CHECK_FALSE(Valid(c));
 }
+
+TEST_CASE("group markers wait for eight seconds without damage per survivor", "[online][online_combat]") {
+    rmre5::online_combat::LastEnemies watch;
+    CHECK_FALSE(watch.Mark(1, 100, 54, 2));
+    CHECK_FALSE(watch.Mark(1, 101, 80, 2));
+    CHECK_FALSE(watch.Mark(1, 100, 53, 9.9));
+    CHECK_FALSE(watch.Mark(1, 100, 53, 10));
+    CHECK(watch.Mark(1, 101, 80, 10));
+    CHECK(watch.Mark(1, 100, 53, 18));
+    CHECK_FALSE(watch.Mark(2, 100, 53, 19));
+    CHECK_FALSE(watch.Mark(2, 100, 0, 28));
+}
+TEST_CASE("only a group weapon hit on the actual boss selects its bar", "[online][online_combat]") {
+    using namespace rmre5::online_combat;
+    for (int n : {3, 4}) {
+        CHECK(WeaponBar(n, false, 1, 1, 2) == BossBar::Primary);
+        CHECK(WeaponBar(n, false, 2, 1, 2) == BossBar::Second);
+        CHECK(WeaponBar(n, false, 3, 1, 2) == BossBar::None);
+        CHECK(WeaponBar(n, true, 1, 1, 2) == BossBar::None);
+    }
+    CHECK(WeaponBar(2, false, 1, 1, 2) == BossBar::None);
+}

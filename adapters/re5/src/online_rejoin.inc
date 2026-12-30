@@ -34,6 +34,7 @@ OnlineRejoin g_rejoin;
 // looks for it and joins with one press. Both pick and READY again: it is a new run.
 struct AgainWatch {
     online_rejoin::Again again;
+    int players = 2;
     double watchUntil = 0.0;  // the partner's word is looked for until then (the return, and a little after)
     std::string partner;      // the partner's Steam name as the run ended
 };
@@ -41,14 +42,17 @@ AgainWatch g_again;
 constexpr double kAgainWatchSeconds = 30.0;
 
 // ServiceOnlineStageReturn: the run's return began on this PC; `chosen` when this player chose AGAIN TOGETHER.
-void NoteOnlineReturn(bool host, std::uint64_t run, bool chosen, double now) {
+void NoteOnlineReturn(bool host, std::uint64_t run, bool chosen, double now, int players) {
     g_again = AgainWatch{};
+    // A group must never join on the pair path (one other player pressing Y).
+    if (players > 2 && !chosen) return;
+    g_again.players = players;
     g_again.again.run = run;
     g_again.again.host = host;
     g_again.watchUntil = now + kAgainWatchSeconds;
     g_again.partner = sendlogs::DecodeName(online_sessions::PartnerName());
     if (!chosen || !run) return;
-    const bool said = online_sessions::SetAgainTogether(online_rejoin::AgainId(run));
+    const bool said = players > 2 || online_sessions::SetAgainTogether(online_rejoin::AgainId(run));
     g_again.again.asked = true;
     g_again.again.at = now;
     RM_LOGI("online again: this player chose AGAIN TOGETHER after the run %llu (%s); %s", static_cast<unsigned long long>(run),
@@ -58,12 +62,12 @@ void NoteOnlineReturn(bool host, std::uint64_t run, bool chosen, double now) {
 
 // AGAIN TOGETHER's entry: the host's lobby for its partner alone, or the partner's search for it. Null when it started, else
 // why not. `restart`: the partner's search again after a failed one, its five minutes going on.
-const char* BeginAgainTogether(bool host, std::uint64_t run, const std::string& partner, bool restart) {
+const char* BeginAgainTogether(bool host, std::uint64_t run, const std::string& partner, bool restart, int players = 2) {
     const std::uint64_t id = online_rejoin::AgainId(run);
     DropOnlineContinue();  // a new run (it clears any rejoin tag too: set again below)
     if (host) {
         if (const char* why = BeginPublicHost()) return why;
-        online_sessions::SetHostRejoin(id);
+        online_sessions::SetHostRejoin(id, players);
         g_rejoin.hosting = true;
         g_rejoin.searching = false;
         RM_LOGI("online again: this game hosts AGAIN TOGETHER (%016llX) on %s, for the partner's search only",
@@ -252,7 +256,7 @@ void DriveOnlineRejoin(double now) {
             case online_rejoin::Landing::Host:
             case online_rejoin::Landing::Search: {
                 const AgainWatch was = std::exchange(g_again, AgainWatch{});
-                if (const char* why = BeginAgainTogether(was.again.host, was.again.run, was.partner, false)) {
+                if (const char* why = BeginAgainTogether(was.again.host, was.again.run, was.partner, false, was.players)) {
                     g->toasts.Push(std::string("AGAIN TOGETHER not started: ") + why + ".");
                     RM_LOGW("online again: not started: %s", why);
                     break;

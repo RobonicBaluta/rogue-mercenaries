@@ -73,6 +73,7 @@ int OnlineHostStage();
 bool SetLobbyHostStage(int stage);
 /// Quick Join skips hosts above this Ascension level (the player's own highest; -1 none skipped).
 void SetQuickJoinHighest(int highest);
+void PreferFourthSeat(bool enabled);
 // A replay stays within the current Duo session. Only the native ready lobby,
 // map screen and match setup may consume this one-shot selection.
 bool ArmOnlineRematch(bool host, int stage, std::uintptr_t session);

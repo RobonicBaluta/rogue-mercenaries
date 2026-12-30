@@ -31,6 +31,7 @@ struct HostLooks {
 inline nativemenu::BrowseHost BrowseHostOf(const Row& r, int index, const HostLook* look) {
     nativemenu::BrowseHost h;
     h.name = r.DisplayName(index);
+    if (r.members && r.members <= 4 && r.capacity == 4) h.seats = std::to_string(r.members) + "/4";
     if (look) {
         h.character = look->character;
         h.skin = look->skin;
@@ -51,6 +52,7 @@ inline nativemenu::BrowseHost BrowseHostOf(const Row& r, int index, const HostLo
     h.savedArena = r.savedArena;
     h.ping = r.ping;
     h.blocked = FitLabel(r.fit, r.version);
+    if (h.blocked.empty() && r.Full()) h.blocked = "ROOM FULL";
     return h;
 }
 
@@ -132,7 +134,7 @@ inline nativemenu::Screen LobbyScreen(autopilot::OnlineEntryPhase phase, int mod
                 screen.panel = nativemenu::Panel::Menu;
                 const int count = browser.state == State::Browsing ? std::clamp(browser.count, 0, kMaxRows) : 0;
                 int joinable = 0;
-                for (int i = 0; i < count; ++i) joinable += browser.rows[static_cast<std::size_t>(i)].fit == Fit::Joinable ? 1 : 0;
+                for (int i = 0; i < count; ++i) joinable += browser.rows[static_cast<std::size_t>(i)].Available() ? 1 : 0;
                 if (browser.state != State::Browsing) {
                     browse->status = "SEARCHING STEAM WORLDWIDE";
                     browse->statusLine = "Looking for Rogue lobbies.";
@@ -145,6 +147,14 @@ inline nativemenu::Screen LobbyScreen(autopilot::OnlineEntryPhase phase, int mod
                                 "JOINING IN " + std::to_string(seconds));
                     screen.header = "QUICK JOIN";
                     break;
+                } else if (mode == 1 && browser.fourthSeat) {
+                    browse->status = browser.offerWider ? "NO THREE-PLAYER ROOM YET" : "LOOKING FOR 3 OF 4";
+                    browse->statusLine = browser.offerWider ? "A  Search all rooms     B  Back" : "Looking for the last open seat.";
+                    browse->searching = !browser.offerWider;
+                    if (browser.offerWider) {
+                        action("wider", "SEARCH ALL ROOMS", "Join the best connection with a free seat.");
+                        screen.items.back().button = "A";
+                    }
                 } else if ((mode == 1 && joinable == 0) || count == 0) {
                     // q-empty: nobody to join yet; A hosts a public lobby, the search goes again by itself.
                     browse->status = "NO HOSTS RIGHT NOW";
@@ -165,7 +175,7 @@ inline nativemenu::Screen LobbyScreen(autopilot::OnlineEntryPhase phase, int mod
                         const auto& hostRow = browser.rows[static_cast<std::size_t>(i)];
                         browse->hosts.push_back(BrowseHostOf(hostRow, i, looks ? &looks->rows[static_cast<std::size_t>(i)] : nullptr));
                         const auto& h = browse->hosts.back();
-                        action("host/" + std::to_string(i), h.name, h.blocked.empty() ? "Join this host's Rogue run." :
+                        action("host/" + std::to_string(i), h.name, h.blocked.empty() ? "Join this host's Rogue run." : hostRow.Full() ? "All four seats are taken." :
                                "Both players need the same Rogue version and files.");
                         auto& item = screen.items.back();
                         item.stage = h.stage;

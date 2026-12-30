@@ -13,6 +13,7 @@ struct OnlineStageCombat {
         // Bonus Time's cards (2026-12-17): the players whose hits hurt it, a bit each, the last of them and when; the player's move
         // it was last held in (the neck snap, a throw: its end is no hit of the game's), whose and when.
         unsigned hurtBy = 0;
+        int previousHitter = -1;
         int hurtSeat = -1;
         double hurtAt = -100.0;
         int heldSeat = -1;
@@ -786,6 +787,7 @@ struct OnlineStageCombat {
         if (!enemy) return;
         auto& watch = watches[enemy->ticket];
         watch.hurtBy |= 1u << seat;
+        if (watch.hurtSeat != seat) watch.previousHitter = watch.hurtSeat;
         watch.hurtSeat = seat;
         watch.hurtAt = now;
         if (unit == boss.unit || unit == championUnit)
@@ -1319,7 +1321,7 @@ struct OnlineStageCombat {
                             request.break_in_name.c_str(), request.unit_class.c_str(), ownBoss != nullptr ? "boss" : "champion", want);
                 }
                 // Its traits, its name, the second's banner, its crew (nightmare_drive.inc drives the fight on this arena).
-                if (nightmare && (isBoss || nightmareSecond || request.crew)) RegisterNightmareUnit(unit, request, now, std::clamp(request.hp, 0, 32767));
+                if (nightmare && (isBoss || nightmareSecond || request.crew)) RegisterNightmareUnit(unit, request, now, std::clamp(request.hp, 0, nightmareSecond && context.players >= 3 ? 32000 : 32767));
                 if (isBoss) boss.Spawned(unit, id, request.ticket, request.hp, request.unit_class, ownBoss->name, now);
                 if (isBoss) SayBoss();  // the announcer's warning on the host's PC (the guest's from the boss bar)
                 if (isBreakIn) {
@@ -2036,6 +2038,7 @@ struct OnlineStageCombat {
         event.grant_seat_effects = decision.seat >= 0;
         event.target_frozen = FrozenNow(enemy.object, event.now);  // M11b B6: a frozen one shatters, as solo's
         event.elite = eliteTickets.count(enemy.ticket) != 0;        // M11b B6: an elite's pay, a mini-boss's key
+        event.last_helper = watches[enemy.ticket].previousHitter;
         event.hurt_by = watches[enemy.ticket].hurtBy;                // Bonus Time's Tag Team
         if ((boss.unit && enemy.ticket == boss.ticket) || (championTicket && enemy.ticket == championTicket)) {
             if (!event.card) event.card.emplace();

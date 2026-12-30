@@ -1080,3 +1080,11 @@ TEST_CASE("A champion fight is the map's heavyweight alone at its health; it cal
     CHECK(rc.state().ladder_beaten.empty());
     CHECK(rc.profile().stats.bosses_beaten.count("boss:" + expected->unit_class) == 0);
 }
+
+TEST_CASE("group bar limits compensate only the missing HP on that bar", "[ladder]") {
+    CHECK(BossBarDamage(40950, 32767, false) == Catch::Approx(32767.0 / 40950));
+    CHECK(BossBarDamage(50700, 32767, false) == Catch::Approx(32767.0 / 50700));
+    CHECK(BossBarDamage(38025, 32767, true) == Catch::Approx(32000.0 / 38025));
+    CHECK(BossBarDamage(31200, 32767, false) == 1.0);
+    CHECK(BossBarDamage(18720, 32767, true) == 1.0);
+}

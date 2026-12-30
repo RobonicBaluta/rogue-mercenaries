@@ -11537,6 +11537,11 @@ private:
                         go.detail = savemark::Either(before->Mark(), part->Mark());
                         go.help = "Find " + with + "'s lobby of your saved run and go\non from where their save is.";
                     }
+                    if (part && part->players > 2) {
+                        go.detail = std::to_string(part->players) + "P   P" + std::to_string(part->runSeat + 1) + "   " + go.detail;
+                        go.help = std::string(saved->host ? "Host" : "Find") + " the saved squad. Match all " +
+                                  std::to_string(part->players) + " seats to keep gear and wallets.";
+                    }
                     if (part && saved->host) go.stage = part->stage;
                     screen.items.push_back(std::move(go));
                     // ABANDON (the banner's Y): banks it now, after the confirm card asks.
@@ -11549,7 +11554,7 @@ private:
                 }
                 // F1 "post" (2026-12-19): Quick Join hosts when nobody is; both doors say how many Rogue hosts are up now (the
                 // lobbies' server, asked as this menu shows and every 30 s while it does; nothing shown until it answers).
-                Item quickRow{"QUICK JOIN", "Into the best host's lobby now. Hosts above your\nAscension are skipped. Nobody hosting: yours opens.", !publicAvailable, 0, "bolt"};
+                Item quickRow{"QUICK JOIN", "Best ping with a free seat. Hold RB or Shift when\nchoosing Quick Join to look for 3 of 4 first.", !publicAvailable, 0, "bolt"};
                 quickRow.key = "online:quick";
                 Item browseRow{"BROWSE HOSTS", "Every Rogue host on Steam: their arena, run,\nAscension and ping.", !publicAvailable, 0, "radio"};
                 browseRow.key = "online:browse";
@@ -13517,6 +13522,9 @@ private:
                 if (key == "online:quick" || key == "online:browse" || key == "online:host" || key == "online:daily") {
                     DropOnlineContinue();  // another way online: a new run
                     std::string which = key.substr(7);
+                    bool fourth = RawKeyDown(0x2A) || RawKeyDown(0x36);
+                    for (int pad = 0; pad < 4; ++pad) if (XInputConnected(pad) && (RawXInputButtonsOf(pad) & 0x0200)) fourth = true;
+                    autopilot::PreferFourthSeat(which == "quick" && fourth);
                     if (which == "daily") {
                         // DAILY FOR TWO's door: the day's lobby, hosted now (the day picks the map, the length and both seats).
                         if (!SetOnlineDaily(run, true, "ONLINE CO-OP")) {
@@ -21803,6 +21811,9 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     ctx.target_class = engine::ClassName(hit.enemy);
     ctx.target_is_boss_for_perks =
         hit.enemy == OnlineBossUnit() || (g_onlineStageCombat.championUnit != 0 && hit.enemy == g_onlineStageCombat.championUnit);
+    const auto bar = online_combat::WeaponBar(session->Seats(), *ctx.is_melee, hit.enemy, OnlineBossUnit(), NightmareSecondUnit());
+    ctx.target_is_boss = bar != online_combat::BossBar::None;
+    ctx.target_is_second_boss = bar == online_combat::BossBar::Second;
     // Sharp online (every achievement online, 2026-12-28): each player's hits on the boss (a Nightmare's second too), the knife's
     // by its action's name as solo's, for their own PC's feat (the clear's seats).
     if (const std::uintptr_t second = NightmareSecondUnit(); hit.enemy == OnlineBossUnit() || (second != 0 && hit.enemy == second)) {
@@ -21823,6 +21834,15 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     if (g_missionFacts && !*ctx.is_melee && !ctx.weapon_id && g_legWatches.size() < 64) g_legWatches.push_back({hit.enemy, ctx.now + 0.5});
     const auto result = session->Outgoing(seat, ctx);
     if (!result) return std::nullopt;
+    if (ctx.target_is_boss) {
+        static std::array<std::uint64_t, 2> loggedBar{};
+        auto& logged = loggedBar[ctx.target_is_second_boss ? 1 : 0];
+        if (logged != g_onlineStageStartup->epoch) {
+            logged = g_onlineStageStartup->epoch;
+            RM_LOGI("online boss: %dP %s bar, P%d weapon x%.3f before perks", session->Seats(),
+                    ctx.target_is_second_boss ? "second" : "primary", seat + 1, result->breakdown.route_mult);
+        }
+    }
     // Its gun's elements and legendary effects: applied here, on the host's enemies, for either player (DriveElements).
     if (!result->procs.empty()) QueueProcs(hit.enemy, result->procs, seat);
     // Its gun's levels (M11b B3, 2026-11-30): the seat's own levels, their hit effects on the host's enemies (the guest's round
@@ -25995,6 +26015,7 @@ struct PanelReading {
     std::array<std::string, 2> tauntHint;
     bool bonusCard = false;
     int bonusOwner = 0;   // the player who picked it up
+    std::string groupCardTitle, groupResult;
     int bonusViewer = -1; // local run seat, independent of the two-slot HUD
     std::string bonusNext;  // the card that waits after it (two players), "" none
     std::int64_t bonusNaira = 0;
@@ -26099,6 +26120,20 @@ std::optional<PanelReading> ReadPanel(double now) {
             data.bonusViewer = g_onlineBonus.Seat();
             data.bonusNaira = g_onlineBonus.shown.card.Payment(data.bonusViewer, shares);
             data.bonusNext = card->next;
+            if (netprobe::GroupSize() >= 3) {
+                const auto& stateCard = g_onlineBonus.shown.card;
+                const auto* def = g->content->missions().Find(card->state.id);
+                const bool protect = def && (def->kind == rm::MissionKind::Untouched || def->kind == rm::MissionKind::BossUntouched);
+                const auto picker = "P" + std::to_string(card->owner + 1);
+                data.groupCardTitle = (protect ? "PROTECT  " : "BONUS TIME  ") + picker;
+                if (!card->next.empty()) data.bonusNext = "P" + std::to_string(g_onlineBonus.shown.nextOwner + 1) + "  " + card->next;
+                if (card->state.failed) {
+                    data.groupResult = (stateCard.protectionLost ? picker + " HIT" : std::string("TIME UP")) + "  /  NEXT +15%";
+                } else if (card->state.done && stateCard.naira % shares) {
+                    data.groupResult = "+" + rm::NairaText(data.bonusNaira) + "  /  P" + std::to_string(stateCard.remainderSeat + 1) +
+                                       " +" + std::to_string(stateCard.naira % shares) + " EXTRA";
+                }
+            }
             data.missions[0] = std::move(card);
         }
         // M11b B6: this player's charm counter (the Uroboros Virus's stacks), from its specials' run.
@@ -34980,6 +35015,7 @@ struct OnlineAlly {
     double retryAt = 0.0;
 };
 OnlineAlly g_onlineAllies[2];  // as g_partners: 0 Sheva, 1 Jill
+#include "online_backup_escort.inc"
 
 // The guest's own call, waiting for the host's answer: whom it brings shows as a new slot in the heartbeat.
 struct GuestAllyCall : netprobe::BackupTicket {
@@ -35058,7 +35094,9 @@ std::array<std::uint8_t, 2> OnlineAllySlotsForHeartbeat(std::uint64_t epoch) {
     const auto group = netprobe::CurrentGroup();
     for (int which = 0; which < 2; ++which) {
         const OnlineAlly& a = g_onlineAllies[which];
-        if (epoch != 0 && a.epoch == epoch && a.unit != 0 && a.unit == g_partners[which].unit && PartnerOut(which) &&
+        if (netprobe::UsesCompanion(group.players, which) && a.epoch == epoch && g_escorts[which].Current(epoch)) {
+            slots[which] = netprobe::CompanionSlot(which);
+        } else if (epoch != 0 && a.epoch == epoch && a.unit != 0 && a.unit == g_partners[which].unit && PartnerOut(which) &&
             group.CanAddBackup(a.slot)) {
             slots[static_cast<std::size_t>(which)] = a.slot;
         }
@@ -35076,10 +35114,14 @@ std::string HostAddsAlly(int seat, double now, int& which) {
     if (!combat.started || combat.cleared || combat.aborted) return "THE ARENA IS NOT ON";
     const std::uintptr_t caller = combat.context.actors[static_cast<std::size_t>(seat)].object;
     if (!caller) return "THE CALLER IS NOT KNOWN HERE";
-    if (combat.context.players == 4 || (combat.context.players == 3 && (PartnerOut(0) || PartnerOut(1))))
-        return "NO FREE SLOT";
-    const int next = !PartnerOut(0) ? 0 : !PartnerOut(1) ? 1 : -1;
+    const int next = netprobe::NextBackup(BackupPresent(0), BackupPresent(1));
     if (next < 0) return "BOTH ARE HERE";
+    if (netprobe::UsesCompanion(combat.context.players, next)) {
+        if (!AddEscort(next, seat, caller, now)) return "NOT LOADED HERE";
+        g_onlineStageCombat.nextSnapshot = 0.0;
+        which = next;
+        return {};
+    }
     if (OtherPartnerSettingUp(next)) return kAllyWaits;
     const Ally& ally = AllyOf(next);
     const std::string why = std::string(next == 1 ? "backup online, the second call, " : "backup online, ") + (seat == 0 ? "the host's" : "the guest's");
@@ -35268,7 +35310,7 @@ void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& 
             a.seat = specials.callers[which];
             a.mine = a.seat == ownSeat;
         } else if (answered && specials.Joined(which, ownSeat, group.players, c.slotsBefore[which])) a.mine = true;
-        if (slot != 0 && !PartnerOut(which) && a.tries < kAllyTries && now >= a.retryAt) {
+        if (slot != 0 && !BackupPresent(which) && a.tries < kAllyTries && now >= a.retryAt) {
             ++a.tries;
             a.retryAt = now + kAllyRetry;
             // Beside the player who called her: this PC's when its call brought her, else the host's (the network's player here).
@@ -35279,6 +35321,11 @@ void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& 
                     if (actor.object && actor.control == 2 && !IsBackupPartner(actor.object) &&
                         group.RunSeat(actor.number) == a.seat) beside = actor.object;
                 if (!beside) { --a.tries; continue; }
+            }
+            if (netprobe::UsesCompanion(group.players, which)) {
+                if (!AddEscort(which, a.seat, a.mine ? engine::LocalPlayer() : beside, now) && a.tries >= kAllyTries)
+                    RM_LOGW("online backup: guest: P%d's %s escort could not be shown", a.seat + 1, AllyName(which));
+                continue;
             }
             const Ally& ally = AllyOf(which);
             std::string refused;
@@ -41839,10 +41886,15 @@ void DrawSpecialWidget(int slot, int count) {
     // Josh's Backup (the Two Joshes workshop, 2026-12-23: "a small SHEVA tag on the icon while she's in the arena, so the second
     // one knows before pressing"): who is out already, over its ring, on both PCs: SHEVA while she is (the next call brings
     // Jill), SHEVA + JILL in red once both are (the next call keeps its charge).
-    if (st.kind == "backup" && PartnerOut(0)) {
-        const bool both = PartnerOut(1);
-        const float size = 13.0f * k;
-        centred(arenalook::Body(size), both ? "SHEVA + JILL" : "SHEVA", size, c.y - r - 18.0f * k, both ? arenalook::kRed : arenalook::kGold);
+    if (st.kind == "backup" && BackupPresent(0)) {
+        const bool both = BackupPresent(1);
+        const bool group = OnlineArenaOwnsMatch() && netprobe::GroupSize() >= 3;
+        char tag[40];
+        if (group && both) std::snprintf(tag, sizeof(tag), "P%d + P%d  /  NEXT ARENA", g_onlineAllies[0].seat + 1, g_onlineAllies[1].seat + 1);
+        else if (group) std::snprintf(tag, sizeof(tag), "SHEVA P%d  /  JILL FREE", g_onlineAllies[0].seat + 1);
+        else std::snprintf(tag, sizeof(tag), "%s", both ? "SHEVA + JILL" : "SHEVA");
+        const float size = (group ? 10.0f : 13.0f) * k;
+        centred(arenalook::Body(size), tag, size, c.y - r - 18.0f * k, both ? arenalook::kRed : arenalook::kGold);
     }
     // Quiet (the Custom UI workshop, 2026-12-20: "the skill's name when it's ready"): the button stays under the ring, the name
     // comes under it as the skill gets ready, for a moment; the count is the pips' and the ring's number.
@@ -47453,7 +47505,7 @@ private:
         { ProfileScope p("tick:DriveOnlineLobbyGate"); DriveOnlineLobbyGate(now); }  // a joiner without the mod (2026-12-10)
         { ProfileScope p("tick:UpdateModRedirects"); UpdateModRedirects(); }
         { ProfileScope p("tick:TraceTwinShots"); TraceTwinShots(now); }
-        { ProfileScope p("tick:DrivePartner"); DrivePartner(now); StepQueuedAllyCalls(now); }
+        { ProfileScope p("tick:DrivePartner"); DrivePartner(now); StepQueuedAllyCalls(now); DriveBackupEscorts(now); }
         { ProfileScope p("tick:DriveOnlineDrops"); DriveOnlineDrops(); }
         { ProfileScope p("tick:DriveDyingView"); DriveDyingView(); }
         { ProfileScope p("tick:DriveFallenPartnerCamera"); DriveFallenPartnerCamera(); }
@@ -49709,8 +49761,15 @@ void DrawLastEnemyMarkers() {
             since = now;
         }
         remaining = wave.displayRemaining;
-        if (!g->match.inMatch || wave.displayPhase != 1 || remaining <= 0 || remaining > kMarkLastEnemies || now - since < kMarkLastQuiet) return;
+        const bool group = netprobe::GroupSize() >= 3;
+        static online_combat::LastEnemies watch;
+        if (!g->match.inMatch || wave.displayPhase != 1 || remaining <= 0 || remaining > kMarkLastEnemies) {
+            watch.seen.clear();
+            return;
+        }
+        if (!group && now - since < kMarkLastQuiet) return;
         for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+            if (group && !watch.Mark(g->matchGeneration, e.object, e.hp, now)) continue;
             if (e.hp > 0) units.push_back(e.object);
         }
     } else {

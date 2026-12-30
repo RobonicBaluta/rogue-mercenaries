@@ -461,7 +461,11 @@ public:
                (chosen && p == online_intermission::Phase::Chosen);
     }
     // AGAIN TOGETHER at the run's end: offered (the game says, each arena), and chosen by this player.
-    void SetAgainOffered(bool offered) { std::lock_guard lock(mutex_); againOffered_ = offered; }
+    void SetAgainOffered(bool offered, int players = 2) {
+        std::lock_guard lock(mutex_);
+        againOffered_ = offered;
+        againPlayers_ = players;
+    }
     bool AgainChosen() const { std::lock_guard lock(mutex_); return again_; }
     bool AtSessionEnd() const {
         std::lock_guard lock(mutex_);
@@ -1385,7 +1389,8 @@ private:
             screen.items.push_back(Item{"RETURN TO ONLINE CO-OP", view.status, false});
             if (view.phase == online_intermission::Phase::Finished && againOffered_) {
                 // AGAIN TOGETHER (Y; the run's end card draws A and Y in its footer): both back into a lobby, the same host.
-                Item again{"AGAIN TOGETHER", "Both of you back into a lobby together: the same host and your last picks.", false};
+                Item again{"AGAIN TOGETHER", againPlayers_ > 2 ? "Everyone must agree to play again. One return ends the vote." :
+                            "Both of you back into a lobby together: the same host and your last picks.", false};
                 again.key = "online/again";
                 again.button = "Y";
                 screen.items.push_back(std::move(again));
@@ -1612,6 +1617,7 @@ private:
     bool finishAllowed_ = false;
     // AGAIN TOGETHER (the Online view workshop's q-again, 2026-12-24): offered at a run's end (not a day's run, which is one
     // try), and whether this player chose it (Y) over RETURN TO ONLINE CO-OP.
+    int againPlayers_ = 2;
     bool againOffered_ = false;
     bool again_ = false;
     bool intermissionEnabled_ = false, intermissionRefused_ = false;

@@ -3798,7 +3798,8 @@ void RunController::NoteBonusBossHurt(double damage, double hp_max, double now) 
     }
     MissionState& s = a->bonus;
     const MissionDef* m = s.Open(now) ? mc.Find(s.id) : nullptr;
-    if (m == nullptr || m->kind != MissionKind::PairBoss) return;
+    if (m == nullptr || (m->kind != MissionKind::PairBoss && m->kind != MissionKind::DuoBurst)) return;
+    if (m->kind == MissionKind::DuoBurst && SeatDown(ActiveSeat())) return;
     const int before = s.progress;
     const bool done = missions::OnBossHurt(s, *m, ActiveSeat(), 100.0 * damage / hp_max, now);
     if (s.progress != before) {
@@ -3847,6 +3848,9 @@ void RunController::BonusOnKill(ArenaMetrics& a, KillEvent kill, const WeaponIns
     mk.grenade = kill.grenade;
     mk.boss = kill.target_is_boss;
     mk.seat = ActiveSeat();
+    mk.helper = kill.last_helper;
+    mk.standing = 0;
+    for (int seat = 0; seat < SeatCount(); ++seat) if (!SeatDown(seat)) mk.standing |= 1u << seat;
     mk.hurt_by = kill.hurt_by & ((1u << SeatCount()) - 1u);  // only seats in this run can assist
     mk.hp_fraction = kill.killer_hp_fraction.value_or(1.0);
     const int before = s.progress;

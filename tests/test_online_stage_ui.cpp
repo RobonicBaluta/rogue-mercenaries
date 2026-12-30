@@ -1546,3 +1546,22 @@ TEST_CASE("The online shop as solo's shelves: squares by shelf, the buttons, B l
         CHECK_FALSE(guard.Holds(12.6));
     }
 }
+
+TEST_CASE("Quick Join never chooses a full host and can wait specifically for P4", "[online][online_stage_ui]") {
+    using namespace rmre5::online_lobby;
+    std::array<Row, kMaxRows> rows{};
+    for (int i = 0; i < 4; ++i) {
+        rows[i].capacity = 4;
+        rows[i].members = static_cast<std::uint8_t>(i + 1);
+        rows[i].ping = 40 - i * 5;
+    }
+    rows[0].ping = 10;
+    rows[3].ping = 1;
+    CHECK(QuickJoinRow(rows, 4, false) == 0);
+    CHECK(QuickJoinRow(rows, 4, false, 2, true) == 2);
+    rows[2].ascension = 3;
+    CHECK(QuickJoinRow(rows, 4, false, 2, true) == -1);
+    rows[2].fit = Fit::OtherFiles;
+    CHECK(QuickJoinRow(rows, 4, false, 4, true) == -1);
+    CHECK(QuickJoinRow(rows, 4, false, 4) == 0);
+}

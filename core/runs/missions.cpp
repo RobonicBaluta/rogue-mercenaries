@@ -26,7 +26,7 @@ int CountFor(const MissionDef& m, int stage, int stages) {
 int Marks(const MissionDef& m, int count) {
     if (m.kind == MissionKind::Climb) return 1;
     const int n = std::max(1, count);
-    return m.kind == MissionKind::PairShare || m.kind == MissionKind::PairBoss ? 2 * n : n;
+    return m.kind == MissionKind::SharedTakedowns || m.kind == MissionKind::PairShare || m.kind == MissionKind::PairBoss ? 2 * n : n;
 }
 
 std::string Text(const MissionDef& m, int count, std::string_view category) {
@@ -93,6 +93,7 @@ int KillsNeeded(const MissionDef& m, int count) {
     if (IsBossKind(m.kind) || m.kind == MissionKind::Climb) return 0;
     if (m.kind == MissionKind::PairTaunt) return 1;
     if (m.kind == MissionKind::Double || m.kind == MissionKind::Grenade || m.kind == MissionKind::Combo ||
+        m.kind == MissionKind::Relay || m.kind == MissionKind::SharedTakedowns ||
         m.kind == MissionKind::PairStep || m.kind == MissionKind::PairShare) {
         return 2 * n;
     }
@@ -101,7 +102,16 @@ int KillsNeeded(const MissionDef& m, int count) {
 
 bool Possible(const MissionsConfig& c, const MissionDef& m, const MissionContext& ctx) {
     if (IsBossKind(m.kind) != ctx.boss) return false;
-    if (IsPairKind(m.kind) && !(m.kind == MissionKind::PairTag ? ctx.TeamCards() : ctx.PairCards())) return false;
+    const int size = ctx.team_size ? ctx.team_size : ctx.players;
+    const bool group = size == 3 || size == 4;
+    if (m.kind == MissionKind::Relay || m.kind == MissionKind::SharedTakedowns || m.kind == MissionKind::DuoBurst) {
+        if (!group || !ctx.TeamCards()) return false;
+    } else if (IsPairKind(m.kind) && !(m.kind == MissionKind::PairTag ? ctx.TeamCards() : ctx.PairCards())) return false;
+    // Leave room for unassisted finishes. Recheck a queued card against the crowd when it starts.
+    if (group && ctx.enemies_left >= 0 && !ctx.style && !ctx.boss) {
+        if (m.kind == MissionKind::PairTag && ctx.enemies_left < (size == 3 ? 20 : 24)) return false;
+        if (ctx.enemies_left < 12 && m.seconds > 40.0) return false;
+    }
     const int count = CountFor(m, ctx.stage, ctx.stages);
     if (ctx.enemies_left >= 0 && KillsNeeded(m, count) > ctx.enemies_left) return false;
     switch (m.kind) {
@@ -180,6 +190,8 @@ void Start(MissionState& s, const MissionDef& m, int slot, int count, std::strin
     s.boss_hp = -1.0;
     s.boss_hp_max = 0.0;
     s.seat_amount = {};
+    s.contributor = s.helper = -1;
+    s.credit_at = -100.0;
     s.seat_at = {-100.0, -100.0};
     s.by = -1;
     ++s.given;
@@ -280,7 +292,44 @@ bool OnKill(const MissionsConfig& c, MissionState& s, const MissionDef& m, const
             if (k.boss) TakeTheRest(s);
             break;
         case MissionKind::PairTag:
-            if (k.seat >= 0 && k.seat < 4 && (k.hurt_by & 0xFu & ~(1u << k.seat))) ++s.progress;
+            if (k.seat >= 0 && k.seat < 4) {
+                const unsigned others = k.hurt_by & 0xFu & ~(1u << k.seat);
+                if (!others) break;
+                s.helper = k.helper;
+                if (s.helper < 0 || s.helper >= 4 || !(others & (1u << s.helper))) {
+                    s.helper = 0;
+                    while (!(others & (1u << s.helper))) ++s.helper;
+                }
+                s.contributor = k.seat;
+                s.credit_at = k.now;
+                ++s.progress;
+            }
+            break;
+        case MissionKind::Relay:
+            if (k.seat < 0 || k.seat >= 4 || !(k.standing & (1u << k.seat))) break;
+            if (s.contributor >= 0 && k.seat != s.contributor && (k.standing & (1u << s.contributor)) &&
+                k.now - s.last_kill <= c.bonus_time.step_seconds) {
+                ++s.progress;
+                s.contributor = -1;  // consume both kills
+            } else {
+                s.contributor = k.seat;
+                s.last_kill = k.now;
+            }
+            break;
+        case MissionKind::SharedTakedowns: {
+            if (k.seat < 0 || k.seat >= 4 || !(k.standing & (1u << k.seat))) break;
+            ++s.seat_amount[k.seat];
+            int best = 0, second = 0;
+            for (int seat = 0; seat < 4; ++seat) {
+                if (!(k.standing & (1u << seat))) continue;
+                const int n = std::min(s.target / 2, static_cast<int>(s.seat_amount[seat]));
+                second = std::max(second, std::min(best, n));
+                best = std::max(best, n);
+            }
+            s.progress = best + second;
+            break;
+        }
+        case MissionKind::DuoBurst:
             break;
         case MissionKind::PairStep:
             if (Together(s, k.seat, k.now, c.bonus_time.step_seconds)) ++s.progress;
@@ -311,7 +360,14 @@ void OnHit(MissionState& s, const MissionDef& m, double now) {
 }
 
 bool OnBossHurt(MissionState& s, const MissionDef& m, int seat, double percent, double now) {
-    if (!s.Open(now) || s.id != m.id || m.kind != MissionKind::PairBoss || !(percent > 0.0)) return false;
+    if (!s.Open(now) || s.id != m.id || !(percent > 0.0) || seat < 0 || seat >= 4) return false;
+    if (m.kind == MissionKind::DuoBurst) {
+        if (seat == s.contributor) return false;
+        s.contributor = seat;
+        ++s.progress;
+        return Done(s, now);
+    }
+    if (m.kind != MissionKind::PairBoss || seat >= 2) return false;
     s.seat_amount[PairSeat(seat)] += percent;
     CountShares(s);
     return Done(s, now);
@@ -404,6 +460,7 @@ constexpr KindNameEntry kKindNames[] = {
     {MissionKind::Combo, "combo"},         {MissionKind::Grenade, "grenade"},
     {MissionKind::BossBurst, "boss_burst"}, {MissionKind::BossUntouched, "boss_untouched"}, {MissionKind::BossMixed, "boss_mixed"},
     {MissionKind::BossTaunt, "boss_taunt"}, {MissionKind::PairTag, "pair_tag"}, {MissionKind::PairStep, "pair_step"},
+    {MissionKind::Relay, "relay"}, {MissionKind::SharedTakedowns, "shared_takedowns"}, {MissionKind::DuoBurst, "duo_burst"},
     {MissionKind::PairShare, "pair_share"}, {MissionKind::PairTaunt, "pair_taunt"}, {MissionKind::PairBoss, "pair_boss"},
 };
 }  // namespace

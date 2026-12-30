@@ -15,6 +15,10 @@ struct OnlineExperimentalStartup {
     std::uint64_t sittingEpoch = 0;
     int checkpointArena = 0;
     int groupPlayers = 2, ownRunSeat = -1;
+    std::uint64_t poseEpoch = 0;
+    double posePoll = 0.0, posePublish = 0.0;
+    double rematchStart = -1.0, rematchPoll = 0.0, rematchPublish = 0.0;
+    int rematchYes = -1;
     // Achievements, the guest: its own kills this arena from the host's last HUD block (sent while the arena is active
     // only; the clear's snapshot has none), for the epoch it came with (-1 none seen).
     int guestOwnKills = -1;

@@ -611,6 +611,7 @@ struct BrowseHost {
     std::string seenAs;           // "You'll see Chris (S.T.A.R.S.)"
     std::vector<LobbyPerk> perks; // the host's perks (the preview's, B2 "f-perks")
     std::shared_ptr<const namelook::Look> look;  // the host's Season Shop look (none: plain)
+    std::string seats;
 };
 struct Browse {
     std::vector<BrowseHost> hosts;  // none: the status below

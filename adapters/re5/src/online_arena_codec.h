@@ -88,8 +88,8 @@ struct ArenaSpecials {
     std::uint8_t refusedGuest = 0;  // 0/1, the same for the guest's
     std::uint8_t refusedSeat = 0;   // the last refusal's: 0 the host's own call, 1 the guest's
     std::uint8_t refusedWhy = 0;    // the last refusal's, 0..15 (BackupWhyCode)
-    // With three humans a free actor slot can hold one ally. The upper two bits of each slot nibble
-    // identify who called her, so an arrival in someone else's receipt never consumes a waiting charge.
+    // Each ally has one field for the whole arena. Only slots 1..3 can name RE5 players.
+    // 4 and 5 are non-player companions, never passed to RE5's player table.
     std::array<std::uint8_t, 2> callers{};
     bool Joined(int which, int seat, int players, std::uint8_t previous) const {
         const auto slot = which ? ally2 : ally;
@@ -104,16 +104,39 @@ inline bool ValidAllies(std::uint8_t ally, std::uint8_t ally2) {
     return ValidAllySlot(ally) && ValidAllySlot(ally2) && (ally == 0 || ally != ally2);
 }
 inline std::uint8_t AlliesByte(std::uint8_t ally, std::uint8_t ally2) { return static_cast<std::uint8_t>((ally & 0x0F) | (ally2 << 4)); }
-// During preload a third player's build may not yet be visible on this PC. Reserve the only
-// available ally class on every PC in a trio. Four human players occupy all native slots.
+// P3/P4 can be absent from early preload picks. Both classes must be available on every PC.
+constexpr std::uint8_t CompanionSlot(int which) { return static_cast<std::uint8_t>(4 + which); }
+constexpr bool UsesCompanion(int players, int which) { return players == 4 || (players == 3 && which == 1); }
+constexpr int NextBackup(bool sheva, bool jill) { return !sheva ? 0 : !jill ? 1 : -1; }
+
+// Native slots keep their two slot and two caller bits. A companion's identity is implicit
+// in the field and the roster size. Its nibble stores only the caller + 1 (0 means absent).
+inline std::uint8_t BackupNibble(const ArenaSpecials& s, int players, int which) {
+    const auto slot = which ? s.ally2 : s.ally;
+    const auto caller = s.callers[which];
+    if (!slot) return 0;
+    return static_cast<std::uint8_t>(UsesCompanion(players, which) ? caller + 1 : slot | (caller << 2));
+}
+inline void ReadBackup(ArenaSpecials& s, int players, std::uint8_t packed) {
+    for (int which = 0; which < 2; ++which) {
+        const auto field = (packed >> (which * 4)) & 15;
+        const bool extra = UsesCompanion(players, which);
+        (which ? s.ally2 : s.ally) = static_cast<std::uint8_t>(extra && field ? CompanionSlot(which) : field & 3);
+        s.callers[which] = static_cast<std::uint8_t>(extra && field ? field - 1 : field >> 2);
+    }
+}
 inline int BackupLoads(int players, int knownCallers) {
-    return players == 3 ? 1 : players == 4 ? 0 : knownCallers;
+    return players == 3 || players == 4 ? 2 : knownCallers;
 }
 inline bool ValidBackup(const ArenaSpecials& s, int players) {
     if (players == 2) return ValidAllies(s.ally, s.ally2) && !s.callers[0] && !s.callers[1];
-    if (players < 3 || players > 4 || (s.ally && s.ally2) || (players == 4 && (s.ally || s.ally2))) return false;
-    return s.ally < 4 && s.ally2 < 4 && s.callers[0] < players && s.callers[1] < players &&
-           (s.ally || !s.callers[0]) && (s.ally2 || !s.callers[1]);
+    if (players < 3 || players > 4) return false;
+    for (int which = 0; which < 2; ++which) {
+        const auto slot = which ? s.ally2 : s.ally;
+        if (s.callers[which] >= players || (!slot && s.callers[which])) return false;
+        if (slot && (UsesCompanion(players, which) ? slot != CompanionSlot(which) : !ValidAllySlot(slot))) return false;
+    }
+    return true;
 }
 inline bool ValidRefusals(const ArenaSpecials& s) {
     return s.refusedHost <= 1 && s.refusedGuest <= 1 && s.refusedSeat <= 1 && s.refusedWhy <= 15;
@@ -175,8 +198,7 @@ struct BackupReplies {
         if (revision < call.revision) return std::nullopt;
         if (revision != call.revision) call = {revision, now, {}};
         if (call.result) return call.result;
-        if (players == 4) call.result = BackupWhyCode("NO FREE SLOT");
-        else call.result = summon(seat);
+        call.result = summon(seat);
         if (!call.result && now - call.since < 3.0) return std::nullopt;
         if (!call.result) call.result = BackupWhyCode("NOT READY YET");
         if (*call.result) Refused(arena, seat, *call.result);
@@ -1052,8 +1074,7 @@ inline bool Encode(const Message& m, std::array<std::uint8_t, Size>& out) {
             p[0] = SpecialsFlagByte(*h.specials);
             p[1] = h.specials->stacks[0];
             p[2] = h.specials->stacks[1];
-            p[3] = static_cast<std::uint8_t>(AlliesByte(h.specials->ally, h.specials->ally2) |
-                                             (h.specials->callers[0] << 2) | (h.specials->callers[1] << 6));
+            p[3] = AlliesByte(BackupNibble(*h.specials, m.snapshot.players, 0), BackupNibble(*h.specials, m.snapshot.players, 1));
             Write32(p + 4, h.specials->guestAck);
         }
         if (h.champion) {
@@ -1368,11 +1389,10 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
         }
         if (bytes[93]) h.rating = static_cast<rm::Rating>(bytes[93] - 1);
         if (const auto* sp = bytes + kSpecialsAt; sp[0] & 1u) {
-            h.specials = ArenaSpecials{{sp[1], sp[2]}, Read32(sp + 4), static_cast<std::uint8_t>(sp[3] & 3u),
-                                       static_cast<std::uint8_t>((sp[3] >> 4) & 3u), static_cast<std::uint8_t>(sp[0] >> 1 & 1u),
+            h.specials = ArenaSpecials{{sp[1], sp[2]}, Read32(sp + 4), 0, 0, static_cast<std::uint8_t>(sp[0] >> 1 & 1u),
                                        static_cast<std::uint8_t>(sp[0] >> 2 & 1u), static_cast<std::uint8_t>(sp[0] >> 3 & 1u),
-                                       static_cast<std::uint8_t>(sp[0] >> 4),
-                                       {static_cast<std::uint8_t>((sp[3] >> 2) & 3u), static_cast<std::uint8_t>(sp[3] >> 6)}};
+                                       static_cast<std::uint8_t>(sp[0] >> 4)};
+            ReadBackup(*h.specials, value.snapshot.players, sp[3]);
             if (!ValidBackup(*h.specials, value.snapshot.players)) return false;
         } else if (sp[0] || sp[1] || sp[2] || sp[3] || Read32(sp + 4)) {
             return false;

@@ -7109,6 +7109,7 @@ void DrawRing(const Canvas& c, float cx, float cy, float radius) {
 using HostChipList = std::vector<std::pair<std::string, ImU32>>;
 HostChipList HostChips(const nativemenu::BrowseHost& h, bool withRun) {
     HostChipList chips;
+    if (!h.seats.empty()) chips.push_back({h.seats, kGold});
     if (withRun && !h.run.empty()) chips.push_back({"RUN   " + h.run, kDust});
     if (h.savedArena > 0) chips.push_back({"SAVED RUN   ARENA " + std::to_string(h.savedArena), kGreen});
     if (h.ascension > 0) chips.push_back({"ASCENSION " + std::to_string(h.ascension), kGold});
