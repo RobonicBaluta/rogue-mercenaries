@@ -580,6 +580,8 @@ struct ModState {
         double nextReady = 0.0;
         double nextResourceCheck = 0.0;
         double armedAt = 0.0;
+        double missingSince = -1.0;
+        int missingGeneration = -1;
         bool disabled = false;
         bool resourceReady = false;
         int displayRemaining = -1;
@@ -11700,7 +11702,7 @@ private:
                 } else lobby.chips.push_back(host && partner < 0 ? "1 OF 2 PLAYERS" : "2 OF 2 PLAYERS");
                 if (host) lobby.chips.push_back("YOU HOST");
                 else if (trial) lobby.chips.push_back("YOU GUEST");
-                if (trial) lobby.chips.push_back("CO-OP TRIAL");
+                // The trial mode and ranking chip comes first so narrow views still show it.
                 if (part) lobby.chips.push_back("SAVED RUN   " + savemark::Label(part->Mark()));
                 if (dailyTwo) lobby.chips.push_back(online_daily::Chip(dailyDay));
                 // Project Bingo online (the user's "chips", 2026-12-25): PROJECT BINGO V3, or NOT THIS RUN when one PC lacks it.
@@ -11717,6 +11719,10 @@ private:
                 }
                 {
                     const lobbyrun::Settings s = LobbyRunSettings(host);
+                    if (trial) {
+                        const auto groupRules = online_sessions::lobby_roster::RuleLine(part ? part->arena : s.startAt, s.unranked, part.has_value());
+                        lobby.chips.insert(lobby.chips.begin(), groupRules);
+                    }
                     const bool editable = host && !ready && !starting && runOwn;
                     lobby.stripEditable = editable;
                     const bool flashing = !host && g_lobbyRunFlash && Now() - g_lobbyRunFlash->at < lobbyrun::kFlashSeconds;
@@ -11954,6 +11960,10 @@ private:
                         if (!seats.Occupied(slot)) {
                             card.empty = true;
                             card.who = slot == 1 && nativeParty.Group() ? "P2 REQUIRED" : "P" + std::to_string(slot + 1);
+                            if (part && part->players > 2 && slot < part->players) {
+                                card.who = "P" + std::to_string(slot + 1) + "   " + savemark::Label(part->Mark());
+                                card.state = "RESERVED";
+                            }
                             if (seatsOpen) {
                                 if (firstOpen) SeatActions(card, invite);
                                 else if (invite) card.actions.push_back({"RB", "INVITE", {}, false});
@@ -21245,7 +21255,7 @@ void WakeUroborosUnit(std::uintptr_t unit) {
 // Experimental online arena. The guest receives progress; this is deliberately
 // independent of the persisted, multi-stage RunController.
 bool OnlineWaveConditions(double now, bool& localHost, std::vector<rm::PlayerSpot>& spots,
-                          bool requireAlive = true, bool requireCountdown = true, const char** why = nullptr) {
+                          bool requireAlive = true, bool requireCountdown = true, const char** why = nullptr, int* missing = nullptr) {
     const auto refuse = [why](const char* reason) {
         if (why) *why = reason;
         return false;
@@ -21300,7 +21310,10 @@ bool OnlineWaveConditions(double now, bool& localHost, std::vector<rm::PlayerSpo
         }
         if (p.hp.hp > 0) spots.push_back(rm::PlayerSpot{seat, position});
     }
-    if (!group.Pair() && seen != (1u << group.players) - 1) return refuse("waiting for every player");
+    if (!group.Pair() && seen != (1u << group.players) - 1) {
+        if (missing) *missing = group.MissingPlayer(seen);
+        return refuse("waiting for every player");
+    }
     if (!localSeen || !remoteSeen) return refuse(localSeen ? "the other player is not in the match" : "this player is not in the match");
     return true;
 }
@@ -50149,6 +50162,15 @@ void DecorateRogueLobby(nativemenu::Screen& screen, int cursor) {
         if (s.leaveAsk && item.key == "lobby/leave") {
             item.label = "LEAVE?";
             lobby.stripLine = "Leave this lobby? Press again to leave; anything else stays.";
+            if (lobby.cards.size() > 2) {
+                unsigned present = 0;
+                int mine = -1;
+                for (std::size_t i = 0; i < lobby.cards.size(); ++i) {
+                    if (lobby.cards[i].mine) mine = static_cast<int>(i);
+                    if (!lobby.cards[i].empty) present |= 1u << i;
+                }
+                if (mine >= 0) lobby.stripLine = online_sessions::lobby_roster::LeaveLine(mine, present);
+            }
             lobby.hints = {{"B", "LEAVE"}};
         } else {
             std::string line = item.help;

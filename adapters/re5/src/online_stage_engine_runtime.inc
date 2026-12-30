@@ -1812,7 +1812,23 @@ void DriveOnlineStage(double now) {
     const bool active = g_onlineStageCombat.started ||
         (g_onlineStageStartup && !g_onlineStageStartup->host && wave.displayPhase == 1);
     const bool preparing = !active && wave.displayPhase != 2;
-    const bool ready = OnlineWaveConditions(now, localHost, spots, preparing, preparing);
+    int missing = -1;
+    const bool ready = OnlineWaveConditions(now, localHost, spots, preparing, preparing, nullptr, &missing);
+    const auto showLoading = [&](int seat) {
+        const auto line = "Waiting for P" + std::to_string(seat + 1) + " to finish loading.";
+        if (wave.message == line) return;
+        wave.message = line;
+        g->toasts.Push(line);
+        RM_LOGI("online startup: %s", line.c_str());
+    };
+    // A native unit can be missing before the first readiness exchange is even possible.
+    if (preparing && missing >= 0 && localHost && host::RogueOnlineHostMatch()) {
+        if (wave.missingGeneration != g->matchGeneration || wave.missingSince < 0) {
+            wave.missingGeneration = g->matchGeneration;
+            wave.missingSince = now;
+        }
+        if (now - wave.missingSince >= 3.0) showLoading(missing);
+    } else wave.missingSince = -1.0;
     if (!wave.exchangeArmed) {
         if (!ready || (localHost && !host::RogueOnlineHostMatch()) || !netprobe::ArmArenaExchange(localHost)) return;
         wave.exchangeArmed = true;
@@ -1878,16 +1894,9 @@ void DriveOnlineStage(double now) {
     if (!startup.bridge && !startup.epoch) {
         if (now - wave.armedAt > 120.0) { StopOnlineStage("Preparation timed out; enemy list or both players were not ready."); return; }
         if (!ready || !exchange.localReady || !exchange.peerReady) {
-            if (wave.isHost && exchange.loadPeers > 1 && now - wave.armedAt >= 3.0) {
-                const int seat = ready && exchange.localReady ? exchange.loadingGuest : 0;
-                if (seat >= 0) {
-                    const auto line = "Waiting for P" + std::to_string(seat + 1) + " to finish loading.";
-                    if (wave.message != line) {
-                        wave.message = line;
-                        g->toasts.Push(line);
-                        RM_LOGI("online startup: %s", line.c_str());
-                    }
-                }
+            if (wave.isHost && exchange.loadPeers > 1 && missing < 0 && now - wave.armedAt >= 3.0) {
+                if (ready && exchange.localReady && exchange.loadingGuest >= 0) showLoading(exchange.loadingGuest);
+                else if (ready && !exchange.localReady) showLoading(0);
             }
             return;
         }

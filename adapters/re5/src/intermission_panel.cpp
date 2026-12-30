@@ -1922,7 +1922,7 @@ void DrawPartyCard(const Canvas& c, const View& v, const Layout& panel, const na
     const float y = compact ? top : portrait.bottom + 3.0f;
     const Rect name{left, y, in.right, y + nameSize + 4.0f};
     if (card.empty) {
-        c.Title("OPEN SEAT", name, nameSize, kMuted);
+        c.Title(card.state == "RESERVED" ? "RESERVED" : "OPEN SEAT", name, nameSize, kMuted);
         float at = name.bottom + 1.0f;
         for (const auto& action : card.actions) {
             const float size = small + 4.0f;

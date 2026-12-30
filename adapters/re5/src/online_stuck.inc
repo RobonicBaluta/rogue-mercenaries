@@ -75,7 +75,11 @@ std::string OnlineStuckWhy(double now) {
     bool localHost = false;
     std::vector<rm::PlayerSpot> spots;
     const char* why = nullptr;
-    if (!OnlineWaveConditions(now, localHost, spots, true, true, &why) && why) return why;
+    int missing = -1;
+    if (!OnlineWaveConditions(now, localHost, spots, true, true, &why, &missing) && why) {
+        if (missing >= 0) return "P" + std::to_string(missing + 1) + " is still loading";
+        return why;
+    }
     const auto a = netprobe::GetArenaExchangeStatus();
     if (!wave.exchangeArmed || !a.armed) return "the arena's exchange is not open";
     if (a.loadPeers > 1 && a.localReady && a.loadingGuest >= 0)

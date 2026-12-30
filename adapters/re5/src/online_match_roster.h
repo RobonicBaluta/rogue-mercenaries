@@ -24,6 +24,12 @@ struct Group {
     std::array<int, kMaxPlayers> seats{-1, -1, -1, -1};
 
     bool Pair() const { return players == 2; }
+    int MissingPlayer(unsigned seen) const {
+        if (players > 2 && players <= kMaxPlayers)
+            for (int seat = 0; seat < players; ++seat)
+                if (!(seen & (1u << seat))) return seat;
+        return -1;
+    }
     bool Host() const { return localRunSeat == 0; }
     int Peers() const { return Host() ? players - 1 : 1; }
     int RemoteSeat(int peer) const { return Host() ? peer + 1 : 0; }

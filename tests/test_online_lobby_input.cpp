@@ -373,3 +373,13 @@ TEST_CASE("group lobby file checks wait for the seat sample and report one misma
     sample.seats[3] = {};
     CHECK(ls::lobby_roster::Mismatch(sample.seats, "ours", 0xf) == -1);
 }
+
+TEST_CASE("group leave text names present seats and a test start cannot advertise ranked play", "[online][coop]") {
+    namespace roster = rmre5::online_sessions::lobby_roster;
+    CHECK(roster::LeaveLine(0, 7).find("closes the lobby for everyone") != std::string::npos);
+    CHECK(roster::LeaveLine(2, 7) == "P3 leaves. Still here - P1, P2. Press again to leave.");
+    CHECK(roster::LeaveLine(3, 13) == "P4 leaves. Still here - P1, P3. Press again to leave.");
+    CHECK(roster::RuleLine(8, false, false) == "TEST / A8 / NO POST");
+    CHECK(roster::RuleLine(8, false, true) == "RESUME / A8 / RANKED");
+    CHECK(roster::RuleLine(1, true, false) == "CO-OP TRIAL / A1 / NO POST");
+}

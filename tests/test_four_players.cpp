@@ -531,3 +531,16 @@ TEST_CASE("group startup reports one loading guest in seat order, even when P4 i
     status.CheckLoadingGuest(1, true);
     CHECK(status.loadingGuest == -1);
 }
+
+TEST_CASE("a missing native player is identified before any ready packets arrive", "[online][coop]") {
+    rmre5::online_roster::Group group;
+    group.players = 4;
+    CHECK(group.MissingPlayer(0x7) == 3);
+    CHECK(group.MissingPlayer(0x9) == 1);
+    CHECK(group.MissingPlayer(0xe) == 0);
+    group.players = 3;
+    CHECK(group.MissingPlayer(0x7) == -1);
+    CHECK(group.MissingPlayer(0x3) == 2);
+    group.players = 2;
+    CHECK(group.MissingPlayer(0x1) == -1);
+}
