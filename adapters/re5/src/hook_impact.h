@@ -3,6 +3,8 @@
 #include <array>
 #include <cstdint>
 
+#include "skill_cues.h"
+
 namespace rmre5::hookimpact {
 
 // One accent per swing and local seat. Online, a partner's observed contact gets two silent motes.
@@ -13,6 +15,15 @@ inline bool Connected(bool local, bool melee, int before, int after) {
 inline constexpr double kLife = 0.17;
 inline constexpr int kPartner = 4;
 inline int Motes(int seat, int viewport, bool split) { return seat != kPartner && (!split || seat == viewport) ? 7 : 2; }
+
+// Keep the existing wire format. A 10 cm instant, unflagged pulse is the smallest cosmetic
+// impact. Older builds can draw it as a small ring. Full-sized shockwaves keep their own effect.
+inline skillcue::Cue DustCue(const skillcue::Cue& last, const float at[3]) {
+    return skillcue::Next(last, skillcue::Kind::Blast, at, 0, 0, 1);
+}
+inline bool IsDust(const skillcue::Cue& c) {
+    return c.kind == skillcue::Kind::Blast && c.amount > 1 && !c.flags && !c.level && !c.tenths;
+}
 
 // The guest's Haymaker can reach two enemies. A receipt also covers refused requests.
 // Require the guest's own damage counter to advance AND one of those targets to lose health.

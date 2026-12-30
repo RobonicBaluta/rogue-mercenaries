@@ -29054,6 +29054,14 @@ void PlayHookImpact(std::size_t seat, std::uintptr_t player, const engine::BodyM
         RM_LOGI("heavy Hook: partner motion %04X frame %.1f, light dust", body.id, body.frame);
         return;
     }
+    // Scripted damage bypasses the other PC's hit hook. Share only the confirmed point.
+    // A native hit seen there already is folded into the same partner burst.
+    if (OnlineArenaOwnsMatch() && g->onlineWave.displayPhase == 1 && g_onlineStageStartup) {
+        g_skillCueEpoch = g_onlineStageStartup->epoch;
+        g_skillCue = hookimpact::DustCue(g_skillCue, burst.spot);
+        if (g->onlineWave.isHost) g_onlineStageCombat.nextSnapshot = 0.0;
+        else g_onlineGuest.nextSend = now;
+    }
     const auto& mix = g->settings.sound;
     const int effects = engine::OptionsEffectsVolume();
     voiceout::HookThump((effects < 0 ? 1.0 : effects / 100.0) * rm::soundmix::GameScale(mix.effects, mix.master));
@@ -29392,7 +29400,7 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
             const int reaction = OnlineSpecialReaction(hit.reaction);
             if (use.move == online_specials::Move::Skill) {
                 if (const auto after = engine::ReadHp(*unit); after && after->hp < hp->hp)
-                    HookImpact(combat.context.actors[1].object, *unit, now, true);
+                    HookImpact(combat.context.actors[seat].object, *unit, now, true);
             }
             bool reacts = !lethal && reaction >= 0 && engine::StartAction(*unit, reaction, ReactionClass(reaction));
             if (!lethal && reaction == online_specials::kShock && !IsArenaBoss(*unit)) reacts = ShockReact(*unit, now);  // a stun
@@ -39439,6 +39447,14 @@ void ShowPartnerSkill(const skillcue::Cue& cue, std::uintptr_t unit, int turn, d
             break;
         }
         case skillcue::Kind::Blast:
+            if (hookimpact::IsDust(cue)) {
+                auto& burst = g_hookDust[hookimpact::kPartner];
+                if (!burst.Begin(g->matchGeneration, now)) return;
+                std::copy_n(at, 3, burst.spot);
+                g_hookDustUntil = now + hookimpact::kLife;
+                RM_LOGI("heavy Hook: partner cue %u, light dust", static_cast<unsigned>(cue.serial));
+                return;
+            }
             AddShockwave(at, cue.Seconds(), 0, cue.Radius(), turn, "the partner's blow", now, (cue.flags & skillcue::kBoom) != 0);
             what = (cue.flags & skillcue::kBoom) ? "a blast" : "a shockwave";
             break;
@@ -39704,6 +39720,7 @@ void LandSkillStrike(std::uintptr_t local, std::size_t index, double now) {
                     if (const auto hud = OnlineCombatHud()) {
                         g_onlineGuest.pendingHook.Watch({use->revision, use->hits[use->count - 1].enemy, beforeHook->hp},
                                                        hud->seats[1].offense.damageDealt, now);
+                        g_onlineGuest.nextSend = now;  // send on the next tick, even just after an idle heartbeat
                     }
                 }
             } else if (const auto after = engine::ReadHp(enemy); after && after->hp < beforeHook->hp) {

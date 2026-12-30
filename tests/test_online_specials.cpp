@@ -90,6 +90,36 @@ TEST_CASE("only the striking PC accents a damaging Hook, once per swing", "[onli
     CHECK_FALSE(hit.Take(2, 1, 0x112, 35, 6.5));
 }
 
+TEST_CASE("a confirmed Hook sends a small silent impact to either partner once", "[online][online_specials]") {
+    namespace impact = rmre5::hookimpact;
+    namespace cue = rmre5::skillcue;
+    const float at[3] = {820.25f, 130.0f, -2500.0f};
+    const cue::Cue last{};
+    const auto dust = impact::DustCue(last, at);
+    auto answer = ActiveArena();
+    answer.snapshot.hud.emplace().cue = dust;
+    aw::Packet heartbeat{};
+    aw::Message guest;
+    REQUIRE(aw::Encode(answer, heartbeat));
+    REQUIRE(aw::Decode(heartbeat.data(), heartbeat.size(), guest));
+    const auto& seen = guest.snapshot.hud->cue;
+    CHECK(impact::IsDust(seen));
+    CHECK(seen.at == dust.at);
+    CHECK(cue::IsNew(&last, seen));
+    CHECK_FALSE(cue::IsNew(&seen, seen));
+    sp::Message outgoing, host;
+    outgoing.epoch = kGuest.epoch;
+    outgoing.revision = 1;
+    outgoing.cue = dust;
+    sp::Packet packet{};
+    REQUIRE(sp::Encode(kGuest, outgoing, packet));
+    REQUIRE(sp::Decode(kHost, packet, host));
+    CHECK(impact::IsDust(host.cue));
+    CHECK(host.cue.at == dust.at);
+    CHECK_FALSE(impact::IsDust(cue::Next({}, cue::Kind::Blast, at, 0, 0, 30)));
+    CHECK_FALSE(impact::IsDust(cue::Next({}, cue::Kind::Blast, at, 0, 0, 1, 0, cue::kBoom)));
+}
+
 TEST_CASE("a guest Hook waits for the host and a health drop on its target", "[online][online_specials]") {
     sp::Message request;
     request.epoch = 77;
