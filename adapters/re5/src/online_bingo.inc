@@ -55,6 +55,7 @@ std::string OnlineBingoPartnerName() {
 
 // What the host's online run may have (its session's parts): what both PCs run, El Gigante only with the online bosses on.
 rm::StringSet OnlineBingoParts() {
+    if (netprobe::GroupSize() > 2) return {};  // the optional pack handshake checks one peer
     const online_bingo::Status here = OnlineBingoHere();
     const auto partner = OnlineBingoPartner();
     std::uint8_t bits = partner ? online_bingo::Shared(here, *partner) : 0;
@@ -73,6 +74,7 @@ rm::StringSet OnlineBingoParts() {
 
 // El Gigante's arena among the online boss arenas (OnlineBossStages): both PCs run his part.
 bool OnlineBingoGiantShared() {
+    if (netprobe::GroupSize() > 2) return false;
     const auto& pb = g->content->economy().project_bingo;
     if (!pb.enabled || pb.giant.key < 0 || !online_maps::Supported(pb.giant.key)) return false;
     const auto partner = OnlineBingoPartner();

@@ -124,6 +124,7 @@ void HoldHostStart(bool hold, const char* until = "the partner's Rogue hello is 
 /// The partner in the ready lobby: -1 nobody in the seat, 1 choosing, 2 ready (RE5's +0x670, whose 0 is an empty seat).
 int RogueLobbyPartnerState();
 int LobbyPlayers();
+int LobbyLocalSlot();
 bool LobbyCanInvite();
 bool LobbyGroup();
 int LobbyCostumeFor(int seat);

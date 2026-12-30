@@ -4190,12 +4190,27 @@ std::string MenuLocalSkin();    // the menu's pick as the menu resolves it, belo
 std::string OnlineLocalSkin();  // this machine's player's skin online, with the HUD names
 std::string g_partnerSkinWorn;  // the online partner's skin among WornSkins' (its files read here too), "" none
 
+// Group looks follow the native slot, not the position Steam returned a member in.
+bool GroupLooks() { return autopilot::LobbyGroup() || netprobe::GroupSize() > 2; }
+OnlinePick GroupPick(int slot) {
+    if (!g->content || slot < 0 || slot > 3) return {};
+    return PartnerPick(*g->content, online_sessions::PartyWear(slot), autopilot::LobbyCostumeFor(slot));
+}
+
 // The skins worn now: each seat's in a run, else the menu's (player 2's too with PLAYERS 2); online, the partner's mod skin
 // too (2026-12-06: they showed as their costume slot's own Chris), from this machine's own copy of that mod.
 std::vector<std::string> WornSkins() {
     std::vector<std::string> out = WornSkinsHere();
     g_partnerSkinWorn.clear();
     if (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6 && g->content) {
+        if (GroupLooks()) {
+            for (int slot = 0; slot < 4; ++slot) {
+                if (slot == autopilot::LobbyLocalSlot()) continue;
+                const auto pick = GroupPick(slot);
+                if (!pick.skin.empty() && PartnerSkinLoads(*g->content, pick, out)) out.push_back(pick.skin);
+            }
+            return out;
+        }
         const OnlinePick partner = OnlinePartnerPick();
         if (!partner.skin.empty() && PartnerSkinLoads(*g->content, partner, out)) {
             g_partnerSkinWorn = partner.skin;
@@ -4268,7 +4283,16 @@ std::string MenuLocalSkin() {
 // published pick); else each seat's, player 1 first (WornSkinsHere, the menu's player 1 as the menu resolves it, or an armed
 // daily's outfit).
 std::vector<std::string> ShownSkins() {
-    if (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) return {OnlineLocalSkin(), OnlinePartnerPick().skin};
+    if (g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6) {
+        if (!GroupLooks()) return {OnlineLocalSkin(), OnlinePartnerPick().skin};
+        std::vector<std::string> shown{OnlineLocalSkin()};
+        for (int slot = 0; slot < 4; ++slot) {
+            if (slot == autopilot::LobbyLocalSlot()) continue;
+            const auto pick = GroupPick(slot);
+            if (!pick.skin.empty()) shown.push_back(pick.skin);
+        }
+        return shown;
+    }
     std::vector<std::string> out = WornSkinsHere();
     if (!g->run->HasActiveRun() && !out.empty() && ArmedDailySkin().empty()) out[0] = MenuLocalSkin();
     return out;
@@ -7712,6 +7736,7 @@ std::string OnlineRunLengthLabel(const rm::RunController& run) {
 // M11b B9, CONTINUE ONLINE RUN: a saved run's own part (SaveOnlineContinuation's JSON) as the menu and the lobby read it.
 struct SavedOnlineRun {
     std::string character, skin;
+    int players = 2, runSeat = -1;
     int stage = -1, arena = 0, arenas = -1;
     bool won = false;  // saved as `arena` was won: it goes on at that arena's reward (else before the arena)
     int Mark() const { return savemark::Of(arena, won); }
@@ -7721,6 +7746,9 @@ std::optional<SavedOnlineRun> ReadSavedOnlineRun(const std::string& part) {
     try {
         const nlohmann::json own = nlohmann::json::parse(part, nullptr, false);
         if (!own.is_object()) return std::nullopt;
+        out.players = own.value("players", 2);
+        out.runSeat = own.value("run_seat", -1);
+        if (out.players < 2 || out.players > 4 || (out.players > 2 && (out.runSeat < 0 || out.runSeat >= out.players))) return std::nullopt;
         out.character = own.value("character", std::string());
         out.skin = own.value("skin", std::string());
         out.stage = own.value("stage", -1);
@@ -7966,6 +7994,8 @@ LobbyContinue OnlineLobbyContinue(const rm::RunController& run, bool host) {
                             (before ? " (and " + savemark::Name(before->Mark()) + ")" : ""));
         }
     }
+    if (const auto part = ReadSavedOnlineRun(*own); part && part->players > 2 && part->runSeat != autopilot::LobbyLocalSlot())
+        return mismatch("rejoin in the same order as the saved group");
     if (!g->onlineContinue || g->onlineContinue->id != *hostRun || g->onlineContinue->ownAsSaved != *own) {
         if (!ArmOnlineContinue(run, *saved, own)) return mismatch("your saved run names a character or skin this content lacks");
         const auto part = ReadSavedOnlineRun(*own);
@@ -11980,8 +12010,11 @@ private:
                     lobby.note = OnlineLobbySeatHold() == online_costume::Hold::Own ? "Putting your character on your seat"
                                                                                   : "Waiting for your partner's character";
                 if (dailyPlayed && !ready) lobby.note = online_daily::kPlayedNote;
+                if (host && !autopilot::entry::SavedPartyReady(online_sessions::SavedPartySize(), autopilot::LobbyPlayers()))
+                    lobby.note = "Waiting for all " + std::to_string(online_sessions::SavedPartySize()) + " players from this run";
                 if (going == LobbyContinue::Mismatch)
-                    lobby.note = g_lobbyContinueWhy.rfind("the host goes on at arena", 0) == 0
+                    lobby.note = g_lobbyContinueWhy == "rejoin in the same order as the saved group" ? "LEAVE and rejoin in the original order" :
+                                 g_lobbyContinueWhy.rfind("the host goes on at arena", 0) == 0
                                      ? "Your saved run and your host's are at different arenas: LEAVE"
                                  : g->onlineContinue ? "This lobby is not your saved run: LEAVE, then CONTINUE ONLINE RUN finds your host's"
                                                      : "The host goes on with a saved run that is not yours: LEAVE to choose again";
@@ -22895,7 +22928,8 @@ void UpdateHudNames(double now) {
                     id = OnlineLocalCharacter();
                     skin = OnlineLocalSkin();
                 } else {
-                    const OnlinePick pick = OnlinePartnerPick();
+                    const OnlinePick pick = GroupLooks() ? GroupPick(ReadOr<std::uint8_t>(unit + re5::off::kPlayerNumber, 255))
+                                                          : OnlinePartnerPick();
                     id = pick.character;
                     skin = pick.skin;
                 }
@@ -22964,7 +22998,10 @@ std::vector<std::pair<std::uintptr_t, std::string>> ShownPlayers() {
             if (!unit || !engine::IsKindOf(unit, re5::addr::kDtiUPlayer)) continue;
             const int control = ReadOr<int>(unit + re5::off::kPlayerControl, -1);
             if (control == 0 && !local) local = unit;
-            else if (control == 2 && !partner) partner = unit;
+            else if (control == 2 && GroupLooks()) {
+                const auto pick = GroupPick(ReadOr<std::uint8_t>(unit + re5::off::kPlayerNumber, 255));
+                if (!pick.skin.empty()) out.emplace_back(unit, pick.skin);
+            } else if (control == 2 && !partner) partner = unit;
         }
         if (local && !skins.empty()) out.emplace_back(local, skins[0]);
         if (partner && skins.size() > 1) out.emplace_back(partner, skins[1]);
@@ -29027,8 +29064,8 @@ struct ElementArc {
     std::uint32_t seed = 0;
 };
 std::vector<ElementArc> g_arcs;
-std::array<hookimpact::Burst, hookimpact::kPartner + 1> g_hookDust;
-std::array<hookimpact::Contact, hookimpact::kPartner + 1> g_hookContacts;
+std::array<hookimpact::Burst, hookimpact::kPartner + 4> g_hookDust;
+std::array<hookimpact::Contact, hookimpact::kPartner + 4> g_hookContacts;
 bool g_hookWaiting = false;
 double g_hookDustUntil = 0.0;
 
@@ -29042,8 +29079,14 @@ bool PlayingHook(const engine::BodyMotion& body, std::uintptr_t player) {
 
 std::uintptr_t OnlinePartnerUnit();
 void HookImpact(std::uintptr_t player, std::uintptr_t enemy, double now, bool partner = false) {
-    if (!player || (partner && player != OnlinePartnerUnit())) return;
-    const int seat = partner ? hookimpact::kPartner : engine::HumanPlayerSlot(player);
+    if (!player) return;
+    int seat = partner ? hookimpact::kPartner : engine::HumanPlayerSlot(player);
+    if (partner && netprobe::GroupSize() > 2) {
+        const auto group = netprobe::CurrentGroup();
+        const int source = group.RunSeat(ReadOr<std::uint8_t>(player + re5::off::kPlayerNumber, 255));
+        if (source < 0 || source == group.localRunSeat) return;
+        seat += source;
+    } else if (partner && player != OnlinePartnerUnit()) return;
     if (seat < 0 || seat >= static_cast<int>(g_hookDust.size())) return;
     const auto body = engine::ReadBodyMotion(player);
     if (!body || !PlayingHook(*body, player)) return;
@@ -29067,7 +29110,7 @@ void PlayHookImpact(std::size_t seat, std::uintptr_t player, const engine::BodyM
         std::copy_n(target, 3, burst.spot);
     }
     g_hookDustUntil = now + hookimpact::kLife;
-    if (seat == hookimpact::kPartner) {
+    if (seat >= hookimpact::kPartner) {
         RM_LOGI("heavy Hook: partner motion %04X frame %.1f, light dust", body.id, body.frame);
         return;
     }
@@ -29091,7 +29134,13 @@ void DriveHookImpacts(double now) {
     for (std::size_t i = 0; i < g_hookContacts.size(); ++i) {
         auto& contact = g_hookContacts[i];
         if (!contact.owner) continue;
-        const auto player = !g->match.inMatch ? 0 : i == hookimpact::kPartner ? OnlinePartnerUnit() : engine::HumanPlayerInSlot(static_cast<int>(i));
+        std::uintptr_t player = 0;
+        if (g->match.inMatch) {
+            if (i < hookimpact::kPartner) player = engine::HumanPlayerInSlot(static_cast<int>(i));
+            else if (netprobe::GroupSize() > 2)
+                player = OnlineGroupUnits(netprobe::CurrentGroup(), engine::LocalPlayer())[i - hookimpact::kPartner];
+            else if (i == hookimpact::kPartner) player = OnlinePartnerUnit();
+        }
         const auto body = engine::ReadBodyMotion(player);
         if (contact.Take(g->matchGeneration, player, body ? body->id : -1, body ? body->frame : 0, now) &&
             body && PlayingHook(*body, player)) PlayHookImpact(i, player, *body, now);
@@ -39465,7 +39514,9 @@ void ShowPartnerSkill(const skillcue::Cue& cue, std::uintptr_t unit, int turn, d
         }
         case skillcue::Kind::Blast:
             if (hookimpact::IsDust(cue)) {
-                auto& burst = g_hookDust[hookimpact::kPartner];
+                const int source = netprobe::GroupSize() > 2 ? skillcue::Owner(turn, -1) : 0;
+                if (source < 0 || source > 3) return;
+                auto& burst = g_hookDust[hookimpact::kPartner + source];
                 if (!burst.Begin(g->matchGeneration, now)) return;
                 std::copy_n(at, 3, burst.spot);
                 g_hookDustUntil = now + hookimpact::kLife;

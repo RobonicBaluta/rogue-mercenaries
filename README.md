@@ -4,7 +4,7 @@ A roguelite mod for **Resident Evil 5 Gold Edition (Steam, build 11465250, `re5d
 
 ## 0.4.0g tester build
 
-For the **four-player trial**, put everyone on 0.4.0g. With TEST BUILD on, choose ONLINE CO-OP > HOST for a fresh run. Use RB to invite up to three friends. Wait for everyone to join before pressing READY. The counter shows how many players joined. Each guest can cancel READY during the five-second countdown. Groups of three or four get a 24-slot team box. Daily and saved-run lobbies keep their normal limits. This trial needs live testing, especially late joins, map changes and disconnects.
+For the **four-player trial**, put everyone on 0.4.0g. With TEST BUILD on, choose ONLINE CO-OP > HOST for a fresh run. Use RB to invite up to three friends. Wait for everyone to join before pressing READY. The counter shows how many players joined. Each guest can cancel READY during the five-second countdown. Groups of three or four get a 24-slot team box. Daily lobbies stay at two. Saved groups need the original number of players in the original order. This trial needs live testing, especially late joins, map changes and disconnects.
 
 Try Chris's Hook on a hit and a miss, then check your equipped pose as the stage-clear tally opens.
 

@@ -14,8 +14,13 @@ constexpr bool MatchesRole(int role, int seat) {
     return role == 0 ? seat == 0 : role == 1 && seat >= 1 && seat <= 3;
 }
 
-constexpr int HostCapacity(int native, bool tester, bool daily, bool resuming, bool supported) {
-    return tester && !daily && !resuming && supported && native >= 1 && native <= 2 ? 4 : native;
+constexpr int HostCapacity(int native, bool tester, bool daily, bool resuming, bool supported, int savedPlayers = 2) {
+    if (!tester || daily || !supported || native < 1 || native > 2) return native;
+    if (resuming) return savedPlayers == 3 || savedPlayers == 4 ? savedPlayers : native;
+    return 4;
+}
+constexpr bool SavedPartyReady(int required, int present) {
+    return required <= 2 || (required <= 4 && required == present);
 }
 
 struct Party {

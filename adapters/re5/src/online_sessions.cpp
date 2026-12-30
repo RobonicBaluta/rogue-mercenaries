@@ -334,6 +334,7 @@ std::atomic<std::uint64_t> g_hostContinue{0};
 // That saved run's arena (2026-11-30): the guest goes on with its own part for it (it may hold the arena after it too).
 constexpr char kLobbyContinueArenaKey[] = "RogueMercenariesContinueArena";
 std::atomic<int> g_hostContinueArena{0};
+std::atomic<int> g_savedPlayers{2};
 // ... and whether the host goes on from its fight kept in that arena (card E, 2026-12-22, online_fight_keep.h): "1", its partner
 // goes on from its own then; "0", from its part before the arena.
 constexpr char kLobbyContinueFightKey[] = "RogueMercenariesContinueFight";
@@ -564,6 +565,9 @@ bool CallPingFromText(void* utils, const char* text, PingLocation* out) {
 
 std::mutex g_wearMutex;
 std::string g_localWear;            // this player's pick (g_wearMutex)
+std::array<std::string, 4> g_partyWear;
+std::string g_partyPublished;
+constexpr char kPartyPickKey[] = "RogueMercenariesSeatPick";
 std::string g_partnerWear;          // the other player's as last read (g_wearMutex)
 std::string g_localPerks;           // this player's perk ids (g_wearMutex)
 std::string g_partnerPerks;         // the other player's as last read (g_wearMutex)
@@ -747,7 +751,7 @@ bool AdvertiseRogueLobby(std::uint64_t lobby) {
         if (set(matchmaking, lobby, kLobbyBossProbeKey, stage.c_str())) RM_LOGI("online lobby: the boss probe %s published for the guest", stage.c_str());
         else RM_LOGW("online lobby: the boss probe could not be published (%s)", stage.c_str());
     }
-    if (g_trialHost.load() && !set(matchmaking, lobby, kLobbyTrialKey, "4"))
+    if (g_trialHost.load() && !g_hostRejoin.load() && !set(matchmaking, lobby, kLobbyTrialKey, "4"))
         RM_LOGW("online trial: Steam could not list the extra seats");
     if (g_hostTestBuild.load()) {
         if (set(matchmaking, lobby, kLobbyTestBuildKey, "1")) RM_LOGI("test build: the lobby says bosses and champion fights (TEST BUILD ON) for the guest");
@@ -1185,23 +1189,24 @@ int __fastcall PingSessionsDetour(std::uintptr_t context, void*, std::uintptr_t 
 void __fastcall RequestHostDetour(std::uintptr_t manager, void*, int totalSlots, int privateSlots) {
     const bool hosting = autopilot::OnlineEntryRole() == 0;
     g_trialHost = false;
-    if (hosting && g_hostTestBuild.load() && !g_hostDaily.load() && !g_hostRejoin.load()) {
+    if (hosting && (g_hostTestBuild.load() || SavedPartySize() > 2)) {
         const auto root = ReadOr<std::uintptr_t>(re5::addr::kGameRoot, 0);
         const auto work = root ? ReadOr<std::uintptr_t>(root + re5::off::kGameWork, 0) : 0;
         const bool duo = work && ReadOr<int>(work + re5::off::kGameWorkMercMode, -1) == 1;
-        const int slots = autopilot::entry::HostCapacity(totalSlots, true, false, false, duo && engine::PartySupported());
-        if (slots == 4 && totalSlots < slots) {
+        const int slots = autopilot::entry::HostCapacity(totalSlots, true, g_hostDaily.load() != 0, g_hostRejoin.load() != 0,
+                                                          duo && engine::PartySupported(), SavedPartySize());
+        if (slots > 2 && totalSlots < slots) {
             const auto extra = work + re5::off::kGameWorkSeatKind + 8;
             const int kind = g_privateHostIntent.load() ? 2 : 1;
             const int old = ReadOr<int>(extra, -1);
             if (old >= 0 && old <= 3 && SafeStore<int>(extra, kind)) {
-                if (SafeStore<int>(extra + 4, kind)) {
+                if (SafeStore<int>(extra + 4, slots == 4 ? kind : 0)) {
                     totalSlots = slots;
                     g_trialHost = true;
                 } else SafeStore<int>(extra, old);
             }
         }
-        RM_LOGI("online trial: host requested %d slots (%s)", totalSlots, g_trialHost.load() ? "four-seat test" : "native pair");
+        RM_LOGI("online trial: host requested %d slots (%s)", totalSlots, g_trialHost.load() ? "group test" : "native pair");
     }
     if (hosting && g_privateHostIntent.load()) {
         privateSlots = totalSlots;
@@ -1468,7 +1473,12 @@ bool HostLobbyUnranked() {
     return unranked && *unranked == 1;
 }
 
-void SetHostContinue(std::uint64_t run, int arena, bool fight) {
+int SavedPartySize() {
+    return g_hostRejoin.load() && g_hostRejoin.load() == g_hostContinue.load() ? g_savedPlayers.load() : 2;
+}
+
+void SetHostContinue(std::uint64_t run, int arena, bool fight, int players) {
+    g_savedPlayers = run && players >= 2 && players <= 4 ? players : 2;
     g_hostContinue = run;
     g_hostContinueArena = run ? std::clamp(arena, 0, 999) : 0;
     g_hostContinueFight = run && fight;
@@ -1718,6 +1728,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
     if (lobby != g_wearLobby) {  // another session: its partner is another player too
         g_wearLobby = lobby;
         g_wearPublished.clear();
+        g_partyPublished.clear();
         g_pingPublished = false;
         g_perksPublished = "-";
         g_lookPublished = "-";
@@ -1725,6 +1736,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_memberPingPublished = false;
         std::lock_guard lock(g_wearMutex);
         g_partnerWear.clear();
+        g_partyWear = {};
         g_partnerLook.clear();
         g_partnerCrate.clear();
         g_partnerPerks.clear();
@@ -1754,6 +1766,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
     if (role == 1 && lobby == g_joinedLobby.load() && g_wearEntered != lobby) {
         g_wearEntered = lobby;
         g_wearPublished.clear();
+        g_partyPublished.clear();
         g_perksPublished = "-";
         g_lookPublished = "-";
         g_cratePublished = "-";
@@ -1764,6 +1777,35 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         g_fanBothPublished = "-";
         g_memberPingPublished = false;
         RM_LOGI("online lobby: this guest's pick, perks, look and place go again (Steam's lobby entry landed)");
+    }
+    // Publish the slot with the pick. The order Steam enumerates members can differ
+    // on every PC and must never select the wrong character's motion list.
+    if (lobby && autopilot::RogueLobbyActive()) {
+        const int mine = autopilot::LobbyLocalSlot();
+        if (mine >= 0 && mine < 4) {
+            const auto value = std::to_string(mine) + localWear;
+            if (value != g_partyPublished) {
+                setMember(matchmaking, lobby, kPartyPickKey, value.c_str());
+                g_partyPublished = value;
+            }
+            if (autopilot::LobbyGroup()) {
+                std::array<std::string, 4> picks{};
+                unsigned seen = 1u << mine;
+                const int count = std::clamp(memberCount(matchmaking, lobby), 0, 4);
+                for (int i = 0; i < count; ++i) {
+                    std::uint64_t member = 0;
+                    memberAt(matchmaking, &member, lobby, i);
+                    if (!member) continue;
+                    const auto pick = ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, member, kPartyPickKey)), kWearLimit + 1);
+                    if (pick.empty() || pick[0] < '0' || pick[0] > '3') continue;
+                    const int slot = pick[0] - '0';
+                    picks[slot] = (seen & (1u << slot)) ? std::string() : pick.substr(1);
+                    seen |= 1u << slot;
+                }
+                std::lock_guard lock(g_wearMutex);
+                g_partyWear = std::move(picks);
+            }
+        }
     }
     // This player's perks (q-perks; a host's in its listing too, f-perks), once each change.
     if (const std::string perks = localPerks.size() <= kPerksLimit ? localPerks : std::string(); perks != g_perksPublished) {
@@ -1891,6 +1933,10 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
     }
 }
 
+std::string PartyWear(int slot) {
+    std::lock_guard lock(g_wearMutex);
+    return slot >= 0 && slot < 4 ? g_partyWear[slot] : std::string();
+}
 std::string PartnerWear() {
     std::lock_guard lock(g_wearMutex);
     return g_partnerWear;

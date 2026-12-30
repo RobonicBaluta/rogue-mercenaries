@@ -404,6 +404,7 @@ bool OnlineFanMapsAgreed() {
 // The shared fan maps the host's routes may take (its session's map pool, beside OnlineRoutePool): none until both PCs agree.
 // A hidden map over one (Nemesis' cemetery) is a boss's arena: OnlineBossStages.
 std::vector<int> OnlineFanPool() {
+    if (netprobe::GroupSize() > 2) return {};
     std::vector<int> out;
     if (!g->content || !OnlineFanMapsAgreed()) return out;
     for (const online_maps::FanSlot& slot : online_maps::FanSession()) {
@@ -422,6 +423,7 @@ bool OnlineNemesisFanKey(int stage) {
 }
 // ... and the host's: among its run's boss arenas, once both PCs agree on their shared fan maps.
 bool OnlineNemesisFanShared() {
+    if (netprobe::GroupSize() > 2) return false;
     return g->content && OnlineNemesisFanKey(g->content->economy().nemesis.fan_key) && OnlineFanMapsAgreed();
 }
 

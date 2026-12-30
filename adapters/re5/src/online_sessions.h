@@ -61,7 +61,8 @@ bool HostLobbyUnranked();
 // M11b B9: the saved run a host's lobby goes on with (its first epoch; 0 for a new run) and the arena it goes on at, published
 // with the lobby, and the ones the joined lobby's host goes on with (empty when it starts a new run or cannot be read). An
 // invite's guest reads them as captured from the invited lobby when the joined one answers nothing.
-void SetHostContinue(std::uint64_t run, int arena = 0, bool fight = false);
+void SetHostContinue(std::uint64_t run, int arena = 0, bool fight = false, int players = 2);
+int SavedPartySize();
 std::optional<std::uint64_t> HostLobbyContinue();
 std::optional<int> HostLobbyContinueArena();
 // ... and whether it goes on from its fight kept in that arena (card E, 2026-12-22, online_fight_keep.h): its partner goes on
@@ -128,6 +129,7 @@ Status GetStatus();
 // PartnerPing Steam's estimate between the two in ms (-1 not known).
 void DriveWear(const std::string& localWear, const std::string& localPerks, bool active);
 std::string PartnerWear();
+std::string PartyWear(int slot);
 /// The Season Shop's look on this player's name (rm::season::LookWire; "" none): published by DriveWear in the lobby's member
 /// data (a host's in its listing too); the partner's as last read ("" none, or a partner on an older version).
 void SetLocalLook(const std::string& wire);

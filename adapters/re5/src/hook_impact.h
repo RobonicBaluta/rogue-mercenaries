@@ -14,7 +14,7 @@ inline bool Connected(bool local, bool melee, int before, int after) {
 
 inline constexpr double kLife = 0.17;
 inline constexpr int kPartner = 4;
-inline int Motes(int seat, int viewport, bool split) { return seat != kPartner && (!split || seat == viewport) ? 7 : 2; }
+inline int Motes(int seat, int viewport, bool split) { return seat < kPartner && (!split || seat == viewport) ? 7 : 2; }
 
 // Keep the existing wire format. A 10 cm instant, unflagged pulse is the smallest cosmetic
 // impact. Older builds can draw it as a small ring. Full-sized shockwaves keep their own effect.

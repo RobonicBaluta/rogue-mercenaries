@@ -87,11 +87,13 @@ void DriveOnlineLobbyGate(double now) {
     // REMOVE: the host's start waits while the removed partner leaves (their game reads it from the lobby's data).
     bool counting = false;
     const bool removing = host && online_sessions::RemovingPartner();
-    const bool waiting = host && autopilot::LobbyGroup() &&
-                         !netprobe::AllLobbyGuestsHeard(autopilot::LobbyPlayers(), g->onlineIdentity.modVersion);
+    const int players = autopilot::LobbyPlayers();
+    const bool trial = online_sessions::TrialHost() || autopilot::LobbyGroup();
+    const bool waiting = host && (!autopilot::entry::SavedPartyReady(online_sessions::SavedPartySize(), players) ||
+                                 (trial && players >= 2 && !netprobe::AllLobbyGuestsHeard(players, g->onlineIdentity.modVersion)));
     if (host) {
         static int countingPlayers = 0;
-        if (std::exchange(countingPlayers, autopilot::LobbyPlayers()) != autopilot::LobbyPlayers())
+        if (std::exchange(countingPlayers, players) != players)
             g_lobbyCountdownSince = -1.0;
         const bool bothReady = !removing && !waiting && autopilot::RogueLobbyReady() && autopilot::RogueLobbyPartnerState() == 2;
         if (!bothReady && g_lobbyCountdownSince >= 0.0) {

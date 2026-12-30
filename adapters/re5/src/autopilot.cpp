@@ -106,6 +106,7 @@ std::atomic<bool> g_rogueReady{false};
 std::atomic<bool> g_hostStartHeld{false};  // the host's partner has not said its Rogue hello (online_lobby_gate.h)
 std::atomic<int> g_lobbyPartner{-1};
 std::atomic<int> g_lobbyPlayers{1};
+std::atomic<int> g_lobbySlot{-1};
 std::atomic<bool> g_lobbyGroup{false};
 std::array<std::atomic<int>, 4> g_partyCostume{{-1, -1, -1, -1}};
 std::atomic<DWORD> g_lobbyRanAt{0};  // RE5's ready lobby last ran in a managed Duo setup (GetTickCount; 0 never)
@@ -213,7 +214,10 @@ void SetEntryPhase(OnlineEntryPhase phase) {
         g_lobbyPartner = -1;
         g_lobbyPlayers = 1;
         g_lobbyGroup = false;
-        for (auto& pick : g_partyCostume) pick = -1;
+        if (phase == OnlineEntryPhase::Connecting || phase == OnlineEntryPhase::Failed) {
+            for (auto& pick : g_partyCostume) pick = -1;
+            g_lobbySlot = -1;
+        }
         g_lobbyPartnerCostume = -1;
         g_wornCostume = -1;
         g_ownSeatCostume = -1;
@@ -884,6 +888,7 @@ void __fastcall MoveReadyLobbyDetour(std::uintptr_t self, void*) {
         {
             // The partner's seat is the other of the two; its costume is what the lobby's receiver last wrote for it.
             const int seat = ReadOr<std::int32_t>(self + re5::off::kLobbySeat, -1);
+            g_lobbySlot = seat;
             const auto gw = seat >= 0 && seat < 4 ? work : 0;
             const auto costumeOf = [&](int of) {
                 const int costume = gw ? ReadOr<std::int32_t>(gw + re5::off::kGameWorkCharacter + static_cast<std::size_t>(of) * 4, -1) : -1;
@@ -1577,6 +1582,7 @@ bool TakeBackRogueLobbyReady() {
 }
 int RogueLobbyPartnerState() { return g_lobbyPartner.load(); }
 int LobbyPlayers() { return g_lobbyPlayers.load(); }
+int LobbyLocalSlot() { return g_lobbySlot.load(); }
 bool LobbyGroup() { return g_lobbyGroup.load(); }
 bool LobbyCanInvite() {
     return online_sessions::TrialHost() ? LobbyPlayers() < 4 : RogueLobbyPartnerState() < 0;

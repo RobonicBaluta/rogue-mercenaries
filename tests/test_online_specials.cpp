@@ -66,7 +66,8 @@ TEST_CASE("only the striking PC accents a damaging Hook, once per swing", "[onli
         CHECK(impact::Connected(owner == 1, true, 600, 0) == (owner == 1));
         CHECK(impact::Motes(owner, owner, true) > impact::Motes(owner, 1 - owner, true));
         CHECK(impact::Motes(owner, 0, false) == 7);
-        CHECK(impact::Motes(impact::kPartner, owner, false) == 2);
+        for (int source = 0; source < 4; ++source)
+            CHECK(impact::Motes(impact::kPartner + source, owner, false) == 2);
     }
     CHECK_FALSE(impact::Connected(true, true, 600, 600));
     CHECK_FALSE(impact::Connected(true, true, 0, -50));

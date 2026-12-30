@@ -261,3 +261,14 @@ TEST_CASE("Each active guest must answer with the current lobby version", "[onli
     heard[6] = {9000, "0.4.0f"};
     CHECK_FALSE(gate::AllGuestsHeard(group, heard, 9000, "0.4.0g"));
 }
+
+TEST_CASE("A group continuation takes exactly the saved player count", "[online][trial]") {
+    for (int size : {3, 4}) {
+        CHECK(HostCapacity(2, true, false, true, true, size) == size);
+        CHECK_FALSE(SavedPartyReady(size, size - 1));
+        CHECK(SavedPartyReady(size, size));
+        CHECK_FALSE(SavedPartyReady(size, size + 1));
+    }
+    CHECK(HostCapacity(2, true, false, true, true, 5) == 2);
+    CHECK(HostCapacity(2, true, false, true, true) == 2);
+}
