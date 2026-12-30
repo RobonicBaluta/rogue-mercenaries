@@ -38750,16 +38750,6 @@ bool DriveClearPose(double now) {
                           (ReadOr<std::uint32_t>(unit + re5::off::kPlayerActionFlags, 0) & re5::off::kPlayerDeathMark) != 0;
         if (!clearpose::Step(p, since, action, !down && g_uro.player != unit)) {
             if (i == 0) StepClearPoseMotion(now, action);  // a pose bought for Credits: its motion once the hold runs, its end
-            if (p.stage == clearpose::Stage::Posing && p.seen) {
-                const auto body = engine::ReadBodyMotion(unit);
-                const auto& m = g_clearPoseMotion;
-                if (body && p.as == clearpose::kTauntClass && since - p.startedAt >= 0.25) {
-                    clearpose::Highlight(p, "", body->frame, body->frames);
-                } else if (body && i == 0 && m.playing && body->id == (m.slot << 8 | m.index)) {
-                    const float cut = std::min(body->frames - m.start, static_cast<float>(m.seconds * m.speed * 60));
-                    clearpose::Highlight(p, m.pose, body->frame - m.start, cut);
-                }
-            }
             continue;
         }
         // Player 1's pose bought for Credits (clear_pose_borrowed.inc), else their own taunt.
@@ -38779,7 +38769,7 @@ bool DriveClearPose(double now) {
     }
     if (s.beat.Holds(now)) return false;
     s.beat.Finish();
-    EndClearPoseMotion(s.beat.players[0].end == clearpose::End::Highlight ? "on the highlight" : "the beat is over");
+    EndClearPoseMotion("the beat is over");
     g_clearPoseUntil = 0;
     std::string ends;
     for (int i = 0; i < s.beat.count; ++i) {

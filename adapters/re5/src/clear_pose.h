@@ -4,7 +4,7 @@
 // "do": "Your character plays their taunt (the game's own R3 + L3 motion) as the stage clear tally starts").
 //
 // The stage's end panel covers the arena (and offline pauses it), so a taunt under it would be neither seen nor played: the
-// taunt plays in the live world as the arena ends, and the panel opens at its highlight. For that beat each
+// taunt plays in the live world as the arena ends, and the panel waits for the last local taunt to finish. For that beat each
 // local player's buttons and moves are held (an aiming player lowers the gun, a running one stops, the game's own way; the
 // camera stays theirs) and their hits taken away (a style stage's TIME UP leaves enemies standing; one coming within kEnemyNear
 // ends the beat at once). Once a player stands (wait, relax) the taunt starts by id, the way the game's co-op sync replays the
@@ -27,13 +27,12 @@ inline bool Calm(std::string_view action) { return action == "cPlAction_pl_act_w
 
 enum class Stage { Settling, Posing, Done };
 // How a player's pose ended (the log's words: EndName).
-enum class End { None, Posed, Highlight, NotCalm, Skipped, Refused, NotTaken, Gone, TimedOut, EnemyNear };
+enum class End { None, Posed, NotCalm, Skipped, Refused, NotTaken, Gone, TimedOut, EnemyNear };
 
 inline const char* EndName(End e) {
     switch (e) {
         case End::None: return "still on";
         case End::Posed: return "taunted";
-        case End::Highlight: return "on the highlight";
         case End::NotCalm: return "never standing still (no taunt)";
         case End::Skipped: return "could not pose (down, or in a form)";
         case End::Refused: return "the taunt was refused";
@@ -87,26 +86,6 @@ inline bool Step(Player& p, double since, std::string_view action, bool mayPose)
     return false;
 }
 
-// A frame within the equipped cut, in the list's own 60 Hz clock. At the end of the wind-up the pointing hand
-// and thumb are up around 40%, the beckoning hand a little later. Long idles get just one gesture.
-inline float HighlightFrame(std::string_view pose, float frames) {
-    float share = 0.54f;
-    if (pose == "pose-point" || pose == "pose-thumbs" || pose == "pose-josh" || pose == "pose-barry" ||
-        pose == "pose-dust" || pose == "pose-ponytail" || pose == "pose-kick") share = 0.40f;
-    if (pose == "pose-afteryou" || pose == "pose-beckon") share = 0.70f;
-    const float limit = pose == "pose-beckon" ? 156.0f : 108.0f;
-    return frames * share < limit ? frames * share : limit;
-}
-
-// Only a seen, still playing pose can bring up the tally. The caller verifies the body motion and releases
-// the borrowed hold on this same tick. A missing frame reading leaves Step and the hard time limit in charge.
-inline bool Highlight(Player& p, std::string_view pose, float frame, float frames) {
-    if (p.stage != Stage::Posing || !p.seen || !(frames > 1 && frame >= HighlightFrame(pose, frames))) return false;
-    p.stage = Stage::Done;
-    p.end = End::Highlight;
-    return true;
-}
-
 inline void Started(Player& p, bool ok, double since) {
     if (ok) {
         p.stage = Stage::Posing;
@@ -138,15 +117,13 @@ struct Beat {
         for (int i = 0; i < count; ++i) players[static_cast<std::size_t>(i)].stage = Stage::Settling;
     }
     [[nodiscard]] double Since(double now) const { return now - at; }
-    // On a split screen start together, then open on player one's equipped gesture. A late second
-    // player must not keep the first in the live world after the borrowed hold has been released.
+    // Let split-screen players settle together before starting their taunts.
     [[nodiscard]] bool WaitForFeet(double now) const {
         return count > 1 && Since(now) < kSettleSeconds && players[0].stage == Stage::Settling;
     }
     [[nodiscard]] bool Holds(double now) const {
         if (!on) return false;
         if (Since(now) >= kMaxSeconds) return false;
-        if (count && players[0].end == End::Highlight) return false;
         for (int i = 0; i < count; ++i) {
             if (players[static_cast<std::size_t>(i)].stage != Stage::Done) return true;
         }

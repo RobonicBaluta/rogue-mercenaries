@@ -41,7 +41,7 @@
       "id": "animation-improvements-that-really-shine#2",
       "card": "animation-improvements-that-really-shine",
       "label": "HOOK AND POSES #2",
-      "text": "Equip a stage-clear pose and finish an arena. Does the pose begin as the tally opens? Try both players on split screen too.",
+      "text": "Equip a stage-clear pose and finish an arena with no enemies nearby. Does the pose finish before the tally opens? On split screen, does it wait for both players?",
       "since": "0.4.0g"
     },
     {
