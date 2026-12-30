@@ -4997,7 +4997,8 @@ function tProofs(s) {
       const [card] = cid.split('#'), it = rItem(card);
       return el('li', {},
         el('div', { class: 'tmk' }, it ? el('a', { class: 'mono', href: `#roadmap/item/${card}`, title: it.title, text: cid }) : el('span', { class: 'mono', text: cid }),
-          rs.map((r) => el('span', { class: r.pass ? 'mk-worked' : 'mk-didnt', title: r.detail, text: `${r.pass ? 'PROVED BY LOGS' : 'FAILED IN LOGS'} (${r.side}, ${r.steam})` }))),
+          rs.map((r) => el('span', { class: r.pass ? 'mk-worked' : 'mk-didnt', title: r.detail,
+            text: `${r.pass ? 'PROVED BY LOGS' : 'FAILED IN LOGS'} (${r.side}, ${r.steam}${s.sides.length > 2 && r.code ? ', ' + r.code : ''})` }))),
         rs.filter((r) => !r.pass).map((r) => el('p', { class: 'hint tlogline mono', text: r.line || r.detail })),
         rs.some((r) => !r.pass) ? null : el('p', { class: 'hint', text: rs[0].detail }));
     })));
@@ -5009,7 +5010,8 @@ function tMarks(s) {
   for (const u of s.uploads) {
     for (const t of u.tests || []) {
       const k = `${t.id}|${u.install || u.steam}`, at = msOf(u.created_at);
-      if (!latest.has(k) || at >= latest.get(k).at) latest.set(k, { cid: t.id, mark: t.mark, at, who: u.steam });
+      if (!latest.has(k) || at >= latest.get(k).at) latest.set(k, { cid: t.id, mark: t.mark, at,
+        who: s.sides.length > 2 && u.code ? `${u.steam} (${u.code})` : u.steam });
     }
   }
   if (!latest.size) return null;
@@ -5031,8 +5033,10 @@ function tMarks(s) {
 
 function tRow(s) {
   const kind = s.online ? 'online' : s.kinds.includes('crash') ? 'crash' : 'other';
+  const group = s.sides.length > 2;
   const chips = s.online
-    ? s.sides.map((x) => el('span', { class: 'chip side' + (x.sent ? '' : ' miss'), title: x.name || '', text: x.sent ? `${roleName(x.role)} log` : `${roleName(x.role)}: not sent` }))
+    ? s.sides.map((x) => el('span', { class: 'chip side' + (x.sent ? '' : ' miss'), title: x.name || '',
+        text: group ? `${roleName(x.role)} · ${x.name || '?'}${x.sent ? '' : ' (not sent)'}` : x.sent ? `${roleName(x.role)} log` : `${roleName(x.role)}: not sent` }))
     : [el('span', { class: 'chip side', text: KIND_WORD[s.uploads[0].kind] || 'Log' })];
   const all = s.have && s.have === s.uploads.length;
   const p = T.prompts[s.key];
@@ -5040,17 +5044,17 @@ function tRow(s) {
     el('div', { class: 'thead' }, el('h3', { text: s.title }), el('span', { class: 'when', title: new Date(s.at).toLocaleString(), text: `${clock(s.at)} · ${ago(s.at)}` })),
     el('div', { class: 'tsum' }, tLine(s)),
     el('div', { class: 'tchips' }, chips,
-      s.codes.map((c) => el('span', { class: 'chip code', title: 'The code the tester saw in the game', text: c })),
+      s.uploads.filter((u) => u.code).map((u) => el('span', { class: 'chip code', title: `Code shown to ${u.steam} in the game`, text: u.code })),
       s.uploads.some((u) => u.dll) ? el('span', { class: 'chip', title: 'The DLL each side ran', text: [...new Set(s.uploads.map((u) => u.dll).filter(Boolean))].join(' / ') }) : null,
       s.have ? el('span', { class: 'chip saved', title: s.path, text: all ? 'saved' : `${s.have} of ${s.uploads.length} saved` }) : null),
     tMarks(s),
     tProofs(s),
     el('div', { class: 'tacts' },
-      button('Send to Claude ▸', (e) => testerAct('send', s, e.currentTarget), 'primary'),
+      button(sendLabel('Send to {agent} ▸'), (e) => testerAct('send', s, e.currentTarget), 'primary'),
       button(all ? 'Download again' : 'Download logs', (e) => testerAct('download', s, e.currentTarget)),
       s.have ? button('Open folder', (e) => testerAct('open-folder', s, e.currentTarget), 'ghost') : null,
       chatButton('tester', s.key)),
-    p && !p.chat ? promptBox('Sent to Claude', p) : null);
+    p && !p.chat ? promptBox('Tester session prompt', p) : null);
   return bellFresh(row, 'tester:' + s.key);
 }
 
@@ -5062,7 +5066,7 @@ function testerAct(what, s, btn) {
     if (what === 'download') toast(`Saved in ${j.folder}/` + (j.notes && j.notes.length ? `, but: ${j.notes.join('; ')}` : ''), j.notes && j.notes.length ? 'err' : 'good');
     if (what === 'send') {
       T.prompts[s.key] = j;
-      if (!afterSend(j, 'Sent')) toast(j.opened ? 'Opened in VS Code: press Enter in the new Claude tab.' : 'Copy the prompt into Claude Code.');
+      if (!afterSend(j, 'Sent')) toast(j.opened ? 'Press Enter in the new VS Code tab.' : 'Copy the prompt into your chat.');
     }
     await loadTesters(false);
   });
@@ -5088,7 +5092,7 @@ function renderTesters() {
     el('div', { class: 'tlist' }, list.length ? list.map(tRow)
       : el('div', { class: 'empty', text: d.sessions.length ? 'Nothing here matches.' : p ? 'Nothing read yet.' : `No tester uploads in the last ${d.days} days.` })),
     el('p', { class: 'hint tfoot', text: `Test builds upload each online session's logs and every crash's on their own; the service keeps them ${d.days} days. `
-      + 'Download saves a session in user-logs/testers/, each ZIP unpacked beside it; Send to Claude saves it and starts a chat that reads both sides\' logs.' }));
+      + 'Download saves every player’s logs in user-logs/testers/ and unpacks each ZIP. Send saves them and starts a chat with the selected agent to compare the logs.' }));
   box.scrollTop = keep;
   if (T.scroll && T.open) {
     T.scroll = false;

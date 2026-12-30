@@ -373,6 +373,124 @@ try:
     code, out, err = cli("tester-logs", "QQQQ")
     check(code == 1 and "no upload with the code QQQQ" in err, "tester-logs with an unknown code: said")
 
+    # -- A trio in upload order (guest, host, another guest). The host names just one partner.
+    lobby = "109775240001111222"
+    trio = [upload("group-" + code, code, ago(seconds=30 - i), name, "install-" + code, role=role, partner=partner,
+                   lobby=lobby, arenas=3, ended=ended, tests=[("online-bosses#2", "worked")])
+            for i, (code, name, role, partner, ended) in enumerate((
+                ("A001", "Anna", "guest", "Bert", "first exit"),
+                ("B002", "Bert", "host", "Anna", "host exit"),
+                ("C003", "Cara", "guest", "Bert", "last exit")))]
+    row = bugdesk.tester_sessions(trio[::-1])[0]
+    check(row["key"] == lobby and row["codes"] == ["A001", "B002", "C003"] and row["marks"]["worked"] == 3
+          and row["title"] == "Online · Bert hosts, Anna and Cara join" and row["guest"] == "Anna and Cara",
+          "three uploads in one lobby with both guests named and marks summed")
+    check([x["name"] for x in row["sides"] if x["sent"]] == ["Bert", "Anna", "Cara"]
+          and all(f"{u['steam']}: {u['ended']}" in row["ended"] for u in trio), "each player's log and differing outcome survive")
+    guests = bugdesk.tester_sessions([trio[0], trio[2]])[0]
+    check(guests["host"] == "Bert" and [x["sent"] for x in guests["sides"]] == [False, True, True],
+          "two guest uploads identify their missing host")
+    later = dict(trio[0], id="group-later", code="D004", created_at=ago(seconds=20), steam="Anna renamed")
+    check(list(bugdesk.session_groups(trio + [later])) == [lobby, lobby + "-2"],
+          "a repeated guest install starts the next session even with a different name")
+    fourth = dict(later, install="fourth", steam="anna")
+    four = bugdesk.tester_sessions(trio + [fourth])[0]
+    check(len(four["sides"]) == 4 and len({u["file"].casefold() for u in four["uploads"]}) == 4
+          and four["uploads"][-1]["file"] == "guest-anna-D004", "distinct installs with colliding Windows filenames keep their own ZIPs")
+    fifth = dict(later, id="fifth", install="fifth", steam="Eli", created_at=ago(seconds=18))
+    check(len(bugdesk.session_groups(trio + [fourth, fifth])) == 2, "a fourth guest cannot join a full session")
+    check(len(bugdesk.session_groups(trio + [dict(later, kind="button")])) == 1
+          and len(bugdesk.tester_sessions(trio + [dict(later, kind="button")])[0]["sides"]) == 3,
+          "manual uploads do not split a session or add a player")
+    recovered = bugdesk.tester_sessions(trio[:2] + [dict(trio[2], kind="previous"), dict(later, kind="crash")])[0]
+    check(len(recovered["uploads"]) == 4 and [x["name"] for x in recovered["sides"]] == ["Bert", "Anna", "Cara"],
+          "a distinct guest with only a previous-run upload is visible and a repeat crash stays with its guest")
+    named = [dict(u, install="") for u in trio]
+    check(len(bugdesk.session_groups(named)) == 1 and len(bugdesk.session_groups(named + [fourth])) == 2,
+          "distinct Steam names work without installs and a repeat name starts another session")
+    check(len(bugdesk.session_groups([trio[0], dict(trio[2], install="", steam="?")])) == 2,
+          "missing identity cannot establish a second guest")
+    failed = dict(trio[2], arenas=0, ended="no arena (said: Couldn't join): left the room")
+    for secs in (31, 29.5, 28):
+        attempts = bugdesk.tester_sessions(trio[:2] + [dict(failed, created_at=ago(seconds=secs))])
+        check(len(attempts) == 2 and any(s["codes"] == ["C003"] and s["title"].startswith("Online try") for s in attempts)
+              and any(s["codes"] == ["A001", "B002"] and s["marks"]["worked"] == 2 for s in attempts),
+              f"a failed join stays separate from a played pair in the same room ({secs} seconds ago)")
+    closed = dict(trio[1], kind="previous", arenas=0, ended="no arena: game closed", version="0.4.0h")
+    attempts = bugdesk.tester_sessions([failed, trio[0], closed])
+    check(len(attempts) == 2 and any(s["codes"] == ["B002", "C003"] and s["title"].startswith("Online try") for s in attempts),
+          "a delayed previous-run upload with a new version still joins its failed attempt")
+
+    # The fake service and desk share no state with the live instance.
+    old_guide = bugdesk.CHECK_GUIDE
+    bugdesk.CHECK_GUIDE = TMP / "group-guide.json"
+    bugdesk.CHECK_GUIDE.write_text(json.dumps({"checks": {"online-bosses#1": {"proof": "group_start"}}}), encoding="utf-8")
+    for u in trio:
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            z.writestr("adapter.log", f"2026-12-30 14:01:01 [INFO ] test proof: group_start pass {u['steam']}\n")
+        ZIPS[u["id"]] = b.getvalue()
+    UPLOADS.extend(trio)
+    again()
+    code, out, err = cli("tester-logs", "C003")
+    group_folder = bugdesk.TESTER_OUT / row["folder"]
+    check(code == 0 and all((group_folder / (u["file"] + ".zip")).is_file()
+                            and u["steam"] in (group_folder / u["file"] / "adapter.log").read_text(encoding="utf-8")
+                            for u in row["uploads"]), "a later guest's code downloads all three players into the same folder")
+    md = (group_folder / "SESSION.md").read_text(encoding="utf-8")
+    check(all(f"PROVED BY LOGS ({u['role']}, {u['steam']}, {u['code']})" in md for u in trio),
+          "the downloaded summary shows which log proved each result")
+    code, v = call("/api/testers")
+    group_row = session(v, lobby)
+    check(group_row["have"] == 3 and {p["code"] for p in group_row["proofs"]} == {"A001", "B002", "C003"}
+          and v["tallies"]["online-bosses#1"]["proved_sessions"] == [lobby],
+          "all three upload proofs credit one session on the roadmap")
+    code, j = call("/api/testers/send", {"key": lobby})
+    check(code == 200 and "Read all available logs" in SENT[-1][0] and all(u["file"] in SENT[-1][0] for u in row["uploads"]),
+          "the comparison prompt includes every player's logs")
+    check(bugdesk.tester_folder_matches(group_folder, four["uploads"]),
+          "a later fourth player can extend the existing download")
+
+    # A prior grouping used lobby-2 for a different Anna. Even the ZIP sizes match.
+    def proof_archive(detail: str) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as archive:
+            archive.writestr("adapter.log", f"2026-12-30 14:01:02 [INFO ] test proof: group_start pass {detail}\n")
+        return buf.getvalue()
+
+    replay = dict(later, steam="Anna", created_at=ago(seconds=5))
+    old = dict(replay, id="old-anna", code="OLD8", install="another-install")
+    old_row = bugdesk.tester_session(lobby + "-2", [old])
+    old_folder = bugdesk.TESTER_OUT / old_row["folder"]
+    old_folder.mkdir()
+    old_zip = old_folder / "guest-Anna.zip"
+    old_zip.write_bytes(proof_archive("stale"))
+    bugdesk.TESTERS.write_session(old_folder, old_row, [], [])
+    replay_files = [{**replay, "file": "guest-Anna"}]
+    check(bugdesk.tester_folder_matches(old_folder, old_row["uploads"])
+          and not bugdesk.tester_folder_matches(old_folder, replay_files),
+          "a legacy summary keeps matching downloads available and rejects a different upload code")
+    (old_folder / "UPLOADS.json").write_text(json.dumps({"guest-Anna": old["id"]}), encoding="utf-8")
+    ZIPS[replay["id"]] = proof_archive("fresh")
+    UPLOADS.append(replay)
+    if bugdesk.TESTERS.proof_thread:
+        bugdesk.TESTERS.proof_thread.join(5)
+    again()
+    repeat_row = session(bugdesk.TESTERS.view(read=False), lobby + "-2")
+    new_folder = bugdesk.TESTER_OUT / repeat_row["folder"]
+    check(old_zip.stat().st_size == len(ZIPS[replay["id"]]) and new_folder != old_folder and repeat_row["have"] == 0,
+          "a reused lobby number and equal ZIP size do not mark another run as saved")
+    bugdesk.TESTERS.read_proofs()
+    check(bugdesk.TESTERS.proofs_now()[replay["id"]][0]["detail"] == "fresh",
+          "the proof reader ignores a stale ZIP from a different session")
+    code, j = call("/api/testers/download", {"key": lobby + "-2"})
+    check(code == 200 and (new_folder / "guest-Anna.zip").read_bytes() == ZIPS[replay["id"]]
+          and "fresh" in (new_folder / "guest-Anna" / "adapter.log").read_text(encoding="utf-8")
+          and b"stale" in old_zip.read_bytes() and "OLD8" in (old_folder / "SESSION.md").read_text(encoding="utf-8")
+          and session(bugdesk.TESTERS.view(read=False), lobby + "-2")["have"] == 1,
+          "the right replay unpacks separately without overwriting the earlier download")
+    bugdesk.CHECK_GUIDE = old_guide
+
     # -- tests-config
     out_file = TMP / "out" / "tests.json"
     code, out, err = cli("tests-config", "--out", str(out_file))

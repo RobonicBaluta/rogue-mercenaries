@@ -6,6 +6,7 @@ const endpoint = '/api/workshops/' + itemId;
 byId('back').href = card;
 let state, dirty = false, saving = null, timer, sending = false;
 const players = new Set();
+let squad;
 
 function make(tag, className, text) {
   const node = document.createElement(tag);
@@ -15,9 +16,10 @@ function make(tag, className, text) {
 }
 
 async function request(path, data) {
+  const body = data && JSON.stringify(data);
   const res = await fetch(path, data ? {
     method: 'POST', headers: {'Content-Type': 'application/json', 'X-Bugdesk': '1'},
-    body: JSON.stringify(data), keepalive: true
+    body, keepalive: new Blob([body]).size < 60000
   } : {});
   const result = await res.json();
   if (!res.ok) throw new Error(result.error || 'The Desk did not accept the request.');
@@ -224,6 +226,7 @@ function refresh() {
   byId('provider').disabled = sending;
   byId('instructions').textContent = !byId('provider').value ? 'Select an available provider to send your picks.' :
     open.length ? 'Choose an option for each question to send. ' + open.length + ' left.' : '';
+  squad?.refresh();
 }
 
 function changed(typing = false) {
@@ -362,6 +365,7 @@ function render(data) {
     if (hero.caption) byId('feature').append(make('figcaption', '', hero.caption));
   }
   spec.questions.forEach((q, index) => byId('questions').append(question(q, index)));
+  if (spec.squad) squad = mountSquadWorkshop(state, changed);
   byId('ideas').value = state.ideas;
   byId('ideas').oninput = e => { state.ideas = e.target.value; changed(true); };
   byId('picks').onclick = () => {
@@ -386,7 +390,10 @@ function render(data) {
   refresh();
   byId('load').hidden = true;
   byId('content').hidden = false;
-  if (location.hash) byId(location.hash.slice(1))?.scrollIntoView();
+  if (location.hash) {
+    const target = squad && location.hash.startsWith('#question-') ? 'squad-controls' : location.hash.slice(1);
+    byId(target)?.scrollIntoView();
+  }
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -404,6 +411,19 @@ window.addEventListener('beforeunload', e => {
 });
 window.addEventListener('pageshow', e => { if (e.persisted && !dirty) location.reload(); });
 request(endpoint).then(async data => {
+  if (data.spec.squad) {
+    const style = make('link');
+    style.rel = 'stylesheet';
+    style.href = '/squad-workshop.css';
+    document.head.append(style);
+    await new Promise((resolve, reject) => {
+      const script = make('script');
+      script.src = '/squad-workshop.js';
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('Could not load the group previews. Refresh the workshop.'));
+      document.head.append(script);
+    });
+  }
   if (data.spec.studio) {
     await new Promise((resolve,reject) => {
       const script = document.createElement('script');

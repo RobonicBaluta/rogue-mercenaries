@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-30T14:05:28+01:00",
+ "updated": "2026-12-30T14:51:33+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -36471,14 +36471,8 @@
    "rank": 148,
    "stage": "testing",
    "created": "2026-12-29T18:28:18+01:00",
-   "updated": "2026-12-30T14:04:39+01:00",
+   "updated": "2026-12-30T14:51:33+01:00",
    "history": [
-    {
-     "at": "2026-12-29T18:41:31+01:00",
-     "by": "claude",
-     "stage": "workshop",
-     "text": "The plan in seven steps (step 0: four machines in one plain RE5 match, the go or no-go) and twelve questions: how it gets built, who plays seats 3 and 4 in tests (rjc1qut shares SUPER HOT's account), how a lobby fills, the four-seat lobby (mockups), teammates on the HUD (mockups), enemies and bosses for three and four, a fall, a drop, Naira, the route vote, the boards; ten quick picks and an ideas box. Found: RE5 keeps four player slots and QOL's FourPlayerMercs already opens Mercenaries to four (22 places Rogue knows). Store answers/<id>, ideas/<id>."
-    },
     {
      "at": "2026-12-29T19:02:23+01:00",
      "by": "claude",
@@ -36717,9 +36711,15 @@
      "text": "In 0.4.0h · The lobby shows all advertised seats. Check groups of three and four through the shop and arena 2 on matching builds.",
      "commit": "be574d9b",
      "version": "0.4.0h"
+    },
+    {
+     "at": "2026-12-30T14:51:33+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "The 0.4.0h host and both guests logged four cards and finished the same short run with S+, 64,968 points and 429 Credits each. A full four-player run still needs confirmation. Development after 0.4.0h rotates tied spawn assignments (787b471f) and clears the false return warning under an open survey, including interrupted travel (8f082117). Both builds passed 40/40 test groups on x64 and Win32. The linked workshop covers each size separately."
     }
    ],
-   "progress": "Installed trial AE79FA2254E1110F on this PC and RJC1QUT with backups. The 13:10 host log showed three players behind two cards, then no replies from either guest. Restored the four-card row and corrected the connection number on each PC. Review caught countdown invites and a stale RB prompt. All 40 test groups passed on x64 and Win32. Live check pending. Give every guest the matching package in build/coop-trial/AE79FA2254E1110F. Check three, then four players and play into arena two.",
+   "progress": "The 0.4.0h host and both guests logged four cards and finished the same short run with S+, 64,968 points and 429 Credits each. A full four-player run still needs confirmation. Development after 0.4.0h rotates tied spawn assignments (787b471f) and clears the false return warning under an open survey, including interrupted travel (8f082117). Both builds passed 40/40 test groups on x64 and Win32. The linked workshop covers each size separately.",
    "workshop": {
     "url": "https://claude.ai/artifact/NWZbF5oDz3gNQxzg8LB9CL",
     "title": "4 player online co-op"
@@ -36765,7 +36765,9 @@
     "be574d9b"
    ],
    "links": [
-    "repo:TESTING.md"
+    "repo:TESTING.md",
+    "#roadmap/item/three-and-four-player-experience",
+    "repo:desk/workshops/group-balance.md"
    ]
   },
   {
@@ -37194,9 +37196,57 @@
     "be574d9b"
    ],
    "version": "0.4.0h"
+  },
+  {
+   "id": "three-and-four-player-experience",
+   "title": "Three and four player experience",
+   "ask": "continue working on the 3 and 4 player experience, you got the logs, you can check balance for both battle and for the missions and see how that goes. make a workshop for every single menu and view that the players are involved and make options for both 3 and 4 players",
+   "source": "You, 2026-12-30, make a workshop for every single menu and view that the players are involved and make options for both 3 and 4 players",
+   "area": "online",
+   "priority": "now",
+   "rank": 30,
+   "stage": "workshop",
+   "created": "2026-12-30T14:19:53+01:00",
+   "updated": "2026-12-30T14:49:37+01:00",
+   "history": [
+    {
+     "at": "2026-12-30T14:19:53+01:00",
+     "by": "codex",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-30T14:20:00+01:00",
+     "by": "codex",
+     "stage": "asked",
+     "text": "Matched the 0.4.0h host and both guests. Checking battle pacing, mission credit and the views from lobby to results. The new workshop will keep separate decisions for three and four players."
+    },
+    {
+     "at": "2026-12-30T14:49:37+01:00",
+     "by": "codex",
+     "stage": "workshop",
+     "text": "Choose layouts and balance rules for each squad size across 94 views in 11 chapters. Compare 376 previews, leave notes or apply suggestions to unanswered choices. The playtest notes separate the recorded trio from simulated four-player fights."
+    }
+   ],
+   "progress": "Choose layouts and balance rules for each squad size across 94 views in 11 chapters. Compare 376 previews, leave notes or apply suggestions to unanswered choices. The playtest notes separate the recorded trio from simulated four-player fights.",
+   "workshop": {
+    "url": "/workshops/three-and-four-player-experience",
+    "title": "Three and four players"
+   },
+   "links": [
+    "repo:desk/workshops/group-balance.md"
+   ],
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "/workshops/three-and-four-player-experience",
+   "title": "Three and four players",
+   "date": "2026-12-30",
+   "state": "open",
+   "about": "Choose layouts and balance rules for each squad size across 94 views in 11 chapters. Compare 376 previews, leave notes or apply suggestions to unanswered choices. The playtest notes separate the recorded trio from simulated four-player fights."
+  },
   {
    "url": "/workshops/legendary-field-crate-finishes",
    "title": "Legends of the Field",
