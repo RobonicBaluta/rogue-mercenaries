@@ -204,8 +204,15 @@ struct OnlineArenaChests {
     }
 
     // The host's line for a chest opened, either player's: what the run gave and why.
-    static void Opened(int seat, unsigned site, std::uint16_t held, const Loot& loot) {
+    static void ClaimNotice(int seat) {
+        g->toasts.Push("P" + std::to_string(seat + 1) + " claimed a chest");
+    }
+    void Opened(int players, int seat, unsigned site, std::uint16_t held, const Loot& loot) {
         if (loot.outcome != Outcome::Opened) return;
+        if (players > 2) {
+            state.claims[seat] = static_cast<std::uint8_t>(site + 1);
+            ClaimNotice(seat);
+        }
         const rm::WeaponBaseDef* gun = loot.gunTier ? online_chest::GunOf(*g->content, loot.item) : nullptr;
         const rm::WeaponBaseDef* refined = loot.refinedItem ? online_chest::GunOf(*g->content, loot.refinedItem) : nullptr;
         const rm::WeaponBaseDef* inHand = held ? online_chest::GunOf(*g->content, held) : nullptr;
@@ -240,7 +247,7 @@ struct OnlineArenaChests {
                 answer.gunTier = 0; answer.refinedItem = 0; answer.refinedTier = 0; answer.charm = false;  // the guest keeps its card's
             } else {
                 const auto loot = session.OpenChestSite(seat, peer->site, now, peer->held);
-                Opened(seat, peer->site, peer->held, loot);
+                Opened(session.Seats(), seat, peer->site, peer->held, loot);
                 if (const auto site = peer->site % heldForGuest.size(); heldForGuest[site]) {
                     // The guest's own chest answered: opened it is gone for good; else (locked, the guest down, the arena over)
                     // its statue stands again here as on the guest's PC.
@@ -264,7 +271,7 @@ struct OnlineArenaChests {
             localSite = requests.front(); requests.pop_front();
             const std::uint16_t held = heldAt[localSite % heldAt.size()];
             localLoot = session.OpenChestSite(0, localSite, now, held);
-            Opened(0, localSite, held, *localLoot);
+            Opened(session.Seats(), 0, localSite, held, *localLoot);
             grantSince = -1;
         }
         if (localLoot) {
@@ -287,6 +294,7 @@ struct OnlineArenaChests {
                 auto& answer = answers[p];
                 answer.revision = state.revision;
                 answer.opened = state.opened;
+                answer.claims = state.claims;
                 netprobe::SendChestState(answer);
             }
         }
@@ -294,7 +302,14 @@ struct OnlineArenaChests {
     }
 
     bool Guest(bool active, double now) {
-        if (const auto received = netprobe::LatestChestState(state.epoch)) state = *received;
+        if (const auto received = netprobe::LatestChestState(state.epoch)) {
+            const int players = netprobe::GroupSize();
+            if (players > 2) {
+                for (int seat = 0; seat < players && seat < 4; ++seat)
+                    if (received->claims[seat] && received->claims[seat] != state.claims[seat]) ClaimNotice(seat);
+            }
+            state = *received;
+        }
         if (pending && pending->revision == state.acknowledged) {
             if (pending->kind == Kind::Open) {
                 const auto got = Deliver(pending->site, state.item, state.count, now);

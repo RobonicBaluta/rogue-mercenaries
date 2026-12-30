@@ -12,6 +12,7 @@
 #include "online_run_session.h"
 #include "online_maps.h"
 #include "online_new_enemies.h"
+#include "rm/team_cost.h"
 
 namespace rmre5::online_intermission {
 
@@ -111,14 +112,18 @@ inline void PutGunTraits(Row& row, const rm::OfferView& offer) {
 
 // A "?" stop's choice's line: its odds, what it costs, what it needs. With own wallets what it costs and what it wins is both
 // players', half each (RunController::DebitTeam, CreditTeam), and the line says so.
-inline std::string StopChoiceDetail(const rm::StopChoice& c, bool ownWallets, bool pair = true) {
+inline std::string StopChoiceDetail(const rm::StopChoice& c, bool ownWallets, bool pair = true,
+                                    std::optional<std::int64_t> share = std::nullopt) {
     std::string detail = c.odds;
     const auto add = [&](const std::string& what) { detail += (detail.empty() ? "" : ", ") + what; };
     const auto pays = [](const rm::StopOutcome& o) { return o.naira > 0 || o.next.contract_naira > 0; };
     const bool wins = pays(c.win) || pays(c.lose) || pays(c.fight_win);
     // A loan (Irving's Loan online, 2026-12-28): each player's whole, lent and owed (RunController::LoanEach).
     const bool loan = c.win.loan.Any() || c.lose.loan.Any();
-    if (c.cost_naira > 0)
+    if (share) {
+        detail = "Team " + std::to_string(c.cost_naira) + " / You " + std::to_string(*share) + " Naira";
+        if (!c.odds.empty()) add(c.odds);
+    } else if (c.cost_naira > 0)
         add("costs " + std::to_string(c.cost_naira) + " Naira" + (!ownWallets ? "" : wins && pair ? ", paid and won in halves" : " between you"));
     else if (loan && ownWallets) add("each of you gets it and pays it back");
     else if (wins && ownWallets) add("the Naira is split between you");
@@ -215,8 +220,11 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         const rm::RunState& st = session.controller()->state();
         for (std::size_t i = 0; i < stop->choices.size(); ++i) {
             const auto& c = stop->choices[i];
-            std::string detail = StopChoiceDetail(c, run->own_wallets, pair);
             const bool affordable = c.cost_naira <= 0 || run->team_supplies >= c.cost_naira;
+            std::optional<std::int64_t> share;
+            if (!pair && affordable && run->own_wallets && c.cost_naira > 0)
+                share = rm::TeamCostShares(st, session.Seats(), c.cost_naira)[static_cast<std::size_t>(seat)];
+            std::string detail = StopChoiceDetail(c, run->own_wallets, pair, share);
             // One loan at a time (RunController::StopChoiceOpen): not while one is owed or its men are still to come, as solo's.
             const bool loanOpen = (c.win.loan.Any() || c.lose.loan.Any()) && (st.loan.Any() || st.loan_collectors > 0);
             if (loanOpen) detail = "Not while " + (st.loan.lender.empty() ? std::string("the last") : st.loan.lender + "'s") + " loan is still open";

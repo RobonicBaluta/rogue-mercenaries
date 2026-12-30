@@ -498,3 +498,23 @@ TEST_CASE("Each final report carries its own recipient's shopping and curses", "
         CHECK(report.bought == (seat == 3 ? 2 : 0));
     }
 }
+
+TEST_CASE("group contract preview follows the charged shares with a short wallet", "[online][coop][own_wallets]") {
+    const int players = GENERATE(3, 4);
+    RunState st;
+    st.own_wallets = true;
+    st.active_seat = 0;
+    st.supplies = Ledger(5000);
+    st.seats.resize(players);
+    for (int i = 1; i < players; ++i) st.seats[i].supplies = Ledger(i == 1 ? 50 : 2000);
+    StopChoice c;
+    c.cost_naira = players * 1000 + 1;
+    c.odds = "No hits";
+    const auto shares = TeamCostShares(st, players, c.cost_naira);
+    REQUIRE(shares.size() == static_cast<std::size_t>(players));
+    CHECK(shares[0] == 1951);
+    CHECK(shares[1] == 50);
+    CHECK(shares.back() == 1000);
+    CHECK(rmre5::online_intermission::StopChoiceDetail(c, true, false, shares[1]) ==
+          "Team " + std::to_string(c.cost_naira) + " / You 50 Naira, No hits");
+}

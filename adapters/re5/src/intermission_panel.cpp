@@ -689,6 +689,8 @@ void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRo
     }
 }
 
+bool DrawBust(const Canvas& c, int portrait, Rect r, ImU32 tint);
+
 void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow& row, Rect box) {
     if (row.cell && v.panel == nativemenu::Panel::Shop) {
         DrawTile(c, layout, v, row, box);
@@ -750,10 +752,14 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
         const float tile = box.Height() - 8.0f, top = (box.top + box.bottom - tile) * 0.5f;
         c.Fill({box.left, top, box.left + tile, top + tile}, kCell);
         c.Frame({box.left, top, box.left + tile, top + tile}, kRowLine);
-        if (!c.ItemPicture(row.gameItem, row.namedGun, box.left + 1.0f, top + 1.0f, tile - 2.0f))
-            c.Icon(row.icon, box.left + tile * 0.15f, top + tile * 0.15f, tile * 0.7f, IM_COL32(255, 255, 255, 255));
-        else
-            StarBadge(c, row, box.left + tile, top, tile);
+        const bool face = row.key.rfind("give/", 0) == 0 && row.portrait >= 0 &&
+            DrawBust(c, row.portrait, {box.left + 1.0f, top + 1.0f, box.left + tile - 1.0f, top + tile - 1.0f}, IM_COL32(255, 255, 255, 255));
+        if (!face) {
+            if (!c.ItemPicture(row.gameItem, row.namedGun, box.left + 1.0f, top + 1.0f, tile - 2.0f))
+                c.Icon(row.icon, box.left + tile * 0.15f, top + tile * 0.15f, tile * 0.7f, IM_COL32(255, 255, 255, 255));
+            else
+                StarBadge(c, row, box.left + tile, top, tile);
+        }
         box.left += tile + 12.0f;
     } else if (achievement && row.metal > 0 && !row.icon.empty()) {
         Medal(c, row, box.left, (box.top + box.bottom - iconSize) * 0.5f, iconSize);
@@ -2685,7 +2691,9 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected, bool s
             f.tabs = !v.categories.empty();
             if (v.grid > 0) f.move = Glyph::DPad;
             break;
-        case Panel::Reward: f.choose = open ? (v.takeAll ? "Take all" : "Take") : ""; break;
+        case Panel::Reward:
+            f.choose = !open ? "" : selected->key.rfind("give/", 0) == 0 ? "Give" : v.takeAll ? "Take all" : "Take";
+            break;
         case Panel::Route:
             f.choose = open ? (v.header.rfind("VOTE", 0) == 0 ? "Vote" : "Go") : "";
             if (!v.map.layers.empty()) {

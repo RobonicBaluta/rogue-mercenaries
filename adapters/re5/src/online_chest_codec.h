@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 #include "online_inventory_codec.h"
 
@@ -34,6 +35,8 @@ struct State {
     std::uint16_t refinedItem = 0;  // the gun the chest refined a tier (its game item), 0 none
     std::uint8_t refinedTier = 0;   // ... the tier it reached plus one
     bool charm = false;             // a charm made it hold a gun (the Fidelity Card)
+    // Last opened site + 1 for each human. Public, unlike the delivery fields above.
+    std::array<std::uint8_t, 4> claims{};
     bool operator==(const State&) const = default;
 };
 
@@ -56,6 +59,14 @@ constexpr Breaker BrokeBy(std::uintptr_t opener, std::uintptr_t owner, std::uint
 constexpr bool Gun(std::uint16_t item) { return (item >> 8) == 1 && !online_inventory::ShopConsumable(item); }
 
 inline bool Valid(const State& s) {
+    std::uint64_t seen = 0;
+    for (auto site : s.claims) {
+        if (!site) continue;
+        if (site > kMaxSites) return false;
+        const auto bit = std::uint64_t{1} << (site - 1);
+        if (!(s.opened & bit) || (seen & bit)) return false;
+        seen |= bit;
+    }
     return s.epoch && s.revision && !(s.opened & ~s.sites) &&
            s.outcome <= Outcome::Finished && (s.acknowledged == 0) == (s.outcome == Outcome::None) &&
            (s.outcome == Outcome::Opened || (!s.item && !s.receipt && !s.supplies && !s.stored && !s.refinedItem && !s.charm)) &&
@@ -109,6 +120,7 @@ inline bool Encode(const Binding& b, const State& s, Packet& p) {
     p[85] = s.gunTier;
     p[86] = s.refinedTier;
     p[87] = s.charm ? 1 : 0;
+    for (std::size_t i = 0; i < s.claims.size(); ++i) p[44 + i] = s.claims[i];
     return true;
 }
 
@@ -133,6 +145,7 @@ inline bool Decode(const Binding& b, const Packet& p, State& out) {
                     online_inventory::Read32(p.data() + 40), static_cast<Outcome>(p[37]), online_inventory::Read16(p.data() + 64),
                     online_inventory::Read32(p.data() + 68), static_cast<std::int64_t>(supplies), online_inventory::Read32(p.data() + 80), p[84] != 0,
                     p[85], online_inventory::Read16(p.data() + 66), p[86], p[87] != 0};
+    for (std::size_t i = 0; i < candidate.claims.size(); ++i) candidate.claims[i] = p[44 + i];
     if (!FromPeer(b, p, candidate)) return false;
     out = candidate;
     return true;
@@ -148,6 +161,10 @@ struct Exchange {
             if (s.epoch != state->epoch || s.revision < state->revision || s.sites != state->sites ||
                 (s.opened & state->opened) != state->opened || s.acknowledged < state->acknowledged) return false;
             if (s.revision == state->revision) return s == *state;
+            for (std::size_t i = 0; i < s.claims.size(); ++i) {
+                if (s.claims[i] == state->claims[i]) continue;
+                if (!s.claims[i] || (state->opened & (std::uint64_t{1} << (s.claims[i] - 1)))) return false;
+            }
             if (s.acknowledged == state->acknowledged &&
                 (s.outcome != state->outcome || s.item != state->item || s.count != state->count ||
                  s.supplies != state->supplies || s.receipt != state->receipt || s.stored != state->stored ||

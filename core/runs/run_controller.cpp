@@ -1,4 +1,5 @@
 #include "rm/run_controller.h"
+#include "rm/team_cost.h"
 
 #include <algorithm>
 #include <cmath>
@@ -548,21 +549,9 @@ TxResult RunController::DebitTeam(const std::string& seat_tx, std::int64_t amoun
     if (amount <= 0) return TxResult::InvalidAmount;
     if (amount > TeamSupplies()) return TxResult::InsufficientFunds;
     const std::string tx = SeatTx(run_, seat_tx);
-    std::vector<std::int64_t> share(static_cast<std::size_t>(seats));
-    std::int64_t rest = amount;
-    for (int seat = 0; seat < seats; ++seat) {
-        const Ledger& wallet = WalletOf(seat).ledger;
-        if (wallet.Contains(tx)) return TxResult::AlreadyApplied;
-        auto& pays = share[static_cast<std::size_t>(seat)];
-        pays = std::min(amount / seats + (seat == run_.active_seat ? amount % seats : 0), wallet.balance());
-        rest -= pays;
-    }
-    for (int seat = 0; seat < seats && rest > 0; ++seat) {  // who has less than their share: the others pay the rest
-        auto& pays = share[static_cast<std::size_t>(seat)];
-        const std::int64_t more = std::min(rest, WalletOf(seat).ledger.balance() - pays);
-        pays += more;
-        rest -= more;
-    }
+    for (int seat = 0; seat < seats; ++seat)
+        if (WalletOf(seat).ledger.Contains(tx)) return TxResult::AlreadyApplied;
+    const auto share = TeamCostShares(run_, seats, amount);
     for (int seat = 0; seat < seats; ++seat) {
         if (const std::int64_t pays = share[static_cast<std::size_t>(seat)]; pays > 0) (void)DebitWallet(seat, tx, pays, reason);
     }

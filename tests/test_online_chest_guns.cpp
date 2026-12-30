@@ -535,3 +535,30 @@ TEST_CASE("an online chest card shows the opener's actual purse credit", "[onlin
         }
     }
 }
+
+TEST_CASE("group chest claims identify the opener without sending their loot to the other guests", "[online][online_chest][coop]") {
+    chest::State s{40, 1, UINT64_C(0x8000000000000003)};
+    chest::Exchange observer;
+    REQUIRE(observer.Accept(Wired(s)));
+    s.revision++;
+    s.opened = UINT64_C(0x8000000000000001);
+    s.claims = {1, 0, 0, 64};
+    const auto other = Wired(s, 2);
+    REQUIRE(observer.Accept(other));
+    CHECK(other.claims == s.claims);
+    CHECK_FALSE(other.receipt);
+    CHECK_FALSE(other.item);
+    CHECK(other.outcome == chest::Outcome::None);
+    s.revision++;
+    s.claims[2] = 64;
+    CHECK_FALSE(chest::Valid(s));
+    s.claims[2] = 65;
+    CHECK_FALSE(chest::Valid(s));
+    s.claims[2] = 2;
+    CHECK_FALSE(chest::Valid(s));
+    s.opened |= 2;
+    REQUIRE(observer.Accept(Wired(s)));
+    s.revision++;
+    std::swap(s.claims[0], s.claims[3]);
+    CHECK_FALSE(observer.Accept(Wired(s)));
+}
