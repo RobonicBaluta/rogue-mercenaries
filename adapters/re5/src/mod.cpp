@@ -11840,18 +11840,25 @@ private:
                         }
                     }
                     {
-                        auto& t = add(lobbyrun::Tile::Ranking, "RANKING", s.unranked ? "OFF THE BOARDS" : "ON THE BOARDS",
-                                      (s.unranked ? std::string("Off the boards: each PC's mods work as its player set them. ")
-                                                  : std::string("On the boards: Enhanced Movement is limited in the run. ")) + how);
+                        const bool testStart = trial && !part && s.startAt > 1;
+                        const auto detail = [testStart](bool unranked) {
+                            return testStart ? "TEST - NO POST" : unranked ? "OFF THE BOARDS" : "ON THE BOARDS";
+                        };
+                        const auto explain = [testStart](bool unranked) -> std::string {
+                            if (testStart) return unranked ? "Test starts post nothing. Each player's mod settings apply."
+                                                          : "Test starts post nothing. Ranked limits on Enhanced Movement still apply.";
+                            return unranked ? "Off the boards: each PC's mods work as its player set them."
+                                            : "On the boards: Enhanced Movement is limited in the run.";
+                        };
+                        auto& t = add(lobbyrun::Tile::Ranking, "RANKING", detail(s.unranked), explain(s.unranked) + " " + how);
                         if (editable) {
                             t.atStart = !s.unranked;
                             t.atEnd = s.unranked;
                             for (const bool unranked : {false, true}) {
                                 nativemenu::LobbyChoice c;
                                 c.value = unranked ? "UNRANKED" : "RANKED";
-                                c.detail = unranked ? "OFF THE BOARDS" : "ON THE BOARDS";
-                                c.help = unranked ? "Off the boards: each PC's mods work as its player set them."
-                                                  : "On the boards: Enhanced Movement is limited in the run.";
+                                c.detail = detail(unranked);
+                                c.help = explain(unranked);
                                 c.pick = unranked ? "unranked" : "ranked";
                                 c.now = unranked == run.UnrankedPick();
                                 if (c.now) t.nowChoice = unranked ? 1 : 0;
@@ -49265,17 +49272,31 @@ void DrawOnlineSupply() {
     const OnlineSupply& s = g_onlineSupply;
     const bool mine = s.mine.state == online_supply::State::Standing && s.unit != 0;
     const bool taking = s.mine.state == online_supply::State::Taking;
-    if (!s.epoch || !g->match.inMatch || (!mine && !taking && !s.partnerUnit)) return;
+    if (!s.epoch || !g->match.inMatch || (!mine && !taking &&
+        std::none_of(s.statues.begin(), s.statues.end(), [](const auto& statue) { return statue.unit != 0; }))) return;
     const auto views = engine::ReadCameraViews();
     if (views.empty()) return;
     const engine::CameraView& cam = views.front();
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     std::vector<PointMarker> marks;
-    if (mine) marks.push_back({{s.mine.at[0], s.mine.at[1] + 150.0f, s.mine.at[2]}, arenalook::kGold, "SUPPLY "});
-    if (s.partnerUnit) marks.push_back({{s.partnerAt[0], s.partnerAt[1] + 150.0f, s.partnerAt[2]}, kPartnerSupplyBlue, s.partnerLabel.c_str()});
+    static constexpr const char* labels[] = {"P1 SUPPLY ", "P2 SUPPLY ", "P3 SUPPLY ", "P4 SUPPLY "};
+    if (mine) marks.push_back({{s.mine.at[0], s.mine.at[1] + 150.0f, s.mine.at[2]}, arenalook::kGold,
+                               s.players > 2 ? labels[s.local] : "SUPPLY "});
+    char timer[32]{};
+    if (taking && s.players > 2) {
+        const double left = std::max(0.0, s.take.started + s.take.seconds - Now());
+        std::snprintf(timer, sizeof(timer), "P%d TAKE %.1f S   ", s.local + 1, left);
+        marks.push_back({{s.mine.at[0], s.mine.at[1] + 150.0f, s.mine.at[2]}, arenalook::kGold, timer});
+    }
     const auto player = engine::LocalPlayer();
     float from[3] = {cam.eye[0], cam.eye[1], cam.eye[2]};
     if (player) UnitPosition(player, from);
+    for (int seat = 0; seat < s.players; ++seat) {
+        const auto& copy = s.statues[seat];
+        if (!copy.unit || (s.players > 2 && std::hypot(copy.at[0] - from[0], copy.at[2] - from[2]) > 3000.0f)) continue;
+        marks.push_back({{copy.at[0], copy.at[1] + 150.0f, copy.at[2]}, kPartnerSupplyBlue,
+                         s.players > 2 ? labels[seat] : s.partnerLabel.c_str()});
+    }
     if (!marks.empty()) DrawPointMarkersIn(cam, 0.0f, 0.0f, display.x, display.y, marks, from);
     if (taking) DrawSupplyTakeIn(0.0f, 0.0f, display.x, display.y, static_cast<float>(supply::TakeShare(s.take, Now())));
 }
