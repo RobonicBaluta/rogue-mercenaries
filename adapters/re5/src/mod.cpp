@@ -12074,7 +12074,7 @@ private:
                     lobby.note = OnlineLobbySeatHold() == online_costume::Hold::Own ? "Putting your character on your seat"
                                  : trial ? "Waiting for character picks" : "Waiting for your partner's character";
                 if (trial && seats.Players() >= 3) {
-                    const int bad = online_sessions::lobby_roster::Mismatch(peers, online_sessions::DiscoveryBuild());
+                    const int bad = online_sessions::lobby_roster::Mismatch(peers, online_sessions::DiscoveryBuild(), seats.present);
                     if (bad >= 0) lobby.note = "P" + std::to_string(bad + 1) + " needs the same Rogue version and rule files. Reinstall this build.";
                 }
                 if (dailyPlayed && !ready) lobby.note = online_daily::kPlayedNote;

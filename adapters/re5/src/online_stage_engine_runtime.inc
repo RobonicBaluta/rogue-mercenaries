@@ -2112,6 +2112,16 @@ void DriveOnlineStage(double now) {
                     startup.epoch, exchange.localSlot, exchange.peerSlot, *session, *coordinator, g_onlineStageCombat.clearedAt);
             } else begun = g_onlineStageResults->BeginGuest(startup.epoch, exchange.localSlot, exchange.peerSlot);
             if (!begun) { StopOnlineStage("The arena results could not be opened."); return; }
+            if (startup.groupPlayers > 2) {
+                std::array<int, 4> faces{-1, -1, -1, -1};
+                const auto group = netprobe::CurrentGroup();
+                for (int i = 0; i < group.players; ++i) {
+                    if (i == group.localRunSeat) continue;
+                    const auto pick = GroupPick(group.seats[i]);
+                    if (!pick.character.empty()) faces[i] = OutfitPortrait(pick.character, pick.skin);
+                }
+                g_onlineStageUiHost.ViewModel().SetGroupFaces(faces);
+            }
             if (!startup.wonStart) BeginClearPose(now, true);  // this PC's player taunts first; the results open as it ends (clear_pose.h)
             if (wave.isHost && g_onlineStageCombat.Publish(startup, netprobe::ArenaPhase::Cleared, 0))
                 exchange = netprobe::GetArenaExchangeStatus();

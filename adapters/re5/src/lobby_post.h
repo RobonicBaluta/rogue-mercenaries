@@ -236,7 +236,9 @@ public:
         // same every 60 s.
         const bool push = pushWanted_ && Posted(*current) && PersonId(current->host);
         if (!push) DropPush();
-        if (!push && sent_ && !(changed && now - sentAt_ >= kChangeAfter) && now - sentAt_ < kUpEvery) return std::nullopt;
+        // An open room beginning its countdown must lose JOIN even just after a membership update.
+        const bool closed = sent_ && sent_->state == State::Open && current->state != State::Open;
+        if (!push && !closed && sent_ && !(changed && now - sentAt_ >= kChangeAfter) && now - sentAt_ < kUpEvery) return std::nullopt;
         pushWanted_ = false;
         sent_ = current;
         return Begin(now, Call{Kind::Up, UpBody(*current, token_, push), current->id, push});

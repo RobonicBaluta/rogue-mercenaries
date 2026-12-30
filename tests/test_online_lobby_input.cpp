@@ -366,9 +366,10 @@ TEST_CASE("group lobby file checks wait for the seat sample and report one misma
     sample.Claim(3, false, 0, 4)->build = "other";
     sample.Claim(1, false, 0, 4)->build = "outdated";
     sample.Claim(2, false, 0, 4)->build = "";
-    CHECK(ls::lobby_roster::Mismatch(sample.seats, "ours") == 1);
+    CHECK(ls::lobby_roster::Mismatch(sample.seats, "ours", 0xf) == 1);
     sample.seats[1].build = "ours";
-    CHECK(ls::lobby_roster::Mismatch(sample.seats, "ours") == 3);
+    CHECK(ls::lobby_roster::Mismatch(sample.seats, "ours", 0xf) == 3);
+    CHECK(ls::lobby_roster::Mismatch(sample.seats, "ours", 0x7) == -1);  // P4 left before the Steam update
     sample.seats[3] = {};
-    CHECK(ls::lobby_roster::Mismatch(sample.seats, "ours") == -1);
+    CHECK(ls::lobby_roster::Mismatch(sample.seats, "ours", 0xf) == -1);
 }

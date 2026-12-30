@@ -51,8 +51,7 @@ TEST_CASE("a public host's lobby goes up, every 60 s and at once on a change, an
     CHECK(Body(*call)["token"] == token);  // the same lobby keeps its token
     poster.Answered(*call, 200);
     lobby.state = lp::State::Full;  // a partner came in
-    CHECK_FALSE(poster.Tick(62.0, lobby));  // a change goes at most every 5 s
-    call = poster.Tick(65.0, lobby);
+    call = poster.Tick(62.0, lobby);  // no five-second wait to remove JOIN
     REQUIRE(call);
     CHECK(Body(*call)["state"] == "full");
     poster.Answered(*call, 200);
@@ -373,7 +372,7 @@ TEST_CASE("an arriving guest refreshes the group seat count before the host clos
     CHECK(Body(*call)["state"] == "open");
     poster.Answered(*call, 200);
     lobby.state = lp::State::Full;
-    call = poster.Tick(12, lobby);
+    call = poster.Tick(6.1, lobby);
     REQUIRE(call);
     CHECK(Body(*call)["members"] == 3);
     CHECK(Body(*call)["state"] == "full");

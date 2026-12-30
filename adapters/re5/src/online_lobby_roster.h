@@ -52,9 +52,9 @@ inline bool Ready(std::string_view text, int slot) {
 }
 
 // A blank sample is a Steam update still in flight. The normal handshake remains authoritative.
-inline int Mismatch(const std::array<LobbySeat, 4>& seats, std::string_view build) {
+inline int Mismatch(const std::array<LobbySeat, 4>& seats, std::string_view build, unsigned present) {
     if (!build.empty()) for (int i = 0; i < 4; ++i)
-        if (seats[i].present && !seats[i].build.empty() && seats[i].build != build) return i;
+        if ((present & (1u << i)) && seats[i].present && !seats[i].build.empty() && seats[i].build != build) return i;
     return -1;
 }
 

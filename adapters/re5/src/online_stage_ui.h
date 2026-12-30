@@ -475,6 +475,10 @@ public:
         againOffered_ = offered;
         againPlayers_ = players;
     }
+    void SetGroupFaces(std::array<int, 4> faces) {
+        std::lock_guard lock(mutex_);
+        groupFaces_ = faces;
+    }
     bool AgainChosen() const { std::lock_guard lock(mutex_); return again_; }
     bool AtSessionEnd() const {
         std::lock_guard lock(mutex_);
@@ -1385,6 +1389,7 @@ private:
                           ". You keep " + rm::NairaText(view.supplies - std::min(view.supplies, row.price)) + ".", !row.enabled};
                 item.detail = rm::NairaText(balance) + "  >  " + rm::NairaText(balance + row.price);
                 item.key = "give/" + std::to_string(i + 1);
+                item.portrait = groupFaces_[i];
                 item.icon = "supplies";
                 screen.items.push_back(std::move(item));
             }
@@ -1654,6 +1659,7 @@ private:
     int againPlayers_ = 2;
     bool againOffered_ = false;
     bool again_ = false;
+    std::array<int, 4> groupFaces_{-1, -1, -1, -1};
     bool intermissionEnabled_ = false, intermissionRefused_ = false;
     std::uint32_t intermissionRequest_ = 0;
     std::optional<std::pair<std::uint8_t, std::string>> declinedPurchase_;

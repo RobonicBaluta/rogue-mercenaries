@@ -316,7 +316,10 @@ struct OnlineArenaBonus {
         if (c.phase == Phase::Open || ended == c.serial) return;
         ended = c.serial;
         if (c.phase == Phase::Done) {
-            RM_LOGI("online bonus: %s: %s done: +%u Naira for both, the next reward a rarity better for both", side, name.c_str(), c.naira);
+            if (netprobe::GroupSize() >= 3)
+                RM_LOGI("online bonus: %s: %s done: team %u Naira, %d seats, picker P%d", side, name.c_str(), c.naira,
+                        netprobe::GroupSize(), c.owner + 1);
+            else RM_LOGI("online bonus: %s: %s done: +%u Naira for both, the next reward a rarity better for both", side, name.c_str(), c.naira);
             Count();
         } else {
             RM_LOGI("online bonus: %s: %s missed (%d of %d)", side, name.c_str(), c.progress, c.target);

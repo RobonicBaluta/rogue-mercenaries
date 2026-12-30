@@ -90,7 +90,7 @@ void DriveOnlineLobbyGate(double now) {
     const int players = autopilot::LobbyPlayers();
     const bool trial = online_sessions::TrialHost() || autopilot::LobbyGroup();
     const bool mismatch = host && trial && players >= 3 &&
-        online_sessions::lobby_roster::Mismatch(online_sessions::LobbyRoster(), online_sessions::DiscoveryBuild()) >= 0;
+        online_sessions::lobby_roster::Mismatch(online_sessions::LobbyRoster(), online_sessions::DiscoveryBuild(), autopilot::LobbyParty().present) >= 0;
     const bool waiting = host && (mismatch || !autopilot::entry::SavedPartyReady(online_sessions::SavedPartySize(), players) ||
                                  (trial && players >= 2 && !netprobe::AllLobbyGuestsHeard(players, g->onlineIdentity.modVersion)));
     if (host) {
