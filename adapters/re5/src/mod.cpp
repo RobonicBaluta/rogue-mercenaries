@@ -11573,7 +11573,7 @@ private:
                 KeepOnlineDaily(run);  // the day's length and no Ascension over those two
                 {
                     Item hostRow{"HOST", "Open your lobby, listed for every Rogue player.\nThe arena, length and Ascension are set inside it.", !publicAvailable, 0, "flag"};
-                    if (StartAtTileShown()) hostRow.help = "Four-player trial. Invite up to three friends.\nWait for everyone to join before READY.";
+                    if (StartAtTileShown()) hostRow.help = "P4 can join until countdown. Fill P2 to start.\n3P / 4P use shared arenas. Bingo and fan maps are unavailable.";
                     hostRow.key = "online:host";
                     const int level = OnlineHostedAscension(run);
                     hostRow.detail = "YOUR LAST: " + Upper(online_maps::Name(autopilot::OnlineHostStage())) +
@@ -11602,6 +11602,7 @@ private:
                                      DailyWho(plan.partner_character_id, plan.partner_skin_id) +
                                      ".\nOpens your lobby of today's co-op daily now. One try a day.";
                     }
+                    daily.help += "\n3P / 4P unavailable. Today's run has two assigned seats.";
                     screen.items.push_back(std::move(daily));
                 }
                 if (g_boards.loaded && OnlineBoardTab() >= 0) {
@@ -11897,12 +11898,13 @@ private:
                         you.character = Plain(c.name);
                         if (skin != nullptr && c.skins.size() > 1) you.skin = Plain(skin->name);
                         you.portrait = SelectedPortrait(run);
-                        if (!trial) {
+                        {
                             for (rm::PerkCategory category : kSlotCategories) {
                                 const rm::PerkDef* perk = run.EquippedPerk(c.id, category);
                                 if (!perk) continue;
                                 const std::string rarity(rm::RarityName(perk->rarity));
                                 you.perks.push_back({Plain(perk->name), perk->icon, Upper(rarity), RarityColour(rarity)});
+                                if (trial) break;
                             }
                         }
                     }
@@ -11944,12 +11946,14 @@ private:
                 };
                 if (trial) {
                     bool firstOpen = true;
+                    const auto buildTag = online_sessions::DiscoveryBuild();
+                    const auto here = OnlineBingoHere();
                     for (int slot = 0; slot < capacity; ++slot) {
                         if (slot == seats.mine) continue;
                         auto& card = lobby.cards[slot];
                         if (!seats.Occupied(slot)) {
                             card.empty = true;
-                            card.who = "P" + std::to_string(slot + 1);
+                            card.who = slot == 1 && nativeParty.Group() ? "P2 REQUIRED" : "P" + std::to_string(slot + 1);
                             if (seatsOpen) {
                                 if (firstOpen) SeatActions(card, invite);
                                 else if (invite) card.actions.push_back({"RB", "INVITE", {}, false});
@@ -11964,6 +11968,20 @@ private:
                         card.ping = peer.ping;
                         card.ready = seats.IsReady(slot);
                         card.state = card.ready ? "READY" : "PICKING";
+                        if (seats.Players() >= 3 && !buildTag.empty()) {
+                            if (!peer.build.empty() && peer.build != buildTag) {
+                                card.state = "FILES DIFFER";
+                                card.ready = false;
+                            } else if (seats.Players() == 4 && peer.build.empty()) {
+                                card.state = "CHECKING";
+                                card.ready = false;
+                            }
+                        }
+                        card.perks = PerkCards(peer.perks);
+                        if (seats.Players() == 4) {
+                            const auto pack = online_bingo::Decode(peer.bingo).value_or(online_bingo::Status{});
+                            if (here.Runs() || pack.Runs()) card.bingo = "BINGO " + online_bingo::Line(pack, here);
+                        }
                         const int costume = nativeParty.Group() ? autopilot::LobbyCostumeFor(slot) : autopilot::RogueLobbyPartnerCostume();
                         showOutfit(card, PartnerPick(run.content(), peer.wear, costume), costume, slot);
                     }
@@ -12055,6 +12073,10 @@ private:
                 else if (host && ready && partner == 2 && OnlineLobbySeatHold() != online_costume::Hold::None)
                     lobby.note = OnlineLobbySeatHold() == online_costume::Hold::Own ? "Putting your character on your seat"
                                  : trial ? "Waiting for character picks" : "Waiting for your partner's character";
+                if (trial && seats.Players() >= 3) {
+                    const int bad = online_sessions::lobby_roster::Mismatch(peers, online_sessions::DiscoveryBuild());
+                    if (bad >= 0) lobby.note = "P" + std::to_string(bad + 1) + " needs the same Rogue version and rule files. Reinstall this build.";
+                }
                 if (dailyPlayed && !ready) lobby.note = online_daily::kPlayedNote;
                 if (host && !autopilot::entry::SavedPartyReady(online_sessions::SavedPartySize(), autopilot::LobbyPlayers()))
                     lobby.note = "Waiting for all " + std::to_string(online_sessions::SavedPartySize()) + " players from this run";
@@ -23930,7 +23952,9 @@ std::optional<lobbypost::Lobby> HostedPublicLobby() {
         l.state = lobbypost::State::Playing;
         l.arena = s.arena;
     } else {
-        l.state = autopilot::LobbyCanInvite() ? lobbypost::State::Open : lobbypost::State::Full;
+        l.capacity = online_sessions::LobbyCapacity();
+        l.members = std::clamp(std::max(autopilot::LobbyPlayers(), online_sessions::LobbyMembers()), 1, l.capacity);
+        l.state = autopilot::LobbyCanInvite() && l.members < l.capacity ? lobbypost::State::Open : lobbypost::State::Full;
     }
     l.stage = autopilot::OnlineHostStage();
     l.arenas = std::clamp(OnlineRunArenas(*g->run), 0, 99);

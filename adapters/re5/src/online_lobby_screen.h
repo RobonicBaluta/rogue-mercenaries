@@ -31,7 +31,7 @@ struct HostLooks {
 inline nativemenu::BrowseHost BrowseHostOf(const Row& r, int index, const HostLook* look) {
     nativemenu::BrowseHost h;
     h.name = r.DisplayName(index);
-    if (r.members && r.members <= 4 && r.capacity == 4) h.seats = std::to_string(r.members) + "/4";
+    if (r.members && r.members <= 4 && r.capacity >= 2 && r.capacity <= 4) h.seats = std::to_string(r.members) + "/" + std::to_string(r.capacity);
     if (look) {
         h.character = look->character;
         h.skin = look->skin;
@@ -175,7 +175,7 @@ inline nativemenu::Screen LobbyScreen(autopilot::OnlineEntryPhase phase, int mod
                         const auto& hostRow = browser.rows[static_cast<std::size_t>(i)];
                         browse->hosts.push_back(BrowseHostOf(hostRow, i, looks ? &looks->rows[static_cast<std::size_t>(i)] : nullptr));
                         const auto& h = browse->hosts.back();
-                        action("host/" + std::to_string(i), h.name, h.blocked.empty() ? "Join this host's Rogue run." : hostRow.Full() ? "All four seats are taken." :
+                        action("host/" + std::to_string(i), h.name, h.blocked.empty() ? "Join this host's Rogue run." : hostRow.Full() ? "All seats are taken." :
                                "Both players need the same Rogue version and files.");
                         auto& item = screen.items.back();
                         item.stage = h.stage;

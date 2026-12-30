@@ -932,6 +932,7 @@ nativemenu::Screen OnlineRunCardScreen() {
             squad.rows.push_back({"P" + std::to_string(i + 1) + "  " + name, health + "   " + ping, {}});
         }
         move.sections.push_back(std::move(squad));
+        move.sections.push_back({"MOVE ME", {}, move.help});
     }
     screen.items.push_back(std::move(move));
     // END THIS ARENA: asks the partner (N2 "agree").

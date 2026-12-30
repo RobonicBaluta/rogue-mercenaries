@@ -355,3 +355,26 @@ TEST_CASE("a game Steam started without its lobby asks which lobby a JOIN link s
     CHECK(lp::ParseClicked(R"({"ok":true,"lobby":109775242883467522})") == 0);  // the server sends a string
     CHECK(lp::ParseClicked("not json") == 0);
 }
+
+TEST_CASE("an arriving guest refreshes the group seat count before the host closes the room", "[online][lobby-post]") {
+    lp::Poster poster;
+    auto lobby = Hosted();
+    lobby.capacity = 4;
+    lobby.members = 2;
+    auto call = poster.Tick(0, lobby);
+    REQUIRE(call);
+    CHECK(Body(*call)["capacity"] == 4);
+    CHECK(Body(*call)["members"] == 2);
+    poster.Answered(*call, 200);
+    lobby.members = 3;
+    call = poster.Tick(6, lobby);
+    REQUIRE(call);
+    CHECK(Body(*call)["members"] == 3);
+    CHECK(Body(*call)["state"] == "open");
+    poster.Answered(*call, 200);
+    lobby.state = lp::State::Full;
+    call = poster.Tick(12, lobby);
+    REQUIRE(call);
+    CHECK(Body(*call)["members"] == 3);
+    CHECK(Body(*call)["state"] == "full");
+}

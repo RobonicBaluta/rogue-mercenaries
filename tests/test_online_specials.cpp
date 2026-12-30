@@ -736,8 +736,11 @@ TEST_CASE("P3 Backup waits for a real summon and only the caller sees an acknowl
         frame.snapshot.epoch = 77;
         auto& view = frame.snapshot.hud.emplace().specials.emplace();
         view.guestAck = recipient == 2 ? in.applied : 0;
-        view.ally = 3;
+        view.ally = np::CompanionSlot(0);
         view.callers[0] = static_cast<std::uint8_t>(joined);
+        auto invalid = view;
+        invalid.ally = 3;  // the fourth native slot may belong to a human in this trio
+        CHECK_FALSE(np::ValidBackup(invalid, 3));
         replies.ForGuest(77, recipient, view);
         aw::Packet packet{};
         REQUIRE(aw::Encode(frame, packet));
@@ -747,13 +750,13 @@ TEST_CASE("P3 Backup waits for a real summon and only the caller sees an acknowl
         REQUIRE(copy.snapshot.hud);
         REQUIRE(copy.snapshot.hud->specials);
         const auto& seen = *copy.snapshot.hud->specials;
-        CHECK(seen.ally == 3);
+        CHECK(seen.ally == np::CompanionSlot(0));
         CHECK(seen.Joined(0, recipient, 3, 0) == (recipient == 2));
-        CHECK_FALSE(seen.Joined(0, recipient, 3, 3));
+        CHECK_FALSE(seen.Joined(0, recipient, 3, np::CompanionSlot(0)));
         CHECK(seen.refusedGuest == 0);
         out.Acknowledged(seen.guestAck);
         CHECK(out.count == (recipient == 2 ? 0 : 1));
-        packet[aw::kSpecialsAt + 3] = 3 | (3 << 2);  // P4 is absent
+        packet[aw::kSpecialsAt + 3] = 4;  // P4 is absent
         CHECK_FALSE(aw::Decode(packet.data(), packet.size(), copy));
     }
 }

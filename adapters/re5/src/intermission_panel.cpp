@@ -1937,11 +1937,12 @@ void DrawPartyCard(const Canvas& c, const View& v, const Layout& panel, const na
     Rect foot{left, costume.bottom, in.right, in.bottom};
     if (!card.mine) foot.right -= DrawPing(c, card.ping, foot, small) + 6.0f;
     if (!card.missing.empty()) c.Line("MODEL MISSING", foot, small, kGold);
-    else if (!card.bingo.empty()) c.Line(card.bingo, foot, small, kMuted);
-    if (!card.seenAs.empty()) {
+    else if (!card.bingo.empty()) FitLine(c, card.bingo, foot, small, kMuted);
+    else if (!card.perks.empty()) FitLine(c, card.perks.front().name, foot, small, kGold);
+    if (!card.seenAs.empty() || (!card.perks.empty() && (!card.missing.empty() || !card.bingo.empty()))) {
         const Rect seen{portrait.left, portrait.bottom - small - 6.0f, portrait.right, portrait.bottom};
         c.Fill(seen, IM_COL32(20, 13, 8, 215));
-        c.Centred(card.seenAs, seen, small, kPaper);
+        FitLine(c, card.seenAs.empty() ? card.perks.front().name : card.seenAs, seen, small, kPaper);
     }
 }
 

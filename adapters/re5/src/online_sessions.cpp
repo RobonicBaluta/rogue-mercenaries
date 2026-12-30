@@ -573,6 +573,7 @@ std::string g_localWear;            // this player's pick (g_wearMutex)
 std::array<std::string, 4> g_partyWear;
 std::array<LobbySeat, 4> g_partySeats;
 std::string g_partyPublished;
+constexpr char kPartyBuildKey[] = "RogueMercenariesSeatBuild";
 constexpr char kPartyPickKey[] = "RogueMercenariesSeatPick";
 constexpr char kPartyReadyKey[] = "RogueMercenariesSeatReady";
 constexpr char kLobbyNameKey[] = "RogueMercenariesName";
@@ -1858,6 +1859,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
             const auto value = std::to_string(mine) + localWear;
             if (value != g_partyPublished) {
                 setMember(matchmaking, lobby, kPartyPickKey, value.c_str());
+                setMember(matchmaking, lobby, kPartyBuildKey, DiscoveryTag().c_str());
                 g_partyPublished = value;
             }
             if (display) {
@@ -1892,6 +1894,9 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
                         return ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, member, key)), limit);
                     };
                     seat->wear = pick.substr(1);
+                    seat->perks = field(kLobbyPerksKey, kPerksLimit);
+                    seat->bingo = field(kLobbyBingoKey, kBingoLimit);
+                    seat->build = field(kPartyBuildKey, 256);
                     seat->name = field(kLobbyNameKey, kNameLimit);
                     seat->ready = lobby_roster::Ready(field(kPartyReadyKey, 2), slot);
                     seat->ping = EstimatePing(member == owner ? ReadLobbyText(lobby, kLobbyPingKey, kPingLimit) : field(kLobbyPingKey, kPingLimit));

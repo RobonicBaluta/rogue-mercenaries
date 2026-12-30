@@ -87,6 +87,8 @@ export interface LobbyUp {
   version: string;
   test: boolean;
   state: LobbyState;
+  members: number | null;
+  capacity: number | null;
   arena: number; // the arena under way while playing (0: none yet)
   stage: number | null; // the starting arena's map (its stage key)
   arenas: number; // the run's length (0: endless)
@@ -124,6 +126,11 @@ export function parseUp(body: Record<string, unknown>): LobbyUp | string {
   if (typeof version !== "string" || !VERSION.test(version)) return "bad version";
   const state = typeof body.state === "string" && (STATES as readonly string[]).includes(body.state) ? body.state as LobbyState : null;
   if (!state) return "bad state";
+  // Older hosts omit both fields. Never advertise a full room as open, even on a delayed update.
+  const capacity = body.capacity === undefined ? null : int(body.capacity, 2, 4);
+  const members = capacity === null ? null : int(body.members, 1, capacity);
+  if ((body.members !== undefined || body.capacity !== undefined) && (capacity === null || members === null)) return "bad seats";
+  if (state === "open" && capacity !== null && members === capacity) return "bad seats";
   const arena = body.arena === undefined ? 0 : int(body.arena, 0, 999);
   const stage = body.stage === undefined || body.stage === null ? null : int(body.stage, 0, 999);
   const arenas = body.arenas === undefined ? 0 : int(body.arenas, 0, 99);
@@ -138,7 +145,7 @@ export function parseUp(body: Record<string, unknown>): LobbyUp | string {
   const push = post && body.push === true;
   if (push && !host) return "bad host";
   const bingo = typeof body.bingo === "string" && BINGO.test(body.bingo) ? body.bingo : ""; // an older game says nothing
-  return { lobby, token, build, version, test: body.test === true, state, arena, stage, arenas, ascension, wear, post, name, listed, host, push, bingo };
+  return { lobby, token, build, version, test: body.test === true, state, members, capacity, arena, stage, arenas, ascension, wear, post, name, listed, host, push, bingo };
 }
 
 /** The token's SHA-256, as the row keeps it. */
@@ -186,7 +193,7 @@ export async function lobbyUp(db: Admin, up: LobbyUp, now = Date.now(), client =
   const at = new Date(now).toISOString();
   const fields: Row = {
     build: up.build, version: up.version, test_build: up.test, state: up.state, arena: up.arena, stage: up.stage, arenas: up.arenas,
-    ascension: up.ascension, wear: up.wear, post: up.post, name: up.name, listed: up.listed, host: up.host, bingo: up.bingo, seen_at: at,
+    ascension: up.ascension, wear: up.wear, post: up.post, name: up.name, listed: up.listed, host: up.host, bingo: up.bingo, members: up.members, capacity: up.capacity, seen_at: at,
   };
   // LB POST ON DISCORD: the card to the newest at most every PUSH_EVERY s; the ping (pingAllowed) once the row is kept.
   let pushed: Record<string, unknown> | null = null;
@@ -290,11 +297,15 @@ export async function clientKey(address: string, secret: string): Promise<string
 export async function botLobbies(db: Admin, now = Date.now()): Promise<Row[]> {
   const rows: Row[] = await q(
     db.from("lobbies")
-      .select("lobby, version, test_build, state, arena, stage, arenas, ascension, wear, name, listed, host, bingo, started_at, seen_at, pushed_at, ping_at")
+      .select("lobby, version, test_build, state, arena, stage, arenas, ascension, wear, name, listed, host, bingo, members, capacity, started_at, seen_at, pushed_at, ping_at")
       .eq("post", true).gte("seen_at", since(now, LIVE_SECONDS)).order("started_at", { ascending: true }).limit(50),
   );
   // Whether its JOIN link works (the host's game sent its id: 0.4.0a and older don't), never the id itself.
-  return (rows ?? []).map(({ host, ...r }) => ({ ...r, joinable: typeof host === "string" && host.length > 0 }));
+  return (rows ?? []).map(({ host, ...r }) => ({
+    ...r,
+    seatsFree: r.state !== "open" ? 0 : r.capacity == null ? null : r.capacity - r.members,
+    joinable: r.state === "open" && typeof host === "string" && host.length > 0,
+  }));
 }
 
 /** The bot's desk key: its SHA-256 a row of desk_keys (the same check as season.ts deskKeyKnown, kept here so this stays small). */

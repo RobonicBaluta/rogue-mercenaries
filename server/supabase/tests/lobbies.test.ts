@@ -336,3 +336,22 @@ test("the bot's list needs its desk key; it has the pushes and never a token, a 
   // season-desk's older list stays as it was (an older bot).
   assert.equal((await postedLobbies(db, NOW)).length, 1);
 });
+
+test("the Discord feed keeps version and free seats, and closes JOIN at countdown even with one vacancy", async () => {
+  const db = new FakeDb({ unique: { lobbies: ["lobby"] } });
+  for (const invalid of [{ members: 4, capacity: 4 }, { members: 1 }, { members: 0, capacity: 4 }, { members: 3, capacity: 8 }]) {
+    assert.equal(parseUp(up(invalid)), "bad seats");
+  }
+  const room = { members: 3, capacity: 4, host: HOST };
+  await lobbiesAction(db, up(room), NOW);
+  const open = (await botLobbies(db, NOW))[0];
+  assert.equal(open.seatsFree, 1);
+  assert.equal(open.version, "0.3.9h");
+  assert.equal(open.joinable, true);
+  assert.equal("host" in open, false);
+  await lobbiesAction(db, up({ ...room, state: "full" }), NOW + 6000);
+  const closed = (await botLobbies(db, NOW + 6000))[0];
+  assert.equal(closed.seatsFree, 0);
+  assert.equal(closed.joinable, false);
+  assert.equal((await joinLobby(db, closed.lobby, NOW + 6000)).status, 409);
+});

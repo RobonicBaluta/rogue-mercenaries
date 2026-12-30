@@ -1438,7 +1438,7 @@ private:
                 if (intermissionPending_ && intermissionPending_->kind == offer.kind && intermissionPending_->choice == offer.choice)
                     row.detail = "VOTE SENT";
                 else if (view.phase == online_intermission::Phase::Route && view.partnerVote == offer.choice) row.detail = "PARTNER VOTED";
-                if (intermissionRefused_ && !view.status.empty()) row.help = view.status;
+                if ((showingVotes || intermissionRefused_) && !view.status.empty()) row.help = view.status;
                 screen.items.push_back(std::move(row));
             }
             if (screen.items.empty())

@@ -15,6 +15,7 @@ struct LobbySeat {
     int ping = -1;
     bool ready = false;
     bool present = false;
+    std::string perks, bingo, build;
 };
 
 namespace lobby_roster {
@@ -48,6 +49,13 @@ struct Sample {
 // Include the seat in READY so a delayed update from a previous seat is ignored.
 inline bool Ready(std::string_view text, int slot) {
     return text.size() == 2 && text[0] == '0' + slot && text[1] == '1';
+}
+
+// A blank sample is a Steam update still in flight. The normal handshake remains authoritative.
+inline int Mismatch(const std::array<LobbySeat, 4>& seats, std::string_view build) {
+    if (!build.empty()) for (int i = 0; i < 4; ++i)
+        if (seats[i].present && !seats[i].build.empty() && seats[i].build != build) return i;
+    return -1;
 }
 
 struct Row {
