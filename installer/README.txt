@@ -26,8 +26,8 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
 
   In the ROGUE LOBBY each player picks a character, skin and perks and presses READY.
   Online has rewards, the shop (items, upgrades, refines and guns), perks, specials,
-  chests and keys, the score, and a vote for the next arena on the run's map. Supplies
-  are shared; each purchase goes to the buyer. ORGANIZE moves, combines and sells your
+  chests and keys, the score, and a vote for the next arena on the run's map. Each of
+  you has a wallet. GIVE sends 1,000 Naira to your partner. ORGANIZE moves and sells your
   items, loads a gun with its rounds, and has a TEAM BOX you both share: put ammo, healing
   items or grenades in, and either of you takes them out at a shop.
 
@@ -58,8 +58,7 @@ ONLINE CO-OP (AN EARLY TEST, NOT FINISHED)
   DAILY FOR TWO, a door in ONLINE CO-OP, opens today's daily for two at once: the day
   picks both characters, their perks, the first map and the length; one try a day each.
   "?" stops come up on the run's map: each of you has one vote for its choices, a split
-  vote is drawn at random, and what a stop gives goes to each of you (Naira once,
-  shared).
+  vote is drawn at random. Each player gets their rewards and a share of the Naira.
   START's ROGUE: RUN (or F7) opens the RUN card: MOVE ME moves only you; END THIS ARENA
   (after a minute with no kill) and SAVE AND LEAVE ask your partner, who holds A to
   agree. STUCK? shows on both screens after 90 s without a kill.
@@ -1836,6 +1835,49 @@ ONLINE LEADERBOARDS
       arcs land on what is in the flame. Online only the game's own flame hit before.
     - New in 0.4.0e: fixed: a tester build's logs, sent after an online session or a
       crash, reach us again (from 0.4.0b they were turned away).
+    - New in 0.4.0f: WARDROBE has its own spot under PERKS. Try on a name card, pick gun
+      finishes, set your taunts, choose voices and music, and save three outfits. Pick
+      an owned look in SHOP to go straight to it.
+    - New in 0.4.0f: Wear four taunts. Tap both sticks or T for the top one, or hold and
+      choose with the D-pad or 1 to 4. The Taunt Crate has 20 to collect at 7,500
+      Credits per draw, with no repeats.
+    - New in 0.4.0f: Midnight Wesker dodges a hit every six seconds and kicks back on
+      the third dodge. His dash now covers 7 m, his lunge ends in a knee and his burst
+      uses the Hurricane Kick. Hits no longer interrupt his Uroboros attacks.
+    - New in 0.4.0f: Online chests reward whoever breaks them, even when the guest
+      shoots first. A refine goes to the gun you held at the time. Your Fidelity Card
+      counts your own chests, even after you continue a run.
+    - New in 0.4.0f: Nemesis brings his Gatling gun to the first phase of the fight
+      again. You still need the Nemesis mod for his appearance.
+    - New in 0.4.0f: Claire's Biker Charge stops at railings and ledges. Other moves
+      that carry you forward check the path along the way too.
+    - New in 0.4.0f: Online, earn achievements for your own play and see new enemy cards
+      the first time you meet them. Bosses are on by default. DAILY FOR TWO can start in
+      a campaign area.
+    - New in 0.4.0f: Online weapons show their element on both screens, including
+      flamethrower streams. Look for the cloud from Plague, the blast from Explosive and
+      a single boom when the drone hits.
+    - New in 0.4.0f: Taunt within 4 m of an enemy to keep a chain going and gain a
+      second in a Style stage. It works once every 12 seconds. Your online partner can
+      see the taunt you chose.
+    - New in 0.4.0f: The Tricell Lab Bench offers three elements and a random choice
+      online. A chest can give a gun, and your third chest with the Fidelity Card
+      guarantees one.
+    - New in 0.4.0f: Each player repays Irving's Loan from their own wallet. Slip away
+      from the Executioner or take Marked and you can both see who comes after you.
+      Josh's supply drop arrives as the next arena begins.
+    - New in 0.4.0f: Lazy Killer gives its owner six seconds between kills online. The
+      Merchant pays its owner three quarters of the value of a gun sold, while the other
+      player still gets half.
+    - New in 0.4.0f: Weapon packs now follow the player who has them. See your partner
+      holding the grenade launcher or Thunderclap. A spent rocket launcher returns at
+      the clear.
+    - New in 0.4.0f: Online, a missing costume mod falls back to the original outfit.
+      Kijuju Majini wear matching clothes on both screens. At Backup level 2, Josh gives
+      Sheva his best gun.
+    - New in 0.4.0f: At higher Ascensions, look for more kinds of elite enemies online.
+      Lose the first arena with a Cursed start and your curse follows you into the next
+      eligible run.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

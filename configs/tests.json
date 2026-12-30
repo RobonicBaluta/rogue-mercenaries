@@ -1,6 +1,6 @@
 {
-  "version": "0.4.0e",
-  "made": "2026-12-28T15:00:48+01:00",
+  "version": "0.4.0f",
+  "made": "2026-12-30T11:36:47+01:00",
   "checks": [
     {
       "id": "flamethrower#1",
@@ -20,8 +20,8 @@
       "id": "flamethrower#3",
       "card": "flamethrower",
       "label": "FLAMETHROWER ONLINE #3",
-      "text": "An element Flamethrower online (Inferno, Plague, Cryo or Shock, either player): its burn, poison, freeze or arcs land on what is in the flame, as in solo",
-      "since": "0.4.0e"
+      "text": "Try Cryo, Shock or Toxic online. Both players see the same coloured stream and effects. Release the trigger and check that the stream stops straight away for your partner.",
+      "since": "0.4.0f"
     },
     {
       "id": "flamethrower#4",
@@ -230,8 +230,8 @@
       "id": "drone-explodes-on-impact-every-30-s#7",
       "card": "drone-explodes-on-impact-every-30-s",
       "label": "DRONE BLASTS #7",
-      "text": "On the partner's PC: the explosion where the drone was and the boom, loud even far away, and the enemies there die (both ways: the host flying and the guest flying)",
-      "since": "0.4.0b"
+      "text": "Take turns flying the drone into enemies. Your partner should see one blast at the impact point and hear one boom, even from a distance.",
+      "since": "0.4.0f"
     },
     {
       "id": "drone-explodes-on-impact-every-30-s#8",
@@ -996,15 +996,15 @@
       "id": "online-moves-and-effects#3",
       "card": "online-moves-and-effects",
       "label": "ONLINE MOVES AND EFFECTS #3",
-      "text": "Claire (Rockfort Island): the Biker Charge leaves enemies burning, from the guest too",
-      "since": "0.3.9k"
+      "text": "As Rockfort Island Claire, charge towards a railing or ledge. You stop on solid ground and enemies in your path burn. Try as both host and guest.",
+      "since": "0.4.0f"
     },
     {
       "id": "online-moves-and-effects#4",
       "card": "online-moves-and-effects",
       "label": "ONLINE MOVES AND EFFECTS #4",
       "text": "Barry, HUNK, Piers, Sheva: the partner sees the charge's ring and explosion, the three blasts, the bolt's arcs, the marks",
-      "since": "0.3.9k"
+      "since": "0.4.0f"
     },
     {
       "id": "online-moves-and-effects#5",
@@ -1829,6 +1829,209 @@
       "label": "PROJECT BINGO ONLINE #8",
       "text": "El Gigante: his banner and bar on both; each player climbs him once (one at a time); beat him after both climbed: GIANT SLAYERS pops on both PCs (title Giant Slayer)",
       "since": "0.4.0b"
+    },
+    {
+      "id": "taunts#1",
+      "card": "taunts",
+      "label": "TAUNTS #1",
+      "text": "In SHOP > LOOKS, open a Taunt Crate for 7,500 Credits. Each draw adds a new taunt. OPEN 5 disappears with fewer than five left.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "taunts#2",
+      "card": "taunts",
+      "label": "TAUNTS #2",
+      "text": "In WARDROBE > TAUNTS, put different taunts in YOUR SET. Fill an empty slot, clear one and check the wheel after reopening.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "taunts#3",
+      "card": "taunts",
+      "label": "TAUNTS #3",
+      "text": "Tap L3+R3 or T for the top slot. Hold to open the wheel. Pick a different taunt with the D-pad or keys 1 to 4.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "taunts#4",
+      "card": "taunts",
+      "label": "TAUNTS #4",
+      "text": "Keep just OWN TAUNT equipped. Try Wesker before and after transforming and check his usual taunt plays.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "taunts#5",
+      "card": "taunts",
+      "label": "TAUNTS #5",
+      "text": "With an active chain, taunt within 4 m of an enemy. It refills once every 12 seconds. A Style stage also gains a second.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "taunts#6",
+      "card": "taunts",
+      "label": "TAUNTS #6",
+      "text": "Choose a stage clear pose and finish an arena. Try RANDOM FROM MY SET next. Each pose should be one you equipped.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "taunts#7",
+      "card": "taunts",
+      "label": "TAUNTS #7",
+      "text": "Take turns taunting online. Watch your partner perform the chosen move with its name over their head.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "chest-card#6",
+      "card": "chest-card",
+      "label": "CHEST REWARDS",
+      "text": "Try a chest each. Check the reward appears for its opener, including when the guest shoots from a distance. Both players see key pickups.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "curse-hud-notification#7",
+      "card": "curse-hud-notification",
+      "label": "CURSE CARD #7",
+      "text": "Start a Cursed run online. Compare your curse and the partner line on the opening card with the RUN screen.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "curse-hud-notification#8",
+      "card": "curse-hud-notification",
+      "label": "CURSE CARD #8",
+      "text": "Read the Cursed description on the ASCENSION tile. Check that the curse you draw at the start has the stated effect.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#1",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #1",
+      "text": "Earn an arena feat online, such as a chain of 30. Check your own stage clear and achievements after the run.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#2",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #2",
+      "text": "In a normal Short online run with TEST BUILD on, finish the first three arenas and face the same boss in arena 4.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#3",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #3",
+      "text": "When DAILY FOR TWO begins on a campaign map, join and play it. A host with campaign arenas disabled should see MAP OFF HERE.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#5",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #5",
+      "text": "Meet an enemy type for the first time online. Each player sees NEW only on their own first encounter.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#6",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #6",
+      "text": "Compare elemental gun colours. Check both players see a Plague cloud or an Explosive blast on a kill without taking damage from that blast.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#7",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #7",
+      "text": "With a weapon pack on just one side, check which shop offers its guns. The other player should see the base model.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#8",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #8",
+      "text": "Fire a rocket and finish the arena. Find the launcher in ORGANIZE before leaving the shop.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#10",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #10",
+      "text": "With the Fidelity Card, open two chests and continue the saved run. Your third chest should give you a gun. A refine applies to the weapon held when you opened the chest.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#11",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #11",
+      "text": "At the Tricell Lab Bench, compare the three elements and the random option on both screens.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#12",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #12",
+      "text": "Lose arena 1 on Ascension 11 or higher. Check your curse follows you into the next Cursed start and is released after a clear.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#13",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #13",
+      "text": "In a Long run take Irving's full loan. Each of you should get 10,000. Spend down one wallet and compare repayments and ambushes after three arenas.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#14",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #14",
+      "text": "Slip away from the Executioner and compare the next fight. If one player has Marked, look for the same large enemy on both screens.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#15",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #15",
+      "text": "With Lazy Killer, space kills five seconds apart. With The Merchant, compare your sale price with your partner’s for the same gun.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#16",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #16",
+      "text": "Take the supply drop from Josh on the Radio. Look for a spray and two grenades at the start of the next arena.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#17",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #17",
+      "text": "Watch your partner fire a grenade launcher or Thunderclap. Check its model and listen for one explosion per shot.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#18",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #18",
+      "text": "Use Backup at level 2. Compare the gun Sheva carries with the best gun Josh has.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#19",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #19",
+      "text": "Wear different costume mods in the same slot. A partner missing your costume sees the original outfit instead of their own mod.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#20",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #20",
+      "text": "Compare a Shock flamethrower on both screens. Check the stream length, lightning and how quickly it stops.",
+      "since": "0.4.0f"
+    },
+    {
+      "id": "next-things-for-online#21",
+      "card": "next-things-for-online",
+      "label": "ONLINE CO-OP #21",
+      "text": "Compare the same Majini in Public Assembly or Civilian Checkpoint. Watch for mismatched clothing, missing legs or frozen poses.",
+      "since": "0.4.0f"
     }
   ]
 }
