@@ -57,6 +57,18 @@ JSONL should record UTC time, mod version, adapter version, executable build/has
 
 When visual/gameplay evidence cannot be automated, prepare a build and give the user one focused test with exact installation, launch, reproduction, expected result, telemetry check, rollback and diagnostic-export commands. The first expected request should be a few-minute loader or combat test, not an open-ended play session.
 
+### Three and four player experience · 30 December 2026
+
+Use the [group checklist](desk/workshops/three-and-four-player-experience-checks.md) on a host and every guest. Confirm DLL `6BE47A0947A8604E` on all PCs first. Keep each PC's `%LOCALAPPDATA%\RogueMercenaries\logs\adapter.log` with its seat and the time of the test.
+
+| Try in both group sizes | What to look for |
+| --- | --- |
+| Join P4 and leave before countdown. Put P3 last in a bounty vote. | `online lobby: showing` has four cards. P4 leaving does not prevent P1–P3 from starting. The displayed stake agrees with the debit, even when a wallet is short. |
+| Have P3 or P4 call for backup. Fill both helper spots and try once more. | `online backup:` identifies the caller and each escort. Only the host reports shots. No duplicate Sheva or Jill, no displaced human and no charge lost on refusal. |
+| Compare the same weapon and Ascension. Open two chests as the last guest. | `online boss:` reports the weapon factor for that capped bar. `online chest: host:` identifies both sites. Other guests see the claims without receiving the items. |
+| Give P3 and P4 Supply Line and have both run low on ammunition. | `online supply:` reports crate positions by seat. Check that the right owner can take each crate, only that owner gets the timer and a teammate breaking one leaves it available. |
+| Leave a guest loading, then try the host's automatic retry. Clear and rematch. | `online startup:` identifies a missing seat. `online stuck:` reports the host decision. Look for `online pose:` at clear and `online again:` at rematch. One refusal ends the vote. |
+
 ### M8 playtest log lines
 
 From M8's second batch the user plays and the fixes come from `%LOCALAPPDATA%\RogueMercenaries\logs\adapter.log`

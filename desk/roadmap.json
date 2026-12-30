@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-30T14:51:33+01:00",
+ "updated": "2026-12-30T16:32:49+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -37205,9 +37205,9 @@
    "area": "online",
    "priority": "now",
    "rank": 30,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-30T14:19:53+01:00",
-   "updated": "2026-12-30T14:49:37+01:00",
+   "updated": "2026-12-30T16:32:49+01:00",
    "history": [
     {
      "at": "2026-12-30T14:19:53+01:00",
@@ -37226,9 +37226,106 @@
      "by": "codex",
      "stage": "workshop",
      "text": "Choose layouts and balance rules for each squad size across 94 views in 11 chapters. Compare 376 previews, leave notes or apply suggestions to unanswered choices. The playtest notes separate the recorded trio from simulated four-player fights."
+    },
+    {
+     "at": "2026-12-30T15:13:09+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Codex to build"
+    },
+    {
+     "at": "2026-12-30T15:14:13+01:00",
+     "by": "codex",
+     "stage": "decided",
+     "text": "Refine all 94 existing views for trios and fours. Keep the HUD and menus. Both sizes can call backup with one Sheva and one Jill, six total at most."
+    },
+    {
+     "at": "2026-12-30T15:14:13+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Checking the engine limit for backup, boss damage and group mission credit against the submitted answers in E:/ClaudeTmp/wt-three-and-four-player-experience."
+    },
+    {
+     "at": "2026-12-30T15:16:43+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Adding group hourglass tasks, assist credit and late-draw checks. Verifying capped boss hits and the eight-second marker. Native RE5 has four actor slots, so extra backup must stay outside the native player list."
+    },
+    {
+     "at": "2026-12-30T15:26:23+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The negative control caught missing Duo Burst credit. Wiring host and guest backup, P4 search and room occupancy into the existing buttons, cards and lobby. Reviewing end-of-run voting and clear timing."
+    },
+    {
+     "at": "2026-12-30T15:32:49+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Review found races in rematch and a full saved trio being offered as P4. Correcting host agreement, preserving boss weapon effects, Tag Team feedback and making both backups independent of native free slots."
+    },
+    {
+     "at": "2026-12-30T15:37:19+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The first Win32 and x64 suites passed. Rebuilding with review fixes, one health panel per teammate, recipient balances, busy seats and route votes. The rematch is now confirmed by the host. Reviewing the remaining workshop checks."
+    },
+    {
+     "at": "2026-12-30T15:44:01+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The second read caught a stale rematch button when the view closed, a lost simultaneous map vote, hidden busy counts and Duo Burst carrying over. Added host-confirmed rematch, retained vote map, per-seat answers, squad health and ping estimates. Rechecking both builds."
+    },
+    {
+     "at": "2026-12-30T15:49:42+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The previous P3 test expected a native helper. Both builds rejected that packet. Kept native-slot rejection and changed the valid test to the companion slot. All 18 lobby service tests passed locally, including three of four with JOIN closed at countdown. No server deployment."
+    },
+    {
+     "at": "2026-12-30T15:54:25+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The 20,000-seed comparison puts Tag Team at 11.665% of first draws, down from 33.855%. Relay and Shared Takedowns bring team variety back. The late pool rejected Tag Team with 16 enemies left. Checking that a departing P4 cannot hold up P1–P3 and that the countdown closes joining immediately."
+    },
+    {
+     "at": "2026-12-30T16:03:26+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The group test includes chest claimant notices, actual per-seat stake previews and portraits in Give. Checking the final Win32 and x64 builds, then preparing matching PC updates and the 94-view playtest sheet."
+    },
+    {
+     "at": "2026-12-30T16:10:01+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The 3P price preview and charge now keep the rounding Naira with P1 regardless of vote order. The retry card keeps 3P choices private and shows 4P guests the host highlight and timeout. Testing P3 voting last and two chest claims between updates."
+    },
+    {
+     "at": "2026-12-30T16:16:52+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The lobby now labels reserved seats and checkpoints, shows the trial or test start and ranking, and names who stays when a guest leaves. Testing the host's missing-seat notice before and after the network exchange opens. All 94 views are listed in the playtest sheet."
+    },
+    {
+     "at": "2026-12-30T16:22:21+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Supply Line now relays all guest crate locations in the original message size. The personal timer and ownership labels use the current marker. Testing all 4,225 spot combinations and the full suite. The ranking tile now explains test starts cannot post."
+    },
+    {
+     "at": "2026-12-30T16:27:27+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The previous build passed both suites. Review exposed a second crate being able to spawn on P3 during a take. The new reservation test includes a cancelled take, and the final relay test covers all 16,641 location and state combinations."
+    },
+    {
+     "at": "2026-12-30T16:32:49+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "Installed the first group test build 6BE47A0947A8604E on this PC. The existing views now show group search, lobby seats, health, crate owners, votes, stakes and retry state. Josh can call one Sheva and one Jill at either size. The host controls their shots. New group missions, late draws, capped weapon hits, delayed markers and unanimous rematch are ready to try. All 40 tests passed on Win32 and x64, with 143 service tests locally. No live run or server rollout yet. The 94-item sheet lists 41 changed, 30 relying on existing behavior and 23 open, including trading, disconnections and post-run d",
+     "commit": "9d6c196d50856c03e19e30518aab10ae0f12cc21"
     }
    ],
-   "progress": "Choose layouts and balance rules for each squad size across 94 views in 11 chapters. Compare 376 previews, leave notes or apply suggestions to unanswered choices. The playtest notes separate the recorded trio from simulated four-player fights.",
+   "progress": "Installed the first group test build 6BE47A0947A8604E on this PC. The existing views now show group search, lobby seats, health, crate owners, votes, stakes and retry state. Josh can call one Sheva and one Jill at either size. The host controls their shots. New group missions, late draws, capped weapon hits, delayed markers and unanimous rematch are ready to try. All 40 tests passed on Win32 and x64, with 143 service tests locally. No live run or server rollout yet. The 94-item sheet lists 41 changed, 30 relying on existing behavior and 23 open, including trading, disconnections and post-run d",
    "workshop": {
     "url": "/workshops/three-and-four-player-experience",
     "title": "Three and four players"
@@ -37236,7 +37333,278 @@
    "links": [
     "repo:desk/workshops/group-balance.md"
    ],
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "3 players · Online co-op home Resume first. Show the saved trio above Quick Join. Starting fresh takes one more step.",
+    "4 players · Online co-op home Resume first. Show the saved squad above Quick Join. Starting fresh takes one more step.",
+    "3 players · Host setup Keep open seats. Keep the four-seat room. Friends can join as P4 until the countdown.",
+    "4 players · Host setup Keep open seats. Keep the four-seat room. All four spots stay available as players arrive.",
+    "3 players · Quick Join First compatible host. Prefer low ping and a free seat. You might join a smaller room.",
+    "4 players · Quick Join Match the group size. Look for 3 players first. Offer a wider search after a short wait.",
+    "3 players · Browse Hosts Room list. Lead with seats and ping. Inspect a row for individual loadouts.",
+    "4 players · Browse Hosts Room list. Lead with seats and ping. Inspect a row for individual loadouts.",
+    "3 players · Steam invites and Discord Live seat count. Show available seats, version and join status. Remove the join action during countdown.",
+    "4 players · Steam invites and Discord Live seat count. Show available seats, version and join status. Remove the join action during countdown.",
+    "3 players · Compatibility and missing content One blocking notice. Name the first problem and how to fix it. Other problems wait in line.",
+    "4 players · Compatibility and missing content Per-seat check. Check each install and mark missing optional content separately. It adds a screen.",
+    "3 players · Daily, Bingo and map packs Show availability. Show each mode with its 3P requirement and the reason it is locked. The list is longer.",
+    "4 players · Daily, Bingo and map packs Show availability. Show each mode with its 4P requirement and the reason it is locked. The list is longer.",
+    "3 players · Profile, player name and first run Short local checklist. Show public name, version and privacy setting once, before readiness. Adds a first-run step.",
+    "4 players · Profile, player name and first run Short local checklist. Show public name, version and privacy setting once, before readiness. Adds a first-run step.",
+    "3 players · Outfit, gun finish and crate inspection Compare looks. Show each equipped look beside its owner. Details require selecting a portrait.",
+    "4 players · Outfit, gun finish and crate inspection Single player inspection. Cycle the selected seat and show gear, finish and pose together. Comparing two friends takes another press.",
+    "3 players · Communication wheel and pings Temporary ping. Mark one target for a few seconds. Limit each seat to one active ping. It may fade before a teammate looks.",
+    "4 players · Communication wheel and pings Temporary ping. Mark one target for a few seconds. Limit each seat to one active ping. It may fade before a teammate looks.",
+    "3 players · Online Check and test guide One task on demand. Briefly show the next local check. More detail stays under Pause.",
+    "4 players · Online Check and test guide Pause checklist. Show role-specific checks together. You must open Pause to read them.",
+    "3 players · Ready room Four across. Keep four cards in one row. P4 stays open for invites.",
+    "4 players · Ready room Four across. Keep four cards in one row. Long player names may need scrolling.",
+    "3 players · Arena, length and difficulty Shared rule strip. Keep everyone visible beneath the map and rules. Details take an extra press.",
+    "4 players · Arena, length and difficulty Shared rule strip. Keep everyone visible beneath the map and rules. Details take an extra press.",
+    "3 players · Character and outfit Portrait lineup. Preview all 3 costumes at once. Outfit names are abbreviated.",
+    "4 players · Character and outfit Portrait lineup. Preview all 4 costumes at once. Outfit names are abbreviated.",
+    "3 players · Perks and starting weapons Cards by player. Put one defining perk under each face. Press again to inspect the full kit.",
+    "4 players · Perks and starting weapons Cards by player. Put one defining perk under each face. Press again to inspect the full kit.",
+    "3 players · Countdown and a vacant P2 Status per seat. Replace ready marks with the reason for a hold. Everyone stays visible.",
+    "4 players · Countdown and a vacant P2 Status per seat. Replace ready marks with the reason for a hold. Everyone stays visible.",
+    "3 players · Leave lobby and host controls Explain the effect. Keep a confirmation that names the affected seat and who stays.",
+    "4 players · Leave lobby and host controls Explain the effect. Keep a confirmation that names the affected seat and who stays.",
+    "3 players · Map loading and connection check Portrait strip. Keep the map large and put a short state below each portrait.",
+    "4 players · Map loading and connection check Portrait strip. Keep the map large and put a short state below each portrait.",
+    "3 players · Mode readiness and host test tools Persistent rule badges. Show mode, start point and ranking consequence beside the ready button. Less room for the map.",
+    "4 players · Mode readiness and host test tools Persistent rule badges. Show mode, start point and ranking consequence beside the ready button. Less room for the map.",
+    "3 players · Josh’s Call for Backup. we need to make josh call for backup work with 3 and 4, max 6 seats with 1 sheva and 1 jill but never 8 in total. Keep equipped and explain availability.",
+    "4 players · Josh’s Call for Backup. we need to make josh call for backup work with 3 and 4, max 6 seats with 1 sheva and 1 jill but never 8 in total. Keep equipped and explain availability.",
+    "3 players · Teammate health Stack by seat. Keep 2 teammate faces, names, health and DOWN in a fixed order. The stack grows upward.",
+    "4 players · Teammate health Stack by seat. Keep 3 teammate faces, names, health and DOWN in a fixed order. The stack grows upward.",
+    "3 players · Personal HUD and large text Always show the kit. Keep the weapon and skill line visible with the squad. Long names need an abbreviation.",
+    "4 players · Personal HUD and large text Always show the kit. Keep the weapon and skill line visible with the squad. Long names need an abbreviation.",
+    "3 players · Score, time and chain Separate counters. Tie the chain timer to the score. The objective stays in a second line.",
+    "4 players · Score, time and chain Separate counters. Tie the chain timer to the score. The objective stays in a second line.",
+    "3 players · Enemy tags and danger cues Prioritise danger. Leave boss actions and rescue prompts above the action. Fade allied damage first.",
+    "4 players · Enemy tags and danger cues Prioritise danger. Leave boss actions and rescue prompts above the action. Fade allied damage first.",
+    "3 players · Pickups and item prompts Reserve the centre. Move lower-priority toasts aside for a nearby item. Long item descriptions wait for Inspect.",
+    "4 players · Pickups and item prompts Reserve the centre. Move lower-priority toasts aside for a nearby item. Long item descriptions wait for Inspect.",
+    "3 players · Live inventory and trading Quick recipient strip. Show recipients beside your item. Combining and dropping move to a second action.",
+    "4 players · Live inventory and trading Quick recipient strip. Show recipients beside your item. Combining and dropping move to a second action.",
+    "3 players · Keys, chests and loot delivery Name the owner. Send one short claim notice to everyone. Only P3 sees the full delivery and retry controls.",
+    "4 players · Keys, chests and loot delivery Name the owner. Send one short claim notice to everyone. Only P4 sees the full delivery and retry controls.",
+    "3 players · Supply Line and personal crates Owner at the crate. Show the seat on each nearby crate and a take timer above your own. Distant players see less.",
+    "4 players · Supply Line and personal crates Owner at the crate. Show the seat on each nearby crate and a take timer above your own. Distant players see less.",
+    "3 players · Skills, specials and heals Status by teammate. Show cooldowns beside every partner. There is more detail to read.",
+    "4 players · Skills, specials and heals Status by teammate. Show cooldowns beside every partner. There is more detail to read.",
+    "3 players · Taunts, voices and callouts One active callout. Show a seat and a short message. Help takes priority over an emote. Other calls wait.",
+    "4 players · Taunts, voices and callouts One active callout. Show a seat and a short message. Help takes priority over an emote. Other calls wait.",
+    "3 players · Fallen players and drone view Keep the seat. Keep DOWN and Drone View in the same slot. The card stays until revival.",
+    "4 players · Fallen players and drone view Keep the seat. Keep DOWN and Drone View in the same slot. The card stays until revival.",
+    "3 players · Spectator camera and bomb Target and timer. Keep the followed seat and bomb state together. The timer takes a small corner.",
+    "4 players · Spectator camera and bomb Target and timer. Keep the followed seat and bomb state together. The timer takes a small corner.",
+    "3 players · Signal Flare hold and crate At the flare. Label the ring and the shared crate where they appear. Offscreen players have to follow the marker.",
+    "4 players · Signal Flare hold and crate At the flare. Label the ring and the shared crate where they appear. Offscreen players have to follow the marker.",
+    "3 players · El Gigante climb and support Name the climber. Mark the climber and give the rest of the team a cover prompt. Hide duplicate climb requests.",
+    "4 players · El Gigante climb and support Name the climber. Mark the climber and give the rest of the team a cover prompt. Hide duplicate climb requests.",
+    "3 players · Nemesis lock and supply case Name the target. Show the targeted seat to the group throughout the lock. Include the case state.",
+    "4 players · Nemesis lock and supply case Name the target. Show the targeted seat to the group throughout the lock. Include the case state.",
+    "3 players · Personal style challenges My card only. Keep your letter, challenge and time near your own score. See other players’ results at the end.",
+    "4 players · Personal style challenges My card only. Keep your letter, challenge and time near your own score. See other players’ results at the end.",
+    "3 players · Enemies per arena Current budget. Keep 50 enemies, 2.5× solo. Fewer kills per person than in a pair.",
+    "4 players · Enemies per arena Current budget. Keep 60 enemies, 3× solo. Fewer kills per person than in a pair.",
+    "3 players · Crowd size and refill Keep the current ceiling. Keep 11 simultaneous enemies in an opening Estate Hall. Measure the gaps between waves first.",
+    "4 players · Crowd size and refill Keep the current ceiling. Keep 12 simultaneous enemies in an opening Estate Hall. Measure the gaps between waves first.",
+    "3 players · Boss health and phase limits Cap each health bar. Keep current engine limits. Easier to read, but larger groups can finish some bosses early.",
+    "4 players · Boss health and phase limits Cap each health bar. Keep current engine limits. Easier to read, but larger groups can finish some bosses early.",
+    "3 players · Damage and difficulty Use Ascension. Let the host choose tougher fights. Compare another group on the same setting.",
+    "4 players · Damage and difficulty Use Ascension. Let the host choose tougher fights. Compare another group on the same setting.",
+    "3 players · Fallback for a capped boss bar Compensate damage. If you keep one capped bar, test about 80% weapon damage against that boss only. Display the adjusted damage. Recheck secondary bosses separately.",
+    "4 players · Fallback for a capped boss bar Compensate damage. If you keep one capped bar, test about 65% weapon damage against that boss only. Display the adjusted damage. Recheck secondary bosses separately.",
+    "3 players · FPV blast recharge Keep the existing delay. Keep 45 seconds per drone. Show the remaining seconds to the pilot.",
+    "4 players · FPV blast recharge Keep the existing delay. Keep 60 seconds per drone. Show the remaining seconds to the pilot.",
+    "3 players · Who gets the next enemy? Rotate tied seats. Keep the lightest pressure first. On ties, share the next assignment in seat order. Players may still shoot across lanes.",
+    "4 players · Who gets the next enemy? Rotate tied seats. Keep the lightest pressure first. On ties, share the next assignment in seat order. Players may still shoot across lanes.",
+    "3 players · Finding the last enemies Delayed marker. If no one damages a remaining enemy for 8 seconds, point everyone to it. This can send the whole group after one enemy.",
+    "4 players · Finding the last enemies Delayed marker. If no one damages a remaining enemy for 8 seconds, point everyone to it. This can send the whole group after one enemy.",
+    "3 players · Hourglass pickup and queue Current and next. Keep a small queued label with the picker under the active mission. Two lines stay visible.",
+    "4 players · Hourglass pickup and queue Current and next. Keep a small queued label with the picker under the active mission. Two lines stay visible.",
+    "3 players · Co-op mission variety Bring back team variety. Prototype a relay and shared takedowns using any two of three standing players. More rules to learn.",
+    "4 players · Co-op mission variety Bring back team variety. Prototype a relay and shared takedowns using any two of four standing players. More rules to learn.",
+    "3 players · Kill and skill objectives Preserve skill targets. Keep the stage-based counts for headshots, elements, melee, stunts and weapon variety. Fast groups can clear early.",
+    "4 players · Kill and skill objectives Preserve skill targets. Keep the stage-based counts for headshots, elements, melee, stunts and weapon variety. Fast groups can clear early.",
+    "3 players · Tag Team credit Show the last assist. Keep 4 in 60 seconds and briefly name the helper and finisher. It adds a small pop-up.",
+    "4 players · Tag Team credit Show the last assist. Keep 4 in 60 seconds and briefly name the helper and finisher. It adds a small pop-up.",
+    "3 players · Late mission and expiry Filter late draws. Offer a shorter task when the remaining crowd is too small. Players may see less variety near the end.",
+    "4 players · Late mission and expiry Filter late draws. Offer a shorter task when the remaining crowd is too small. Players may see less variety near the end.",
+    "3 players · Boss missions Add a duo burst. Prototype five alternating hits by any two players in 25 seconds. Fast fire needs clear feedback.",
+    "4 players · Boss missions Add a duo burst. Prototype five alternating hits by any two players in 25 seconds. Fast fire needs clear feedback.",
+    "3 players · Mission reward and wallet Keep the shared pot. Split the full pot across all seats and show who got the rounding coin. Each seat receives less than a pair.",
+    "4 players · Mission reward and wallet Keep the shared pot. Split the full pot across all seats and show who got the rounding coin. Each seat receives less than a pair.",
+    "3 players · Bounty contract and failure Shared contract card. Keep current group requirements. Show the total stake and your share before the vote.",
+    "4 players · Bounty contract and failure Shared contract card. Keep current group requirements. Show the total stake and your share before the vote.",
+    "3 players · Personal conditions on a team task Name the picker. Put a protection label beside the picker and keep their seat on the mission until it ends. This takes an extra line.",
+    "4 players · Personal conditions on a team task Name the picker. Put a protection label beside the picker and keep their seat on the mission until it ends. This takes an extra line.",
+    "3 players · Missed mission and next arena Show the cause. Show a brief reason at the miss and retain the modifier on the route screen. Another pop-up in combat.",
+    "4 players · Missed mission and next arena Show the cause. Show a brief reason at the miss and retain the modifier on the route screen. Another pop-up in combat.",
+    "3 players · Melee bounty target Keep 18. Keep the target and payout. More players can help, though ranged finishes still consume the budget.",
+    "4 players · Melee bounty target Keep 18. Keep the target and payout. More players can help, though ranged finishes still consume the budget.",
+    "3 players · Flawless bounty risk No mistakes. Keep a single hit fatal to the contract. Show all 3 health states and retain the high risk.",
+    "4 players · Flawless bounty risk No mistakes. Keep a single hit fatal to the contract. Show all 4 health states and retain the high risk.",
+    "3 players · Pause menu and ping Live squad table. Show health, seat and ping beside the menu. Fewer actions fit at once.",
+    "4 players · Pause menu and ping Live squad table. Show health, seat and ping beside the menu. Fewer actions fit at once.",
+    "3 players · This arena, guns, curses and moves Tabs with a team strip. Keep your current tab when switching among 3 players. Small labels take less space.",
+    "4 players · This arena, guns, curses and moves Tabs with a team strip. Keep your current tab when switching among 4 players. Small labels take less space.",
+    "3 players · Sound, controls and HUD settings Local settings first. Show sound, input and HUD scale. Label locked run rules in a separate tab.",
+    "4 players · Sound, controls and HUD settings Local settings first. Show sound, input and HUD scale. Label locked run rules in a separate tab.",
+    "3 players · Move Me and stuck arena Two explicit actions. Separate Move Me from End This Arena and name who requested each action. Takes more room.",
+    "4 players · Move Me and stuck arena Two explicit actions. Separate Move Me from End This Arena and name who requested each action. Takes more room.",
+    "3 players · Save and Leave, end or abandon Show each answer. Name the initiator and every response. Show the effect on the save before confirmation.",
+    "4 players · Save and Leave, end or abandon Show each answer. Name the initiator and every response. Show the effect on the save before confirmation.",
+    "3 players · Startup retry and slow connections Only show blockers. Name the one seat still loading. Keep retries with the host. Fewer diagnostics.",
+    "4 players · Startup retry and slow connections Only show blockers. Name the one seat still loading. Keep retries with the host. Fewer diagnostics.",
+    "3 players · Lost guest and reserved seat Keep the missing seat. Show a reserved portrait and next rejoin point. That player stays visible while absent.",
+    "4 players · Lost guest and reserved seat Keep the missing seat. Show a reserved portrait and next rejoin point. That player stays visible while absent.",
+    "3 players · Arena won’t start after retry Host picks privately. Show the host every legal action. Guests see who is choosing and the time left.",
+    "4 players · Arena won’t start after retry Mirror the choice. Guests can follow the highlighted option and see what happens if time runs out. Only the host can act.",
+    "3 players · Clear pose and tally timing Shared curtain. Wait for the final pose with a short timeout. Everyone sees the score together but a slow client can delay it.",
+    "4 players · Clear pose and tally timing Shared curtain. Wait for the final pose with a short timeout. Everyone sees the score together but a slow client can delay it.",
+    "3 players · Stage clear and failure All contributions. Show kills, assists and revives by seat. It risks looking like a competition.",
+    "4 players · Stage clear and failure All contributions. Show kills, assists and revives by seat. It risks looking like a competition.",
+    "3 players · Naira split and bonus breakdown Receipt first. Show your share, modifiers and net change. The team split is one press away.",
+    "4 players · Naira split and bonus breakdown Receipt first. Show your share, modifiers and net change. The team split is one press away.",
+    "3 players · Personal reward picks Full personal draft. Keep three large options with the other seats in a narrow strip. Inspect a player to see what they chose.",
+    "4 players · Personal reward picks Full personal draft. Keep three large options with the other seats in a narrow strip. Inspect a player to see what they chose.",
+    "3 players · Refine, replace and confirm Before and after. Show rarity in words and colour, every trait and the effect of replacing the current gun. It fills the screen.",
+    "4 players · Refine, replace and confirm Before and after. Show rarity in words and colour, every trait and the effect of replacing the current gun. It fills the screen.",
+    "3 players · Elements and bonus reveals One reveal at a time. Give your own element its full animation, with the team in the footer. Teammates see the result afterwards.",
+    "4 players · Elements and bonus reveals One reveal at a time. Give your own element its full animation, with the team in the footer. Teammates see the result afterwards.",
+    "3 players · Full bag and pending delivery Receipt with destination. Keep the owner and pending item on screen. Offer Organize or Retry only where safe.",
+    "4 players · Full bag and pending delivery Receipt with destination. Keep the owner and pending item on screen. Offer Organize or Retry only where safe.",
+    "3 players · Shop and restock Wide personal shop. Keep the offer list wide. See team readiness in the footer and full wallets under Give.",
+    "4 players · Shop and restock Wide personal shop. Keep the offer list wide. See team readiness in the footer and full wallets under Give.",
+    "3 players · Upgrades, skills and healing Show the change. List current and resulting values with disabled rows explained. You see fewer items at a time.",
+    "4 players · Upgrades, skills and healing Show the change. List current and resulting values with disabled rows explained. You see fewer items at a time.",
+    "3 players · Give 1,000 Naira Recipient cards. Choose by portrait and verify the resulting balance. Wide amounts may need rounding in the preview.",
+    "4 players · Give 1,000 Naira Recipient cards. Choose by portrait and verify the resulting balance. Wide amounts may need rounding in the preview.",
+    "3 players · Organize, combine and sell Two inventories. Keep source and destination visible. Show the selected item’s stack limit and a separate sell action.",
+    "4 players · Organize, combine and sell Two inventories. Keep source and destination visible. Show the selected item’s stack limit and a separate sell action.",
+    "3 players · Shared box and competing claims One 24-slot grid. Keep all slots on one page. Show the seat that took an item beside its old slot. Smaller pictures.",
+    "4 players · Shared box and competing claims One 24-slot grid. Keep all slots on one page. Show the seat that took an item beside its old slot. Smaller pictures.",
+    "3 players · Ready to travel Small waiting strip. Keep the shop interactive and show how many seats are busy. Inspect gives names.",
+    "4 players · Ready to travel Small waiting strip. Keep the shop interactive and show how many seats are busy. Inspect gives names.",
+    "3 players · Route map and map history Map postcards. Show three destination pictures with risk labels. Inspect for curse and reward details.",
+    "4 players · Route map and map history Map postcards. Show three destination pictures with risk labels. Inspect for curse and reward details.",
+    "3 players · Route vote and tie reveal Markers on destinations. Mark each seat on its choice. Outline every tied leader until the draw ends.",
+    "4 players · Route vote and tie reveal Markers on destinations. Mark each seat on its choice. Outline every tied leader until the draw ends.",
+    "3 players · Question mark event and group costs Choice cards. Show prices, required items and likely results on the event itself. Personal shortfalls appear on selection.",
+    "4 players · Question mark event and group costs Choice cards. Show prices, required items and likely results on the event itself. Personal shortfalls appear on selection.",
+    "3 players · Stop vote, chance and outcome Shared reveal first. Show the winning option and one common outcome. Then let each player resolve their reward.",
+    "4 players · Stop vote, chance and outcome Shared reveal first. Show the winning option and one common outcome. Then let each player resolve their reward.",
+    "3 players · Loan and repayment Personal ledger. Show the same contract to each player with their own balance. The group sees a debt badge.",
+    "4 players · Loan and repayment Personal ledger. Show the same contract to each player with their own balance. The group sees a debt badge.",
+    "3 players · Map change and checkpoint Map first. Show the next arena above a compact save counter. Exact delays are in Details.",
+    "4 players · Map change and checkpoint Map first. Show the next arena above a compact save counter. Exact delays are in Details.",
+    "3 players · A voter drops before travel Lock accepted votes. Keep any vote the host already accepted. Show an absent player without a ballot as an abstention when the clock expires.",
+    "4 players · A voter drops before travel Lock accepted votes. Keep any vote the host already accepted. Show an absent player without a ballot as an abstention when the clock expires.",
+    "3 players · Run complete and wipe Team score first. Lead with the shared grade. Show your personal Credits and any missing rewards below.",
+    "4 players · Run complete and wipe Team score first. Lead with the shared grade. Show your personal Credits and any missing rewards below.",
+    "3 players · Run history and contribution Route timeline. Keep stops between battles. Open a stage for individual damage, assists, downs and mission credit.",
+    "4 players · Run history and contribution Route timeline. Keep stops between battles. Open a stage for individual damage, assists, downs and mission credit.",
+    "3 players · Achievements, stats and wardrobe Personal recap. Show your rewards now, with a shortcut to preview an unlock. It can delay the next invitation.",
+    "4 players · Achievements, stats and wardrobe Personal recap. Show your rewards now, with a shortcut to preview an unlock. It can delay the next invitation.",
+    "3 players · Leaderboards and profile names Team portraits. Use a size filter and one portrait per player. Long handles scroll on focus.",
+    "4 players · Leaderboards and profile names Team portraits. Use a size filter and one portrait per player. Long handles scroll on focus.",
+    "3 players · Again Together and returning to menus One rematch vote. Launch again only with unanimous agreement. One refusal returns everyone to the online menu.",
+    "4 players · Again Together and returning to menus One rematch vote. Launch again only with unanimous agreement. One refusal returns everyone to the online menu.",
+    "3 players · Continue, rejoin and abandon save Exact seat checklist. Show each saved player against the current seat. Preserve gear and wallet checks and explain a mismatch.",
+    "4 players · Continue, rejoin and abandon save Exact seat checklist. Show each saved player against the current seat. Preserve gear and wallet checks and explain a mismatch.",
+    "3 players · Host loss and recovery choice Explain and retry. State the cause, last safe checkpoint and who must host. Keep Abandon behind a separate confirmation.",
+    "4 players · Host loss and recovery choice Explain and retry. State the cause, last safe checkpoint and who must host. Keep Abandon behind a separate confirmation.",
+    "3 players · Your Online Run and Tests Short per-view questions. Ask individually about the screens that player used. Allow Skip and keep the full Tests list available.",
+    "4 players · Your Online Run and Tests Short per-view questions. Ask individually about the screens that player used. Allow Skip and keep the full Tests list available.",
+    "3 players · Log consent and reporting Private receipt. Show your own code, group size, seat and copy action. Other players can leave immediately.",
+    "4 players · Log consent and reporting Private receipt. Show your own code, group size, seat and copy action. Other players can leave immediately.",
+    "3 players · Team wipe and retry Team breakdown. Show the point of failure and a separate personal receipt. Label a fresh retry and only show Continue for a valid save.",
+    "4 players · Team wipe and retry Team breakdown. Show the point of failure and a separate personal receipt. Label a fresh retry and only show Continue for a valid save.",
+    "My other ideas: Remember all this is not to REMAKE the views, all the views are already done, we are refining and making it work for 3 and 4 players, nothing else. DON'T remake the HUD and MENU's if you have upgrades that need to change somewhat the views from what I sent PLEASE make an individual workshop for it"
+   ],
+   "checks": [
+    {
+     "text": "With a saved trio or squad, open Online Co-op. Check that Continue shows your seat and group size above Quick Join. Rejoin in the saved order and check gear and wallets.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Host a fresh trial. Fill P1, P2 and P3 and invite P4. See four cards with outfits, perks and seat states. Check that P4 stays open until countdown and a vacant P2 explains the hold.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Start at a test boss and check NO POST. On a saved run, check missing seats say RESERVED with the checkpoint. Press Back once on P3, check that the confirmation names the players staying, then cancel.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Compare Browse and Quick Join. A full saved 3/3 must be unavailable. Hold RB or Shift when choosing Quick Join to prefer an open 3/4. Without one, wait five seconds and press A to widen.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Use Josh from P3 or P4 and call twice with teammates. Check one Sheva and one Jill, visible on host and guests, then a third call refused without losing its charge. Look for 'online backup:' escort and host shot lines. No helper may take a human seat.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "At 3P and 4P check two and three partner panels respectively. Have a teammate go down, use Drone View and revive. The seat should stay put and the local weapon and skill line should stay readable.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In Estate Hall on the same difficulty, compare 50 enemies in a trio with 60 in a squad. Leave one of the last two unharmed for eight seconds. Its marker should appear and damage should clear it.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Compare the same gun on a capped Monarch Room boss and an ordinary enemy. Check 'online boss:' for about 0.800 at 3P and 0.646 at 4P. Check the Nightmare second bar separately.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Take two hourglasses. Check the picker, queued card, assist and payout on host and guests. Try Relay and Shared Takedowns. On Duo Burst alternate five hits between two seats in 25 seconds.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With Supply Line on P3 and P4, run low on ammunition. Look within 30 metres for gold on your own crate and blue with seat labels on others. Check the timer above your crate. Breaking another player's crate must leave it available to them.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Claim two chests as P3 or P4. Expect two short owner notices on every PC. Only the opener should get the loot card. On a 2,000 bounty with full wallets and P3 voting last, check 668/666/666 in a trio or 500 each in a squad before and after the vote.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "If startup stalls, check that the host names the loading seat. After a second failed start, trio guests see P1 and time left. Squad guests also see the highlighted action and timeout result. Only the host chooses.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Open Run, focus Move Me and check the health and ping rows. Ask to Save and Leave or End This Arena from P3. A refusal must cancel it and name the seat. A fresh request must require everyone.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "At the shop give 1,000 to P3 or P4. Compare the selected portrait, balances before and after, and busy seats. Cast simultaneous votes, including a 2–2 split. Expect the seat markers and tied outlines until the host resolves the draw.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Compare when the results appear after the clear pose. Vote Again Together on every PC. Repeat with one refusal and check that all players return to Online Co-op. Check 'online pose:' and 'online again:' in the logs.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "9d6c196d50856c03e19e30518aab10ae0f12cc21"
+   ]
   }
  ],
  "workshops": [
@@ -37244,7 +37612,7 @@
    "url": "/workshops/three-and-four-player-experience",
    "title": "Three and four players",
    "date": "2026-12-30",
-   "state": "open",
+   "state": "answered",
    "about": "Choose layouts and balance rules for each squad size across 94 views in 11 chapters. Compare 376 previews, leave notes or apply suggestions to unanswered choices. The playtest notes separate the recorded trio from simulated four-player fights."
   },
   {
