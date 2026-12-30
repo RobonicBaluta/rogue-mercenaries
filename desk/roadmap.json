@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-30T14:51:33+01:00",
+ "updated": "2026-12-30T16:06:34+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -37237,6 +37237,92 @@
     "repo:desk/workshops/group-balance.md"
    ],
    "waiting": ""
+  },
+  {
+   "id": "change-the-sound-for-skill-ready-to-the",
+   "title": "Change the sound for \"skill ready\" to the candidate 2 from descargas (just find which soun",
+   "ask": "Change the sound for \"skill ready\" to the candidate 2 from descargas (just find which sound is that one and replace the one we are using now, this sound already exists in game)",
+   "source": "You, 2026-12-30",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 154,
+   "stage": "testing",
+   "created": "2026-12-30T15:54:48+01:00",
+   "updated": "2026-12-30T16:06:34+01:00",
+   "history": [
+    {
+     "at": "2026-12-30T15:54:48+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-30T15:54:49+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Codex: build it"
+    },
+    {
+     "at": "2026-12-30T15:55:16+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Locating Candidate 2 in Descargas and matching it to RE5’s built-in cues. Checking where the mod plays the skill-ready sound."
+    },
+    {
+     "at": "2026-12-30T15:56:49+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Found E:/Descargas/Candidate 2.mp3. Comparing its audio with the installed RE5 sound banks in E:/ClaudeTmp/wt-change-the-sound-for-skill-ready-to-the. The current CUES preview and recharge both use core sound 38."
+    },
+    {
+     "at": "2026-12-30T15:58:01+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Candidate 2 matches se_core00.spc sound 32, a 0.58-second low tone. Aligned waveform correlation was 0.99966, next closest 0.242 across 85 sounds. Updating the package recipe and checking that the test rejects sound 38."
+    },
+    {
+     "at": "2026-12-30T15:59:25+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The previous sound failed the updated check. All 65 audio checks pass with Candidate 2. The second review found no issues and the other eight WAVs match exactly. Running the x64 and Win32 suites through the merge gate."
+    },
+    {
+     "at": "2026-12-30T16:02:10+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "All 40 x64 groups and the Win32 cue check passed. Waiting for the rest of Win32 before installing just skill_ready.wav on this PC. Verified that the generated cue matches the MP3 and the previous workshop’s low-tone clip."
+    },
+    {
+     "at": "2026-12-30T16:06:22+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The merge gate passed on both architectures and landed 40302e18. Backing up the old cue and verifying the new file on this PC against Candidate 2."
+    },
+    {
+     "at": "2026-12-30T16:06:34+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "Skill ready now plays Candidate 2, the 0.58-second low tone from RE5’s core bank (sound 32). Installed and verified just skill_ready.wav on this PC. Both the CUES preview and the recharge use it. All 40 groups passed on x64 and Win32. The DLL, settings and other sounds stayed unchanged.",
+     "commit": "40302e18"
+    }
+   ],
+   "progress": "Skill ready now plays Candidate 2, the 0.58-second low tone from RE5’s core bank (sound 32). Installed and verified just skill_ready.wav on this PC. Both the CUES preview and the recharge use it. All 40 groups passed on x64 and Win32. The DLL, settings and other sounds stayed unchanged.",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "In MOD SETTINGS > SOUND with MASTER and CUES above OFF, move CUES one step. Listen for Candidate 2’s short low tone in place of the rising notes.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In an arena, use a skill and let it recharge. You should hear the same low tone once when the skill becomes ready.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "40302e18"
+   ]
   }
  ],
  "workshops": [

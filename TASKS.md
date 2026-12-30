@@ -49,6 +49,10 @@ Later: infinite ammo as a reward; the second Jill, the gunner (uEm83); boss musi
 
 ## After 0.3.0a (a closed beta)
 
+- [~] Skill ready, Candidate 2 (2026-12-30, desk change-the-sound-for-skill-ready-to-the, `40302e18`). The user's `E:/Descargas/Candidate 2.mp3` matched `se_core00.spc` wave 32 (0.99966 waveform correlation after alignment). The CUES preview and recharge now use the same 0.58 s low tone. Packaging reads it from RE5.
+  - The previous wave 38 failed the updated PCM check. All 65 cue checks, both sets of 40 CTest groups and the stack check passed.
+  - Installed only `RogueMercenaries/sounds/cues/skill_ready.wav` on this PC (SHA-256 prefix `D317625B7B50C73B`). The previous WAV is in `build/backups/pc-test-22C31970-20261230-160623/`. The DLL (`AE79FA2254E1110F`), settings, configs and other eight WAVs stayed unchanged. Listening in game is pending.
+
 - [~] Four-player lobby and group connections, 30 December 2026. The 0.4.0g host desktop-rjc1qut loaded three players at 13:10:15.104 while the menu drew two cards. The host timed out at 13:10:51.345 without receiving either guest's in-match handshake. Both guests had received the host's identity but no acknowledgement. All three used DLL `EA57ADCEE67C8079`.
   - **Changes** Show one card per advertised seat, highlight the local player, keep the other seats in order and show each player's portrait, outfit, name, ready state and ping. Look up the connection slot for each group member before sending and checking the queue. Pairs keep their existing broadcast. Review caught a stale invite label, the listing control and pending Steam invitations during countdown, and a missing P2 prompt.
   - **Checks** All 40 groups passed on x64 and Win32. The stack check passed. The previous layout, routing and countdown behavior failed the new checks. The corrected handshake completed in both directions for 41,904 simulated links. Menu checks used game portraits and simulated Steam data. The live three- and four-player checks in TESTING.md remain open.
