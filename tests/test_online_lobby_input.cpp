@@ -150,19 +150,25 @@ TEST_CASE("The run questionnaire completes the menu return for hosts and guests"
         // The host backs out first, then each guest once the host has left.
         ScreenState lobby{Screen::Lobby, 3, 0, seat ? 1 : 0, seat, seat ? -1 : 1, true};
         REQUIRE(Input(lobby, phase) == Button::Back);
-        CHECK_FALSE(AtReturnMenu(phase, lobby.afterMatch, [](ScreenId) { return false; }));
-        CHECK(AtReturnMenu(phase, lobby.afterMatch, questions));
-        CHECK(AtReturnMenu(phase, lobby.afterMatch, [](ScreenId id) { return id == ScreenId::OnlineLogsAsk; }));
+        CHECK_FALSE(AtReturnMenu(phase, lobby.afterMatch, false, [](ScreenId) { return false; }));
+        CHECK(AtReturnMenu(phase, lobby.afterMatch, false, questions));
+        CHECK(AtReturnMenu(phase, lobby.afterMatch, false, [](ScreenId id) { return id == ScreenId::OnlineLogsAsk; }));
     }
     const auto coop = [](ScreenId id) { return id == ScreenId::OnlineCoop; };
-    CHECK(AtReturnMenu(phase, true, coop));
-    CHECK(AtReturnMenu(phase, false, coop));
-    CHECK_FALSE(AtReturnMenu(phase, false, questions)); // cancelling a lobby before any match
-    CHECK_FALSE(AtReturnMenu(phase, true, [](ScreenId id) { return id == ScreenId::Main; }));
+    CHECK(AtReturnMenu(phase, true, false, coop));
+    CHECK(AtReturnMenu(phase, false, false, coop));
+    CHECK_FALSE(AtReturnMenu(phase, false, false, questions)); // cancelling a lobby before any match
+    CHECK_FALSE(AtReturnMenu(phase, true, false, [](ScreenId id) { return id == ScreenId::Main; }));
+    // EndOnlineRematch(true) during a map transfer sets only the trip timer.
+    CHECK(AtReturnMenu(phase, false, true, questions));
+    CHECK(AtReturnMenu(phase, false, true, [](ScreenId id) { return id == ScreenId::OnlineLogsAsk; }));
+    CHECK_FALSE(AtReturnMenu(phase, false, true, [](ScreenId) { return false; }));
+    CHECK_FALSE(AtReturnMenu(phase, false, true, [](ScreenId id) { return id == ScreenId::OnlineTryAsk; }));
     for (auto other : {OnlineEntryPhase::Idle, OnlineEntryPhase::Connecting, OnlineEntryPhase::WaitingForPartner,
                        OnlineEntryPhase::ChoosingStage, OnlineEntryPhase::Starting, OnlineEntryPhase::Failed}) {
-        CHECK_FALSE(AtReturnMenu(other, true, questions));
-        CHECK_FALSE(AtReturnMenu(other, true, coop));
+        CHECK_FALSE(AtReturnMenu(other, true, false, questions));
+        CHECK_FALSE(AtReturnMenu(other, false, true, questions));
+        CHECK_FALSE(AtReturnMenu(other, true, false, coop));
     }
 }
 

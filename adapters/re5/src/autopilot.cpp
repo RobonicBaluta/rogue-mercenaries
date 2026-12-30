@@ -1755,10 +1755,10 @@ bool ReturningToTitle() { return g_toTitle.load(); }
 void OnGameTick() {
     if (g_armed.load() && GetTickCount() - g_armedAt.load() > kTimeoutMs) Disarm("timed out");
     const auto phase = OnlineEntryStatus();
-    if (entry::AtReturnMenu(phase, ReturningFromOnlineMatch(), nativemenu::IsShowing)) {
+    const DWORD trip = g_tripReturnAt.load();
+    if (entry::AtReturnMenu(phase, ReturningFromOnlineMatch(), trip != 0, nativemenu::IsShowing)) {
         FinishOnlineEntry();
-    } else if (const DWORD trip = g_tripReturnAt.load();
-               phase == OnlineEntryPhase::Returning && trip && GetTickCount() - trip > kTripReturnMs) {
+    } else if (phase == OnlineEntryPhase::Returning && trip && GetTickCount() - trip > kTripReturnMs) {
         // A stopped trip's way back (EndOnlineRematch) that never reached ONLINE CO-OP: the menus as RE5 has them.
         RM_LOGW("online entry: the stopped trip's way back did not reach ONLINE CO-OP in %u s (RE5's lobby last at state %d/%d); the "
                 "menus are RE5's", kTripReturnMs / 1000, g_lobbyRanState.load(), g_lobbyRanSubstate.load());
