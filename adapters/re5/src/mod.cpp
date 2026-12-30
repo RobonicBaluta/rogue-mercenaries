@@ -580,6 +580,8 @@ struct ModState {
         double nextReady = 0.0;
         double nextResourceCheck = 0.0;
         double armedAt = 0.0;
+        double missingSince = -1.0;
+        int missingGeneration = -1;
         bool disabled = false;
         bool resourceReady = false;
         int displayRemaining = -1;
@@ -11537,6 +11539,11 @@ private:
                         go.detail = savemark::Either(before->Mark(), part->Mark());
                         go.help = "Find " + with + "'s lobby of your saved run and go\non from where their save is.";
                     }
+                    if (part && part->players > 2) {
+                        go.detail = std::to_string(part->players) + "P   P" + std::to_string(part->runSeat + 1) + "   " + go.detail;
+                        go.help = std::string(saved->host ? "Host" : "Find") + " the saved squad. Match all " +
+                                  std::to_string(part->players) + " seats to keep gear and wallets.";
+                    }
                     if (part && saved->host) go.stage = part->stage;
                     screen.items.push_back(std::move(go));
                     // ABANDON (the banner's Y): banks it now, after the confirm card asks.
@@ -11549,7 +11556,7 @@ private:
                 }
                 // F1 "post" (2026-12-19): Quick Join hosts when nobody is; both doors say how many Rogue hosts are up now (the
                 // lobbies' server, asked as this menu shows and every 30 s while it does; nothing shown until it answers).
-                Item quickRow{"QUICK JOIN", "Into the best host's lobby now. Hosts above your\nAscension are skipped. Nobody hosting: yours opens.", !publicAvailable, 0, "bolt"};
+                Item quickRow{"QUICK JOIN", "Best ping with a free seat. Hold RB or Shift when\nchoosing Quick Join to look for 3 of 4 first.", !publicAvailable, 0, "bolt"};
                 quickRow.key = "online:quick";
                 Item browseRow{"BROWSE HOSTS", "Every Rogue host on Steam: their arena, run,\nAscension and ping.", !publicAvailable, 0, "radio"};
                 browseRow.key = "online:browse";
@@ -11568,7 +11575,7 @@ private:
                 KeepOnlineDaily(run);  // the day's length and no Ascension over those two
                 {
                     Item hostRow{"HOST", "Open your lobby, listed for every Rogue player.\nThe arena, length and Ascension are set inside it.", !publicAvailable, 0, "flag"};
-                    if (StartAtTileShown()) hostRow.help = "Four-player trial. Invite up to three friends.\nWait for everyone to join before READY.";
+                    if (StartAtTileShown()) hostRow.help = "P4 can join until countdown. Fill P2 to start.\n3P / 4P use shared arenas. Bingo and fan maps are unavailable.";
                     hostRow.key = "online:host";
                     const int level = OnlineHostedAscension(run);
                     hostRow.detail = "YOUR LAST: " + Upper(online_maps::Name(autopilot::OnlineHostStage())) +
@@ -11597,6 +11604,7 @@ private:
                                      DailyWho(plan.partner_character_id, plan.partner_skin_id) +
                                      ".\nOpens your lobby of today's co-op daily now. One try a day.";
                     }
+                    daily.help += "\n3P / 4P unavailable. Today's run has two assigned seats.";
                     screen.items.push_back(std::move(daily));
                 }
                 if (g_boards.loaded && OnlineBoardTab() >= 0) {
@@ -11694,7 +11702,7 @@ private:
                 } else lobby.chips.push_back(host && partner < 0 ? "1 OF 2 PLAYERS" : "2 OF 2 PLAYERS");
                 if (host) lobby.chips.push_back("YOU HOST");
                 else if (trial) lobby.chips.push_back("YOU GUEST");
-                if (trial) lobby.chips.push_back("CO-OP TRIAL");
+                // The trial mode and ranking chip comes first so narrow views still show it.
                 if (part) lobby.chips.push_back("SAVED RUN   " + savemark::Label(part->Mark()));
                 if (dailyTwo) lobby.chips.push_back(online_daily::Chip(dailyDay));
                 // Project Bingo online (the user's "chips", 2026-12-25): PROJECT BINGO V3, or NOT THIS RUN when one PC lacks it.
@@ -11711,6 +11719,10 @@ private:
                 }
                 {
                     const lobbyrun::Settings s = LobbyRunSettings(host);
+                    if (trial) {
+                        const auto groupRules = online_sessions::lobby_roster::RuleLine(part ? part->arena : s.startAt, s.unranked, part.has_value());
+                        lobby.chips.insert(lobby.chips.begin(), groupRules);
+                    }
                     const bool editable = host && !ready && !starting && runOwn;
                     lobby.stripEditable = editable;
                     const bool flashing = !host && g_lobbyRunFlash && Now() - g_lobbyRunFlash->at < lobbyrun::kFlashSeconds;
@@ -11828,18 +11840,25 @@ private:
                         }
                     }
                     {
-                        auto& t = add(lobbyrun::Tile::Ranking, "RANKING", s.unranked ? "OFF THE BOARDS" : "ON THE BOARDS",
-                                      (s.unranked ? std::string("Off the boards: each PC's mods work as its player set them. ")
-                                                  : std::string("On the boards: Enhanced Movement is limited in the run. ")) + how);
+                        const bool testStart = trial && !part && s.startAt > 1;
+                        const auto detail = [testStart](bool unranked) {
+                            return testStart ? "TEST - NO POST" : unranked ? "OFF THE BOARDS" : "ON THE BOARDS";
+                        };
+                        const auto explain = [testStart](bool unranked) -> std::string {
+                            if (testStart) return unranked ? "Test starts post nothing. Each player's mod settings apply."
+                                                          : "Test starts post nothing. Ranked limits on Enhanced Movement still apply.";
+                            return unranked ? "Off the boards: each PC's mods work as its player set them."
+                                            : "On the boards: Enhanced Movement is limited in the run.";
+                        };
+                        auto& t = add(lobbyrun::Tile::Ranking, "RANKING", detail(s.unranked), explain(s.unranked) + " " + how);
                         if (editable) {
                             t.atStart = !s.unranked;
                             t.atEnd = s.unranked;
                             for (const bool unranked : {false, true}) {
                                 nativemenu::LobbyChoice c;
                                 c.value = unranked ? "UNRANKED" : "RANKED";
-                                c.detail = unranked ? "OFF THE BOARDS" : "ON THE BOARDS";
-                                c.help = unranked ? "Off the boards: each PC's mods work as its player set them."
-                                                  : "On the boards: Enhanced Movement is limited in the run.";
+                                c.detail = detail(unranked);
+                                c.help = explain(unranked);
                                 c.pick = unranked ? "unranked" : "ranked";
                                 c.now = unranked == run.UnrankedPick();
                                 if (c.now) t.nowChoice = unranked ? 1 : 0;
@@ -11892,12 +11911,13 @@ private:
                         you.character = Plain(c.name);
                         if (skin != nullptr && c.skins.size() > 1) you.skin = Plain(skin->name);
                         you.portrait = SelectedPortrait(run);
-                        if (!trial) {
+                        {
                             for (rm::PerkCategory category : kSlotCategories) {
                                 const rm::PerkDef* perk = run.EquippedPerk(c.id, category);
                                 if (!perk) continue;
                                 const std::string rarity(rm::RarityName(perk->rarity));
                                 you.perks.push_back({Plain(perk->name), perk->icon, Upper(rarity), RarityColour(rarity)});
+                                if (trial) break;
                             }
                         }
                     }
@@ -11939,12 +11959,18 @@ private:
                 };
                 if (trial) {
                     bool firstOpen = true;
+                    const auto buildTag = online_sessions::DiscoveryBuild();
+                    const auto here = OnlineBingoHere();
                     for (int slot = 0; slot < capacity; ++slot) {
                         if (slot == seats.mine) continue;
                         auto& card = lobby.cards[slot];
                         if (!seats.Occupied(slot)) {
                             card.empty = true;
-                            card.who = "P" + std::to_string(slot + 1);
+                            card.who = slot == 1 && nativeParty.Group() ? "P2 REQUIRED" : "P" + std::to_string(slot + 1);
+                            if (part && part->players > 2 && slot < part->players) {
+                                card.who = "P" + std::to_string(slot + 1) + "   " + savemark::Label(part->Mark());
+                                card.state = "RESERVED";
+                            }
                             if (seatsOpen) {
                                 if (firstOpen) SeatActions(card, invite);
                                 else if (invite) card.actions.push_back({"RB", "INVITE", {}, false});
@@ -11959,6 +11985,20 @@ private:
                         card.ping = peer.ping;
                         card.ready = seats.IsReady(slot);
                         card.state = card.ready ? "READY" : "PICKING";
+                        if (seats.Players() >= 3 && !buildTag.empty()) {
+                            if (!peer.build.empty() && peer.build != buildTag) {
+                                card.state = "FILES DIFFER";
+                                card.ready = false;
+                            } else if (seats.Players() == 4 && peer.build.empty()) {
+                                card.state = "CHECKING";
+                                card.ready = false;
+                            }
+                        }
+                        card.perks = PerkCards(peer.perks);
+                        if (seats.Players() == 4) {
+                            const auto pack = online_bingo::Decode(peer.bingo).value_or(online_bingo::Status{});
+                            if (here.Runs() || pack.Runs()) card.bingo = "BINGO " + online_bingo::Line(pack, here);
+                        }
                         const int costume = nativeParty.Group() ? autopilot::LobbyCostumeFor(slot) : autopilot::RogueLobbyPartnerCostume();
                         showOutfit(card, PartnerPick(run.content(), peer.wear, costume), costume, slot);
                     }
@@ -12050,6 +12090,10 @@ private:
                 else if (host && ready && partner == 2 && OnlineLobbySeatHold() != online_costume::Hold::None)
                     lobby.note = OnlineLobbySeatHold() == online_costume::Hold::Own ? "Putting your character on your seat"
                                  : trial ? "Waiting for character picks" : "Waiting for your partner's character";
+                if (trial && seats.Players() >= 3) {
+                    const int bad = online_sessions::lobby_roster::Mismatch(peers, online_sessions::DiscoveryBuild(), seats.present);
+                    if (bad >= 0) lobby.note = "P" + std::to_string(bad + 1) + " needs the same Rogue version and rule files. Reinstall this build.";
+                }
                 if (dailyPlayed && !ready) lobby.note = online_daily::kPlayedNote;
                 if (host && !autopilot::entry::SavedPartyReady(online_sessions::SavedPartySize(), autopilot::LobbyPlayers()))
                     lobby.note = "Waiting for all " + std::to_string(online_sessions::SavedPartySize()) + " players from this run";
@@ -13517,6 +13561,9 @@ private:
                 if (key == "online:quick" || key == "online:browse" || key == "online:host" || key == "online:daily") {
                     DropOnlineContinue();  // another way online: a new run
                     std::string which = key.substr(7);
+                    bool fourth = RawKeyDown(0x2A) || RawKeyDown(0x36);
+                    for (int pad = 0; pad < 4; ++pad) if (XInputConnected(pad) && (RawXInputButtonsOf(pad) & 0x0200)) fourth = true;
+                    autopilot::PreferFourthSeat(which == "quick" && fourth);
                     if (which == "daily") {
                         // DAILY FOR TWO's door: the day's lobby, hosted now (the day picks the map, the length and both seats).
                         if (!SetOnlineDaily(run, true, "ONLINE CO-OP")) {
@@ -21215,7 +21262,7 @@ void WakeUroborosUnit(std::uintptr_t unit) {
 // Experimental online arena. The guest receives progress; this is deliberately
 // independent of the persisted, multi-stage RunController.
 bool OnlineWaveConditions(double now, bool& localHost, std::vector<rm::PlayerSpot>& spots,
-                          bool requireAlive = true, bool requireCountdown = true, const char** why = nullptr) {
+                          bool requireAlive = true, bool requireCountdown = true, const char** why = nullptr, int* missing = nullptr) {
     const auto refuse = [why](const char* reason) {
         if (why) *why = reason;
         return false;
@@ -21270,7 +21317,10 @@ bool OnlineWaveConditions(double now, bool& localHost, std::vector<rm::PlayerSpo
         }
         if (p.hp.hp > 0) spots.push_back(rm::PlayerSpot{seat, position});
     }
-    if (!group.Pair() && seen != (1u << group.players) - 1) return refuse("waiting for every player");
+    if (!group.Pair() && seen != (1u << group.players) - 1) {
+        if (missing) *missing = group.MissingPlayer(seen);
+        return refuse("waiting for every player");
+    }
     if (!localSeen || !remoteSeen) return refuse(localSeen ? "the other player is not in the match" : "this player is not in the match");
     return true;
 }
@@ -21732,9 +21782,9 @@ bool UnrankedRunNow() {
 
 #include "send_logs_drive.inc"
 #include "update_notice.inc"
+std::array<std::uintptr_t, 4> OnlineGroupUnits(const online_roster::Group& group, std::uintptr_t local);
 #include "online_run_card.inc"
 rm::RunController* OnlineGuestShadow(bool make);
-std::array<std::uintptr_t, 4> OnlineGroupUnits(const online_roster::Group& group, std::uintptr_t local);
 #include "online_check.inc"  // test builds: health, guns and perks online against solo's (2026-12-20)
 
 // M11b B3 (2026-11-28, the user: "making sure the online mode works the same way as the offline one"): online, the host's
@@ -21803,6 +21853,9 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     ctx.target_class = engine::ClassName(hit.enemy);
     ctx.target_is_boss_for_perks =
         hit.enemy == OnlineBossUnit() || (g_onlineStageCombat.championUnit != 0 && hit.enemy == g_onlineStageCombat.championUnit);
+    const auto bar = online_combat::WeaponBar(session->Seats(), *ctx.is_melee, hit.enemy, OnlineBossUnit(), NightmareSecondUnit());
+    ctx.online_boss_bar = bar != online_combat::BossBar::None;
+    ctx.target_is_second_boss = bar == online_combat::BossBar::Second;
     // Sharp online (every achievement online, 2026-12-28): each player's hits on the boss (a Nightmare's second too), the knife's
     // by its action's name as solo's, for their own PC's feat (the clear's seats).
     if (const std::uintptr_t second = NightmareSecondUnit(); hit.enemy == OnlineBossUnit() || (second != 0 && hit.enemy == second)) {
@@ -21823,6 +21876,15 @@ std::optional<double> OnlineHostOutgoing(const OutgoingHit& hit) {
     if (g_missionFacts && !*ctx.is_melee && !ctx.weapon_id && g_legWatches.size() < 64) g_legWatches.push_back({hit.enemy, ctx.now + 0.5});
     const auto result = session->Outgoing(seat, ctx);
     if (!result) return std::nullopt;
+    if (ctx.online_boss_bar) {
+        static std::array<std::uint64_t, 2> loggedBar{};
+        auto& logged = loggedBar[ctx.target_is_second_boss ? 1 : 0];
+        if (logged != g_onlineStageStartup->epoch) {
+            logged = g_onlineStageStartup->epoch;
+            RM_LOGI("online boss: %dP %s bar, P%d weapon x%.3f before perks", session->Seats(),
+                    ctx.target_is_second_boss ? "second" : "primary", seat + 1, result->breakdown.route_mult);
+        }
+    }
     // Its gun's elements and legendary effects: applied here, on the host's enemies, for either player (DriveElements).
     if (!result->procs.empty()) QueueProcs(hit.enemy, result->procs, seat);
     // Its gun's levels (M11b B3, 2026-11-30): the seat's own levels, their hit effects on the host's enemies (the guest's round
@@ -23910,7 +23972,9 @@ std::optional<lobbypost::Lobby> HostedPublicLobby() {
         l.state = lobbypost::State::Playing;
         l.arena = s.arena;
     } else {
-        l.state = autopilot::LobbyCanInvite() ? lobbypost::State::Open : lobbypost::State::Full;
+        l.capacity = online_sessions::LobbyCapacity();
+        l.members = std::clamp(std::max(autopilot::LobbyPlayers(), online_sessions::LobbyMembers()), 1, l.capacity);
+        l.state = autopilot::LobbyCanInvite() && l.members < l.capacity ? lobbypost::State::Open : lobbypost::State::Full;
     }
     l.stage = autopilot::OnlineHostStage();
     l.arenas = std::clamp(OnlineRunArenas(*g->run), 0, 99);
@@ -25995,6 +26059,7 @@ struct PanelReading {
     std::array<std::string, 2> tauntHint;
     bool bonusCard = false;
     int bonusOwner = 0;   // the player who picked it up
+    std::string groupCardTitle, groupResult;
     int bonusViewer = -1; // local run seat, independent of the two-slot HUD
     std::string bonusNext;  // the card that waits after it (two players), "" none
     std::int64_t bonusNaira = 0;
@@ -26099,6 +26164,20 @@ std::optional<PanelReading> ReadPanel(double now) {
             data.bonusViewer = g_onlineBonus.Seat();
             data.bonusNaira = g_onlineBonus.shown.card.Payment(data.bonusViewer, shares);
             data.bonusNext = card->next;
+            if (netprobe::GroupSize() >= 3) {
+                const auto& stateCard = g_onlineBonus.shown.card;
+                const auto* def = g->content->missions().Find(card->state.id);
+                const bool protect = def && (def->kind == rm::MissionKind::Untouched || def->kind == rm::MissionKind::BossUntouched);
+                const auto picker = "P" + std::to_string(card->owner + 1);
+                data.groupCardTitle = (protect ? "PROTECT  " : "BONUS TIME  ") + picker;
+                if (!card->next.empty()) data.bonusNext = "P" + std::to_string(g_onlineBonus.shown.nextOwner + 1) + "  " + card->next;
+                if (card->state.failed) {
+                    data.groupResult = (stateCard.protectionLost ? picker + " HIT" : std::string("TIME UP")) + "  /  NEXT +15%";
+                } else if (card->state.done && stateCard.naira % shares) {
+                    data.groupResult = "+" + rm::NairaText(data.bonusNaira) + "  /  P" + std::to_string(stateCard.remainderSeat + 1) +
+                                       " +" + std::to_string(stateCard.naira % shares) + " EXTRA";
+                }
+            }
             data.missions[0] = std::move(card);
         }
         // M11b B6: this player's charm counter (the Uroboros Virus's stacks), from its specials' run.
@@ -27623,13 +27702,8 @@ bool ElementDamage(std::uintptr_t enemy, double amount, double now, Reaction onK
     g_specialVictims[enemy] = now;
     // Online (M11b B6): the host's death scan credits it to the seat whose proc did it (the one being applied, or the one
     // that set the burn or poison ticking), as a special's.
-    if (g->onlineWave.isHost && OnlineHostSpecialsSession()) {
-        const int seat = g_procSeat;
-        if (g_onlineStageCombat.context.HasSeat(seat)) {
-            g_onlineSpecialCredit[enemy] = {seat, now};
-            OnlineNoteHurt(enemy, seat, std::min(dmg, hp->hp), hp->max, now);
-        }
-    } else if (g_procLocalSeat >= 0) {  // split screen: a chain's jump, a cloud: the player's whose proc it is
+    const bool onlineHost = g->onlineWave.isHost && OnlineHostSpecialsSession();
+    if (!onlineHost && g_procLocalSeat >= 0) {  // split screen: a chain's jump, a cloud: the player's whose proc it is
         g_victimSeat[enemy] = {g_procLocalSeat, now};
         NoteHurtBy(enemy, g_procLocalSeat);
     }
@@ -27637,9 +27711,14 @@ bool ElementDamage(std::uintptr_t enemy, double amount, double now, Reaction onK
     // as dealing damage in hud"); a death it misses is DriveZeroHealth's.
     const bool done = director::Damage(enemy, dmg);
     if (done) {
-        PanelHit(std::min(dmg, hp->hp), dmg >= hp->hp, now);
-        const auto after = engine::ReadHp(enemy);  // what came off: one that lets nothing through costs nothing
-        ChargeModShot(combathud::HealthRemoved(hp->hp, after ? after->hp : 0, dmg));
+        const auto after = engine::ReadHp(enemy);
+        const int removed = combathud::HealthRemoved(hp->hp, after ? after->hp : 0, dmg);
+        if (onlineHost && removed > 0 && g_onlineStageCombat.context.HasSeat(g_procSeat)) {
+            g_onlineSpecialCredit[enemy] = {g_procSeat, now};
+            OnlineNoteHurt(enemy, g_procSeat, removed, hp->max, now);
+        }
+        if (removed > 0) PanelHit(removed, removed >= hp->hp, now);
+        ChargeModShot(removed);
         // Its killing blow: what it was (g_modDamage), for the kill its death makes (TakeModBlow).
         if (dmg >= hp->hp) g_modBlows[enemy] = killcredit::ModBlow{now, g_modDamage};
     }
@@ -34980,6 +35059,7 @@ struct OnlineAlly {
     double retryAt = 0.0;
 };
 OnlineAlly g_onlineAllies[2];  // as g_partners: 0 Sheva, 1 Jill
+#include "online_backup_escort.inc"
 
 // The guest's own call, waiting for the host's answer: whom it brings shows as a new slot in the heartbeat.
 struct GuestAllyCall : netprobe::BackupTicket {
@@ -35058,7 +35138,9 @@ std::array<std::uint8_t, 2> OnlineAllySlotsForHeartbeat(std::uint64_t epoch) {
     const auto group = netprobe::CurrentGroup();
     for (int which = 0; which < 2; ++which) {
         const OnlineAlly& a = g_onlineAllies[which];
-        if (epoch != 0 && a.epoch == epoch && a.unit != 0 && a.unit == g_partners[which].unit && PartnerOut(which) &&
+        if (netprobe::UsesCompanion(group.players, which) && a.epoch == epoch && g_escorts[which].Current(epoch)) {
+            slots[which] = netprobe::CompanionSlot(which);
+        } else if (epoch != 0 && a.epoch == epoch && a.unit != 0 && a.unit == g_partners[which].unit && PartnerOut(which) &&
             group.CanAddBackup(a.slot)) {
             slots[static_cast<std::size_t>(which)] = a.slot;
         }
@@ -35076,10 +35158,14 @@ std::string HostAddsAlly(int seat, double now, int& which) {
     if (!combat.started || combat.cleared || combat.aborted) return "THE ARENA IS NOT ON";
     const std::uintptr_t caller = combat.context.actors[static_cast<std::size_t>(seat)].object;
     if (!caller) return "THE CALLER IS NOT KNOWN HERE";
-    if (combat.context.players == 4 || (combat.context.players == 3 && (PartnerOut(0) || PartnerOut(1))))
-        return "NO FREE SLOT";
-    const int next = !PartnerOut(0) ? 0 : !PartnerOut(1) ? 1 : -1;
+    const int next = netprobe::NextBackup(BackupPresent(0), BackupPresent(1));
     if (next < 0) return "BOTH ARE HERE";
+    if (netprobe::UsesCompanion(combat.context.players, next)) {
+        if (!AddEscort(next, seat, caller, now)) return "NOT LOADED HERE";
+        g_onlineStageCombat.nextSnapshot = 0.0;
+        which = next;
+        return {};
+    }
     if (OtherPartnerSettingUp(next)) return kAllyWaits;
     const Ally& ally = AllyOf(next);
     const std::string why = std::string(next == 1 ? "backup online, the second call, " : "backup online, ") + (seat == 0 ? "the host's" : "the guest's");
@@ -35264,11 +35350,16 @@ void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& 
             a.epoch = epoch;
         }
         const std::uint8_t slot = slots[static_cast<std::size_t>(which)];
+        if (netprobe::UsesCompanion(group.players, which) && (!slot || a.seat != specials.callers[which])) {
+            g_escorts[which].Drop();
+            a = {};
+            a.epoch = epoch;
+        }
         if (!group.Pair() && slot) {
             a.seat = specials.callers[which];
             a.mine = a.seat == ownSeat;
         } else if (answered && specials.Joined(which, ownSeat, group.players, c.slotsBefore[which])) a.mine = true;
-        if (slot != 0 && !PartnerOut(which) && a.tries < kAllyTries && now >= a.retryAt) {
+        if (slot != 0 && !BackupPresent(which) && a.tries < kAllyTries && now >= a.retryAt) {
             ++a.tries;
             a.retryAt = now + kAllyRetry;
             // Beside the player who called her: this PC's when its call brought her, else the host's (the network's player here).
@@ -35279,6 +35370,11 @@ void GuestFollowsAlly(rm::RunController& shadow, const netprobe::ArenaSpecials& 
                     if (actor.object && actor.control == 2 && !IsBackupPartner(actor.object) &&
                         group.RunSeat(actor.number) == a.seat) beside = actor.object;
                 if (!beside) { --a.tries; continue; }
+            }
+            if (netprobe::UsesCompanion(group.players, which)) {
+                if (!AddEscort(which, a.seat, a.mine ? engine::LocalPlayer() : beside, now) && a.tries >= kAllyTries)
+                    RM_LOGW("online backup: guest: P%d's %s escort could not be shown", a.seat + 1, AllyName(which));
+                continue;
             }
             const Ally& ally = AllyOf(which);
             std::string refused;
@@ -41839,10 +41935,15 @@ void DrawSpecialWidget(int slot, int count) {
     // Josh's Backup (the Two Joshes workshop, 2026-12-23: "a small SHEVA tag on the icon while she's in the arena, so the second
     // one knows before pressing"): who is out already, over its ring, on both PCs: SHEVA while she is (the next call brings
     // Jill), SHEVA + JILL in red once both are (the next call keeps its charge).
-    if (st.kind == "backup" && PartnerOut(0)) {
-        const bool both = PartnerOut(1);
-        const float size = 13.0f * k;
-        centred(arenalook::Body(size), both ? "SHEVA + JILL" : "SHEVA", size, c.y - r - 18.0f * k, both ? arenalook::kRed : arenalook::kGold);
+    if (st.kind == "backup" && BackupPresent(0)) {
+        const bool both = BackupPresent(1);
+        const bool group = OnlineArenaOwnsMatch() && netprobe::GroupSize() >= 3;
+        char tag[40];
+        if (group && both) std::snprintf(tag, sizeof(tag), "P%d + P%d  /  NEXT ARENA", g_onlineAllies[0].seat + 1, g_onlineAllies[1].seat + 1);
+        else if (group) std::snprintf(tag, sizeof(tag), "SHEVA P%d  /  JILL FREE", g_onlineAllies[0].seat + 1);
+        else std::snprintf(tag, sizeof(tag), "%s", both ? "SHEVA + JILL" : "SHEVA");
+        const float size = (group ? 10.0f : 13.0f) * k;
+        centred(arenalook::Body(size), tag, size, c.y - r - 18.0f * k, both ? arenalook::kRed : arenalook::kGold);
     }
     // Quiet (the Custom UI workshop, 2026-12-20: "the skill's name when it's ready"): the button stays under the ring, the name
     // comes under it as the skill gets ready, for a moment; the count is the pips' and the ring's number.
@@ -47453,7 +47554,7 @@ private:
         { ProfileScope p("tick:DriveOnlineLobbyGate"); DriveOnlineLobbyGate(now); }  // a joiner without the mod (2026-12-10)
         { ProfileScope p("tick:UpdateModRedirects"); UpdateModRedirects(); }
         { ProfileScope p("tick:TraceTwinShots"); TraceTwinShots(now); }
-        { ProfileScope p("tick:DrivePartner"); DrivePartner(now); StepQueuedAllyCalls(now); }
+        { ProfileScope p("tick:DrivePartner"); DrivePartner(now); StepQueuedAllyCalls(now); DriveBackupEscorts(now); }
         { ProfileScope p("tick:DriveOnlineDrops"); DriveOnlineDrops(); }
         { ProfileScope p("tick:DriveDyingView"); DriveDyingView(); }
         { ProfileScope p("tick:DriveFallenPartnerCamera"); DriveFallenPartnerCamera(); }
@@ -49171,17 +49272,31 @@ void DrawOnlineSupply() {
     const OnlineSupply& s = g_onlineSupply;
     const bool mine = s.mine.state == online_supply::State::Standing && s.unit != 0;
     const bool taking = s.mine.state == online_supply::State::Taking;
-    if (!s.epoch || !g->match.inMatch || (!mine && !taking && !s.partnerUnit)) return;
+    if (!s.epoch || !g->match.inMatch || (!mine && !taking &&
+        std::none_of(s.statues.begin(), s.statues.end(), [](const auto& statue) { return statue.unit != 0; }))) return;
     const auto views = engine::ReadCameraViews();
     if (views.empty()) return;
     const engine::CameraView& cam = views.front();
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     std::vector<PointMarker> marks;
-    if (mine) marks.push_back({{s.mine.at[0], s.mine.at[1] + 150.0f, s.mine.at[2]}, arenalook::kGold, "SUPPLY "});
-    if (s.partnerUnit) marks.push_back({{s.partnerAt[0], s.partnerAt[1] + 150.0f, s.partnerAt[2]}, kPartnerSupplyBlue, s.partnerLabel.c_str()});
+    static constexpr const char* labels[] = {"P1 SUPPLY ", "P2 SUPPLY ", "P3 SUPPLY ", "P4 SUPPLY "};
+    if (mine) marks.push_back({{s.mine.at[0], s.mine.at[1] + 150.0f, s.mine.at[2]}, arenalook::kGold,
+                               s.players > 2 ? labels[s.local] : "SUPPLY "});
+    char timer[32]{};
+    if (taking && s.players > 2) {
+        const double left = std::max(0.0, s.take.started + s.take.seconds - Now());
+        std::snprintf(timer, sizeof(timer), "P%d TAKE %.1f S   ", s.local + 1, left);
+        marks.push_back({{s.mine.at[0], s.mine.at[1] + 150.0f, s.mine.at[2]}, arenalook::kGold, timer});
+    }
     const auto player = engine::LocalPlayer();
     float from[3] = {cam.eye[0], cam.eye[1], cam.eye[2]};
     if (player) UnitPosition(player, from);
+    for (int seat = 0; seat < s.players; ++seat) {
+        const auto& copy = s.statues[seat];
+        if (!copy.unit || (s.players > 2 && std::hypot(copy.at[0] - from[0], copy.at[2] - from[2]) > 3000.0f)) continue;
+        marks.push_back({{copy.at[0], copy.at[1] + 150.0f, copy.at[2]}, kPartnerSupplyBlue,
+                         s.players > 2 ? labels[seat] : s.partnerLabel.c_str()});
+    }
     if (!marks.empty()) DrawPointMarkersIn(cam, 0.0f, 0.0f, display.x, display.y, marks, from);
     if (taking) DrawSupplyTakeIn(0.0f, 0.0f, display.x, display.y, static_cast<float>(supply::TakeShare(s.take, Now())));
 }
@@ -49709,8 +49824,15 @@ void DrawLastEnemyMarkers() {
             since = now;
         }
         remaining = wave.displayRemaining;
-        if (!g->match.inMatch || wave.displayPhase != 1 || remaining <= 0 || remaining > kMarkLastEnemies || now - since < kMarkLastQuiet) return;
+        const bool group = netprobe::GroupSize() >= 3;
+        static online_combat::LastEnemies watch;
+        if (!g->match.inMatch || wave.displayPhase != 1 || remaining <= 0 || remaining > kMarkLastEnemies) {
+            watch.seen.clear();
+            return;
+        }
+        if (!group && now - since < kMarkLastQuiet) return;
         for (const engine::EnemyState& e : engine::ReadEnemyStates()) {
+            if (group && !watch.Mark(g->matchGeneration, e.object, e.hp, now)) continue;
             if (e.hp > 0) units.push_back(e.object);
         }
     } else {
@@ -50061,6 +50183,15 @@ void DecorateRogueLobby(nativemenu::Screen& screen, int cursor) {
         if (s.leaveAsk && item.key == "lobby/leave") {
             item.label = "LEAVE?";
             lobby.stripLine = "Leave this lobby? Press again to leave; anything else stays.";
+            if (lobby.cards.size() > 2) {
+                unsigned present = 0;
+                int mine = -1;
+                for (std::size_t i = 0; i < lobby.cards.size(); ++i) {
+                    if (lobby.cards[i].mine) mine = static_cast<int>(i);
+                    if (!lobby.cards[i].empty) present |= 1u << i;
+                }
+                if (mine >= 0) lobby.stripLine = online_sessions::lobby_roster::LeaveLine(mine, present);
+            }
             lobby.hints = {{"B", "LEAVE"}};
         } else {
             std::string line = item.help;

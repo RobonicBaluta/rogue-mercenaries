@@ -61,6 +61,9 @@ struct Card {
     std::uint16_t clock = 0;   // open: the tenths left; after: those since it ended
     std::uint32_t naira = 0;   // what it paid
     std::uint8_t remainderSeat = 0;  // the credit can come from a different player than the owner
+    // One-based seats. Zero means no recent credit. These use the first site's padding.
+    std::uint8_t contributor = 0, helper = 0;
+    bool protectionLost = false;
     std::uint32_t Payment(int viewer, std::uint32_t shares) const {
         return naira / shares + (viewer == remainderSeat ? naira % shares : 0);
     }
@@ -112,6 +115,8 @@ inline bool Valid(const State& s) {
     }
     const Card& c = s.card;
     if (c.phase == CardPhase::None) return c == Card{};
+    if (c.contributor > 4 || c.helper > 4 || (c.helper && (!c.contributor || c.helper == c.contributor)) ||
+        (c.protectionLost && c.phase != CardPhase::Missed)) return false;
     if (c.remainderSeat > 3 || (!c.naira && c.remainderSeat)) return false;
     return c.phase <= CardPhase::Missed && c.serial && c.owner <= 3 && c.mission && c.target && c.progress <= c.target && c.length &&
            (c.phase != CardPhase::Open || c.clock <= c.length) && (c.phase == CardPhase::Done || c.naira == 0);
@@ -158,6 +163,9 @@ inline bool Encode(const Binding& b, const State& s, Packet& p) {
     Write16(p.data() + 56, c.length);
     Write16(p.data() + 58, c.clock);
     Write32(p.data() + 60, c.naira);
+    p[wire::kSitesAt + 13] = c.contributor;
+    p[wire::kSitesAt + 14] = c.helper;
+    p[wire::kSitesAt + 15] = c.protectionLost ? 1 : 0;
     for (std::size_t i = 0; i < s.siteCount; ++i) {
         std::uint8_t* q = p.data() + wire::kSitesAt + i * 16;
         for (std::size_t k = 0; k < 3; ++k) wire::WriteFloat(q + k * 4, s.sites[i].at[k]);
@@ -194,6 +202,9 @@ inline bool Decode(const Binding& b, const Packet& p, State& out) {
     s.card = {Read16(p.data() + 44), static_cast<CardPhase>(p[46]), p[47], p[48], p[49], Read16(p.data() + 52), Read16(p.data() + 54),
               Read16(p.data() + 56), Read16(p.data() + 58), Read32(p.data() + 60)};
     s.card.remainderSeat = p[39];
+    s.card.contributor = p[wire::kSitesAt + 13];
+    s.card.helper = p[wire::kSitesAt + 14];
+    s.card.protectionLost = p[wire::kSitesAt + 15] != 0;
     s.next = p[50];
     s.nextOwner = p[51];
     for (std::size_t i = 0; i < s.siteCount; ++i) {
@@ -308,6 +319,16 @@ public:
             Card c;
             c.mission = place(m.id);
             c.serial = count(std::max(1, m.given));
+            if (run.SeatCount() > 2 && c.mission) {
+                const auto kind = missions.missions[c.mission - 1].kind;
+                if (kind == rm::MissionKind::DuoBurst || (kind == rm::MissionKind::Relay && now - m.last_kill <= missions.bonus_time.step_seconds) ||
+                    (kind == rm::MissionKind::PairTag && now - m.credit_at < 2.5)) {
+                    c.contributor = static_cast<std::uint8_t>(m.contributor + 1);
+                    c.helper = static_cast<std::uint8_t>(m.helper + 1);
+                }
+                c.protectionLost = m.failed && m.failed_at < m.ends &&
+                    (kind == rm::MissionKind::Untouched || kind == rm::MissionKind::BossUntouched);
+            }
             c.phase = m.done ? CardPhase::Done : m.failed ? CardPhase::Missed : CardPhase::Open;
             c.owner = static_cast<std::uint8_t>(std::clamp(view->owner, 0, 3));
             if (const auto gun = rm::ParseWeaponCategory(m.category)) c.category = static_cast<std::uint8_t>(static_cast<int>(*gun) + 1);
@@ -439,8 +460,15 @@ inline std::optional<rm::RunController::MissionView> ViewOf(const State& s, cons
     st.target = c.target;
     st.progress = c.progress;
     // The count its ask names: each player's for the cards that ask both (missions::Marks).
-    const bool each = m.kind == rm::MissionKind::PairShare || m.kind == rm::MissionKind::PairBoss;
+    const bool each = m.kind == rm::MissionKind::SharedTakedowns || m.kind == rm::MissionKind::PairShare || m.kind == rm::MissionKind::PairBoss;
     st.text = rm::missions::Text(m, each ? c.target / 2 : c.target, st.category);
+    if (c.contributor) {
+        st.contributor = c.contributor - 1;
+        st.helper = c.helper - 1;
+        if (c.helper) st.text = "P" + std::to_string(c.helper) + " helped  /  P" + std::to_string(c.contributor) + " finished";
+        else if (m.kind == rm::MissionKind::DuoBurst) st.text = "Last P" + std::to_string(c.contributor) + "  /  Switch shooter";
+        else if (m.kind == rm::MissionKind::Relay) st.text = "P" + std::to_string(c.contributor) + " killed  /  Switch in 3s";
+    }
     st.slot = c.serial;
     st.given = c.serial;
     v.length = c.length / 10.0;

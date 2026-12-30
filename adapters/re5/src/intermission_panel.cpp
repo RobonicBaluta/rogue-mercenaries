@@ -67,7 +67,8 @@ constexpr float kRowSlant = 14.0f;
 constexpr float kTileSlant = 10.0f;
 constexpr float kChipSlant = 8.0f;
 // Split screen's vote on one map: each player's colour (player 1 the accent of the single screen's cursor, player 2 blue).
-constexpr ImU32 kSeatColour[2] = {IM_COL32(240, 138, 36, 255), IM_COL32(110, 186, 255, 255)};
+constexpr ImU32 kSeatColour[4] = {IM_COL32(240, 138, 36, 255), IM_COL32(110, 186, 255, 255),
+                                IM_COL32(122, 224, 152, 255), IM_COL32(237, 158, 232, 255)};
 // A map's tier colours (1..3; 0 a boss's).
 constexpr ImU32 kTier[4] = {IM_COL32(226, 65, 44, 255), IM_COL32(201, 167, 138, 255), IM_COL32(233, 193, 112, 255),
                             IM_COL32(226, 65, 44, 255)};
@@ -688,6 +689,8 @@ void DrawTile(const Canvas& c, const Layout& layout, const View& v, const ViewRo
     }
 }
 
+bool DrawBust(const Canvas& c, int portrait, Rect r, ImU32 tint);
+
 void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow& row, Rect box) {
     if (row.cell && v.panel == nativemenu::Panel::Shop) {
         DrawTile(c, layout, v, row, box);
@@ -749,10 +752,14 @@ void DrawRow(const Canvas& c, const Layout& layout, const View& v, const ViewRow
         const float tile = box.Height() - 8.0f, top = (box.top + box.bottom - tile) * 0.5f;
         c.Fill({box.left, top, box.left + tile, top + tile}, kCell);
         c.Frame({box.left, top, box.left + tile, top + tile}, kRowLine);
-        if (!c.ItemPicture(row.gameItem, row.namedGun, box.left + 1.0f, top + 1.0f, tile - 2.0f))
-            c.Icon(row.icon, box.left + tile * 0.15f, top + tile * 0.15f, tile * 0.7f, IM_COL32(255, 255, 255, 255));
-        else
-            StarBadge(c, row, box.left + tile, top, tile);
+        const bool face = row.key.rfind("give/", 0) == 0 && row.portrait >= 0 &&
+            DrawBust(c, row.portrait, {box.left + 1.0f, top + 1.0f, box.left + tile - 1.0f, top + tile - 1.0f}, IM_COL32(255, 255, 255, 255));
+        if (!face) {
+            if (!c.ItemPicture(row.gameItem, row.namedGun, box.left + 1.0f, top + 1.0f, tile - 2.0f))
+                c.Icon(row.icon, box.left + tile * 0.15f, top + tile * 0.15f, tile * 0.7f, IM_COL32(255, 255, 255, 255));
+            else
+                StarBadge(c, row, box.left + tile, top, tile);
+        }
         box.left += tile + 12.0f;
     } else if (achievement && row.metal > 0 && !row.icon.empty()) {
         Medal(c, row, box.left, (box.top + box.bottom - iconSize) * 0.5f, iconSize);
@@ -1713,13 +1720,15 @@ void DrawRunMap(const Canvas& c, const Layout& panel, const View& v, const ViewR
                            : node.state == MapNode::State::Choice ? kRowLine : kRowLine;
         c.Frame(r, Fade(border, std::max(alpha, 0.6f)), cursor ? 2.0f : 1.0f);
         if (cursor2) c.Frame({r.left - 4.0f, r.top - 4.0f, r.right + 4.0f, r.bottom + 4.0f}, kSeatColour[1], 2.0f);
-        if ((split || v.map.votes[0] >= 0 || v.map.votes[1] >= 0) && node.state == MapNode::State::Choice) {
+        if ((split || v.map.voters > 2 || v.map.votes[0] >= 0 || v.map.votes[1] >= 0) && node.state == MapNode::State::Choice) {
             // Each player's vote under the arena it is for (online: the partner's, 2026-11-30, the user: "map vote online is
             // not a vote, host always has last word").
+            if (v.map.TiedLeader(node.item))
+                c.Frame({r.left - 3.0f, r.top - 3.0f, r.right + 3.0f, r.bottom + 3.0f}, kGold, 2.0f);
             float chipX = r.left;
-            for (int s = 0; s < 2; ++s) {
+            for (int s = 0; s < v.map.voters && s < 4; ++s) {
                 if (v.map.votes[s] != node.item || node.item < 0) continue;
-                const std::string tag = "P" + std::to_string(s + 1) + " VOTED";
+                const std::string tag = "P" + std::to_string(s + 1) + (v.map.voters > 2 ? "" : " VOTED");
                 const float w = c.Width(tag, small * 0.85f) + 10.0f;
                 const Rect chip{chipX, r.bottom + 4.0f, chipX + w, r.bottom + 6.0f + small};
                 c.Fill(chip, kSeatColour[s]);
@@ -1913,7 +1922,7 @@ void DrawPartyCard(const Canvas& c, const View& v, const Layout& panel, const na
     const float y = compact ? top : portrait.bottom + 3.0f;
     const Rect name{left, y, in.right, y + nameSize + 4.0f};
     if (card.empty) {
-        c.Title("OPEN SEAT", name, nameSize, kMuted);
+        c.Title(card.state == "RESERVED" ? "RESERVED" : "OPEN SEAT", name, nameSize, kMuted);
         float at = name.bottom + 1.0f;
         for (const auto& action : card.actions) {
             const float size = small + 4.0f;
@@ -1934,11 +1943,12 @@ void DrawPartyCard(const Canvas& c, const View& v, const Layout& panel, const na
     Rect foot{left, costume.bottom, in.right, in.bottom};
     if (!card.mine) foot.right -= DrawPing(c, card.ping, foot, small) + 6.0f;
     if (!card.missing.empty()) c.Line("MODEL MISSING", foot, small, kGold);
-    else if (!card.bingo.empty()) c.Line(card.bingo, foot, small, kMuted);
-    if (!card.seenAs.empty()) {
+    else if (!card.bingo.empty()) FitLine(c, card.bingo, foot, small, kMuted);
+    else if (!card.perks.empty()) FitLine(c, card.perks.front().name, foot, small, kGold);
+    if (!card.seenAs.empty() || (!card.perks.empty() && (!card.missing.empty() || !card.bingo.empty()))) {
         const Rect seen{portrait.left, portrait.bottom - small - 6.0f, portrait.right, portrait.bottom};
         c.Fill(seen, IM_COL32(20, 13, 8, 215));
-        c.Centred(card.seenAs, seen, small, kPaper);
+        FitLine(c, card.seenAs.empty() ? card.perks.front().name : card.seenAs, seen, small, kPaper);
     }
 }
 
@@ -2681,7 +2691,9 @@ std::vector<Prompt> FooterPrompts(const View& v, const ViewRow* selected, bool s
             f.tabs = !v.categories.empty();
             if (v.grid > 0) f.move = Glyph::DPad;
             break;
-        case Panel::Reward: f.choose = open ? (v.takeAll ? "Take all" : "Take") : ""; break;
+        case Panel::Reward:
+            f.choose = !open ? "" : selected->key.rfind("give/", 0) == 0 ? "Give" : v.takeAll ? "Take all" : "Take";
+            break;
         case Panel::Route:
             f.choose = open ? (v.header.rfind("VOTE", 0) == 0 ? "Vote" : "Go") : "";
             if (!v.map.layers.empty()) {
@@ -5694,7 +5706,8 @@ void DrawRunBar(const Canvas& c, const runshoplayout::Layout& s, const View& v) 
             const float h = size * 0.42f, mid = (r.top + r.bottom) * 0.5f;
             c.draw->AddTriangleFilled(c.At(right - h * 1.2f, mid - h), c.At(right, mid), c.At(right - h * 1.2f, mid + h), cursor ? kInk : kGreen);
             right -= h * 1.2f + 8.0f;
-        } else if (!row.detail.empty()) {
+        }
+        if (!row.detail.empty()) {
             const float dsize = size * 0.9f;
             const float w = std::min(c.Width(row.detail, dsize) + 2.0f, (right - x) * 0.5f);
             FitLine(c, row.detail, {right - w, r.top, right, r.bottom}, dsize, cursor ? kInk : row.locked ? kShort : kDust, true);
@@ -7109,6 +7122,7 @@ void DrawRing(const Canvas& c, float cx, float cy, float radius) {
 using HostChipList = std::vector<std::pair<std::string, ImU32>>;
 HostChipList HostChips(const nativemenu::BrowseHost& h, bool withRun) {
     HostChipList chips;
+    if (!h.seats.empty()) chips.push_back({h.seats, kGold});
     if (withRun && !h.run.empty()) chips.push_back({"RUN   " + h.run, kDust});
     if (h.savedArena > 0) chips.push_back({"SAVED RUN   ARENA " + std::to_string(h.savedArena), kGreen});
     if (h.ascension > 0) chips.push_back({"ASCENSION " + std::to_string(h.ascension), kGold});

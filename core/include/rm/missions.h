@@ -46,12 +46,13 @@ enum class MissionKind {
     PairShare,  // "Fair Share": `count` kills each
     PairTaunt,  // "High Five": `count` times both taunt, within high_five_meters and high_five_seconds of each other
     PairBoss,   // "Double Trouble", a boss's arena: each takes `count` percent of its health
+    Relay, SharedTakedowns, DuoBurst,  // online groups of three or four, any two standing seats
 };
 
 /// Drawn in a boss's arena only, and nothing else is drawn there.
 constexpr bool IsBossKind(MissionKind k) {
     return k == MissionKind::BossBurst || k == MissionKind::BossUntouched || k == MissionKind::BossMixed || k == MissionKind::BossTaunt ||
-           k == MissionKind::PairBoss;
+           k == MissionKind::PairBoss || k == MissionKind::DuoBurst;
 }
 /// The ones a taunt finishes (their card names the taunt's buttons: the keyboard's is the mod's, adapter taunt_key.h).
 constexpr bool AsksTaunt(MissionKind k) {
@@ -59,7 +60,8 @@ constexpr bool AsksTaunt(MissionKind k) {
 }
 /// The five for two players.
 constexpr bool IsPairKind(MissionKind k) {
-    return k == MissionKind::PairTag || k == MissionKind::PairStep || k == MissionKind::PairShare || k == MissionKind::PairTaunt ||
+    return k == MissionKind::Relay || k == MissionKind::SharedTakedowns || k == MissionKind::DuoBurst ||
+           k == MissionKind::PairTag || k == MissionKind::PairStep || k == MissionKind::PairShare || k == MissionKind::PairTaunt ||
            k == MissionKind::PairBoss;
 }
 
@@ -190,6 +192,8 @@ struct MissionContext {
 struct MissionKill {
     double now = 0.0;
     int seat = 0;          // the killer's
+    unsigned standing = 0xFu;
+    int helper = -1;
     unsigned hurt_by = 0;  // the seats whose hits hurt the enemy, a bit each (Tag Team)
     std::string kind;  // "melee" or the gun's type
     bool melee = false;
@@ -228,7 +232,11 @@ struct MissionState {
     double boss_hp_max = 0.0;
     // The cards for two: each player's kills (PairShare) or percent of the boss's health (PairBoss), and each one's last
     // kill (PairStep) or taunt (PairTaunt; BossTaunt's seat is `by`).
-    std::array<double, 2> seat_amount{};
+    std::array<double, 4> seat_amount{};
+    // Each possible duo has its own chain. A third seat cannot fill a gap or break an existing chain.
+    std::array<std::uint8_t, 6> burst_hits{}, burst_last{};
+    int contributor = -1, helper = -1;  // last scoring seat and Tag Team assist
+    double credit_at = -100.0;
     std::array<double, 2> seat_at{-100.0, -100.0};
     int by = -1;  // BossTaunt: who taunted
     // The stage's tally.

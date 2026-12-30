@@ -184,8 +184,23 @@ TEST_CASE("four players: the run's results wait for everyone, then every seat sh
     }
     const auto choices = g.host->controller()->RouteChoices();
     REQUIRE(choices.size() >= 2);
+    namespace im = rmre5::online_intermission;
+    auto before = im::RunView(*g.host, 3, 402);
+    REQUIRE(before);
     // Three for the first route, one for the second: the most votes win, never drawn.
     REQUIRE(g.Do(0, CommandKind::VoteRoute, 0).status.ok());
+    auto after = im::RunView(*g.host, 3, 403);
+    REQUIRE(after);
+    REQUIRE(im::SameRouteChoices(*before, *after));
+    CHECK(after->routeVotes[0] == 1);
+    after->epoch = 55;
+    after->revision = 9;
+    im::Action vote{55, 8, 1, im::Kind::VoteRoute, 1};
+    CHECK(im::AllowsAction(*after, vote, 8));
+    CHECK_FALSE(im::AllowsAction(*after, vote, 9));
+    after->rows[1].enabled = false;
+    CHECK_FALSE(im::SameRouteChoices(*before, *after));
+    CHECK_FALSE(im::AllowsAction(*after, vote, 8));
     REQUIRE(g.Do(3, CommandKind::VoteRoute, 1).status.ok());
     REQUIRE(g.Do(1, CommandKind::VoteRoute, 0).status.ok());
     CHECK_FALSE(g.host->ResolvedRouteVote());  // one still to vote
@@ -357,6 +372,17 @@ TEST_CASE("group shop sends all 24 entries to one owner and verifies the GIVE re
     CHECK(received == *view);
     CHECK(received.players == players);
     CHECK(received.recipient == seat);
+    for (int i = 0; i < players; ++i) CHECK(received.balances[i] == static_cast<std::uint64_t>(g.host->SeatSupplies(i)));
+    auto ballot = received;
+    ballot.routeVotes[players - 1] = 3;
+    im::wire::Body body{};
+    REQUIRE(im::wire::EncodeBody(ballot, body));
+    CHECK(body[im::wire::kGroupOffset + 5 + players - 1] == 3);
+    ballot.routeVotes[players - 1] = 255;
+    CHECK_FALSE(im::wire::EncodeBody(ballot, body));
+    ballot = received;
+    ballot.busy |= static_cast<std::uint8_t>(1u << players);
+    CHECK_FALSE(im::wire::EncodeBody(ballot, body));
     REQUIRE(received.boxCount == 24);
     CHECK(received.box.back().count == 24);
     REQUIRE(inbox->Accept(owner, packets.front()));
@@ -471,4 +497,50 @@ TEST_CASE("Each final report carries its own recipient's shopping and curses", "
         CHECK(report.curses[1] == seat + 1);
         CHECK(report.bought == (seat == 3 ? 2 : 0));
     }
+}
+
+TEST_CASE("group contract preview follows the charged shares with a short wallet", "[online][coop][own_wallets]") {
+    const int players = GENERATE(3, 4);
+    RunState st;
+    st.own_wallets = true;
+    st.active_seat = 0;
+    st.supplies = Ledger(5000);
+    st.seats.resize(players);
+    for (int i = 1; i < players; ++i) st.seats[i].supplies = Ledger(i == 1 ? 50 : 2000);
+    StopChoice c;
+    c.cost_naira = players * 1000 + 1;
+    c.odds = "No hits";
+    const auto shares = TeamCostShares(st, players, c.cost_naira);
+    REQUIRE(shares.size() == static_cast<std::size_t>(players));
+    CHECK(shares[0] == 1951);
+    CHECK(shares[1] == 50);
+    CHECK(shares.back() == 1000);
+    CHECK(rmre5::online_intermission::StopChoiceDetail(c, true, false, shares[1]) ==
+          "Team " + std::to_string(c.cost_naira) + " / You 50 Naira, No hits");
+}
+
+TEST_CASE("group startup reports one loading guest in seat order, even when P4 is polled first", "[online][coop]") {
+    rmre5::netprobe::ArenaExchangeStatus status;
+    status.CheckLoadingGuest(2, false);
+    status.CheckLoadingGuest(0, true);
+    CHECK(status.loadingGuest == 3);
+    status.CheckLoadingGuest(1, false);
+    CHECK(status.loadingGuest == 2);
+    status = {};
+    status.CheckLoadingGuest(0, true);
+    status.CheckLoadingGuest(1, true);
+    CHECK(status.loadingGuest == -1);
+}
+
+TEST_CASE("a missing native player is identified before any ready packets arrive", "[online][coop]") {
+    rmre5::online_roster::Group group;
+    group.players = 4;
+    CHECK(group.MissingPlayer(0x7) == 3);
+    CHECK(group.MissingPlayer(0x9) == 1);
+    CHECK(group.MissingPlayer(0xe) == 0);
+    group.players = 3;
+    CHECK(group.MissingPlayer(0x7) == -1);
+    CHECK(group.MissingPlayer(0x3) == 2);
+    group.players = 2;
+    CHECK(group.MissingPlayer(0x1) == -1);
 }

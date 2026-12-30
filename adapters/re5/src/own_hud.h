@@ -69,6 +69,11 @@ inline float Share(int hp, int max) { return max > 0 ? std::clamp(static_cast<fl
 /// A quarter or less, as the game's own warning (0x007EA780).
 inline bool Low(int hp, int max) { return max > 0 && hp * 4 <= max; }
 /// Bleeding out: the game holds such a player at 1, or 2 for a moment (re5::off::kPlayerDownAtHp).
+// Index from the anchored edge, independent of life state, native slot order and packet arrival.
+constexpr int PartnerRow(int players, int local, int seat) {
+    return players < 3 || players > 4 || local < 0 || local >= players || seat < 0 || seat >= players || seat == local
+        ? -1 : seat - (seat > local ? 1 : 0);
+}
 inline bool Down(int hp) { return hp > 0 && hp <= 2; }
 
 /// The ring: one lap of 270 degrees from 3 o'clock, clockwise, is the whole of the health.

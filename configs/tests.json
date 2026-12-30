@@ -1,12 +1,117 @@
 {
-  "version": "0.4.0h",
-  "made": "2026-12-30T13:49:16+01:00",
+  "version": "0.4.0i",
+  "made": "2026-12-30T16:45:58+01:00",
   "checks": [
+    {
+      "id": "three-and-four-player-experience#1",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #1",
+      "text": "On CONTINUE, do you see your seat and saved group size? Rejoin in the original order. Check that you have your gear and Naira.",
+      "since": "0.4.0i"
+    },
+    {
+      "id": "three-and-four-player-experience#2",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #2",
+      "text": "Look for your outfit, perk and READY status. Invite P4 before the countdown, then have them leave. Can the other three still start? If P2 leaves, does the lobby explain why you are waiting?",
+      "since": "0.4.0i"
+    },
+    {
+      "id": "three-and-four-player-experience#3",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #3",
+      "text": "On a saved run, do missing teammates have a RESERVED spot with the checkpoint? As P3, press Back once. Can you see who would stay? Cancel to keep playing.",
+      "since": "0.4.0i"
+    },
+    {
+      "id": "three-and-four-player-experience#4",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #4",
+      "text": "Hold RB or Shift when choosing QUICK JOIN. Does it look for three people with room for one more? If none turn up, try SEARCH ALL ROOMS after five seconds.",
+      "since": "0.4.0i"
+    },
+    {
+      "id": "three-and-four-player-experience#5",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #5",
+      "text": "As Josh, try calling for backup from P3 or P4. Can the team bring in one Sheva and one Jill? With both present, another call should leave your charge intact.",
+      "since": "0.4.0i"
+    },
+    {
+      "id": "three-and-four-player-experience#6",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #6",
+      "text": "Can you see all your teammates' health bars? When someone goes down, watches through the drone or returns, does their row stay in place?",
+      "since": "0.4.0i"
+    },
+    {
+      "id": "three-and-four-player-experience#7",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #7",
+      "text": "Spread out. Do P3 and P4 see their share of new enemies? Leave one of the last two enemies alone for eight seconds. Does its marker appear and then disappear when you hit it?",
+      "since": "0.4.0i"
+    },
+    {
+      "id": "three-and-four-player-experience#8",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #8",
+      "text": "Fight a boss with three or four players. How long does the fight take? Do gun hits on a big boss feel fair for your group size?",
+      "since": "0.4.0i"
+    },
+    {
+      "id": "three-and-four-player-experience#9",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #9",
+      "text": "Take two hourglasses close together. Can you see who picked each one up and which challenge is next? Try Relay or Shared Takedowns. On Duo Burst take turns landing five boss hits in 25 seconds.",
+      "since": "0.4.0i"
+    },
+    {
+      "id": "three-and-four-player-experience#10",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #10",
+      "text": "With Supply Line, run low on ammo. Can you see a timer over your gold crate and player numbers on nearby blue markers? If a friend breaks your crate, can you still use it?",
+      "since": "0.4.0i"
+    },
+    {
+      "id": "three-and-four-player-experience#11",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #11",
+      "text": "As P3 or P4, open two chests. Does everyone see who opened them while only you get the loot cards? On a bounty, compare the cost you see before voting with what you pay.",
+      "since": "0.4.0i"
+    },
+    {
+      "id": "three-and-four-player-experience#12",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #12",
+      "text": "If an arena is slow to start, can the host see who is loading? If the retry stalls too, can guests see who makes the decision and how much time is left?",
+      "since": "0.4.0i"
+    },
+    {
+      "id": "three-and-four-player-experience#13",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #13",
+      "text": "Open RUN and highlight MOVE ME. Check health and ping. If a teammate votes against SAVE AND LEAVE, does the game say who declined and ask everyone again on the next vote?",
+      "since": "0.4.0i"
+    },
+    {
+      "id": "three-and-four-player-experience#14",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #14",
+      "text": "Give P3 or P4 1,000 Naira in the shop. Check the portrait and balances. Vote at the same time for different routes. In a 2-2 tie, can you see both tied paths until the host decides?",
+      "since": "0.4.0i"
+    },
+    {
+      "id": "three-and-four-player-experience#15",
+      "card": "three-and-four-player-experience",
+      "label": "GROUP PLAY #15",
+      "text": "Does the tally wait for the group's poses? At the end of a run, all choose AGAIN TOGETHER. Next time, have one person decline. Does everyone return to ONLINE CO-OP?",
+      "since": "0.4.0i"
+    },
     {
       "id": "4-player-online-coop#1",
       "card": "4-player-online-coop",
       "label": "FOUR-PLAYER TRIAL #1",
-      "text": "On 0.4.0h, leave TEST BUILD on and choose ONLINE CO-OP > HOST. Do you see four cards from the first invite, your own gold border and the right portraits, names, outfits and ping as friends join?",
+      "text": "Leave TEST BUILD on and choose ONLINE CO-OP > HOST. Do you see four cards from the first invite, your own gold border and the right portraits, names, outfits and ping as friends join?",
       "since": "0.4.0h"
     },
     {
@@ -42,7 +147,7 @@
       "card": "animation-improvements-that-really-shine",
       "label": "HOOK AND POSES #2",
       "text": "Equip a stage-clear pose and finish an arena with no enemies nearby. Does the pose finish before the tally opens? On split screen, does it wait for both players?",
-      "since": "0.4.0g"
+      "since": "0.4.0i"
     },
     {
       "id": "flamethrower#1",

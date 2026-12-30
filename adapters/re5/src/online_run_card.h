@@ -67,6 +67,7 @@ struct Question {
     Status status = Status::None;
     double askedAt = 0.0;
     std::uint8_t refusedBy = 0;  // group only, run seat plus one
+    std::uint8_t yes = 0;
 };
 
 /// The host's: the team's one question at a time.
@@ -98,6 +99,7 @@ public:
         ask_.askedAt = now;
         ask_.refusedBy = 0;
         accepted_ = 1u << seat;
+        if (players_ > 2) ask_.yes = static_cast<std::uint8_t>(accepted_);
         return Taken::Opened;
     }
     /// `seat` answers the question `serial` (its partner's). True when that settled it.
@@ -144,6 +146,7 @@ private:
     unsigned accepted_ = 0;
     void Accept(int seat) {
         accepted_ |= 1u << seat;
+        if (players_ > 2) ask_.yes = static_cast<std::uint8_t>(accepted_);
         if (accepted_ == (1u << players_) - 1) Settle(Status::Agreed);
     }
     void Settle(Status s) {
@@ -181,6 +184,7 @@ struct HostView {
     std::uint8_t players = 2;
     bool accepted = false;  // this recipient has already voted yes
     std::uint8_t refusedBy = 0;  // one-based run seat on a group veto
+    std::uint8_t initiator = 0, yes = 0;  // one-based run seat, then mask
     bool operator==(const HostView&) const = default;
 };
 
@@ -224,6 +228,11 @@ inline bool Valid(const HostView& v) {
     if (v.status != Status::Waiting && v.leftTenths) return false;
     if (v.serial == 0 && v.asker) return false;
     if (v.players < 2 || v.players > 4 || (v.players == 2 && (v.accepted || v.refusedBy))) return false;
+    if (v.players > 2 && v.serial) {
+        if (!v.initiator || v.initiator > v.players || v.yes >= (1u << v.players) || !(v.yes & (1u << (v.initiator - 1)))) return false;
+        if ((v.status == Status::Agreed) != (v.yes == (1u << v.players) - 1)) return false;
+        if (v.refusedBy && v.refusedBy <= v.players && (v.yes & (1u << (v.refusedBy - 1)))) return false;
+    } else if (v.initiator || v.yes) return false;
     if (v.accepted && v.status != Status::Waiting) return false;
     if (v.players > 2 && v.asker && v.status == Status::Waiting && !v.accepted) return false;
     if (v.refusedBy > v.players || (v.refusedBy != 0) != (v.players > 2 && v.status == Status::Refused)) return false;
@@ -283,6 +292,8 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
         Write32(p.data() + 64, v.guestAsk);
         p[68] = static_cast<std::uint8_t>(v.taken);
         if (v.players > 2) {
+            p[62] = v.initiator;
+            p[63] = v.yes;
             p[69] = v.players;
             p[70] = v.accepted ? 1 : 0;
             p[71] = v.refusedBy;
@@ -323,6 +334,8 @@ inline bool Decode(const Binding& b, const Packet& p, Message& out) {
         v.stuckSerial = p[61];
         v.guestAsk = Read32(p.data() + 64);
         v.taken = static_cast<Taken>(p[68]);
+        v.initiator = p[62];
+        v.yes = p[63];
         if (p[69]) v.players = p[69];
         v.accepted = p[70] == 1;
         v.refusedBy = p[71];
@@ -422,6 +435,10 @@ public:
         v.players = static_cast<std::uint8_t>(agreement_.Players());
         v.accepted = v.players > 2 && agreement_.WaitingForTeam(seat);
         v.refusedBy = a.refusedBy;
+        if (v.players > 2 && a.serial) {
+            v.initiator = static_cast<std::uint8_t>(a.asker + 1);
+            v.yes = a.yes;
+        }
         return v;
     }
 
@@ -493,10 +510,21 @@ struct AskView {
     std::uint8_t asker = 0;
     Status status = Status::None;
     std::uint8_t refusedBy = 0;
+    std::uint8_t initiator = 0, yes = 0;
     bool operator==(const AskView&) const = default;
+    std::string Answers(int players) const {
+        if (!initiator || players < 3 || players > 4) return {};
+        std::string line;
+        for (int i = 0; i < players; ++i) {
+            if (i) line += "  ";
+            line += "P" + std::to_string(i + 1);
+            line += initiator == i + 1 ? " ASKED" : refusedBy == i + 1 ? " NO" : (yes & (1u << i)) ? " YES" : " ...";
+        }
+        return line;
+    }
 };
-inline AskView ViewOf(const Question& a) { return {a.serial, a.kind, a.asker, a.status, a.refusedBy}; }
-inline AskView ViewOf(const HostView& v) { return {v.serial, v.kind, v.asker, v.status, v.refusedBy}; }
+inline AskView ViewOf(const Question& a) { return {a.serial, a.kind, a.asker, a.status, a.refusedBy, static_cast<std::uint8_t>(a.yes ? a.asker + 1 : 0), a.yes}; }
+inline AskView ViewOf(const HostView& v) { return {v.serial, v.kind, v.asker, v.status, v.refusedBy, v.initiator, v.yes}; }
 
 /// A new question waits since `before`.
 inline bool Opened(const AskView& before, const AskView& after) {

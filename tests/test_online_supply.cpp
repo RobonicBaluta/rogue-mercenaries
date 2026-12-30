@@ -231,3 +231,62 @@ TEST_CASE("online supply: where crates drop, the take's length, which crate move
     CHECK(supply::SameSpot({1200.5f, -30.0f, 845.25f}, {1200.0, -31.0, 848.0}));
     CHECK_FALSE(supply::SameSpot({1200.5f, -30.0f, 845.25f}, {1200.0, -31.0, 850.0}));
 }
+
+TEST_CASE("group supply includes only the other guests in seat order, even at spot 64", "[online-supply][coop]") {
+    const supply::GroupSpots all{0, 64, 34, 1};
+    auto trial = HostMessage();
+    for (std::uint8_t a = 0; a <= 128; ++a) for (std::uint8_t b = 0; b <= 128; ++b) {
+        trial.others = {a, b};
+        supply::Packet wire;
+        supply::Message received;
+        REQUIRE(supply::Encode(kHost, trial, wire));
+        REQUIRE(supply::Decode(kGuest, wire, received));
+        REQUIRE(received == trial);
+    }
+    for (int seat = 1; seat <= 3; ++seat) {
+        auto m = HostMessage();
+        m.others = supply::Relay(all, seat);
+        supply::Packet packet;
+        REQUIRE(supply::Encode(kHost, m, packet));
+        supply::Message received;
+        REQUIRE(supply::Decode(kGuest, packet, received));
+        CHECK(received == m);
+        const auto spots = supply::ForGuest(received.others, seat);
+        for (int s = 1; s <= 3; ++s) CHECK(spots[s] == (s == seat ? 0 : all[s]));
+        CHECK(supply::EarlierClaim(spots, seat, 63) == (seat > 1));
+    }
+    auto m = GuestMessage();
+    m.others = {3, 0};
+    supply::Packet packet;
+    CHECK_FALSE(supply::Encode(kGuest, m, packet));
+    m = HostMessage();
+    m.others = {0, 129};
+    CHECK_FALSE(supply::Encode(kHost, m, packet));
+}
+
+TEST_CASE("P3 keeps the crate site while taking, including on other guests", "[online-supply][coop]") {
+    auto owner = GuestMessage().crate;
+    owner.state = State::Taking;
+    owner.spot = 63;
+    supply::GroupSpots spots{};
+    spots[2] = supply::SiteCode(owner, true);
+    CHECK(supply::SiteIndex(spots[2]) == 63);
+    CHECK_FALSE(supply::StandingSite(spots[2]));
+    CHECK(supply::EarlierClaim(spots, 3, 63));
+    for (int recipient : {1, 3}) {
+        auto host = HostMessage();
+        host.others = supply::Relay(spots, recipient);
+        supply::Packet packet;
+        REQUIRE(supply::Encode(kHost, host, packet));
+        supply::Message received;
+        REQUIRE(supply::Decode(kGuest, packet, received));
+        const auto guest = supply::ForGuest(received.others, recipient);
+        CHECK(supply::SiteIndex(guest[2]) == 63);
+        CHECK_FALSE(supply::StandingSite(guest[2]));
+    }
+    owner.state = State::Standing;
+    CHECK(supply::StandingSite(supply::SiteCode(owner, true)));
+    CHECK(supply::SiteIndex(supply::SiteCode(owner, false)) == -1);
+    owner.state = State::None;
+    CHECK(supply::SiteIndex(supply::SiteCode(owner, true)) == -1);
+}

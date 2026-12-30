@@ -692,8 +692,8 @@ TEST_CASE("P3 Backup waits for a real summon and only the caller sees an acknowl
     namespace np = rmre5::netprobe;
     CHECK(np::BackupLoads(2, 0) == 0);
     CHECK(np::BackupLoads(2, 2) == 2);
-    CHECK(np::BackupLoads(3, 0) == 1);  // P3 is Josh, unseen in P1's and P2's preload picks
-    CHECK(np::BackupLoads(4, 1) == 0);
+    CHECK(np::BackupLoads(3, 0) == 2);  // P3 is Josh, unseen in P1's and P2's preload picks
+    CHECK(np::BackupLoads(4, 1) == 2);
     sp::Outbox out;
     out.Reset(77);
     REQUIRE(out.Open(sp::Move::Ally));
@@ -736,8 +736,11 @@ TEST_CASE("P3 Backup waits for a real summon and only the caller sees an acknowl
         frame.snapshot.epoch = 77;
         auto& view = frame.snapshot.hud.emplace().specials.emplace();
         view.guestAck = recipient == 2 ? in.applied : 0;
-        view.ally = 3;
+        view.ally = np::CompanionSlot(0);
         view.callers[0] = static_cast<std::uint8_t>(joined);
+        auto invalid = view;
+        invalid.ally = 3;  // the fourth native slot may belong to a human in this trio
+        CHECK_FALSE(np::ValidBackup(invalid, 3));
         replies.ForGuest(77, recipient, view);
         aw::Packet packet{};
         REQUIRE(aw::Encode(frame, packet));
@@ -747,13 +750,13 @@ TEST_CASE("P3 Backup waits for a real summon and only the caller sees an acknowl
         REQUIRE(copy.snapshot.hud);
         REQUIRE(copy.snapshot.hud->specials);
         const auto& seen = *copy.snapshot.hud->specials;
-        CHECK(seen.ally == 3);
+        CHECK(seen.ally == np::CompanionSlot(0));
         CHECK(seen.Joined(0, recipient, 3, 0) == (recipient == 2));
-        CHECK_FALSE(seen.Joined(0, recipient, 3, 3));
+        CHECK_FALSE(seen.Joined(0, recipient, 3, np::CompanionSlot(0)));
         CHECK(seen.refusedGuest == 0);
         out.Acknowledged(seen.guestAck);
         CHECK(out.count == (recipient == 2 ? 0 : 1));
-        packet[aw::kSpecialsAt + 3] = 3 | (3 << 2);  // P4 is absent
+        packet[aw::kSpecialsAt + 3] = 4;  // P4 is absent
         CHECK_FALSE(aw::Decode(packet.data(), packet.size(), copy));
     }
 }
@@ -766,9 +769,10 @@ TEST_CASE("a busy or full arena refuses only the requesting guest and never dupl
     CHECK_FALSE(replies.Try(77, 3, 2, 1, 10.0, busy));
     CHECK_FALSE(replies.Try(77, 3, 2, 1, 12.9, busy));
     CHECK(replies.Try(77, 3, 2, 1, 13.0, busy) == np::BackupWhyCode("NOT READY YET"));
-    CHECK(replies.Try(78, 4, 2, 1, 14.0, busy) == np::BackupWhyCode("NO FREE SLOT"));
-    CHECK(replies.Try(78, 4, 2, 1, 15.0, busy) == np::BackupWhyCode("NO FREE SLOT"));
-    CHECK(attempts == 3);
+    const auto full = [&](int) { ++attempts; return np::BackupWhyCode("BOTH ARE HERE"); };
+    CHECK(replies.Try(78, 4, 2, 1, 14.0, full) == np::BackupWhyCode("BOTH ARE HERE"));
+    CHECK(replies.Try(78, 4, 2, 1, 15.0, full) == np::BackupWhyCode("BOTH ARE HERE"));
+    CHECK(attempts == 4);
     for (int recipient : {1, 2, 3}) {
         auto frame = ActiveArena();
         frame.snapshot.players = 4;
@@ -783,7 +787,7 @@ TEST_CASE("a busy or full arena refuses only the requesting guest and never dupl
         REQUIRE(copy.snapshot.hud->specials);
         const auto& seen = *copy.snapshot.hud->specials;
         CHECK(seen.refusedGuest == (recipient == 2));
-        CHECK(seen.refusedWhy == (recipient == 2 ? np::BackupWhyCode("NO FREE SLOT") : 0));
+        CHECK(seen.refusedWhy == (recipient == 2 ? np::BackupWhyCode("BOTH ARE HERE") : 0));
         CHECK(seen.ally == 0);
     }
 }
@@ -1058,4 +1062,46 @@ TEST_CASE("Josh's backup reaches a pair occupying native slots 2 and 3", "[onlin
     CHECK_FALSE(conventional.CanAddBackup(seen.ally));
     CHECK(conventional.CanAddBackup(2));
     CHECK(conventional.CanAddBackup(3));
+}
+
+TEST_CASE("three and four humans share one Sheva and one Jill, with independent receipts", "[online][online_specials]") {
+    namespace np = rmre5::netprobe;
+    for (int players : {3, 4}) {
+        np::BackupReplies replies;
+        auto frame = ActiveArena();
+        frame.snapshot.players = static_cast<std::uint8_t>(players);
+        auto& view = frame.snapshot.hud.emplace().specials.emplace();
+        int adds = 0;
+        auto call = [&](int seat) -> std::uint8_t {
+            const int which = np::NextBackup(view.ally != 0, view.ally2 != 0);
+            if (which < 0) return np::BackupWhyCode("BOTH ARE HERE");
+            (which ? view.ally2 : view.ally) = np::UsesCompanion(players, which) ? np::CompanionSlot(which) : 3;
+            view.callers[which] = static_cast<std::uint8_t>(seat);
+            ++adds;
+            return 0;
+        };
+        REQUIRE(replies.Try(77, players, players - 1, 1, 1, call) == 0);
+        REQUIRE(replies.Try(77, players, players - 1, 1, 2, call) == 0);
+        REQUIRE(adds == 1);
+        REQUIRE(call(0) == 0);
+        CHECK(replies.Try(77, players, 1, 1, 3, call) == np::BackupWhyCode("BOTH ARE HERE"));
+        CHECK(adds == 2);
+        for (int seat = 1; seat < players; ++seat) {
+            replies.ForGuest(77, seat, view);
+            aw::Packet packet{};
+            REQUIRE(aw::Encode(frame, packet));
+            aw::Message received;
+            REQUIRE(aw::Decode(packet.data(), packet.size(), received));
+            const auto& seen = *received.snapshot.hud->specials;
+            CHECK(seen == view);
+            CHECK(seen.ally == 4);
+            CHECK(seen.ally2 == 5);
+            CHECK(seen.Joined(0, seat, players, 0) == (seat == players - 1));
+            CHECK(seen.refusedGuest == (seat == 1));
+            packet[aw::kSpecialsAt + 3] |= 0xf0;
+            CHECK_FALSE(aw::Decode(packet.data(), packet.size(), received));
+        }
+        view.ally2 = 4;
+        CHECK_FALSE(np::ValidBackup(view, players));
+    }
 }

@@ -546,6 +546,8 @@ TEST_CASE("own wallets: the shop's screen says whose Naira it is and what the pa
     if (GENERATE(false, true)) {  // P2 picks a recipient from the other three players
         next.players = 4;
         next.recipient = 1;
+        next.balances = {1200, next.supplies, 3400, 4200};
+        ui.SetGroupFaces({5, -1, 21, 12});
         next.partnerSupplies = 0;
         REQUIRE(ui.ShowIntermission(10, 1, next));
         const auto menu = ui.Build(nativemenu::ScreenId::MatchResults);
@@ -558,6 +560,10 @@ TEST_CASE("own wallets: the shop's screen says whose Naira it is and what the pa
         CHECK(pick.items[0].key == "give/1");
         CHECK(pick.items[1].key == "give/3");
         CHECK(pick.items[2].key == "give/4");
+        CHECK(pick.items[0].portrait == 5);
+        CHECK(pick.items[1].portrait == 21);
+        CHECK(pick.items[2].portrait == 12);
+        CHECK(pick.items[2].detail == NairaText(4200) + "  >  " + NairaText(4200 + kGiveNaira));
         REQUIRE(ui.Decide(nativemenu::ScreenId::MatchResults, 2).outcome == nativemenu::Outcome::Refresh);
         const auto action = ui.PendingIntermissionAction();
         REQUIRE(action);

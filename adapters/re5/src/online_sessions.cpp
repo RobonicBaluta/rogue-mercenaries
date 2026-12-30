@@ -334,7 +334,7 @@ std::atomic<std::uint64_t> g_hostContinue{0};
 // That saved run's arena (2026-11-30): the guest goes on with its own part for it (it may hold the arena after it too).
 constexpr char kLobbyContinueArenaKey[] = "RogueMercenariesContinueArena";
 std::atomic<int> g_hostContinueArena{0};
-std::atomic<int> g_savedPlayers{2};
+std::atomic<int> g_savedPlayers{2}, g_againPlayers{2};
 // ... and whether the host goes on from its fight kept in that arena (card E, 2026-12-22, online_fight_keep.h): "1", its partner
 // goes on from its own then; "0", from its part before the arena.
 constexpr char kLobbyContinueFightKey[] = "RogueMercenariesContinueFight";
@@ -571,7 +571,9 @@ bool CallPingFromText(void* utils, const char* text, PingLocation* out) {
 std::mutex g_wearMutex;
 std::string g_localWear;            // this player's pick (g_wearMutex)
 std::array<std::string, 4> g_partyWear;
+std::array<LobbySeat, 4> g_partySeats;
 std::string g_partyPublished;
+constexpr char kPartyBuildKey[] = "RogueMercenariesSeatBuild";
 constexpr char kPartyPickKey[] = "RogueMercenariesSeatPick";
 constexpr char kPartyReadyKey[] = "RogueMercenariesSeatReady";
 constexpr char kLobbyNameKey[] = "RogueMercenariesName";
@@ -1516,6 +1518,7 @@ bool HostLobbyUnranked() {
 }
 
 int SavedPartySize() {
+    if (g_hostRejoin.load() && g_againPlayers.load() > 2) return g_againPlayers.load();
     return g_hostRejoin.load() && g_hostRejoin.load() == g_hostContinue.load() ? g_savedPlayers.load() : 2;
 }
 
@@ -1541,7 +1544,10 @@ bool HostLobbyContinueFight() {
     return fight && *fight == 1;
 }
 
-void SetHostRejoin(std::uint64_t run) { g_hostRejoin = run; }
+void SetHostRejoin(std::uint64_t run, int againPlayers) {
+    g_againPlayers = run && online_rejoin::IsAgainId(run) ? std::clamp(againPlayers, 2, 4) : 2;
+    g_hostRejoin = run;
+}
 std::uint64_t HostRejoin() { return g_hostRejoin.load(); }
 void SetRejoinSearch(std::uint64_t run) { g_rejoinSearch = run; }
 std::uint64_t RejoinSearch() { return g_rejoinSearch.load(); }
@@ -1793,6 +1799,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
         std::lock_guard lock(g_wearMutex);
         g_partnerWear.clear();
         g_partyWear = {};
+        g_partySeats = {};
         g_partnerLook.clear();
         g_partnerCrate.clear();
         g_partnerPerks.clear();
@@ -1852,6 +1859,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
             const auto value = std::to_string(mine) + localWear;
             if (value != g_partyPublished) {
                 setMember(matchmaking, lobby, kPartyPickKey, value.c_str());
+                setMember(matchmaking, lobby, kPartyBuildKey, DiscoveryTag().c_str());
                 g_partyPublished = value;
             }
             if (display) {
@@ -1886,6 +1894,9 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
                         return ReadSteamText(reinterpret_cast<std::uintptr_t>(getMember(matchmaking, lobby, member, key)), limit);
                     };
                     seat->wear = pick.substr(1);
+                    seat->perks = field(kLobbyPerksKey, kPerksLimit);
+                    seat->bingo = field(kLobbyBingoKey, kBingoLimit);
+                    seat->build = field(kPartyBuildKey, 256);
                     seat->name = field(kLobbyNameKey, kNameLimit);
                     seat->ready = lobby_roster::Ready(field(kPartyReadyKey, 2), slot);
                     seat->ping = EstimatePing(member == owner ? ReadLobbyText(lobby, kLobbyPingKey, kPingLimit) : field(kLobbyPingKey, kPingLimit));
@@ -1893,6 +1904,7 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
                 if (group) {
                     std::lock_guard lock(g_wearMutex);
                     g_partyWear = std::move(picks);
+                    g_partySeats = sample.seats;
                 }
             }
         }
@@ -2023,6 +2035,11 @@ void DriveWear(const std::string& localWear, const std::string& localPerks, bool
     }
 }
 
+LobbySeat PartySeat(int slot) {
+    std::lock_guard lock(g_wearMutex);
+    return slot >= 0 && slot < 4 ? g_partySeats[slot] : LobbySeat{};
+}
+
 std::string PartyWear(int slot) {
     std::lock_guard lock(g_wearMutex);
     return slot >= 0 && slot < 4 ? g_partyWear[slot] : std::string();
@@ -2120,6 +2137,33 @@ std::optional<std::string> PartnerFanMaps() {
 std::optional<std::string> PartnerFanMapsBoth() {
     std::lock_guard lock(g_wearMutex);
     return g_partnerFanRead ? std::optional<std::string>(g_partnerFanBoth) : std::nullopt;
+}
+
+online_rejoin::GroupReplies GroupResponses(bool pose, std::uint64_t arena, int players, int localSeat, bool yes, bool publish) {
+    online_rejoin::GroupReplies result;
+    if (!arena || players < 3 || players > 4 || localSeat < 0 || localSeat >= players) return result;
+    const auto lobby = CurrentLobby();
+    const auto mm = lobby ? Matchmaking() : 0;
+    const auto table = mm ? ReadOr<std::uintptr_t>(mm, 0) : 0;
+    if (!table) return result;
+    const auto count = ReadOr<GetMemberCountFn>(table + 0x44, nullptr);
+    const auto at = ReadOr<GetMemberByIndexFn>(table + 0x48, nullptr);
+    const auto read = ReadOr<GetMemberDataFn>(table + 0x60, nullptr);
+    const auto write = ReadOr<SetMemberDataFn>(table + 0x64, nullptr);
+    if (!count || !at || !read || !write) return result;
+    const char* key = pose ? "RogueMercenariesPoseDone" : "RogueMercenariesRematch";
+    if (publish) {
+        const auto value = std::to_string(localSeat) + (yes ? "+" : "-") + std::to_string(arena);
+        write(mm, lobby, key, value.c_str());
+    }
+    const int members = count(mm, lobby);
+    if (members != players) return result;
+    for (int i = 0; i < members; ++i) {
+        std::uint64_t member = 0;
+        at(mm, &member, lobby, i);
+        if (member) result.Read(ReadSteamText(reinterpret_cast<std::uintptr_t>(read(mm, lobby, member, key)), 24), arena, players);
+    }
+    return result;
 }
 
 bool SetAgainTogether(std::uint64_t id) {
@@ -2236,7 +2280,11 @@ std::vector<online_lobby::Listing> ListedHosts() {
         std::uint64_t lobby = 0;
         lobbyAt(matchmaking, &lobby, i);
         if (!lobby) break;  // past the last result: k_steamIDNil
-        out.push_back(ListingOf(lobby, ours));
+        auto listing = ListingOf(lobby, ours);
+        const auto count = ReadOr<GetMemberCountFn>(methods + 0x44, nullptr);
+        if (count) listing.members = std::clamp(count(matchmaking, lobby), 0, 4);
+        listing.capacity = lobby_roster::Capacity(ReadLobbyDigits(lobby, kLobbyTrialKey), ReadLobbyDigits(lobby, kSavedSeatsKey));
+        out.push_back(std::move(listing));
     }
     return out;
 }

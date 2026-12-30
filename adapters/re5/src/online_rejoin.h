@@ -23,6 +23,27 @@
 
 namespace rmre5::online_rejoin {
 
+// Each member publishes only their own response for this arena. Count unique run seats,
+// never a stale response or two Steam members claiming to be the same seat.
+struct GroupReplies {
+    unsigned yes = 0, no = 0;
+    void Read(std::string_view value, std::uint64_t epoch, int players) {
+        if (!epoch || players < 3 || players > 4 || value.size() < 3) return;
+        const int seat = value[0] - '0';
+        if (seat < 0 || seat >= players || value.substr(2) != std::to_string(epoch)) return;
+        if (value[1] == '+') yes |= 1u << seat;
+        if (value[1] == '-') no |= 1u << seat;
+    }
+    bool Unanimous(int players) const {
+        return players >= 3 && players <= 4 && !no && yes == (1u << players) - 1;
+    }
+    int Count() const {
+        int n = 0;
+        for (int i = 0; i < 4; ++i) if (yes & (1u << i)) ++n;
+        return n;
+    }
+};
+
 // The partner waits this long for its host's lobby (N5: "for up to 5 minutes").
 inline constexpr double kWaitSeconds = 300.0;
 // A stop this long ago no longer starts anything by itself when ONLINE CO-OP shows (the player came back much later).

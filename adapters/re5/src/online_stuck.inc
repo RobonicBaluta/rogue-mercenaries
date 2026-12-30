@@ -75,9 +75,15 @@ std::string OnlineStuckWhy(double now) {
     bool localHost = false;
     std::vector<rm::PlayerSpot> spots;
     const char* why = nullptr;
-    if (!OnlineWaveConditions(now, localHost, spots, true, true, &why) && why) return why;
+    int missing = -1;
+    if (!OnlineWaveConditions(now, localHost, spots, true, true, &why, &missing) && why) {
+        if (missing >= 0) return "P" + std::to_string(missing + 1) + " is still loading";
+        return why;
+    }
     const auto a = netprobe::GetArenaExchangeStatus();
     if (!wave.exchangeArmed || !a.armed) return "the arena's exchange is not open";
+    if (a.loadPeers > 1 && a.localReady && a.loadingGuest >= 0)
+        return "P" + std::to_string(a.loadingGuest + 1) + " is still loading";
     if (!a.localReady || !a.peerReady) return a.localReady ? "the partner's game is not ready" : "this game is not ready";
     if (!g_onlineStageStartup) return "no start yet";
     std::string out = g_onlineStageStartup->message.empty() ? "the start has not begun" : g_onlineStageStartup->message;
@@ -287,10 +293,13 @@ void TickOnlineStuckCard(double now) {
     const bool another = s.another >= 0;
     const double left = s.watch.Left(now);
     s.note->leftTenths = static_cast<std::uint16_t>(std::lround(left * 10.0));
-    SendStuckNote(now);
+    const int players = netprobe::GroupSize();
     g_onlineStuckMenu.Show(online_stuck::HostCard(online_maps::Name(s.stage), another ? online_maps::Name(s.another) : "", s.keeps,
-                                                  s.watch.Unchosen(another), left),
+                                                  s.watch.Unchosen(another), left, players),
                            s.stage, s.another);
+    s.note->highlight = players == 4 ? g_onlineStuckMenu.Highlight() : online_stuck::Choice::None;
+    s.note->timeout = players == 4 ? s.watch.Unchosen(another) : online_stuck::Choice::None;
+    SendStuckNote(now);
     const online_stuck::Choice picked = g_onlineStuckMenu.Picked();
     const online_stuck::Choice choice = s.watch.Take(picked, another, now);
     if (choice == online_stuck::Choice::None) return;
@@ -551,7 +560,7 @@ void DrawOnlineStuckCard(double now) {
     const double left = std::max(0.0, s.heard->leftTenths / 10.0 - (now - s.heardAt));
     matchui::StuckCard card;
     card.title = online_stuck::GuestTitle(online_maps::Name(s.heard->stuck));
-    card.line = online_stuck::GuestLine(left);
+    card.line = online_stuck::GuestLine(left, netprobe::GroupSize(), *s.heard);
     card.left = static_cast<float>(left / online_stuck::kChooseSeconds);
     card.age = static_cast<float>(now - s.askedAt);
     matchui::DrawStuckCard(card);

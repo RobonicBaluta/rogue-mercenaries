@@ -45,6 +45,7 @@ bool OpenOwned(nativemenu::Model* owner, nativemenu::ScreenId first, Presentatio
 /// Close only if this model owns the screen, restoring the previous model.
 bool CloseOwned(nativemenu::Model* owner);
 bool IsOwnedBy(const nativemenu::Model* owner);
+int OwnedCursor(const nativemenu::Model* owner);
 /// Ask the next in-match frame to rebuild the active screen from its model.
 /// Safe to call from the coordinator without acquiring the match UI lock.
 void RequestRefresh();

@@ -15,6 +15,7 @@ struct LobbySeat {
     int ping = -1;
     bool ready = false;
     bool present = false;
+    std::string perks, bingo, build;
 };
 
 namespace lobby_roster {
@@ -48,6 +49,30 @@ struct Sample {
 // Include the seat in READY so a delayed update from a previous seat is ignored.
 inline bool Ready(std::string_view text, int slot) {
     return text.size() == 2 && text[0] == '0' + slot && text[1] == '1';
+}
+
+// A blank sample is a Steam update still in flight. The normal handshake remains authoritative.
+inline int Mismatch(const std::array<LobbySeat, 4>& seats, std::string_view build, unsigned present) {
+    if (!build.empty()) for (int i = 0; i < 4; ++i)
+        if ((present & (1u << i)) && seats[i].present && !seats[i].build.empty() && seats[i].build != build) return i;
+    return -1;
+}
+
+inline std::string LeaveLine(int mine, unsigned present) {
+    if (mine == 0) return "P1 leaves and closes the lobby for everyone. Press again to leave.";
+    std::string others;
+    for (int i = 0; i < 4; ++i) {
+        if (i == mine || !(present & (1u << i))) continue;
+        if (!others.empty()) others += ", ";
+        others += "P" + std::to_string(i + 1);
+    }
+    return "P" + std::to_string(mine + 1) + " leaves. Still here - " + others + ". Press again to leave.";
+}
+
+inline std::string RuleLine(int arena, bool unranked, bool resume) {
+    const bool test = !resume && arena > 1;
+    return std::string(resume ? "RESUME" : test ? "TEST" : "CO-OP TRIAL") + " / A" + std::to_string(arena) +
+        (test || unranked ? " / NO POST" : " / RANKED");
 }
 
 struct Row {

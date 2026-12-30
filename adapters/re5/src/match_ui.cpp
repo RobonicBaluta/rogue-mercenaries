@@ -119,6 +119,8 @@ std::array<std::atomic<DWORD>, 4> g_pickupDrawn{};
 std::atomic<bool> g_enabled{false};
 std::atomic<Model*> g_model{nullptr};
 std::atomic<Model*> g_ownedModel{nullptr};
+// Read by the online startup tick without taking the game menu lock.
+std::atomic<int> g_ownedCursor{-1};
 // MUSIC and an album's songs, whoever owns the other screens (the online screens' model too), and the View button's opener.
 std::atomic<Model*> g_musicModel{nullptr};
 // The screen on top of each player's stack (-1 none), for Showing without the lock.
@@ -227,6 +229,7 @@ void Rebuild(int h) {
     host.shopBack.Built(host.screen.runShop != nullptr, host.screen.owner, HoldClock());
     Focus& level = host.CurrentFocus();
     level.cursor = intermissionnav::RestoreCursor(host.screen, level.cursor, level.selectedKey);
+    if (g_ownedModel.load()) g_ownedCursor = level.cursor;
     host.focusReplaced |= intermissionnav::FocusReplaced(host.screen, level.cursor, level.selectedKey);
     if (!host.screen.items.empty() && !host.screen.items[level.cursor].key.empty())
         level.selectedKey = host.screen.items[level.cursor].key;
@@ -301,6 +304,7 @@ bool SharedRouteNow() {
 void MoveCursorTo(std::uintptr_t self, Host& host, Focus& level, int index) {
     if (index == level.cursor) return;
     level.cursor = index;
+    if (g_ownedModel.load()) g_ownedCursor = index;
     level.selectedKey = host.screen.items[index].key;
     host.dirty = true;
     nativemenu::Sound(nativemenu::SoundKind::Move, self);
@@ -1212,6 +1216,7 @@ bool OpenOwned(Model* owner, ScreenId first, Presentation presentation) {
     std::lock_guard lock(g_mutex);
     if (g_open.load() || g_ownedModel.load()) return false;
     g_modelBeforeOwned = g_model.load();
+    g_ownedCursor = -1;
     g_ownedModel = owner;
     g_model = owner;
     for (Host& host : g_hosts) host = Host{};
@@ -1235,6 +1240,7 @@ bool CloseOwned(Model* owner) {
     return true;
 }
 bool IsOwnedBy(const Model* owner) { return owner && g_ownedModel.load() == owner; }
+int OwnedCursor(const Model* owner) { return IsOwnedBy(owner) ? g_ownedCursor.load() : -1; }
 void RequestRefresh() { g_refreshRequested = true; }
 
 void SetHud(const Hud& hud) {

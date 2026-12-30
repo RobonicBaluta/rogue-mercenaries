@@ -265,6 +265,7 @@ struct OnlineArenaBonus {
                 netprobe::SendBonusState(update);
             }
         }
+        Follow(hostSide.state(), now);
         shown = hostSide.state();
     }
 
@@ -300,17 +301,25 @@ struct OnlineArenaBonus {
         if (c.phase == Phase::None || !c.mission || c.mission > missions.size()) return;
         const std::string& name = missions[c.mission - 1u].name;
         const char* side = host ? "host" : "guest";
+        if (netprobe::GroupSize() >= 3 && c.contributor && (shown.card.serial != c.serial || shown.card.progress != c.progress)) {
+            RM_LOGI("online bonus: %s: %s %d/%d P%d helper P%d", side, name.c_str(), c.progress, c.target, c.contributor, c.helper);
+            if (c.helper) OnlinePickupNotice("P" + std::to_string(c.helper) + " helped P" + std::to_string(c.contributor) + " finish", now);
+        }
         if (c.serial != announced) {
             announced = c.serial;
             RM_LOGI("online bonus: %s: player %d's card %s (%d), %.0f s", side, c.owner + 1, name.c_str(), c.target, c.length / 10.0);
             if (c.phase == Phase::Open && c.owner != Seat()) {
-                OnlinePickupNotice((waited == c.mission ? "Your partner's card started: " : "Your partner started a card: ") + name, now);
+                if (netprobe::GroupSize() >= 3) OnlinePickupNotice("P" + std::to_string(c.owner + 1) + " started " + name, now);
+                else OnlinePickupNotice((waited == c.mission ? "Your partner's card started: " : "Your partner started a card: ") + name, now);
             }
         }
         if (c.phase == Phase::Open || ended == c.serial) return;
         ended = c.serial;
         if (c.phase == Phase::Done) {
-            RM_LOGI("online bonus: %s: %s done: +%u Naira for both, the next reward a rarity better for both", side, name.c_str(), c.naira);
+            if (netprobe::GroupSize() >= 3)
+                RM_LOGI("online bonus: %s: %s done: team %u Naira, %d seats, picker P%d", side, name.c_str(), c.naira,
+                        netprobe::GroupSize(), c.owner + 1);
+            else RM_LOGI("online bonus: %s: %s done: +%u Naira for both, the next reward a rarity better for both", side, name.c_str(), c.naira);
             Count();
         } else {
             RM_LOGI("online bonus: %s: %s missed (%d of %d)", side, name.c_str(), c.progress, c.target);
@@ -383,7 +392,6 @@ struct OnlineArenaBonus {
         }
         if (host) {
             Host(*session, pickups, active, now);
-            Follow(shown, now);
         } else {
             Guest(pickups, now);
             // A card the clearing kill finished: the clear says so when its last state did not come.

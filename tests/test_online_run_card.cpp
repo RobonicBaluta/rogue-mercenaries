@@ -590,16 +590,24 @@ TEST_CASE("A group waits for every answer and echoes each guest's own request", 
     CHECK(host.View(1, 0, 0, 0, 2).asker == 1);
     CHECK(host.View(1, 0, 0, 0, 1).asker == 0);
     CHECK(host.View(1, 0, 0, 0, 3).guestAsk == 0);
+    CHECK(card::ViewOf(host.View(1, 0, 0, 0, 1)).Answers(4) == "P1 ...  P2 ...  P3 ASKED  P4 ...");
     CHECK_FALSE(host.AnswerLocal(1, true, 2));
     p2.Ask(card::Kind::EndArena, false);
     host.Take(p2.Request(), 3, true, false, false, 1);
     host.Take(p2.Request(), 4, true, false, false, 1);
     CHECK(host.ask().status == card::Status::Waiting);
     CHECK(host.TakeAgreed() == card::Kind::None);
+    CHECK(card::ViewOf(host.ask()).Answers(4) == "P1 YES  P2 YES  P3 ASKED  P4 ...");
     SECTION("late refusal") {
         p4.Answer(1, false);
         host.Take(p4.Request(), 5, true, false, false, 3);
         CHECK(host.ask().status == card::Status::Refused);
+        const auto veto = host.View(5, 0, 0, 0, 1);
+        CHECK(card::ViewOf(veto).Answers(4) == "P1 YES  P2 YES  P3 ASKED  P4 NO");
+        CHECK(card::Valid(veto));
+        auto invalid = veto;
+        invalid.yes |= 8;
+        CHECK_FALSE(card::Valid(invalid));
         CHECK(host.TakeAgreed() == card::Kind::None);
     }
     SECTION("last seat agrees") {

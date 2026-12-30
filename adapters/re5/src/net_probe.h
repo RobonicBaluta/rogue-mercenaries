@@ -116,12 +116,17 @@ struct ArenaExchangeStatus {
     bool snapshotStale = false;
     ArenaSnapshot snapshot{};
     std::uint64_t peerReturnEpoch = 0;
+    bool peerRematch = false;
     // What the partner's PC said it holds of the new enemies (its last readiness pulse's; 2026-12-23, desk new-enemies-online).
     std::optional<online_new_enemies::Extras> peerLoads;
     // The host needs one pulse from every guest after the arena opens. Their counters need not be in sync.
     using LoadSerials = std::array<std::uint32_t, online_roster::kMaxPeers>;
     LoadSerials loadSerials{};
     int loadPeers = 1;
+    int loadingGuest = -1;  // first unready guest, in run seat order
+    void CheckLoadingGuest(int peer, bool ready) {
+        if (!ready && (loadingGuest < 0 || peer + 1 < loadingGuest)) loadingGuest = peer + 1;
+    }
     bool FreshLoadsSince(const LoadSerials& before) const {
         if (!peerLoads) return false;
         for (int p = 0; p < loadPeers; ++p)
@@ -148,7 +153,7 @@ inline bool FreshGuestHostAbort(const ArenaExchangeStatus& status, std::uint64_t
            status.snapshot.epoch == epoch && status.snapshot.phase == ArenaPhase::Aborted;
 }
 bool ArmArenaExchange(bool localIsHost);
-bool PublishArenaReadiness(bool resourcesReady, std::uint64_t returnEpoch = 0);
+bool PublishArenaReadiness(bool resourcesReady, std::uint64_t returnEpoch = 0, bool rematch = false);
 // Host sends monotonically sequenced snapshots every second within an arena.
 bool PublishArenaSnapshot(const ArenaSnapshot& snapshot);
 bool PublishPeerSnapshot(const ArenaSnapshot& snapshot);

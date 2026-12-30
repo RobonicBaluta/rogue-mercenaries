@@ -171,6 +171,7 @@ int g_quickRow = -1;
 // Quick Join by level (the Online view workshop's q-qjlevel, 2026-12-24): the joining player's own highest Ascension open; a host
 // above it is skipped (-1: none skipped). Set as Quick Join starts.
 std::atomic<int> g_quickHighest{-1};
+std::atomic<bool> g_fourthSeat{false};
 std::array<char, 32> g_quickName{};
 std::uint64_t g_quickAt = 0;
 // - the host being joined, its row as it was chosen (q-joining).
@@ -1011,15 +1012,20 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
     int joinable = 0;
     for (int i = 0; listKnown && i < nativeCount; ++i) {
         const auto& row = shown.rows[static_cast<std::size_t>(i)];
-        joinable += row.fit == online_lobby::Fit::Joinable && !(quick && online_lobby::AboveLevel(row, g_quickHighest.load())) ? 1 : 0;
+        joinable += row.Available() && !(quick && online_lobby::AboveLevel(row, g_quickHighest.load())) ? 1 : 0;
     }
     const auto rowJoinable = [&](int row) {
-        return !listKnown || row < 0 || row >= nativeCount || shown.rows[static_cast<std::size_t>(row)].fit == online_lobby::Fit::Joinable;
+        return !listKnown || row < 0 || row >= nativeCount || shown.rows[static_cast<std::size_t>(row)].Available();
     };
     const auto order = listKnown ? online_lobby::DisplayOrder(shown.rows, nativeCount) : std::vector<int>{};
     // Nobody to join (q-empty): the empty list, or Quick Join's list of other versions only. Its A hosts a public lobby, Y (or
     // SEARCH NOW) searches again, and the search goes again by itself every 5 s.
-    const bool noneToJoin = emptyList || (quick && listKnown && joinable == 0);
+    const bool fourth = quick && g_fourthSeat.load();
+    if (fourth && listKnown && shown.offerWider && (buttons & confirm) && !(buttons & cancel)) {
+        g_fourthSeat = false;
+        RM_LOGI("online lobby: fourth-seat search widened by player");
+    }
+    const bool noneToJoin = !fourth && (emptyList || (quick && listKnown && joinable == 0));
     if (phase == OnlineEntryPhase::Connecting && noneToJoin && quick && !(buttons & cancel)) {
         // F1 "post" (the Online: The Next Things workshop, 2026-12-19: "Quick Join with nobody hosting opens your own public
         // lobby and waits, so the next player to press it finds you"): its first settled search with nobody to join hosts.
@@ -1079,7 +1085,7 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
             }
             const bool measuring = online_sessions::PingStillMeasuring() && GetTickCount64() - g_listSettledAt < 6000;
             // (The list as the last frame read it: the frame after the search settles has it.)
-            const int pick = rows.count == nativeCount ? online_lobby::QuickJoinRow(rows.rows, rows.count, measuring, g_quickHighest.load()) : -1;
+            const int pick = rows.count == nativeCount ? online_lobby::QuickJoinRow(rows.rows, rows.count, measuring, g_quickHighest.load(), fourth) : -1;
             // q-quick: the pick shows kQuickShowMs (its card), then joins; another pick (the list changed) starts again.
             const auto nowMs = GetTickCount64();
             if (pick < 0) g_quickRow = -1;
@@ -1212,6 +1218,9 @@ void __fastcall Move26Detour(std::uintptr_t self, void*) {
                 row.fit = online_lobby::Fit::OtherFiles;
             }
         }
+        view.fourthSeat = g_onlineQuick.load() && g_fourthSeat.load();
+        view.offerWider = view.fourthSeat && GetTickCount64() - g_listSettledAt >= 5000 &&
+                          online_lobby::QuickJoinRow(view.rows, view.count, false, g_quickHighest.load(), true) < 0;
         if (g_onlineQuick.load() && g_quickRow >= 0 && g_quickRow < view.count && view.rows[static_cast<std::size_t>(g_quickRow)].name == g_quickName) {
             view.quickRow = g_quickRow;
             const auto since = GetTickCount64() - g_quickAt;
@@ -1481,6 +1490,7 @@ bool SetLobbyHostStage(int stage) {
     return true;
 }
 
+void PreferFourthSeat(bool enabled) { g_fourthSeat = enabled; }
 void SetQuickJoinHighest(int highest) { g_quickHighest = highest; }
 
 bool ArmOnlineRematch(bool host, int stage, std::uintptr_t session) {

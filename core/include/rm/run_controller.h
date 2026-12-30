@@ -136,6 +136,7 @@ struct KillEvent {
     /// cloud): an elemental gun's kill to the missions (MissionKill::elemental) whatever weapon_id names (a tester's Plague
     /// flamethrower, 2026-12-26: its poison's kills never counted for "kills with an elemental gun").
     bool by_element = false;
+    int last_helper = -1;
     unsigned hurt_by = 0;  // two players: the seats whose hits hurt it, a bit each (Tag Team)
     /// Online, what the host saw of the kill for the Bonus Time card alone: the fields above, the guest's gun unknown, go on
     /// deciding the score, the perks and the achievements. Each one adds to its field.
@@ -241,6 +242,12 @@ struct DamageEvent {
     double hp_max = 0.0;
 };
 
+constexpr double BossBarDamage(int requested, int limit, bool groupSecond) {
+    if (limit <= 0) return 1.0;
+    const int cap = groupSecond && limit > 32000 ? 32000 : limit;
+    return requested > cap ? static_cast<double>(cap) / requested : 1.0;
+}
+
 struct HitContext {
     double now = 0.0;
     double base_damage = 0.0;
@@ -257,6 +264,7 @@ struct HitContext {
     bool target_frozen = false;
     bool target_poisoned = false;
     bool target_is_boss = false;
+    bool online_boss_bar = false;  // compensate capped group gun hits without changing online perk or element rules
     bool target_is_second_boss = false;  // ... the Nightmare's other one (Director::second_boss): its own health for the cap
     // Sheva's Scout's Mark (2026-12-10): the target is marked, so the hit is a critical.
     bool target_marked = false;

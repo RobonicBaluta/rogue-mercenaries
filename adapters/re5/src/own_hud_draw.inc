@@ -46,6 +46,7 @@ struct OwnHudSeat {
     double perksToldAt = -100.0;
 };
 std::array<OwnHudSeat, 2> g_ownHudSeats;
+std::array<OwnHudSeat, 4> g_ownHudPartners;
 
 /// The mod draws the fight's HUD itself: MOD SETTINGS' HUD says ROGUE, its ring can be read and hidden, and a run (this PC's or
 /// an online one) is being played. The game's own otherwise.
@@ -290,7 +291,7 @@ void DrawOwnRing(const HudCanvas& c, const hudlayout::Health& m, const cockpithu
 }
 
 void DrawPartnerHealth(const HudCanvas& c, const hudlayout::PartnerHealth& m, const cockpithud::Ring& r, const std::string& name, int face,
-                       const OwnHudSeat& st, float alpha, double now) {
+                       const OwnHudSeat& st, float alpha, double now, const char* status = nullptr) {
     IDirect3DDevice9* device = overlay::FrameDevice();
     const ownhud::Gauge gauge = ownhud::GaugeOf(r.hp, r.max, r.lagging, r.downSeconds, r.downTotal);
     const ownhud::Shade shade = gauge.down ? ownhud::kDanger : ownhud::ShadeOf(r.hp, r.max);
@@ -331,7 +332,7 @@ void DrawPartnerHealth(const HudCanvas& c, const hudlayout::PartnerHealth& m, co
             if (wordX + HudPen::W(p.value, 13.0f, word) <= kW - 10.0f - readyW) p.Text(p.value, 13.0f, wordX, 5.5f, health, word);
         }
         if (gauge.down) {
-            const std::string left = "DYING  " + std::to_string(static_cast<int>(std::ceil(r.downSeconds))) + " S";
+            const std::string left = status ? status : "DYING  " + std::to_string(static_cast<int>(std::ceil(r.downSeconds))) + " S";
             p.Text(p.display, 22.0f, kX + 14.0f, 21.0f, health, left.c_str());
         } else {
             DrawHealthNumber(p, kX + 14.0f, 21.0f, shown, r.max, 22.0f, shade == ownhud::kDanger ? kHudRed : kHudWhite);
@@ -630,7 +631,43 @@ void DrawOwnHud(double now) {
             const hudlayout::Point at = hudlayout::Place(health, box, box);
             g_ownRingAt = hudlayout::Point{at.x + (ownhud::kRingBox * 0.5f - ownhud::kRingOuter) * scale, at.y + box * 0.5f};
         }
-        if (view->rings[1]) {
+        const auto group = !split && InRogueOnlineMatch() ? netprobe::CurrentGroup() : online_roster::Group{};
+        if (!group.Pair() && group.localRunSeat >= 0) {
+            const auto units = OnlineGroupUnits(group, own.unit);
+            for (int i = 0; i < group.players; ++i) {
+                const int row = ownhud::PartnerRow(group.players, group.localRunSeat, i);
+                if (row < 0) continue;
+                auto& slot = g_ownHudPartners[i];
+                auto partner = OwnPlace(g_hudLayout.partnerHealth, c, false, 0);
+                partner.y += row * (ownhud::kPanelHeight + 5.0f) * partner.scale * c.text;
+                const auto unit = units[i];
+                const auto hp = unit ? engine::ReadHp(unit) : std::nullopt;
+                const bool fallen = (g->onlineWave.fallenSeats & (1u << i)) != 0;
+                cockpithud::Ring other{};
+                other.unit = unit;
+                other.hp = fallen || !hp || hp->hp <= 0 ? 1 : hp->hp;
+                other.max = hp ? hp->max : 0;
+                other.lagging = other.hp;
+                const char* status = fallen ? "DOWN / DRONE" : !hp ? "RESERVED" : "DOWN";
+                slot.partnerHp.See(unit, other.hp, now);
+                slot.partnerChange.See(unit, other.hp, fighting && hp.has_value(), now);
+                const float slide = slot.partnerIn.See(now, frame);
+                const auto peer = online_sessions::PartySeat(group.seats[i]);
+                std::string name = online_lobby::ShowableName(sendlogs::DecodeName(peer.name), nameOf(unit));
+                if (name.size() > 10) {
+                    name.resize(10);
+                    if (static_cast<unsigned char>(name.back()) >= 0xC0) name.pop_back();
+                }
+                int face = faceOf(unit);
+                if (face < 0 && !peer.wear.empty()) {
+                    const auto pick = GroupPick(group.seats[i]);
+                    face = OutfitPortrait(pick.character, pick.skin);
+                }
+                const std::string label = "P" + std::to_string(i + 1) + "  " + name;
+                DrawPartnerHealth(c, hudlayout::Slid(partner, slide), other, label, face, slot, alpha * (1.0f - slide), now, status);
+                reach(partner, ownhud::kPanelHeight);
+            }
+        } else if (view->rings[1]) {
             const cockpithud::Ring& other = *view->rings[1];
             st.partnerHp.See(other.unit, other.hp, now);
             st.partnerChange.See(other.unit, other.hp, fighting, now);

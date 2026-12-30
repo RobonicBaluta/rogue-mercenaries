@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "online_identity.h"
+#include "online_rejoin.h"
 #include "online_lobby_browser.h"
 #include "online_lobby_roster.h"
 
@@ -72,7 +73,7 @@ bool HostLobbyContinueFight();
 // One-press rejoin (the Online: The Next Level workshop, N5 "press"; online_rejoin.h): a host going on with run `run` (its
 // first epoch) publishes the run's own build value (online_rejoin::RejoinTag) in place of the plain one, so only its partner's
 // search lists the lobby; and a partner's next searches ask for that value alone. 0: the plain tag, as every other lobby.
-void SetHostRejoin(std::uint64_t run);
+void SetHostRejoin(std::uint64_t run, int againPlayers = 2);
 std::uint64_t HostRejoin();
 void SetRejoinSearch(std::uint64_t run);
 std::uint64_t RejoinSearch();
@@ -134,6 +135,7 @@ Status GetStatus();
 void DriveWear(const std::string& localWear, const std::string& localPerks, bool active);
 std::string PartnerWear();
 std::string PartyWear(int slot);
+LobbySeat PartySeat(int slot);  // same native slot, preserved after countdown
 /// The Season Shop's look on this player's name (rm::season::LookWire; "" none): published by DriveWear in the lobby's member
 /// data (a host's in its listing too); the partner's as last read ("" none, or a partner on an older version).
 void SetLocalLook(const std::string& wire);
@@ -184,6 +186,7 @@ void SetLocalFanMaps(const std::string& list, const std::string& both);
 std::optional<std::string> PartnerFanMaps();
 std::optional<std::string> PartnerFanMapsBoth();
 bool SetAgainTogether(std::uint64_t id);
+online_rejoin::GroupReplies GroupResponses(bool pose, std::uint64_t arena, int players, int localSeat, bool yes, bool publish);
 int HostRunAscension();  // the level this host's lobby publishes (SetHostRunAscension)
 std::uint64_t LobbyAgainTogether();
 

@@ -104,6 +104,7 @@ public:
     bool OwnRewardTaken() const { return begun_ && (host_ ? bridge_->Chosen(0) : choiceStarted_ || choiceConfirmed_); }
     bool PaidAsNaira(int seat) const { return begun_ && host_ && bridge_ && bridge_->PaidAsNaira(seat); }
     bool leaveRequested() const { return leave_; }
+    bool againRequested() const { return again_; }
     bool finished() const { return finished_; }
     void Stop(const char* reason) {
         if (!begun_ || failed_ || leave_) return;
@@ -130,6 +131,7 @@ public:
         }
         const auto action = ui_.ViewModel().PendingAction();
         if (action && action->kind == online_stage_ui::ActionKind::Leave) {
+            again_ = ui_.ViewModel().AgainChosen();  // closing resets the view before the next vote poll
             leave_ = true;
             ui_.RequestClose();
             return;
@@ -288,7 +290,7 @@ private:
     std::uint8_t local_ = 0xff, peer_ = 0xff, choice_ = 0xff;
     double nextSend_ = 0.0;
     online_wire::Repeat finishedSaid_;
-    bool begun_ = false, host_ = false, failed_ = false, leave_ = false;
+    bool begun_ = false, host_ = false, failed_ = false, leave_ = false, again_ = false;
     std::string failure_;
     bool readyStarted_ = false, readyConfirmed_ = false;
     bool offerReceived_ = false, choiceStarted_ = false, choiceConfirmed_ = false;

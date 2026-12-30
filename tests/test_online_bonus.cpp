@@ -678,3 +678,25 @@ TEST_CASE("a trio's Bonus Time receipt follows the wallet credited on each finis
         if (!finisher) m.Tick(m.now + 3.0);
     }
 }
+
+TEST_CASE("group bonus credit reaches the other PCs with the queued picker and actual change", "[online][online_bonus]") {
+    auto state = SomeState();
+    state.nextOwner = 3;
+    state.card.helper = 3;
+    state.card.contributor = 4;
+    bonus::Packet packet;
+    REQUIRE(bonus::Encode(kHost, state, packet));
+    bonus::State seen;
+    REQUIRE(bonus::Decode(kGuest, packet, seen));
+    CHECK(seen == state);
+    packet[bonus::wire::kSitesAt + 13] = 3;  // can't assist yourself
+    CHECK_FALSE(bonus::Decode(kGuest, packet, seen));
+    state.card.phase = bonus::CardPhase::Done;
+    state.card.naira = 1600;
+    state.card.remainderSeat = 2;
+    REQUIRE(bonus::Encode(kHost, state, packet));
+    REQUIRE(bonus::Decode(kGuest, packet, seen));
+    CHECK(seen.card.Payment(2, 3) == 534);
+    CHECK(seen.card.Payment(0, 3) == 533);
+    CHECK(seen.card.Payment(3, 4) == 400);
+}

@@ -62,11 +62,16 @@ struct OnlineSupply {
     online_inventory::Journal grants;
     // The partner's crate as its newest message has it, and this PC's statue of it.
     online_supply::Crate partner;
-    std::uintptr_t partnerUnit = 0;
-    std::array<float, 3> partnerAt{};
-    int partnerSpot = -1;  // the spot this PC's statue is for
-    double partnerPlaceAt = 0.0;
-    int partnerFailures = 0;
+    struct Statue {
+        std::uintptr_t unit = 0;
+        std::array<float, 3> at{};
+        int spot = -1;
+        double placeAt = 0.0;
+        int failures = 0;
+    };
+    int players = 2, local = 0;
+    online_supply::GroupSpots spotsBySeat{};
+    std::array<Statue, 4> statues{};
     // The messages.
 
     static const rm::EconomyConfig::SupplyCrates& Config() { return g->content->economy().supply_crates; }
@@ -81,7 +86,7 @@ struct OnlineSupply {
     void Clear(bool retire) {
         if (retire && generation == g->matchGeneration && g->match.inMatch) {
             Retire(unit, mine.at);
-            Retire(partnerUnit, partnerAt);
+            for (auto& statue : statues) Retire(statue.unit, statue.at);
         }
         if (epoch && (mine.state != State::None || gift)) {
             RM_LOGI("online supply: %s: the arena is over: your crate is gone%s", Side(), gift ? " (its rounds not given)" : "");
@@ -119,10 +124,15 @@ struct OnlineSupply {
     }
 
     // The partner's newest message: its crate; the guest's facts from the host's.
-    void Hear() {
+    void Hear(const rm::MapDef& map) {
         const auto m = netprobe::LatestSupply(epoch);
         if (!m || m->fromHost == host) return;
         if (netprobe::CurrentPeer() == 0) partner = m->crate;
+        if (!host && players > 2) spotsBySeat = online_supply::ForGuest(m->others, local);
+        const int sender = host ? netprobe::CurrentPeer() + 1 : 0;
+        const auto spot = m->crate.spot;
+        const bool onMap = spot < map.chests.size() && online_supply::SameSpot(m->crate.at, map.chests[spot]);
+        spotsBySeat[sender] = online_supply::SiteCode(m->crate, onMap);
         if (host) {
             guestRounds.Note(netprobe::CurrentPeer(), epoch, m->rounds);
             if (m->flareCrate) OnlineFlareGuestBroke(epoch);  // the Signal Flare's crate, broken open on the guest's PC
@@ -150,6 +160,7 @@ struct OnlineSupply {
             const auto bit = UINT64_C(1) << i;
             out[i] = ((g_onlineChests.state.sites & bit) && !(g_onlineChests.state.opened & bit)) ||
                      (partner.state != State::None && partner.spot == i) || OnlineFlareKeepsFree(spots[i]);
+            for (int s = 0; s < players; ++s) if (online_supply::SiteIndex(spotsBySeat[s]) == static_cast<int>(i)) out[i] = true;
             for (std::size_t s = 0; s < std::min<std::size_t>(glasses.siteCount, glasses.sites.size()); ++s) {
                 const auto& at = glasses.sites[s].at;
                 out[i] = out[i] || std::hypot(at[0] - spots[i][0], at[2] - spots[i][2]) < 100.0;
@@ -172,7 +183,8 @@ struct OnlineSupply {
         const std::uintptr_t player = engine::LocalPlayer();
         const auto hp = player ? engine::ReadHp(player) : std::nullopt;
         // The partner drew the same spot meanwhile: the guest's moves (a new spot at once), the host's stays.
-        if (mine.state == State::Standing && online_supply::MustMove(mine, partner, host)) {
+        if (mine.state == State::Standing && (online_supply::MustMove(mine, partner, host) ||
+            online_supply::EarlierClaim(spotsBySeat, local, mine.spot))) {
             Retire(unit, mine.at);
             RM_LOGI("online supply: guest: your crate and your partner's drew chest spot %u; yours moves", mine.spot);
             mine = {};
@@ -307,22 +319,25 @@ struct OnlineSupply {
 
     // The partner's crate here: a statue of this PC's own at its spot while it stands there (not while they take it, and never
     // on this PC's own crate's spot: the guest's moves).
-    void DrivePartner(const rm::MapDef& map, bool active, double now) {
-        const bool onMap = partner.spot < map.chests.size() && online_supply::SameSpot(partner.at, map.chests[partner.spot]);
-        const bool mineThere = mine.state != State::None && mine.spot == partner.spot;
-        const bool show = active && online_supply::ShowPartnerCrate(partner, onMap) && !mineThere;
-        if (partnerUnit && (!show || partnerSpot != partner.spot)) Retire(partnerUnit, partnerAt);
+    void DrivePartner(const rm::MapDef& map, bool active, double now, int seat) {
+        auto& [partnerUnit, partnerAt, partnerSpot, partnerPlaceAt, partnerFailures] = statues[seat];
+        const int site = online_supply::SiteIndex(spotsBySeat[seat]);
+        const bool mineThere = mine.state != State::None && mine.spot == site;
+        const bool show = active && seat != local && online_supply::StandingSite(spotsBySeat[seat]) &&
+                          static_cast<std::size_t>(site) < map.chests.size() &&
+                          !mineThere && !online_supply::EarlierClaim(spotsBySeat, seat, site);
+        if (partnerUnit && (!show || partnerSpot != site)) Retire(partnerUnit, partnerAt);
         if (!show) {
             partnerFailures = 0;  // taken, gone or moved: its next standing gets its tries again
             return;
         }
-        if (partnerSpot != partner.spot) {
-            partnerSpot = partner.spot;
+        if (partnerSpot != site) {
+            partnerSpot = site;
             partnerFailures = 0;
             partnerPlaceAt = now;
-            const auto& spot = map.chests[partner.spot];
+            const auto& spot = map.chests[site];
             partnerAt = {static_cast<float>(spot[0]), static_cast<float>(spot[1]), static_cast<float>(spot[2])};
-            RM_LOGI("online supply: %s: your partner's crate at chest spot %u", Side(), partner.spot);
+            RM_LOGI("online supply: %s: P%d crate at chest spot %d", Side(), seat + 1, site);
         }
         if (partnerUnit || now < partnerPlaceAt || partnerFailures >= kSupplyTries) return;
         const float pos[3] = {partnerAt[0], partnerAt[1], partnerAt[2]};
@@ -347,6 +362,7 @@ struct OnlineSupply {
         m.fromHost = host;
         m.crate = mine;
         if (host) {
+            if (players > 2) m.others = online_supply::Relay(spotsBySeat, netprobe::CurrentPeer() + 1);
             m.fightArena = fight;
             m.guestSupplyLine = link.line;
             m.noAmmoDrops = noAmmo;
@@ -358,7 +374,7 @@ struct OnlineSupply {
             m.flareCrate = OnlineFlareBrokenHere(epoch);
         }
         const bool changed = !sent.sequence || m.crate.state != sent.crate.state || m.crate.spot != sent.crate.spot ||
-                             m.flareCrate != sent.flareCrate ||
+                             m.flareCrate != sent.flareCrate || m.others != sent.others ||
                              m.fightArena != sent.fightArena || m.guestSupplyLine != sent.guestSupplyLine ||
                              m.noAmmoDrops != sent.noAmmoDrops || m.guestTakePercent != sent.guestTakePercent || m.curses != sent.curses;
         if (now < link.retryAt || (!changed && now < link.nextSend)) return;
@@ -380,13 +396,15 @@ struct OnlineSupply {
             epoch = startup.epoch;
             generation = g->matchGeneration;
             host = startup.host;
+            players = std::clamp(startup.groupPlayers, 2, 4);
+            local = host ? 0 : std::clamp(startup.ownRunSeat, 1, players - 1);
             partnerLabel = Upper(online_lobby::ShowableName(sendlogs::DecodeName(online_sessions::PartnerName()), "PARTNER")) + "'S SUPPLY ";
         }
         if (session) Facts(*session, now);
         const int peers = session ? session->Seats() - 1 : 1;
         for (int p = 0; p < peers; ++p) {
             netprobe::PeerScope select(p);
-            Hear();
+            Hear(*map);
         }
         if (heard) {
             const auto& cfg = Config();
@@ -400,7 +418,7 @@ struct OnlineSupply {
         }
         DriveMine(*map, active, now);
         DriveGift(now);
-        DrivePartner(*map, active, now);
+        for (int s = 0; s < players; ++s) if (s != local) DrivePartner(*map, active, now, s);
         for (int p = 0; p < peers; ++p) {
             netprobe::PeerScope select(p);
             Send(now);
@@ -432,9 +450,9 @@ struct OnlineSupply {
             RM_LOGI("online supply: %s: you break your crate: stand still %.2f s", Side(), take.seconds);
             return true;
         }
-        if (u == partnerUnit) {
-            partnerUnit = 0;
-            partnerPlaceAt = now + 2.5;
+        for (auto& statue : statues) if (u == statue.unit) {
+            statue.unit = 0;
+            statue.placeAt = now + 2.5;
             RM_LOGI("online supply: %s: your partner's crate broke here (only its owner takes it); it stands again", Side());
             return true;
         }

@@ -80,6 +80,7 @@ struct Lobby {
     std::string host;       // the host's Steam id in decimal (sent only with a post: the card's JOIN link)
     std::string bingo;      // Project Bingo online (2026-12-25, the user's "browse"): the host's version when its run may have
                             // Bingo's enemies online ("V3", online_bingo::BrowseTag's), "" none: the card's PROJECT BINGO tag
+    int members = 0, capacity = 0;  // zero until the roster is known
     bool operator==(const Lobby&) const = default;
 };
 
@@ -119,6 +120,10 @@ inline std::string UpBody(const Lobby& l, const std::string& token, bool push = 
         {"wear", l.wear}, {"post", post}, {"listed", l.listed},
     };
     if (l.stage >= 0) j["stage"] = l.stage;
+    if (l.capacity >= 2 && l.capacity <= 4 && l.members >= 1 && l.members <= l.capacity) {
+        j["members"] = l.members;
+        j["capacity"] = l.capacity;
+    }
     if (l.consent == Consent::Name && !l.name.empty()) j["name"] = l.name;  // the name only with the host's OK to post it
     if (post && PersonId(l.host)) j["host"] = l.host;  // the JOIN link's, only with a post
     if (push && post && PersonId(l.host)) j["push"] = true;
@@ -231,7 +236,9 @@ public:
         // same every 60 s.
         const bool push = pushWanted_ && Posted(*current) && PersonId(current->host);
         if (!push) DropPush();
-        if (!push && sent_ && !(changed && now - sentAt_ >= kChangeAfter) && now - sentAt_ < kUpEvery) return std::nullopt;
+        // An open room beginning its countdown must lose JOIN even just after a membership update.
+        const bool closed = sent_ && sent_->state == State::Open && current->state != State::Open;
+        if (!push && !closed && sent_ && !(changed && now - sentAt_ >= kChangeAfter) && now - sentAt_ < kUpEvery) return std::nullopt;
         pushWanted_ = false;
         sent_ = current;
         return Begin(now, Call{Kind::Up, UpBody(*current, token_, push), current->id, push});

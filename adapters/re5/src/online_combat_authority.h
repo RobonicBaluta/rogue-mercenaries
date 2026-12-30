@@ -15,6 +15,28 @@
 
 namespace rmre5::online_combat {
 
+// Observe the replicated HP of each survivor. A hit on one must not hide a different, isolated enemy.
+struct LastEnemies {
+    struct Seen { int hp; double since; };
+    int generation = -1;
+    std::unordered_map<std::uintptr_t, Seen> seen;
+    bool Mark(int match, std::uintptr_t unit, int hp, double now) {
+        if (match != generation) { seen.clear(); generation = match; }
+        if (!unit || hp <= 0) { seen.erase(unit); return false; }
+        auto& last = seen.try_emplace(unit, Seen{hp, now}).first->second;
+        if (hp < last.hp || now < last.since) last.since = now;
+        last.hp = hp;
+        return now - last.since >= 8.0;
+    }
+};
+
+// Only the two actual boss units use a capped bar. Adds and champions retain their own rules.
+enum class BossBar { None, Primary, Second };
+inline BossBar WeaponBar(int players, bool melee, std::uintptr_t target, std::uintptr_t primary, std::uintptr_t second) {
+    if (players < 3 || players > 4 || melee || !target) return BossBar::None;
+    return target == primary ? BossBar::Primary : target == second ? BossBar::Second : BossBar::None;
+}
+
 enum class DamageAuthority { Unverified, Host, AttackerOwner };
 enum class EventPath { Unknown, Authoritative, Replicated };
 enum class Source { Unknown, DirectPlayer, Grenade, Trap, Environment };

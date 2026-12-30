@@ -20,6 +20,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -180,7 +181,11 @@ public:
         for (std::size_t i = 0; i < choices.size(); ++i) map.layers.back().back().next.push_back(static_cast<int>(i));
         map.layers.push_back(std::move(choices));
         // The partner's vote under its arena in the partner's colour (the owner line says this player's seat: "P1 - ...").
-        if (view.partnerVote >= 0 && static_cast<std::size_t>(view.partnerVote) < view.count) {
+        if (view.players > 2) {
+            map.voters = view.players;
+            for (int seat = 0; seat < view.players; ++seat)
+                if (view.routeVotes[seat] <= view.count) map.votes[seat] = static_cast<int>(view.routeVotes[seat]) - 1;
+        } else if (view.partnerVote >= 0 && static_cast<std::size_t>(view.partnerVote) < view.count) {
             const int local = view.owner.size() > 1 && view.owner[0] == 'P' && view.owner[1] == '2' ? 1 : 0;
             map.votes[1 - local] = view.partnerVote;
         }
@@ -236,7 +241,11 @@ public:
             if (node->tier >= 3 || node->boss) item.color = 0xFFFF7A5Cu;
             if (node->nightmare) item.color = 0xFFC41C3Au;  // solo's Nightmare red
         }
-        if (view.partnerVote >= 0 && static_cast<std::size_t>(view.partnerVote) < view.count) {
+        if (view.players > 2) {
+            map.voters = view.players;
+            for (int seat = 0; seat < view.players; ++seat)
+                if (view.routeVotes[seat] <= view.count) map.votes[seat] = static_cast<int>(view.routeVotes[seat]) - 1;
+        } else if (view.partnerVote >= 0 && static_cast<std::size_t>(view.partnerVote) < view.count) {
             const int local = view.owner.size() > 1 && view.owner[0] == 'P' && view.owner[1] == '2' ? 1 : 0;
             map.votes[1 - local] = view.partnerVote;
         }
@@ -400,7 +409,7 @@ public:
         std::lock_guard lock(mutex_);
         phase_ = Phase::Hidden; epoch_ = resultsId_ = offerId_ = 0; ownerSlot_ = 0xFF;
         offerCount_ = 0; rerollTokens_ = 0; offers_ = {}; pending_.reset(); resultsAcked_ = false; finishAllowed_ = false; summary_.clear(); error_.clear();
-        intermissionEnabled_ = false; intermissionView_.reset(); intermissionPending_.reset(); gifts_ = 0;
+        intermissionEnabled_ = false; voteMap_.reset(); intermissionView_.reset(); intermissionPending_.reset(); gifts_ = 0;
         again_ = false;
         intermissionRequest_ = 0; intermissionRefused_ = false;
         declinedPurchase_.reset();
@@ -461,7 +470,15 @@ public:
                (chosen && p == online_intermission::Phase::Chosen);
     }
     // AGAIN TOGETHER at the run's end: offered (the game says, each arena), and chosen by this player.
-    void SetAgainOffered(bool offered) { std::lock_guard lock(mutex_); againOffered_ = offered; }
+    void SetAgainOffered(bool offered, int players = 2) {
+        std::lock_guard lock(mutex_);
+        againOffered_ = offered;
+        againPlayers_ = players;
+    }
+    void SetGroupFaces(std::array<int, 4> faces) {
+        std::lock_guard lock(mutex_);
+        groupFaces_ = faces;
+    }
     bool AgainChosen() const { std::lock_guard lock(mutex_); return again_; }
     bool AtSessionEnd() const {
         std::lock_guard lock(mutex_);
@@ -666,6 +683,17 @@ public:
         giftsSeen_ = view.gifts;
         if (!before || before->players != view.players || before->recipient != view.recipient ||
             view.phase != online_intermission::Phase::Shop || !GiveRow(view)) pickingRecipient_ = false;
+        // Keep the accepted ballot beside its original destinations until travel. This copy
+        // is for drawing only. Decide always sees Waiting or Chosen and cannot vote twice.
+        if (view.players > 2 && view.phase == online_intermission::Phase::Route) {
+            voteMap_ = std::make_unique<online_intermission::View>(view);
+        } else if (voteMap_ && view.epoch == voteMap_->epoch && view.recipient == voteMap_->recipient &&
+                   view.players == voteMap_->players && view.routeVotes[view.recipient] &&
+                   (view.phase == online_intermission::Phase::Waiting || view.phase == online_intermission::Phase::Chosen)) {
+            voteMap_->routeVotes = view.routeVotes;
+            voteMap_->status = view.status;
+            for (auto& row : voteMap_->rows) row.enabled = false;
+        } else voteMap_.reset();
         intermissionView_ = view;
         if (view.phase != online_intermission::Phase::Shop) organizer_ = {};
         if (intermissionPending_ && view.acknowledged == intermissionPending_->request && view.receipt != Receipt::None) {
@@ -1312,6 +1340,16 @@ private:
             } else if (row.kind == Kind::LeaveShop) {
                 item.key = "shop:leave";
                 item.icon = "flag";
+                if (view.players > 2) {
+                    int count = 0;
+                    std::string seats;
+                    for (int player = 0; player < view.players; ++player) if (player != view.recipient && (view.busy & (1u << player))) {
+                        ++count;
+                        seats += " P" + std::to_string(player + 1);
+                    }
+                    item.detail = count ? std::to_string(count) + " BUSY" : "TEAM READY";
+                    item.help += count ? "\nStill shopping or choosing a reward:" + seats : "\nYour teammates are ready.";
+                }
             }
             if (intermissionPending_ && intermissionPending_->kind == row.kind && intermissionPending_->choice == row.choice) {
                 item.detail = "CONFIRMING";
@@ -1336,7 +1374,8 @@ private:
             screen.empty_help = "Getting your stock and balance.";
             return;
         }
-        const auto& view = *intermissionView_;
+        const bool showingVotes = voteMap_ && intermissionView_->phase != online_intermission::Phase::Route;
+        const auto& view = showingVotes ? *voteMap_ : *intermissionView_;
         if (!view.owner.empty()) screen.owner = view.owner;
         if (pickingRecipient_ && GiveRow(view)) {
             const auto& row = *GiveRow(view);
@@ -1345,8 +1384,12 @@ private:
             screen.money = view.supplies;
             for (int i = 0; i < view.players; ++i) {
                 if (i == view.recipient) continue;
-                Item item{"PLAYER " + std::to_string(i + 1), "Send " + rm::NairaText(row.price) + " to this player.", !row.enabled};
+                const auto balance = view.balances[i];
+                Item item{"PLAYER " + std::to_string(i + 1), "Send " + rm::NairaText(row.price) + " to P" + std::to_string(i + 1) +
+                          ". You keep " + rm::NairaText(view.supplies - std::min(view.supplies, row.price)) + ".", !row.enabled};
+                item.detail = rm::NairaText(balance) + "  >  " + rm::NairaText(balance + row.price);
                 item.key = "give/" + std::to_string(i + 1);
+                item.portrait = groupFaces_[i];
                 item.icon = "supplies";
                 screen.items.push_back(std::move(item));
             }
@@ -1385,7 +1428,8 @@ private:
             screen.items.push_back(Item{"RETURN TO ONLINE CO-OP", view.status, false});
             if (view.phase == online_intermission::Phase::Finished && againOffered_) {
                 // AGAIN TOGETHER (Y; the run's end card draws A and Y in its footer): both back into a lobby, the same host.
-                Item again{"AGAIN TOGETHER", "Both of you back into a lobby together: the same host and your last picks.", false};
+                Item again{"AGAIN TOGETHER", againPlayers_ > 2 ? "Everyone must agree to play again. One return ends the vote." :
+                            "Both of you back into a lobby together: the same host and your last picks.", false};
                 again.key = "online/again";
                 again.button = "Y";
                 screen.items.push_back(std::move(again));
@@ -1399,7 +1443,7 @@ private:
                 if (intermissionPending_ && intermissionPending_->kind == offer.kind && intermissionPending_->choice == offer.choice)
                     row.detail = "VOTE SENT";
                 else if (view.phase == online_intermission::Phase::Route && view.partnerVote == offer.choice) row.detail = "PARTNER VOTED";
-                if (intermissionRefused_ && !view.status.empty()) row.help = view.status;
+                if ((showingVotes || intermissionRefused_) && !view.status.empty()) row.help = view.status;
                 screen.items.push_back(std::move(row));
             }
             if (screen.items.empty())
@@ -1412,7 +1456,7 @@ private:
                 if (content_) screen.map.debt = intermission::UpperText(intermission::PlainText(online_loan::Line(*content_, view.loan)));
             }
             if ((view.phase == online_intermission::Phase::Route || view.phase == online_intermission::Phase::Waiting) &&
-                ReturnToShopRow(view) >= 0 && !intermissionPending_)
+                !showingVotes && ReturnToShopRow(view) >= 0 && !intermissionPending_)
                 screen.backWord = "Shop";
         }
         if (intermissionRefused_) screen.empty_help = "The host could not accept that choice. Please try again.";
@@ -1612,8 +1656,10 @@ private:
     bool finishAllowed_ = false;
     // AGAIN TOGETHER (the Online view workshop's q-again, 2026-12-24): offered at a run's end (not a day's run, which is one
     // try), and whether this player chose it (Y) over RETURN TO ONLINE CO-OP.
+    int againPlayers_ = 2;
     bool againOffered_ = false;
     bool again_ = false;
+    std::array<int, 4> groupFaces_{-1, -1, -1, -1};
     bool intermissionEnabled_ = false, intermissionRefused_ = false;
     std::uint32_t intermissionRequest_ = 0;
     std::optional<std::pair<std::uint8_t, std::string>> declinedPurchase_;
@@ -1630,6 +1676,7 @@ private:
     online_intermission::Kind standInSentKind_ = online_intermission::Kind::Purchase;
     std::uint8_t standInSentChoice_ = 0;
     std::optional<online_intermission::View> intermissionView_;
+    std::unique_ptr<online_intermission::View> voteMap_;
     std::optional<online_intermission::Action> intermissionPending_;
     ShopOrganizer organizer_;
     std::vector<std::pair<online_traits::Gun, online_traits::Gun>> offeredRefines_;  // (refined, as held when offered)

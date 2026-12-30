@@ -61,10 +61,24 @@ struct Message {
     std::int32_t rounds = -1;
     // ... and the Signal Flare's crate broken open on its PC this arena (online_flare.h): taken for both by the host's run.
     bool flareCrate = false;
+    // Host to a group guest. Each other guest in seat order, using SiteCode below.
+    std::array<std::uint8_t, 2> others{};
     bool operator==(const Message&) const = default;
 };
 
 inline constexpr std::size_t kMaxSpots = 64;
+
+// A broken crate has no visible statue during its take, but its owner still needs the site if interrupted.
+// Codes 1..64 stand, 65..128 are being taken. Zero releases the site.
+inline std::uint8_t SiteCode(const Crate& crate, bool onMap) {
+    if (!onMap || crate.state == State::None || crate.spot >= kMaxSpots) return 0;
+    return static_cast<std::uint8_t>(crate.spot + 1 + (crate.state == State::Taking ? kMaxSpots : 0));
+}
+inline int SiteIndex(std::uint8_t code) {
+    if (!code || code > 2 * kMaxSpots) return -1;
+    return static_cast<int>((code - 1) % kMaxSpots);
+}
+inline bool StandingSite(std::uint8_t code) { return code && code <= kMaxSpots; }
 
 inline bool Valid(const Crate& c) {
     if (c.state > State::Taking || c.progress > 100 || c.spot >= kMaxSpots) return false;
@@ -74,6 +88,7 @@ inline bool Valid(const Crate& c) {
 }
 inline bool Valid(const Message& m) {
     if (!m.epoch || !m.sequence || !Valid(m.crate)) return false;
+    for (const auto spot : m.others) if (spot && (!m.fromHost || SiteIndex(spot) < 0)) return false;
     if (m.fromHost) {
         return m.rounds == -1 && !m.flareCrate && m.guestTakePercent != 0 && std::all_of(m.curses.begin(), m.curses.end(), [](std::uint32_t c) {
                    return c < (1u << 31) && cursecard::Valid(cursecard::Unpack(c));
@@ -128,6 +143,15 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
         return true;
     }
     p[52] = static_cast<std::uint8_t>((m.fightArena ? 1 : 0) | (m.guestSupplyLine ? 2 : 0) | (m.noAmmoDrops ? 4 : 0));
+    // Preserve the native 64-byte envelope. Only a host can set bit 3. In that case the
+    // direction, crate state and spot keep their low 2, 2 and 6 bits, leaving 14 for the relay.
+    // Flags 4 and 5 store the remaining high bit of each site code.
+    if (m.others[0] || m.others[1]) {
+        p[52] |= static_cast<std::uint8_t>(8 | ((m.others[0] & 128) >> 3) | ((m.others[1] & 128) >> 2));
+        p[36] |= static_cast<std::uint8_t>((m.others[0] & 63) << 2);
+        p[37] |= static_cast<std::uint8_t>((m.others[1] & 63) << 2);
+        p[38] |= static_cast<std::uint8_t>((m.others[0] & 64) | ((m.others[1] & 64) << 1));
+    }
     p[53] = m.guestTakePercent;
     for (std::size_t s = 0; s < 2; ++s) {
         for (std::size_t i = 0; i < 4; ++i) p[54 + s * 4 + i] = static_cast<std::uint8_t>((m.curses[s] >> (8 * i)) & 0xFFu);
@@ -141,13 +165,19 @@ inline bool Encode(const Binding& b, const Message& m, Packet& p) {
 /// unused byte must match.
 inline bool Decode(const Binding& b, const Packet& p, Message& out) {
     using namespace online_inventory;
-    if (p[36] != 1 && p[36] != 2) return false;
+    const bool relay = (p[52] & 8) != 0;
+    const auto direction = relay ? (p[36] & 3) : p[36];
+    if (direction != 1 && (relay || direction != 2)) return false;
     Message m;
     m.epoch = b.epoch;
     m.sequence = Read32(p.data() + 32);
-    m.fromHost = p[36] == 1;
-    m.crate.state = static_cast<State>(p[37]);
-    m.crate.spot = p[38];
+    m.fromHost = direction == 1;
+    m.crate.state = static_cast<State>(relay ? p[37] & 3 : p[37]);
+    m.crate.spot = static_cast<std::uint8_t>(relay ? p[38] & 63 : p[38]);
+    if (relay) {
+        m.others[0] = static_cast<std::uint8_t>((p[36] >> 2) | (p[38] & 64) | ((p[52] & 16) << 3));
+        m.others[1] = static_cast<std::uint8_t>((p[37] >> 2) | ((p[38] >> 1) & 64) | ((p[52] & 32) << 2));
+    }
     m.crate.progress = p[39];
     for (std::size_t i = 0; i < 3; ++i) m.crate.at[i] = detail::Float(Read32(p.data() + 40 + i * 4));
     if (!m.fromHost) {  // the guest's: its rounds kept, if counted (every other byte 0, as Encode checks)
@@ -205,6 +235,26 @@ inline std::uint8_t TakePercent(double mult) {
 }
 inline double TakeMult(std::uint8_t percent) { return percent ? percent / 100.0 : 1.0; }
 
+// Site codes by run seat. The owner's own spot travels in Crate.
+using GroupSpots = std::array<std::uint8_t, 4>;
+inline std::array<std::uint8_t, 2> Relay(const GroupSpots& spots, int recipient) {
+    std::array<std::uint8_t, 2> other{};
+    if (recipient < 1 || recipient > 3) return other;
+    int at = 0;
+    for (int s = 1; s <= 3; ++s) if (s != recipient) other[at++] = spots[s];
+    return other;
+}
+inline GroupSpots ForGuest(const std::array<std::uint8_t, 2>& other, int mine) {
+    GroupSpots spots{};
+    if (mine < 1 || mine > 3) return spots;
+    int at = 0;
+    for (int s = 1; s <= 3; ++s) if (s != mine) spots[s] = other[at++];
+    return spots;
+}
+inline bool EarlierClaim(const GroupSpots& spots, int mine, int spot) {
+    for (int s = 0; s < mine && s < 4; ++s) if (SiteIndex(spots[s]) == spot) return true;
+    return false;
+}
 /// The partner's crate, shown on this PC: a statue of this PC's own while it stands (a take under way: the owner broke it).
 /// `onMap`: its spot is the arena map's chest spot `spot` here too (a PC with another map file shows nothing).
 inline bool ShowPartnerCrate(const Crate& c, bool onMap) { return c.state == State::Standing && onMap; }

@@ -116,6 +116,16 @@ TEST_CASE("Either seat can announce its return only for the cleared arena", "[on
     REQUIRE(Decode(packet.data(), packet.size(), decoded));
     CHECK(decoded.returning);
     CHECK(decoded.senderIsHost == host);
+    CHECK_FALSE(decoded.rematch);
+    notice.rematch = true;
+    CHECK(Encode(notice, packet) == host);
+    if (host) {
+        REQUIRE(Decode(packet.data(), packet.size(), decoded));
+        CHECK(decoded.rematch);
+        notice.returning = false;
+        notice.snapshot.epoch = 0;
+        CHECK_FALSE(Encode(notice, packet));
+    }
     CHECK(snapshots.CanReturn(decoded.snapshot.epoch));
     CHECK_FALSE(snapshots.CanReturn(decoded.snapshot.epoch + 1));
     CHECK_FALSE(snapshots.CanReturn(0));

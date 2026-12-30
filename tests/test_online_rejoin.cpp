@@ -233,3 +233,22 @@ TEST_CASE("The host's screen while its lobby of the saved run opens", "[online-r
     const auto open = online_lobby::LobbyScreen(Phase::WaitingForPartner, 3, true, 3, -1, browser, {}, -1, &card);
     CHECK(open.empty_help.find("KRAUSER's game finds this lobby") != std::string::npos);
 }
+
+TEST_CASE("a group needs every distinct seat in this arena, with no refusal", "[online-rejoin]") {
+    for (int players : {3, 4}) {
+        rj::GroupReplies replies;
+        replies.Read("0+74", 75, players);
+        replies.Read("4+75", 75, players);
+        CHECK(replies.Count() == 0);
+        for (int s = players - 1; s >= 1; --s) {
+            replies.Read(std::to_string(s) + "+75", 75, players);
+            replies.Read(std::to_string(s) + "+75", 75, players);
+        }
+        CHECK_FALSE(replies.Unanimous(players));
+        CHECK(replies.Count() == players - 1);
+        replies.Read("0+75", 75, players);
+        CHECK(replies.Unanimous(players));
+        replies.Read("2-75", 75, players);
+        CHECK_FALSE(replies.Unanimous(players));
+    }
+}

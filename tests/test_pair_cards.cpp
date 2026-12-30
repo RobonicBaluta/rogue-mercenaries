@@ -362,7 +362,8 @@ TEST_CASE("the cards for two: never alone, never with the partner down, about on
     CHECK(share(2, true, false, 0, 400).first == 0.0);  // a style stage's are each player's own
     for (const int team : {3, 4}) {
         for (const bool boss : {false, true}) {
-            const std::set<std::string> expected = boss ? std::set<std::string>{} : std::set<std::string>{"pm_tag"};
+            const std::set<std::string> expected = boss ? std::set<std::string>{"gm_burst"} :
+                std::set<std::string>{"pm_tag", "gm_relay", "gm_shared"};
             CHECK(share(team, false, boss, 0, 100, team).second == expected);
             CHECK(share(2, false, boss, 0, 100, team).second == expected); // two survivors still have group seat IDs
             CHECK(share(1, false, boss, 0, 100, team).first == 0.0);
@@ -540,5 +541,64 @@ TEST_CASE("P3 and P4 need another player's damage for Tag Team credit", "[pair][
         kill.hurt_by = (1u << 2) | (1u << 3);
         CHECK(missions::OnKill(config, card, tag, kill));
         CHECK(card.progress == 2);
+    }
+}
+
+TEST_CASE("relay, shared takedowns and duo burst use the actual standing seats", "[missions][pair_cards]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto& cfg = loaded.content->missions();
+    const auto& relay = *cfg.Find("gm_relay");
+    const auto& share = *cfg.Find("gm_shared");
+    const auto& burst = *cfg.Find("gm_burst");
+    MissionState card;
+    missions::Start(card, relay, 0, 2, "", 0, 45);
+    MissionKill k;
+    auto kill = [&](const MissionDef& def, int seat, double now) {
+        k.seat = seat;
+        k.now = now;
+        return missions::OnKill(cfg, card, def, k);
+    };
+    CHECK_FALSE(kill(relay, 2, 1));
+    CHECK_FALSE(kill(relay, 3, 5));  // late
+    CHECK_FALSE(kill(relay, 3, 6));
+    CHECK(card.progress == 0);
+    CHECK_FALSE(kill(relay, 2, 8));
+    CHECK_FALSE(kill(relay, 0, 9));  // kills cannot count twice
+    CHECK(kill(relay, 3, 10));
+    missions::Start(card, share, 1, 2, "", 0, 50);
+    k.standing = 0b1101;
+    CHECK_FALSE(kill(share, 1, 1));
+    CHECK_FALSE(kill(share, 2, 2));
+    CHECK_FALSE(kill(share, 2, 3));
+    CHECK_FALSE(kill(share, 2, 4));
+    CHECK_FALSE(kill(share, 3, 5));
+    CHECK_FALSE(kill(share, 0, 6));
+    CHECK(card.progress == 3);
+    CHECK(kill(share, 3, 7));
+    missions::Start(card, burst, 2, 5, "", 0, 25);
+    for (int seat : {0, 1, 2, 3, 0}) CHECK_FALSE(missions::OnBossHurt(card, burst, seat, 0.1, 7));
+    CHECK(card.progress == 3);
+    missions::Start(card, burst, 2, 5, "", 0, 25);
+    for (int seat : {3, 3, 2, 2, 3, 2}) CHECK_FALSE(missions::OnBossHurt(card, burst, seat, 0.1, 10));
+    CHECK(card.progress == 4);
+    CHECK_FALSE(missions::OnBossHurt(card, burst, 3, 0, 12));
+    CHECK(missions::OnBossHurt(card, burst, 3, 0.1, 24.9));
+    CHECK_FALSE(missions::OnBossHurt(card, burst, 2, 0.1, 25));
+    missions::Start(card, burst, 3, 5, "", 26, 51);
+    CHECK_FALSE(missions::OnBossHurt(card, burst, 2, 0.1, 27));
+    CHECK(card.progress == 1);
+    MissionContext ctx;
+    ctx.style = false;
+    ctx.players = 2;
+    for (int size : {3, 4}) {
+        ctx.team_size = size;
+        ctx.enemies_left = size == 3 ? 20 : 24;
+        CHECK(missions::Possible(cfg, *cfg.Find("pm_tag"), ctx));
+        --ctx.enemies_left;
+        CHECK_FALSE(missions::Possible(cfg, *cfg.Find("pm_tag"), ctx));
+        ctx.enemies_left = 10;
+        CHECK_FALSE(missions::Possible(cfg, share, ctx));
+        CHECK(missions::Possible(cfg, *cfg.Find("m_headshots"), ctx));
     }
 }

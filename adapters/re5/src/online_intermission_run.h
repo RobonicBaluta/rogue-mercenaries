@@ -12,6 +12,7 @@
 #include "online_run_session.h"
 #include "online_maps.h"
 #include "online_new_enemies.h"
+#include "rm/team_cost.h"
 
 namespace rmre5::online_intermission {
 
@@ -111,14 +112,18 @@ inline void PutGunTraits(Row& row, const rm::OfferView& offer) {
 
 // A "?" stop's choice's line: its odds, what it costs, what it needs. With own wallets what it costs and what it wins is both
 // players', half each (RunController::DebitTeam, CreditTeam), and the line says so.
-inline std::string StopChoiceDetail(const rm::StopChoice& c, bool ownWallets, bool pair = true) {
+inline std::string StopChoiceDetail(const rm::StopChoice& c, bool ownWallets, bool pair = true,
+                                    std::optional<std::int64_t> share = std::nullopt) {
     std::string detail = c.odds;
     const auto add = [&](const std::string& what) { detail += (detail.empty() ? "" : ", ") + what; };
     const auto pays = [](const rm::StopOutcome& o) { return o.naira > 0 || o.next.contract_naira > 0; };
     const bool wins = pays(c.win) || pays(c.lose) || pays(c.fight_win);
     // A loan (Irving's Loan online, 2026-12-28): each player's whole, lent and owed (RunController::LoanEach).
     const bool loan = c.win.loan.Any() || c.lose.loan.Any();
-    if (c.cost_naira > 0)
+    if (share) {
+        detail = "Team " + std::to_string(c.cost_naira) + " / You " + std::to_string(*share) + " Naira";
+        if (!c.odds.empty()) add(c.odds);
+    } else if (c.cost_naira > 0)
         add("costs " + std::to_string(c.cost_naira) + " Naira" + (!ownWallets ? "" : wins && pair ? ", paid and won in halves" : " between you"));
     else if (loan && ownWallets) add("each of you gets it and pays it back");
     else if (wins && ownWallets) add("the Naira is split between you");
@@ -140,6 +145,14 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
     if (view.ownWallets) {
         if (pair) view.partnerSupplies = static_cast<std::uint64_t>(std::max<std::int64_t>(0, session.SeatSupplies(partner)));
         view.gifts = session.Gifts(seat);
+    }
+    if (!pair) {
+        const auto& statuses = session.controller()->state().seat_status;
+        for (int i = 0; i < session.Seats(); ++i) {
+            if (view.ownWallets) view.balances[i] = static_cast<std::uint64_t>(std::max<std::int64_t>(0, session.SeatSupplies(i)));
+            if (const auto vote = session.RouteVoteForSeat(i)) view.routeVotes[i] = static_cast<std::uint8_t>(*vote + 1);
+            if (static_cast<std::size_t>(i) < statuses.size() && !statuses[i].shop_done) view.busy |= static_cast<std::uint8_t>(1u << i);
+        }
     }
     view.owner = MenuText("P" + std::to_string(seat + 1) + " - " + run->character_name, kOwnerLimit);
     const auto add = [&](Kind kind, std::size_t choice, bool enabled, std::string_view title, std::string_view detail) {
@@ -207,8 +220,11 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
         const rm::RunState& st = session.controller()->state();
         for (std::size_t i = 0; i < stop->choices.size(); ++i) {
             const auto& c = stop->choices[i];
-            std::string detail = StopChoiceDetail(c, run->own_wallets, pair);
             const bool affordable = c.cost_naira <= 0 || run->team_supplies >= c.cost_naira;
+            std::optional<std::int64_t> share;
+            if (!pair && affordable && run->own_wallets && c.cost_naira > 0)
+                share = rm::TeamCostShares(st, session.Seats(), c.cost_naira)[static_cast<std::size_t>(seat)];
+            std::string detail = StopChoiceDetail(c, run->own_wallets, pair, share);
             // One loan at a time (RunController::StopChoiceOpen): not while one is owed or its men are still to come, as solo's.
             const bool loanOpen = (c.win.loan.Any() || c.lose.loan.Any()) && (st.loan.Any() || st.loan_collectors > 0);
             if (loanOpen) detail = "Not while " + (st.loan.lender.empty() ? std::string("the last") : st.loan.lender + "'s") + " loan is still open";
@@ -487,6 +503,11 @@ inline std::optional<View> RunView(online_run::HostSession& session, int seat, d
                                          static_cast<std::uint8_t>(k.steps)};
         }
     }
+    if (view.phase != Phase::Shop) {
+        view.busy = 0;
+        view.balances = {};
+    }
+    if (view.phase != Phase::Route && view.phase != Phase::Waiting && view.phase != Phase::Chosen) view.routeVotes = {};
     wire::FitScreens(view);  // a map or run's end that does not fit stays out (the road, RUN COMPLETE)
     wire::FitTraits(view);  // what does not fit stays text (a row's own detail)
     return view;
@@ -503,9 +524,18 @@ inline bool SameShopStock(const View& a, const View& b) {
     return true;
 }
 
+// Only seat markers may change under an in-flight vote. A different destination, disabled
+// option, phase or owner still requires a new request.
+inline bool SameRouteChoices(const View& a, const View& b) {
+    return a.players > 2 && a.players == b.players && a.recipient == b.recipient &&
+           a.phase == Phase::Route && b.phase == Phase::Route && a.count == b.count &&
+           a.rows == b.rows && a.map == b.map;
+}
+
 inline bool AllowsAction(const View& view, const Action& action, std::uint32_t sameStockSince = 0) {
     if (view.epoch != action.epoch || action.request <= view.acknowledged || view.count > view.rows.size()) return false;
-    if (view.revision != action.viewRevision && (view.phase != Phase::Shop || !sameStockSince ||
+    const bool ballot = view.players > 2 && view.phase == Phase::Route && action.kind == Kind::VoteRoute;
+    if (view.revision != action.viewRevision && ((!ballot && view.phase != Phase::Shop) || !sameStockSince ||
         action.viewRevision < sameStockSince || action.viewRevision > view.revision)) return false;
     return std::any_of(view.rows.begin(), view.rows.begin() + view.count, [&](const Row& row) {
         return row.enabled && row.kind == action.kind &&

@@ -1898,6 +1898,49 @@ ONLINE LEADERBOARDS
       Only the rider sees the Cut prompt.
     - New in 0.4.0h: Field and Taunt Crates have distinct artwork in the menus and
       when you open them. The drops and odds stay the same.
+    - New in 0.4.0i: Playing with three or four? Everyone needs 0.4.0i. CONTINUE shows
+      your saved group size and seat. Rejoin in the original order.
+    - New in 0.4.0i: BROWSE HOSTS shows how many seats are taken. Hold RB or Shift when
+      choosing QUICK JOIN to look for the last seat in a group of four.
+    - New in 0.4.0i: Lobby cards show perks and explain who is missing. If P4 leaves
+      before the countdown, the other three can still start.
+    - New in 0.4.0i: When several players face the same number of enemies, new arrivals
+      take turns targeting them. P3 and P4 should see more of the action.
+    - New in 0.4.0i: After an online run or interrupted trip, you can answer the survey
+      over the co-op menu without a false return warning.
+    - New in 0.4.0i: In a trio or squad, Josh can call in one Sheva and one Jill between
+      all players. Neither takes a player's spot.
+    - New in 0.4.0i: Your teammates keep their places on the HUD when they go down or
+      use Drone View.
+    - New in 0.4.0i: Look for your own Supply Line crate in gold. Blue markers show
+      which teammate owns each nearby crate.
+    - New in 0.4.0i: Everyone sees who opened a chest. Only the player who opened it
+      gets the loot card.
+    - New in 0.4.0i: Gun damage now accounts for the health limit on big bosses in
+      groups of three or four.
+    - New in 0.4.0i: If one of the last two enemies goes eight seconds without a hit, a
+      marker helps you find it.
+    - New in 0.4.0i: Try Relay and Shared Takedowns at group hourglasses. Against a
+      boss, take turns landing hits with a teammate for Duo Burst.
+    - New in 0.4.0i: Check who picked up the hourglass, which challenge comes next and
+      how the team split the reward.
+    - New in 0.4.0i: The shop shows who will receive your Naira and how much each of you
+      will have left. Check who is still shopping before you travel.
+    - New in 0.4.0i: See each player's route vote and which paths are tied. A bounty
+      shows your share of the cost before you vote.
+    - New in 0.4.0i: Open RUN to check teammates' health and ping. You can see who asked
+      to leave and who voted against it.
+    - New in 0.4.0i: If an arena is slow to start, the host can see who is still
+      loading. Guests can follow the host's decision after a failed retry.
+    - New in 0.4.0i: Trios and squads can choose AGAIN TOGETHER after a run. Everyone
+      has to agree.
+    - New in 0.4.0i: A short low tone tells you when your skill is ready. Preview it by
+      moving CUES in MOD SETTINGS > SOUND.
+    - New in 0.4.0i: The Rogue HUD moves aside so you can see a pickup's picture, name
+      and button on either side of the screen.
+    - New in 0.4.0i: Arena results wait for your stage-clear taunt or pose, including
+      both players on split screen. Nearby enemies or a five-second limit can still end
+      the wait early.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

@@ -359,3 +359,27 @@ TEST_CASE("Lobby cards follow their claimed native seats despite gaps and revers
     CHECK_FALSE(sample.seats[3].present);
     CHECK_FALSE(sample.seats[0].present);
 }
+
+TEST_CASE("group lobby file checks wait for the seat sample and report one mismatch at a time", "[online][online_lobby]") {
+    namespace ls = rmre5::online_sessions;
+    ls::lobby_roster::Sample sample;
+    sample.Claim(3, false, 0, 4)->build = "other";
+    sample.Claim(1, false, 0, 4)->build = "outdated";
+    sample.Claim(2, false, 0, 4)->build = "";
+    CHECK(ls::lobby_roster::Mismatch(sample.seats, "ours", 0xf) == 1);
+    sample.seats[1].build = "ours";
+    CHECK(ls::lobby_roster::Mismatch(sample.seats, "ours", 0xf) == 3);
+    CHECK(ls::lobby_roster::Mismatch(sample.seats, "ours", 0x7) == -1);  // P4 left before the Steam update
+    sample.seats[3] = {};
+    CHECK(ls::lobby_roster::Mismatch(sample.seats, "ours", 0xf) == -1);
+}
+
+TEST_CASE("group leave text names present seats and a test start cannot advertise ranked play", "[online][coop]") {
+    namespace roster = rmre5::online_sessions::lobby_roster;
+    CHECK(roster::LeaveLine(0, 7).find("closes the lobby for everyone") != std::string::npos);
+    CHECK(roster::LeaveLine(2, 7) == "P3 leaves. Still here - P1, P2. Press again to leave.");
+    CHECK(roster::LeaveLine(3, 13) == "P4 leaves. Still here - P1, P3. Press again to leave.");
+    CHECK(roster::RuleLine(8, false, false) == "TEST / A8 / NO POST");
+    CHECK(roster::RuleLine(8, false, true) == "RESUME / A8 / RANKED");
+    CHECK(roster::RuleLine(1, true, false) == "CO-OP TRIAL / A1 / NO POST");
+}
