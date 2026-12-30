@@ -1801,7 +1801,8 @@ def since_last_version(doc: dict | None = None) -> dict:
         if (_git_cache.get("head") == head and _git_cache.get("markers") == markers
                 and time.time() - _git_cache.get("at", 0) < 15):
             return _git_cache["value"]
-    line = git("log", "-1", "--format=%H%x09%h%x09%cI%x09%s", "-G", "kModVersion", "--", VERSION_FILE).strip()
+    # Include version bumps made during a release merge. Plain -G skips merge commits.
+    line = git("log", "-1", "--first-parent", "--format=%H%x09%h%x09%cI%x09%s", "-G", "kModVersion", "--", VERSION_FILE).strip()
     if line.count("\t") < 3:
         raise DeskError(f"no commit in git sets kModVersion in {VERSION_FILE}")
     full, short, at, subject = line.split("\t", 3)

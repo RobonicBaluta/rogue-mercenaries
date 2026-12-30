@@ -65,6 +65,22 @@ class PackagePlanTests(unittest.TestCase):
         self.git("commit", "-q", "--no-gpg-sign", "-m", title)
         return self.git("rev-parse", "--short", "HEAD")
 
+    def test_version_set_by_the_merge_itself(self):
+        # A detached release worktree resolves conflicts and bumps the version
+        # while merging the feature branch into the build.
+        trunk = self.git("branch", "--show-current")
+        self.git("checkout", "-q", "-b", "feature")
+        (self.root / "change").write_text("code")
+        self.commit("feature")
+        self.git("checkout", "-q", trunk)
+        self.git("merge", "--no-ff", "--no-commit", "feature")
+        (self.root / desk.VERSION_FILE).write_text('constexpr char kModVersion[] = "0.4.0h";\n')
+        merged = self.commit("prepare tester build")
+        self.commit("after release")
+        result = desk.since_last_version({"packages": []})
+        self.assertEqual(result["base"]["version"], "0.4.0h")
+        self.assertEqual(result["base"]["commit"], merged)
+
     def test_completed_package_invalidates_cache_even_on_same_head(self):
         doc = {"packages": [dict(self.package, state="asked")]}
         self.assertEqual(desk.since_last_version(doc)["base"]["commit"], self.bump)
