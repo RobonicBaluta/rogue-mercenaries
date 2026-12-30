@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-30T19:37:41+01:00",
+ "updated": "2026-12-30T23:30:33+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -37729,6 +37729,114 @@
     "40302e18"
    ],
    "version": "0.4.0i"
+  },
+  {
+   "id": "change-sounds",
+   "title": "change sounds",
+   "ask": "I added the skill_ready.wav for... well... skill ready sound, and RE4R's Merchant Extra Voice Clips.rar for the RE4R Merchant sounds, change them, so we have those selected in the rar",
+   "source": "You, 2026-12-30",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 155,
+   "stage": "testing",
+   "created": "2026-12-30T23:11:34+01:00",
+   "updated": "2026-12-30T23:30:33+01:00",
+   "history": [
+    {
+     "at": "2026-12-30T23:11:34+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-30T23:11:34+01:00",
+     "by": "you",
+     "stage": "building",
+     "text": "Sent to Codex: build it"
+    },
+    {
+     "at": "2026-12-30T23:11:59+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Locating your skill_ready.wav and Merchant archive, checking the earlier Candidate 2 change and how the shop picks voice lines."
+    },
+    {
+     "at": "2026-12-30T23:12:35+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Working in E:/ClaudeTmp/wt-change-sounds. The WAV in Descargas exactly matches the installed Candidate 2. Checking the package output too. The archive has 7 Sell and 8 No Money clips for the two missing RE4R shop moments. Keeping the existing 32 lines and the separate RE4 Merchant."
+    },
+    {
+     "at": "2026-12-30T23:14:40+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Imported the 15 MP3s through Rogue Desk's Voices code and rendered 47 RE4R lines. The release generator, installed cue and your WAV match byte for byte. Checking that the old voice list and a changed WAV fail the tests. Online each PC uses its own Merchant on local sale and short-of-Naira events. Shop rules and network messages stay the same."
+    },
+    {
+     "at": "2026-12-30T23:15:50+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The second read caught a test that would block removing the last recorded take in Rogue Desk. I removed that restriction. The checks still cover all six RE4R moments and each listed recording. Validating playback with the game's own Vorbis decoder."
+    },
+    {
+     "at": "2026-12-30T23:19:34+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "All 146 desk voice checks passed. The mod's 32-bit Vorbis decoder read all 47 distinct lines and the 15 additions match the archive. The release audio step staged all 47 and the exact supplied WAV. This PC already has the matching WAV and a separate co-op trial DLL, so the install will add only the 15 OGG files and update voices.json."
+    },
+    {
+     "at": "2026-12-30T23:20:45+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Confirmed both negative controls. The old voice list fails on RE4R sales and insufficient Naira. The former rising cue fails the WAV comparison. All 66 cue checks pass with your sound. Once the control run finishes, the merge gate will test commit 220859c9 on x64 and Win32."
+    },
+    {
+     "at": "2026-12-30T23:24:30+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "All 40 x64 groups passed, including 14 voice cases with 991 assertions. The Win32 build and tests are running. Checked that the PC and Desk agree before installation and that the previous 32 RE4R recordings stay identical."
+    },
+    {
+     "at": "2026-12-30T23:29:01+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Merge gate landed 220859c9. All 40 groups passed on x64 and Win32, with zero stack frames over budget. RE5 is closed. Backing up voices.json, installing the 15 lines on this PC and checking the installed pack against the archive and the Desk."
+    },
+    {
+     "at": "2026-12-30T23:30:33+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "Installed all 7 Sell and 8 No Money clips from your archive for The Merchant (RE4R) on this PC. His other 32 lines and the original RE4 Merchant are unchanged. Your skill_ready.wav already matches the installed and packaged cue byte for byte. All 47 lines decoded, Rogue Desk matches the game, and all 40 test groups passed on x64 and Win32. The co-op trial DLL and settings stayed in place.",
+     "commit": "220859c9"
+    }
+   ],
+   "progress": "Installed all 7 Sell and 8 No Money clips from your archive for The Merchant (RE4R) on this PC. His other 32 lines and the original RE4 Merchant are unchanged. Your skill_ready.wav already matches the installed and packaged cue byte for byte. All 47 lines decoded, Rogue Desk matches the game, and all 40 test groups passed on x64 and Win32. The co-op trial DLL and settings stayed in place.",
+   "waiting": "",
+   "checks": [
+    {
+     "text": "Select The Merchant (RE4R) in SHOP > VOICES > MERCHANTS with MERCHANT VOICE on. In a run's SHOP, let him finish greeting you. Sell two items separately in ORGANIZE, at least two seconds apart. You should hear two different Sell replies.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With The Merchant (RE4R) still active, try to buy something you lack the Naira for. Let him finish and try again after at least two seconds. You should hear two different No Money replies.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With MASTER and CUES above OFF, move CUES one step in MOD SETTINGS > SOUND. Listen for the short low tone from your skill_ready.wav.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Use a skill in an arena. When it recharges, you should hear that same short tone once.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "220859c9"
+   ]
   }
  ],
  "workshops": [
