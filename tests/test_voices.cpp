@@ -275,32 +275,34 @@ TEST_CASE("a moment never says the same take twice running when it has two or mo
     CHECK(seen.size() == 3);
 }
 
-TEST_CASE("the shipped configs/voices.json: four Merchants (RE4's among them) and three announcers, a free starter each, lines for every moment", "[voices]") {
+TEST_CASE("the shipped configs/voices.json: a free starter each, both RE4 Merchants cover every shop moment", "[voices]") {
     std::ifstream in(RM_SOURCE_DIR "/configs/voices.json");
     REQUIRE(in);
     const nlohmann::json j = nlohmann::json::parse(in);
     std::string error;
     const Catalog c = ParseCatalog(j, &error);
     CHECK(error.empty());
-    // Rogue Desk adds packs (a made voice, or the user's own sound files) and turns some off: the seven of 0.3.9i stay
-    // listed, on or off (players bought them), more may come.
+    // Rogue Desk can turn purchased packs off, but their IDs stay in the catalogue.
     const auto isOff = [&](const std::string& id) { return std::find(c.off.begin(), c.off.end(), id) != c.off.end(); };
-    for (const char* id : {"courier", "stranger", "quartermaster", "re4_merchant", "tricell_pa", "hype", "bsaa_hq"}) {
+    for (const char* id : {"courier", "stranger", "quartermaster", "re4_merchant", "the_merchant_re4r", "tricell_pa", "hype", "bsaa_hq"}) {
         INFO(id);
         CHECK((c.Find(id) != nullptr) != isOff(id));
     }
-    CHECK(c.packs.size() + c.off.size() >= 7);
-    // RE4's Merchant in his own voice (scripts/voices/re4_merchant.py makes his files from the player's RE4): sold, not given.
-    // Each of his lines has its recording (which ones they are is the user's to say on Rogue Desk).
+    // The Desk can remove a moment's last take. Both RE4 packs need a recording for every remaining line.
+    const auto re4Merchant = [](const nlohmann::json& p) { return p["id"] == "re4_merchant" || p["id"] == "the_merchant_re4r"; };
     for (const nlohmann::json& p : j["packs"]) {
-        if (p["id"] != "re4_merchant") continue;
+        if (!re4Merchant(p)) continue;
+        INFO(p["id"].get<std::string>());
         CHECK(p["kind"] == "merchant");
         CHECK_FALSE(p.value("starter", false));
         CHECK(p["price"].get<int>() > 0);
         for (const auto& [moment, takes] : p["lines"].items()) {
+            CHECK(takes.is_array());
             for (std::size_t n = 1; n <= takes.size(); ++n) {
-                INFO(moment << "/" << n);
-                CHECK(p["recordings"].contains(moment + "/" + std::to_string(n)));
+                const std::string key = moment + "/" + std::to_string(n);
+                INFO(key);
+                REQUIRE(p["recordings"].contains(key));
+                CHECK_FALSE(p["recordings"][key].value("file", "").empty());
             }
         }
     }
@@ -318,8 +320,8 @@ TEST_CASE("the shipped configs/voices.json: four Merchants (RE4's among them) an
     }
     for (const nlohmann::json& p : j["packs"]) {
         const Kind kind = *KindFromId(p["kind"].get<std::string>());
-        // A pack of the user's own sound files may be silent in a moment; a made voice says something in each.
-        if (p["id"] != "re4_merchant" && p.contains("voice") && p["voice"].value("model", "") == "files") continue;
+        // Other packs of the user's own recordings can leave moments empty.
+        if (!re4Merchant(p) && p.contains("voice") && p["voice"].value("model", "") == "files") continue;
         for (int i = 0; i < kMomentCount; ++i) {
             const Moment m = static_cast<Moment>(i);
             if (KindOf(m) != kind) continue;

@@ -225,6 +225,10 @@ else:
         if not os.path.isfile(p):
             check(False, f"{cid}.wav written")
             continue
+        if cid == "skill_ready":
+            # The supplied WAV is core 32 with the current cut and level. Check the finished cue as well as the bank.
+            check(hashlib.sha256(Path(p).read_bytes()).hexdigest() == "d317625b7b50c73bc60f2fe518c23cffebd65910c9087cfeb79a07be6df23353",
+                  "skill_ready.wav matches the user's file (desk change-sounds)")
         with wave.open(p) as f:
             fmt = (f.getnchannels(), f.getsampwidth(), f.getframerate())
             n = f.getnframes()
