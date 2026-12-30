@@ -317,7 +317,7 @@ struct OnlineExperimentalStartup {
                 std::string& list = b.online ? on : off;
                 list += (list.empty() ? "" : ", ") + map->boss->name;
             }
-            RM_LOGI("online boss: real bosses on (TEST BUILD or adapter.json online_bosses): %s; champion fights for %s", on.c_str(),
+            RM_LOGI("online boss: real bosses on: %s; champion fights for %s", on.c_str(),
                     off.empty() ? "none" : off.c_str());
         }
         if (host && callbacks.bossChampion) {
@@ -325,8 +325,9 @@ struct OnlineExperimentalStartup {
                     callbacks.runLength.empty() ? "(the first)" : callbacks.runLength.c_str(), callbacks.bossChampion->name.c_str(),
                     callbacks.bossChampion->unit_class.c_str(), callbacks.bossChampion->hp);
         } else if (host) {
-            RM_LOGI("online run: length %s, no boss arenas online yet%s", callbacks.runLength.empty() ? "(the first)" : callbacks.runLength.c_str(),
-                    callbacks.champions ? "; champion fights where the bosses would be" : "");
+            RM_LOGI("online run: length %s, %zu boss stages enabled, champion fights %s",
+                    callbacks.runLength.empty() ? "(the first)" : callbacks.runLength.c_str(),
+                    callbacks.bossStages.size(), callbacks.champions ? "on" : "off");
         }
         if (host && callbacks.enemyClasses.size() > 1) {
             std::string list;

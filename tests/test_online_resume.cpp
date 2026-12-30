@@ -6,6 +6,10 @@
 #include <algorithm>
 
 #include "../adapters/re5/src/online_arena_pool.h"
+#include "../adapters/re5/src/online_fight_keep.h"
+#include "../adapters/re5/src/online_intermission_codec.h"
+#include "../adapters/re5/src/online_intermission_run.h"
+#include "../adapters/re5/src/online_reward_codec.h"
 #include "../adapters/re5/src/online_run_session.h"
 #include "rm/content.h"
 #include "test_support.h"
@@ -71,6 +75,171 @@ std::vector<std::string> Offers(HostSession& host, int seat, double now) {
     return out;
 }
 }  // namespace
+
+// Same characters, map and seed, with Chris doing the giving in either seat. Reward cards can
+// legitimately differ between seats. Compare each owner's offer and balance to what their PC gets.
+TEST_CASE("Short both ways: personal rewards, GIVE, a fight rejoin and the arena four boss",
+          "[online][online_resume][online_wire][own_wallets]") {
+    namespace im = rmre5::online_intermission;
+    namespace reward = rmre5::online_reward;
+    namespace keep = rmre5::fightkeep;
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const auto session = [&] {
+        auto s = NewSession(loaded.content);
+        REQUIRE(s->SetOwnWallets(true).ok());
+        REQUIRE(s->SetChampions(true).ok());
+        REQUIRE(s->SetBosses({103}).ok());  // Uroboros
+        return s;
+    };
+    const int chris = GENERATE(0, 1);
+    CAPTURE(chris);
+    const Player a{"chris", "chris_bsaa"}, b{"sheva", "sheva_bsaa"};
+    auto host = session();
+    REQUIRE(host->Start(chris ? b : a, chris ? a : b, 108, 0, 1.0, "short").ok());
+    double now = 2.0;
+    for (int arena = 1; arena <= 3; ++arena) {
+        CAPTURE(arena);
+        REQUIRE(host->controller()->state().arena_index == arena);
+        FightToTheEnd(*host, now);
+        const auto won = host->FinishArena(now);
+        REQUIRE(won.ok());
+        if (arena == 2) CHECK(won->bonus_untouched == 0);
+        for (int seat : {0, 1}) Order(*host, seat, CommandKind::ResultsReady);
+        const auto epoch = static_cast<std::uint64_t>(100 + arena);
+        const rmre5::online_inventory::Binding sender{0, 1, 21, 42, epoch}, receiver{1, 0, 42, 21, epoch};
+        const auto view = host->SnapshotForSeat(1, now);
+        REQUIRE(view);
+        REQUIRE(view->reward_offers.size() >= 2);
+        REQUIRE(view->reward_offers.size() <= reward::kMaxChoices);
+        std::array<reward::Offer, reward::kMaxChoices> offers{};
+        const auto count = static_cast<std::uint8_t>(view->reward_offers.size());
+        for (std::size_t n = 0; n < count; ++n) {
+            const auto& o = view->reward_offers[n];
+            offers[n] = reward::Fit(reward::OfferOf(o.kind, o.id, o.title, o.detail, o.rarity, o.named_id, o.base_id), count);
+        }
+        reward::Host send(sender, 0);
+        reward::Guest receive(receiver, 0);
+        REQUIRE(send.Begin(epoch, offers, count));
+        reward::Packet packet{};
+        REQUIRE(send.PendingOffer());
+        REQUIRE(reward::Encode(*send.PendingOffer(), packet));
+        reward::Message cards;
+        REQUIRE(reward::Decode(packet.data(), packet.size(), cards));
+        REQUIRE(receive.Observe(cards) == reward::Decision::New);
+        CHECK(cards.offers == offers);
+        REQUIRE(receive.Choose(1, 1));  // Guest takes the second card, host the first.
+        REQUIRE(receive.PendingChoice());
+        REQUIRE(reward::Encode(*receive.PendingChoice(), packet));
+        reward::Message pick;
+        REQUIRE(reward::Decode(packet.data(), packet.size(), pick));
+        REQUIRE(send.Inspect(pick) == reward::Decision::New);
+        REQUIRE(pick.choice == 1);
+        for (int seat : {chris, 1 - chris}) {
+            const auto rev = host->NextCommandRevision(seat);
+            REQUIRE(rev);
+            const Command take{seat, *rev, CommandKind::ChooseReward, seat ? pick.choice : std::size_t{0}};
+            const auto before = host->SnapshotForSeat(seat, now);
+            REQUIRE(before);
+            REQUIRE(before->reward_offers.size() > static_cast<std::size_t>(seat));
+            const auto& card = before->reward_offers[seat];
+            CAPTURE(seat, card.kind, card.id);
+            const auto own = host->SeatSupplies(seat), other = host->SeatSupplies(1 - seat);
+            REQUIRE(host->ApplyCommand(take).status.ok());
+            CHECK(host->ApplyCommand(take).duplicate);
+            CHECK(host->SeatSupplies(1 - seat) == other);
+            const auto items = host->PendingGrantsForSeat(seat);
+            if (card.kind == "supplies") {
+                CHECK(host->SeatSupplies(seat) == own + card.amount);
+            } else if (card.kind == "weapon") {
+                REQUIRE(items);
+                CHECK(std::count_if(items->items.begin(), items->items.end(), [&](const ItemGrant& grant) {
+                    return grant.weapon_instance == card.weapon.instance_id;
+                }) == 1);
+            } else if (card.kind == "item") {
+                const auto* item = loaded.content->loadouts().FindEquipment(card.id);
+                REQUIRE(item);
+                REQUIRE(items);
+                CHECK(std::count_if(items->items.begin(), items->items.end(), [&](const ItemGrant& grant) {
+                    return grant.game_item == item->game_item;
+                }) == 1);
+            } else {
+                FAIL("Expected a weapon, item or Naira for this seed");
+            }
+            if (items) REQUIRE(host->AcknowledgeGrants(seat, items->revision));
+        }
+        REQUIRE(send.Commit(pick, true));
+        CHECK(send.Inspect(pick) == reward::Decision::Duplicate);
+        reward::Message ack;
+        REQUIRE(send.Acknowledge(pick, ack));
+        REQUIRE(receive.OnResponse(ack));
+        CHECK_FALSE(receive.OnResponse(ack));
+
+        const auto giver = host->SeatSupplies(chris), recipient = host->SeatSupplies(1 - chris);
+        REQUIRE(giver >= kGiveNaira);
+        const auto rev = host->NextCommandRevision(chris);
+        REQUIRE(rev);
+        const Command give{chris, *rev, CommandKind::GiveNaira};
+        REQUIRE(host->ApplyCommand(give).status.ok());
+        CHECK(host->ApplyCommand(give).duplicate);
+        CHECK(host->SeatSupplies(chris) == giver - kGiveNaira);
+        CHECK(host->SeatSupplies(1 - chris) == recipient + kGiveNaira);
+        const auto local = im::RunView(*host, 0, now);
+        auto remote = im::RunView(*host, 1, now);
+        REQUIRE(local);
+        REQUIRE(remote);
+        remote->epoch = epoch;
+        remote->revision = 2;
+        im::wire::ViewPackets chunks{};
+        REQUIRE(im::wire::EncodeView(sender, *remote, chunks));
+        im::wire::ViewInbox inbox;
+        for (const auto& chunk : chunks) REQUIRE(inbox.Accept(receiver, chunk));
+        REQUIRE(inbox.Latest());
+        CHECK(inbox.Latest()->supplies == local->partnerSupplies);
+        CHECK(inbox.Latest()->partnerSupplies == local->supplies);
+        CHECK(inbox.Latest()->supplies == static_cast<std::uint64_t>(host->SeatSupplies(1)));
+        CHECK(local->supplies == static_cast<std::uint64_t>(host->SeatSupplies(0)));
+        remote->revision = 1;
+        REQUIRE(im::wire::EncodeView(sender, *remote, chunks));
+        CHECK_FALSE(inbox.Accept(receiver, chunks.front()));
+        for (int seat : {0, 1}) Order(*host, seat, CommandKind::LeaveShop);
+        for (int seat : {0, 1}) Order(*host, seat, CommandKind::VoteRoute);
+        REQUIRE(host->ResolvedRouteVote());
+        const int stage = host->controller()->PlannedMapKey();
+        now += 10;
+        if (arena == 1) {
+            const auto saved = host->SaveResume();
+            REQUIRE(saved);
+            REQUIRE(host->BeginNextArena(stage, now).ok());
+            const std::string own = nlohmann::json{{"stage", stage}, {"arena", 2}}.dump();
+            const auto fight = keep::Marked(own);
+            const auto redo = keep::RedoResume(*saved, own, fight);
+            REQUIRE(redo != *saved);
+            auto back = session();
+            now += 60;
+            REQUIRE(back->Resume(redo, now, stage).ok());
+            for (int seat : {0, 1}) {
+                CHECK(back->SeatSupplies(seat) == host->SeatSupplies(seat));
+                CHECK(back->Gifts(seat) == 0);
+            }
+            host = std::move(back);
+        } else {
+            REQUIRE(host->BeginNextArena(stage, now).ok());
+        }
+        const auto hud = host->CombatHud(now);
+        REQUIRE(hud);
+        CHECK(hud->Naira(true) == host->SeatSupplies(0));
+        CHECK(hud->Naira(false) == host->SeatSupplies(1));
+        now += 1;
+    }
+    REQUIRE(host->controller()->state().arena_index == 4);
+    REQUIRE(host->Boss());
+    CHECK(host->Boss()->unit_class == "uEm40");
+    CHECK_FALSE(host->Champion());
+    FightToTheEnd(*host, now);
+    REQUIRE(host->FinishArena(now).ok());
+    CHECK_FALSE(host->SaveCleared(1));
+}
 
 // The Online: what broke workshop (2026-12-20, the user's run lost on the results 4 s after arena 1's clear): the run is saved
 // the moment an arena is won, and comes back to that same reward.

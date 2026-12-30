@@ -287,12 +287,23 @@ private:
         if (repeat.Due(now)) repeat.Said(now, netprobe::SendIntermissionView(views_[seat]));
     }
 
+    // Same P1/P2 order on both machines. Compare a guest's complete view with the host's
+    // copy of that revision, even when the network skipped an intermediate purchase.
+    static void LogPairWallets(const online_intermission::View& view, int seat, const char* side) {
+        if (view.players != 2 || !view.ownWallets) return;
+        RM_LOGI("online pair: epoch=%llu %s view=P%d rev=%u P1=%llu P2=%llu Naira gifts=%u",
+                static_cast<unsigned long long>(view.epoch), side, seat + 1, view.revision,
+                static_cast<unsigned long long>(seat ? view.partnerSupplies : view.supplies),
+                static_cast<unsigned long long>(seat ? view.supplies : view.partnerSupplies), static_cast<unsigned>(view.gifts));
+    }
+
     bool TickGuest(double now) {
         const auto incoming = netprobe::LatestIntermissionView();
         if (incoming && incoming->revision > guestView_) {
             const auto group = netprobe::CurrentGroup();
             if (incoming->players != group.players || (!group.Pair() && incoming->recipient != group.localRunSeat)) return false;
             if (!ShowOwnerView(*incoming)) return false;
+            LogPairWallets(*incoming, 1, "guest");
             guestView_ = incoming->revision;
             g_onlineStageUiHost.RequestRefresh();
         }
@@ -947,6 +958,7 @@ private:
                 if (!ShowOwnerView(*next)) return false;
                 g_onlineStageUiHost.RequestRefresh();
             }
+            LogPairWallets(*next, seat, "host");
             current = std::move(*next);
             if (seat != 0) repeats_[seat].Changed();  // a change of the host's own view is nothing to send
         }

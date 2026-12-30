@@ -102,6 +102,14 @@ public:
     bool ShopReady(int seat) const { return begun_ && !failed_ && (host_ ? bridge_->Delivered(seat) : seat == 1 && choiceConfirmed_); }
     // This PC's player has taken a reward: its bag changes from here on (the save of a won arena is the bag before it).
     bool OwnRewardTaken() const { return begun_ && (host_ ? bridge_->Chosen(0) : choiceStarted_ || choiceConfirmed_); }
+    // Log the card itself on both PCs. A full bag may send it to storage or pay its value instead.
+    std::string PairSelection(int seat) const {
+        if (!ShopReady(seat)) return {};
+        if (host_) return bridge_->Selection(seat);
+        const auto offered = netprobe::PendingRewardOffer();
+        if (!offered || offered->offerId != offerId_ || choice_ >= offered->count || choice_ >= offered->offers.size()) return {};
+        return offered->offers[choice_].title;
+    }
     std::string RewardReceipt(int seat) const {
         if (!begun_ || !host_ || !bridge_ || !bridge_->Chosen(seat)) return {};
         return (bridge_->Delivered(seat) ? (PaidAsNaira(seat) ? "OVERFLOW TO NAIRA  " : "RECEIVED  ") : "PENDING  ") +

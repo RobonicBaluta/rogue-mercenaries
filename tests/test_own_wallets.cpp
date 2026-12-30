@@ -641,6 +641,14 @@ TEST_CASE("own wallets: the shop's screen says whose Naira it is and what the pa
         }
     }
     CHECK(told > 20);
+    // On rejoin the new host session starts counting GIVE again. The same count is new money,
+    // even if the guest only sees the shop after the transfer. Ordinary travel must not replay it.
+    ui.SetArenaContext(run.content, first.owner, 2, "", 0, "", 101);
+    CHECK(open(101, 1) == 1);
+    ui.SetArenaContext(run.content, first.owner, 3, "", 0, "", 202);
+    CHECK(open(202, 1) == 1);
+    ui.SetArenaContext(run.content, first.owner, 4, "", 0, "", 202);
+    CHECK(open(203, 1) == 0);
     // One purse: no gift, and the shop says it is shared.
     Shop shared(false);
     const auto view = shared.View(1);

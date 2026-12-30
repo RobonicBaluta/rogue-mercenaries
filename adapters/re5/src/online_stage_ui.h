@@ -68,16 +68,17 @@ public:
     // `stage`: the arena's map (online_maps), for the vote's map of the road so far; arena 1 starts a new road. `look`: what it
     // was fought in, by name ("Night"; "" its map as it is).
     void SetArenaContext(std::shared_ptr<const rm::Content> content, std::string owner, int arena, std::string objective,
-                         int stage = -1, const std::string& look = {}) {
+                         int stage = -1, const std::string& look = {}, std::uint64_t sittingEpoch = 0) {
         std::lock_guard lock(mutex_);
         content_ = std::move(content);
         owner_ = std::move(owner);
         arena_ = arena;
         objective_ = std::move(objective);
-        if (arena <= 1) {
-            road_.clear();
-            giftsSeen_ = 0;  // a new run's host counts from none
-        }
+        if (arena <= 1) road_.clear();
+        // A rejoin creates a fresh HostSession even halfway through the run. Its first GIVE can arrive
+        // before this shop opens, with exactly the same count we last saw in the previous session.
+        if (arena <= 1 || giftSession_ != sittingEpoch) giftsSeen_ = 0;
+        giftSession_ = sittingEpoch;
         if (arena >= 1 && arena <= 64) {
             if (road_.size() < static_cast<std::size_t>(arena)) road_.resize(static_cast<std::size_t>(arena));
             road_[static_cast<std::size_t>(arena - 1)].stage = stage;
@@ -1648,6 +1649,7 @@ private:
     std::uint8_t ownerSlot_ = 0xFF, offerCount_ = 0;
     int gifts_ = 0;       // TakeGifts
     int giftsSeen_ = 0;   // the host's count this PC has told already, kept from shop to shop
+    std::uint64_t giftSession_ = 0;
     std::uint32_t rerollTokens_ = 0;
     std::string summary_, error_;
     std::array<online_reward::Offer, online_reward::kMaxChoices> offers_{};

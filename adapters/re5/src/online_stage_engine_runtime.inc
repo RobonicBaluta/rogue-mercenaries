@@ -2202,7 +2202,7 @@ void DriveOnlineStage(double now) {
             const std::string role = online_roster::PlayerLabel(startup.ownRunSeat);
             const std::string objective = online_maps::Name(exchange.snapshot.stage);
             g_onlineStageUiHost.ViewModel().SetArenaContext(g->content, character ? role + "  " + character->name : role,
-                                                          wave.arenaNumber, objective, exchange.snapshot.stage, MapLookFought());
+                                                          wave.arenaNumber, objective, exchange.snapshot.stage, MapLookFought(), startup.sittingEpoch);
             g_onlineStageUiHost.ViewModel().SetUpgradeLines(OnlineUpgradeSections);  // an upgrade's lines, now -> after
             g_onlineStageUiHost.ViewModel().SetNewMaps([](int key) { return g && g->run && g->run->MapIsNew(key); });  // the vote's NEW tags
             g_onlineStageUiHost.ViewModel().SetHealth(LocalHealth);  // this PC's health in the shop (the QoL Ideas workshop)
@@ -2292,7 +2292,16 @@ void DriveOnlineStage(double now) {
                 return;
             }
         }
+        const bool pair = startup.groupPlayers == 2;
+        const bool readyBefore[] = {pair && wave.isHost && g_onlineStageResults->ShopReady(0),
+                                    pair && g_onlineStageResults->ShopReady(1)};
         g_onlineStageResults->Tick(now);
+        // Compare the host's confirmed delivery with the guest's accepted choice once, never on a retry.
+        for (int seat = wave.isHost ? 0 : 1; pair && seat < 2; ++seat) {
+            if (readyBefore[seat] || !g_onlineStageResults->ShopReady(seat)) continue;
+            RM_LOGI("online pair: epoch=%llu arena=%d %s P%d reward=%s", static_cast<unsigned long long>(startup.epoch),
+                    wave.arenaNumber, wave.isHost ? "host" : "guest", seat + 1, g_onlineStageResults->PairSelection(seat).c_str());
+        }
         {   // The run won (both players cleared the final arena): the announcer's line once, on both PCs.
             static std::uint64_t wonSaid = 0;
             if (g_onlineStageResults->finished() && wonSaid != startup.epoch) {
