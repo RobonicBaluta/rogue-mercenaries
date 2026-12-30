@@ -76,8 +76,8 @@
       "id": "daily-run#6",
       "card": "daily-run",
       "label": "DAILY RUN MODS #6",
-      "text": "DAILY FOR TWO from 28 Dec: you two never share a costume slot; without your partner's mod their card says MODEL MISSING and they show in that slot's own model; each wears the day's outfit from arena 1",
-      "since": "0.4.0c"
+      "text": "In DAILY FOR TWO, check you have different costume slots. If a partner's mod is missing, look for MODEL MISSING and the original outfit for that slot in arena 1.",
+      "since": "0.4.0f"
     },
     {
       "id": "online-shop-and-refine-as-solo-shows-the#1",
@@ -468,8 +468,8 @@
       "id": "online#4",
       "card": "online",
       "label": "ONLINE #4",
-      "text": "Arena 4 is a real boss (Uroboros, U-8 or Popokarimu) on both screens, never the Wesker probe. In a Long run, arena 7's route offers Mkono or Jill, never Aheri; Jill kicks, sweeps, rolls and jumps down on both screens, nobody can rescue her, and once killed she clears the arena and stays down.",
-      "since": "0.3.9j"
+      "text": "Reach the arena 4 boss together. On a Long run compare the arena 8 vote. Mkono, Aheri and Jill are possible. If Jill appears, check her attacks on both screens and make sure she stays down after defeat.",
+      "since": "0.4.0f"
     },
     {
       "id": "online#5",
@@ -569,8 +569,8 @@
       "id": "hourglasses-online#5",
       "card": "hourglasses-online",
       "label": "HOURGLASSES ONLINE #5",
-      "text": "Finish a card: its Naira at once in the shared purse; at the arena's end the BONUS TIME row on both screens with the same numbers, and both of you get a better reward",
-      "since": "0.3.9i"
+      "text": "Finish a card. Check your share of the Naira, then compare the BONUS TIME row at the clear and the improved rewards on both screens.",
+      "since": "0.4.0f"
     },
     {
       "id": "hourglasses-online#6",
@@ -1689,8 +1689,8 @@
       "id": "drone-flight-modes-and-a-drone-you-can-s#6",
       "card": "drone-flight-modes-and-a-drone-you-can-s",
       "label": "DRONE FLIGHT MODES #6",
-      "text": "Fly fast into an enemy (not a boss): the enemy flinches and the drone crashes; another bump only 10 s later. A boss: the drone passes through",
-      "since": "0.4.0b"
+      "text": "In ANGLE or ACRO, fly into an ordinary enemy while the bomb is recharging. Check the flinch and the crash, then compare a second impact once BOMB READY returns.",
+      "since": "0.4.0f"
     },
     {
       "id": "drone-flight-modes-and-a-drone-you-can-s#7",
@@ -1758,12 +1758,12 @@
       "id": "stops-online#4",
       "card": "stops-online",
       "label": "STOPS ONLINE #4",
-      "text": "What a stop gives (items, ammo, a gun or perk pick) comes to each of you; the Naira it pays or costs changes once for the team",
+      "text": "Compare the items, ammo or choices each player receives. Check your balances before and after the stop. Each reward or cost should apply just once.",
       "moment": "stop",
       "proof": "stop_items_each",
       "eyes": true,
       "step": "What the stop gave reached each of you",
-      "since": "0.3.9i"
+      "since": "0.4.0f"
     },
     {
       "id": "stops-online#5",
