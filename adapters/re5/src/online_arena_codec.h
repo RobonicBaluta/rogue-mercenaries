@@ -699,6 +699,7 @@ struct ArenaClear {
     // With own wallets: each player's part of `supplies` (bytes 176..184, arena_wire::kClearOwnAt), zero until 2026-12-21.
     std::optional<std::array<std::uint32_t, 2>> own;
     bool groupContinues = false;  // the live run has another arena, even if the finale extended the lobby length
+    bool nativeBackup = false;    // a same-map continuation needs a stage reload to dismiss a native partner
     bool operator==(const ArenaClear&) const = default;
 };
 
@@ -765,6 +766,7 @@ struct ArenaSnapshot {
     std::shared_ptr<const TeamRound> team;
     unsigned SeatMask() const { return players >= 2 && players <= 4 ? (1u << players) - 1 : 0; }
     bool AllDown() const { return fallenSeats && fallenSeats == SeatMask(); }
+    bool NeedsPlayerReset() const { return fallenSeats || (result && result->nativeBackup); }
 };
 
 namespace arena_wire {
@@ -945,6 +947,7 @@ inline bool Valid(const Message& m) {
     if (s.wipe && (s.phase != ArenaPhase::Aborted || !s.playerDied || !s.AllDown() ||
                    s.wipe->kills > mostInAll || s.wipe->credits < 0)) return false;
     if (s.result && s.result->groupContinues && s.players <= 2) return false;
+    if (s.result && s.result->nativeBackup && s.players == 4) return false;
     if (s.result && (s.phase != ArenaPhase::Cleared || s.result->rating < rm::Rating::S ||
         s.result->rating > rm::Rating::C || s.result->kills > mostInAll ||
         s.result->credits < 0 || s.result->supplies < 0 || (s.result->cut && s.result->rating != rm::Rating::C))) return false;
@@ -1300,7 +1303,7 @@ inline bool Encode(const Message& m, std::array<std::uint8_t, Size>& out) {
         Write32(out.data() + 64, r.seconds);
         Write32(out.data() + 68, r.kills);
         Write32(out.data() + 72, r.damage);
-        out[88] = r.groupContinues ? 1 : 0;
+        out[88] = static_cast<std::uint8_t>((r.groupContinues ? 1 : 0) | (r.nativeBackup ? 2 : 0));
         out[76] = r.cut ? 1 : 0;  // END THIS ARENA online (2026-12-09)
         if (r.bonus) {
             out[77] = r.bonus->given;
@@ -1641,11 +1644,12 @@ inline bool Decode(const std::uint8_t* bytes, std::size_t size, Message& out) {
     } else if (bytes[92] == 8) {
         const auto supplies = Read64(bytes + 48), credits = Read64(bytes + 56);
         if (!bytes[93] || supplies > INT64_MAX || credits > INT64_MAX) return false;
-        if (bytes[76] > 1 || bytes[88] > 1) return false;
+        if (bytes[76] > 1 || bytes[88] > 3) return false;
         for (std::size_t i = bytes[77] ? 88 : 77; i < 92; ++i) if (i != 88 && bytes[i]) return false;
         value.snapshot.result = ArenaClear{static_cast<rm::Rating>(bytes[93] - 1), Read32(bytes + 64),
             Read32(bytes + 68), Read32(bytes + 72), static_cast<std::int64_t>(supplies), static_cast<std::int64_t>(credits)};
-        value.snapshot.result->groupContinues = bytes[88] == 1;
+        value.snapshot.result->groupContinues = (bytes[88] & 1) != 0;
+        value.snapshot.result->nativeBackup = (bytes[88] & 2) != 0;
         value.snapshot.result->cut = bytes[76] == 1;  // END THIS ARENA online (2026-12-09)
         if (bytes[77]) {
             auto& bonus = value.snapshot.result->bonus;

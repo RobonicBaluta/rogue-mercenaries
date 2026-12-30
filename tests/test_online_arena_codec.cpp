@@ -1223,6 +1223,35 @@ TEST_CASE("only the nearest living teammate receives Aheri's ammo even across a 
     }
 }
 
+TEST_CASE("Every PC dismisses native backup even when the next arena uses the same map", "[online][online_specials]") {
+    for (const int players : {2, 3, 4}) {
+        auto m = Active();
+        m.snapshot.players = static_cast<std::uint8_t>(players);
+        m.snapshot.phase = ArenaPhase::Cleared;
+        m.snapshot.remaining = 0;
+        auto& result = m.snapshot.result.emplace();
+        result.groupContinues = players > 2;
+        Packet packet{};
+        Message guest;
+        REQUIRE(Encode(m, packet));
+        REQUIRE(Decode(packet.data(), packet.size(), guest));
+        CHECK_FALSE(guest.snapshot.NeedsPlayerReset());
+        result.nativeBackup = true;
+        if (players == 4) {
+            CHECK_FALSE(Encode(m, packet));
+            continue;
+        }
+        REQUIRE(Encode(m, packet));
+        REQUIRE(Decode(packet.data(), packet.size(), guest));
+        CHECK(guest.snapshot.NeedsPlayerReset());
+        CHECK(guest.snapshot.fallenSeats == 0);
+        REQUIRE(guest.snapshot.result);
+        CHECK(guest.snapshot.result->groupContinues == (players > 2));
+        packet[88] |= 4;
+        CHECK_FALSE(Decode(packet.data(), packet.size(), guest));
+    }
+}
+
 TEST_CASE("a group learns of the earned Marathon finale in the clear before saving rewards", "[online][run_card]") {
     for (const int players : {3, 4}) {
         auto m = Active();

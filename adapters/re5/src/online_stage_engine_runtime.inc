@@ -2363,7 +2363,7 @@ void DriveOnlineStage(double now) {
                 // again loads again for them, as the host decides from the same view (online_new_enemies::NeedsLoad).
                 if (chosen && view->extras && online_maps::Supported(view->destination)) SetOnlineNextExtras(startup.epoch, view->destination, *view->extras);
                 const bool reload = chosen && view->extras && online_new_enemies::NeedsLoad(*g->content, *view->extras, view->destination);
-                if (!g_onlineChests.AwaitingDelivery() && chosen && (view->destination != startup.stage || exchange.snapshot.fallenSeats || reload)) {
+                if (!g_onlineChests.AwaitingDelivery() && chosen && (view->destination != startup.stage || exchange.snapshot.NeedsPlayerReset() || reload)) {
                     if (reload && view->destination == startup.stage && !exchange.snapshot.fallenSeats) {
                         static std::uint64_t told = 0;
                         if (std::exchange(told, startup.epoch) != startup.epoch)
@@ -2390,7 +2390,7 @@ void DriveOnlineStage(double now) {
                 // The core advances its route, RNG, quota and director normally.
                 bool hostRole = false;
                 std::vector<rm::PlayerSpot> players;
-                if (stage != startup.stage || exchange.snapshot.fallenSeats || reload) {
+                if (stage != startup.stage || exchange.snapshot.NeedsPlayerReset() || reload) {
                     NoteOnlineNightmareTravel(stage, online_nightmare::TraitMask(session->controller()->PlannedNightmareTraits()));
                     BeginOnlineMapRematch(startup, stage, now);
                     return;

@@ -556,6 +556,10 @@ struct OnlineStageCombat {
                     static_cast<std::uint32_t>(r.kills), static_cast<std::uint32_t>(std::ceil(r.damage_taken)),
                     r.supplies_awarded, r.credits_accrued};
                 snapshot.result->groupContinues = snapshot.players > 2 && r.arena < session->controller()->state().arena_count;
+                // Every guest follows the same decision even if the native partner failed to spawn locally.
+                const auto backup = OnlineAllySlotsForHeartbeat(startup.epoch);
+                snapshot.result->nativeBackup = snapshot.players == 2 ? (backup[0] || backup[1]) :
+                                                snapshot.players == 3 && backup[0] != 0;
                 snapshot.result->cut = r.cut;  // END THIS ARENA online (2026-12-09): the guest's earnings say so too
                 if (session->controller()->state().own_wallets) {  // each player's part of the Naira
                     const auto part = [&](std::size_t seat) {
