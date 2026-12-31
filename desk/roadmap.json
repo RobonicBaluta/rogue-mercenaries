@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-31T12:25:25+01:00",
+ "updated": "2026-12-31T12:48:35+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -37983,7 +37983,7 @@
    "rank": 157,
    "stage": "testing",
    "created": "2026-12-31T10:44:27+01:00",
-   "updated": "2026-12-31T12:25:25+01:00",
+   "updated": "2026-12-31T12:48:35+01:00",
    "history": [
     {
      "at": "2026-12-31T10:44:27+01:00",
@@ -38057,9 +38057,40 @@
      "by": "codex",
      "stage": "testing",
      "text": "Installed the same tested build on the testing PC desktop-rjc1qut. All three DLL copies match 26E551F2F54BA5FE. Verified the ten rules, manifest, unchanged adapter.json and all five backup files. Both PCs now have Some QoL. Open MOD SETTINGS > GAME on desktop-rjc1qut for the nine live checks. Restore point pc-before-0.4.0j-testerbuild-some-qol-20261231-122412."
+    },
+    {
+     "at": "2026-12-31T12:31:34+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Testing PC at 12:26:16 saved WALK on. At 12:26:22 the previous Rogue restriction turned it off in resumed run 0162. Checking the movement scope, replacing relative FOV labels with actual angles and keeping the view through pickups."
+    },
+    {
+     "at": "2026-12-31T12:40:58+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The 12:27:02 pickup uses item_get_first. Both halves of ordinary pickups and pick-up-and-use now keep the walking lens. Replacing offsets with 40 to 60 degree vertical angles and checking each pad layout. The second read also caught gun swaps, idle stick input and scope zoom."
+    },
+    {
+     "at": "2026-12-31T12:42:27+01:00",
+     "by": "codex",
+     "stage": "decided",
+     "text": "Playtest correction. Show actual degrees and keep the selected walking view through item pickups. Keep the workshop movement scope visible on the row."
+    },
+    {
+     "at": "2026-12-31T12:42:27+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "275 focused assertions passed across 10 cases after four cases caught the old behavior. Running the full gate before installing on desktop-rjc1qut and the development PC."
+    },
+    {
+     "at": "2026-12-31T12:48:35+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "Installed 8A24EF1151E940B7 on desktop-rjc1qut and desktop-ejb6m8p. Both FOV rows use absolute vertical angles. Pickups keep the walking view and swaps keep shoulder aim. Review caught controller layouts sharing the aim stick, idle input and scope zoom. Use the other stick for walking in regular RE5. At 12:26:22 the previous log showed Rogue switching walking off as originally chosen. The row now says RE5 ONLY. Both architectures passed all 40 groups. Backup pc-before-0.4.0j-testerbuild-some-qol-view-20261231-124723.",
+     "commit": "307eac55"
     }
    ],
-   "progress": "Installed the same tested build on the testing PC desktop-rjc1qut. All three DLL copies match 26E551F2F54BA5FE. Verified the ten rules, manifest, unchanged adapter.json and all five backup files. Both PCs now have Some QoL. Open MOD SETTINGS > GAME on desktop-rjc1qut for the nine live checks. Restore point pc-before-0.4.0j-testerbuild-some-qol-20261231-122412.",
+   "progress": "Installed 8A24EF1151E940B7 on desktop-rjc1qut and desktop-ejb6m8p. Both FOV rows use absolute vertical angles. Pickups keep the walking view and swaps keep shoulder aim. Review caught controller layouts sharing the aim stick, idle input and scope zoom. Use the other stick for walking in regular RE5. At 12:26:22 the previous log showed Rogue switching walking off as originally chosen. The row now says RE5 ONLY. Both architectures passed all 40 groups. Backup pc-before-0.4.0j-testerbuild-some-qol-view-20261231-124723.",
    "workshop": {
     "url": "/workshops/some-qol",
     "title": "Some QoL for RE5"
@@ -38068,8 +38099,8 @@
    "decisions": [
     "Campaign, extra episodes, Mercenaries and Reunion. Carry FOV and tint into every Rogue run, even ranked. New movement stays in regular RE5. Leave Versus alone.",
     "Add rows beside SNIPER AIM and HIT SHAKE under MOD SETTINGS > GAME.",
-    "Field of view starts at Original, then +2 to +20 degrees in two-degree steps.",
-    "Give aim its own row starting at Original. Keep scopes, cutscenes and scripted cameras unchanged.",
+    "Show actual vertical angles instead of additions to the original. Keep Original and provide 40 to 60 degrees in steps of two. Hold that view while picking up items.",
+    "Give shoulder aim a separate vertical angle. Keep the chosen angle through raised weapon swaps. Keep scope zoom, scripted cameras and cutscenes unchanged.",
     "Colour tint has Original, Soft and Neutral. Soft cuts back the green while keeping some warmth.",
     "Keep walking through aiming, firing and reloading. No faster reload, sprint or free dodge.",
     "Build an independent switch with Rogue alone. When Enhanced Movement is running, show that it handles movement and preserve its limits and boards.",
@@ -38078,17 +38109,17 @@
    ],
    "checks": [
     {
-     "text": "Open MOD SETTINGS > GAME on your old setup. The two views and COLOUR TINT start at ORIGINAL, and MOVE WHILE AIMING starts OFF. Change them, restart and check that all four choices return.",
+     "text": "On desktop-rjc1qut, open MOD SETTINGS > GAME. Your saved maximum should now read 60° on both view rows. COLOUR TINT should still be NEUTRAL and MOVE WHILE AIMING should show RE5 ONLY.",
      "result": "",
      "note": ""
     },
     {
-     "text": "Stand in a doorway. Cycle FIELD OF VIEW through +20 by twos and back to ORIGINAL. More of both sides should appear without changing pistol aim.",
+     "text": "Set FIELD OF VIEW to 52°. Watch both edges of a doorway while picking up ammo and using a herb from the ground. The picture should stay wide through the full pickup and return to walking.",
      "result": "",
      "note": ""
     },
     {
-     "text": "Keep FIELD OF VIEW at +12 and AIM VIEW at +4. Compare pistol aim with ORIGINAL. Check the laser against a shot, then check that a sniper scope and a scripted view keep their usual framing.",
+     "text": "Set AIM VIEW to 44°. Swap between two handguns while aiming. The shoulder angle should hold. Check scope zoom and a scripted camera still work normally. Restart and check both angles persisted.",
      "result": "",
      "note": ""
     },
@@ -38098,17 +38129,17 @@
      "note": ""
     },
     {
-     "text": "With WALK in story, hold sideways while aiming, shooting and reloading. Check the feet, aim, shots and reload timing. Try a short tap, reverse, walk into a wall and release. OFF should plant you again.",
+     "text": "In regular story, enable RE5 ONLY and hold pistol aim. Walk with the stick opposite aim or with movement keys. Keep moving through a shot and reload, then release. Switch OFF and check that your feet stay planted.",
      "result": "",
      "note": ""
     },
     {
-     "text": "Try WALK in an extra episode or regular Mercenaries. Check that a pause, taking cover, using the knife or mounting a gun cannot pull you out of place.",
+     "text": "Try another controller type. Moving only the aiming stick should leave your feet still. Try the other stick by itself, then reverse, pause and release. Zooming a scoped rifle should not move you forward.",
      "result": "",
      "note": ""
     },
     {
-     "text": "Try ranked and unranked Rogue with WALK saved. The wider views and tint should stay. The new walk should switch off in both runs and return in story.",
+     "text": "Resume a Rogue run. Check the view stays wide through pickups. The movement switch still applies only to regular RE5, so aiming should keep you stationary in Rogue.",
      "result": "",
      "note": ""
     },
@@ -38124,7 +38155,8 @@
     }
    ],
    "commits": [
-    "c4da4024"
+    "c4da4024",
+    "307eac55"
    ],
    "links": [
     "#guides/mod-settings",
