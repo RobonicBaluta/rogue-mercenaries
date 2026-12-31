@@ -1623,7 +1623,8 @@ Result<std::string> RunController::ResumeRun() {
     const bool fightKept = saved.fight_arena > 0 || !saved.fight_marks.empty();
     if (saved.save_mismatch) r.save_mismatch = true;
     if (!rules_changed_.empty()) r.rules_changed = true;
-    if (enhanced_movement_) r.enhanced_movement = true;
+    const bool addedMovement = enhanced_movement_ && !r.enhanced_movement;
+    if (addedMovement) r.enhanced_movement = true;
     std::string adapter = redo && !saved.fight_adapter.empty() ? saved.fight_adapter : saved.resume_adapter;
     run_ = std::move(r);
     if (!BingoHas(bingo::kGiant)) ReplaceGiant(run_);
@@ -1657,7 +1658,7 @@ Result<std::string> RunController::ResumeRun() {
     // Its point again with what this resume added (the redo, the fight's marks, the seal's word), and a fight left its state:
     // backing out before the arena begins brings back the same (no second redo), a crash in the redone fight too; leaving it
     // again counts once more, never back to before.
-    if (redo || fightKept || run_.save_mismatch || run_.rules_changed) {
+    if (redo || fightKept || run_.save_mismatch || run_.rules_changed || addedMovement) {
         profile_.active_run->resume = SerializeRunResume(run_);
         if (redo) profile_.active_run->resume_adapter = adapter;
         ForgetFight(*profile_.active_run);

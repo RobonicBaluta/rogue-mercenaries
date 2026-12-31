@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "../adapters/re5/src/fair_play.h"
+#include "../adapters/re5/src/gameplay_options.h"
 #include "../adapters/re5/src/send_logs.h"
 #include "rm/leaderboard.h"
 #include "rm/profile.h"
@@ -360,6 +361,47 @@ TEST_CASE("Changed rule files: the run plays and pays, and never posts", "[cheat
     CHECK(s->rules_changed);
     CHECK(h.rc.profile().leaderboard_outbox.empty());
     CHECK(ReceiptRefusal(MakeReceipt(*s, ReceiptContext{"0.3.9b", false}, 1, false, false)) == "rules");
+}
+
+TEST_CASE("Built-in walking keeps ranked runs on WITH EM through OFF and a save, then resets for a new run",
+          "[cheaters][gameplay-options]") {
+    using rmre5::gameplay::MovementFor;
+    for (bool startOn : {false, true}) {
+        test::Harness h;
+        h.rc.SetReceiptContext(ReceiptContext{"0.3.9b", false});
+        h.rc.SetEnhancedMovement(MovementFor(startOn, true, false, false).withEm);
+        REQUIRE(h.rc.StartRun("alpha", 7).ok());
+        CHECK_FALSE(h.rc.state().unranked);
+        CHECK(h.rc.state().enhanced_movement == startOn);
+        if (!startOn) h.rc.SetEnhancedMovement(MovementFor(true, true, false, false).withEm);
+        h.rc.SetEnhancedMovement(MovementFor(false, true, false, false).withEm);
+        CHECK_FALSE(h.rc.EnhancedMovement());
+        RunState back;
+        REQUIRE(ParseRunResume(SerializeRunResume(h.rc.state()), back).ok());
+        CHECK(back.enhanced_movement);
+        test::ClearArena(h.rc, 0.0);
+        const auto posted = ParseReceipt(EndAfterArenaOne(h.rc, 10.0).dump());
+        REQUIRE(posted.has_value());
+        CHECK(posted->enhanced_movement);
+        CHECK(ReceiptRefusal(*posted).empty());
+        REQUIRE(h.rc.StartRun("alpha", 8).ok());
+        CHECK_FALSE(h.rc.state().enhanced_movement);
+    }
+}
+
+TEST_CASE("Continuing with walking ON marks even a clean checkpoint before a mid-fight exit", "[cheaters][gameplay-options]") {
+    test::Harness h;
+    REQUIRE(h.rc.StartRun("alpha", 7).ok());
+    REQUIRE(h.rc.SaveResumePoint(kBefore).ok());
+    REQUIRE(h.rc.SuspendRun(1.0, "leave").ok());
+    h.rc.SetEnhancedMovement(true);
+    REQUIRE(h.rc.ResumeRun().ok());
+    REQUIRE(h.rc.BeginArena(2.0).ok());
+    REQUIRE(h.rc.NoteFight(kFight).ok());
+    REQUIRE(h.rc.SuspendRun(3.0, "leave").ok());
+    h.rc.SetEnhancedMovement(false);
+    REQUIRE(h.rc.ResumeRun().ok());
+    CHECK(h.rc.state().enhanced_movement);
 }
 
 TEST_CASE("Enhanced Movement in the game: the run's record says so, and it posts as any run", "[cheaters][emlimits]") {

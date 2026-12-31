@@ -11,7 +11,7 @@ void SetEmHooksOff(bool disabled);
 bool EmControlsMovement();
 bool WalkReady();
 bool TintReady();
-void Sync(const Options& options, bool rogue, bool enhancedMovement);
+void Sync(const Options& options, Movement movement);
 float ViewDegrees(std::uintptr_t camera, float base);
 void ApplyTint(unsigned view, std::uintptr_t light);
 

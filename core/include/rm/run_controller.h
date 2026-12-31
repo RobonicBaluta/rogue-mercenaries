@@ -1228,10 +1228,13 @@ public:
     /// it pays Credits, never a board. `files`: their names, for the menu and the log.
     void SetRulesChanged(std::vector<std::string> files);
     [[nodiscard]] const std::vector<std::string>& RulesChanged() const { return rules_changed_; }
-    /// Enhanced Movement runs in this game (the adapter, once it sees its DLL): every run of it is marked
-    /// (RunState::enhanced_movement), for the boards' WITH EM side. It still posts and pays as any run.
+    /// Built-in walking or Enhanced Movement puts runs on the WITH EM boards. A marked run keeps
+    /// its category when walking is switched off. It still posts and pays as any run.
     void SetEnhancedMovement(bool running);
     [[nodiscard]] bool EnhancedMovement() const { return enhanced_movement_; }
+    /// Called while this PC plays an online arena. Remember its category before the first
+    /// award, and on an existing save even if the player leaves before the next award.
+    void NoteOnlineMovement(std::uint64_t first_epoch);
     /// A trainer's mark seen during the active run ("hit_no_health", "endless_magazine", "fast_fire"): counted in the run and
     /// its record; the server holds such a run for a look. Nothing outside the game is looked at.
     void NoteMark(std::string_view kind);
@@ -1803,7 +1806,8 @@ private:
     int next_random_seats_ = 0;       // SetNextRunRandom: for the next StartRun
     std::string next_random_drawn_;
     std::vector<std::string> rules_changed_;  // SetRulesChanged: the rule files that are not the shipped ones
-    bool enhanced_movement_ = false;          // SetEnhancedMovement: Enhanced Movement runs in this game
+    bool enhanced_movement_ = false;          // SetEnhancedMovement: built-in walking or Enhanced Movement
+    std::uint64_t online_em_epoch_ = 0;       // WITH EM on this PC before an online checkpoint exists
     int run_start_at_ = 0;            // StartAtArena: the arena this run opened at (0: its first)
     std::vector<std::string> ApplyCharacterUnlocks(std::vector<Event>& events);
     /// The active seat's carried charms, as the build defines them.

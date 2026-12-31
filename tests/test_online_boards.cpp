@@ -12,6 +12,7 @@
 #include <limits>
 
 #include "../adapters/re5/src/board_menus.h"
+#include "../adapters/re5/src/gameplay_options.h"
 #include "../adapters/re5/src/online_arena_codec.h"
 #include "../adapters/re5/src/online_run_screens.h"
 #include "../adapters/re5/src/online_saved_board.h"
@@ -352,8 +353,9 @@ TEST_CASE("Online run on the boards: a run that earned the finale has its 13 are
 
 // Enhanced Movement in runs (2026-12-23, the workshop's "split" boards): an online run with it in the game for one of its arenas
 // says so in this PC's record even when it is banked in a later game without it (its saved run keeps the mark).
-TEST_CASE("Online run on the boards: Enhanced Movement in one arena's game marks the record, kept through the saved run",
-          "[online][online_boards][leaderboard][emlimits]") {
+TEST_CASE("Online run on the boards: walking or Enhanced Movement in one arena marks the record through a save",
+          "[online][online_boards][leaderboard][emlimits][gameplay-options]") {
+    const bool builtIn = GENERATE(false, true);
     const auto content = Shipped();
     const ReceiptContext ctx{"0.3.9k-test", false};
     test::TempDir dir("online-em-mark");
@@ -361,7 +363,9 @@ TEST_CASE("Online run on the boards: Enhanced Movement in one arena's game marks
     constexpr std::uint64_t epoch = 9010;
     {
         test::Harness h(content, {}, Capabilities::All(), &store);
-        h.rc.SetEnhancedMovement(true);
+        h.rc.SetEnhancedMovement(rmre5::gameplay::MovementFor(builtIn, true, !builtIn, !builtIn).withEm);
+        h.rc.NoteOnlineMovement(epoch);
+        if (builtIn) h.rc.SetEnhancedMovement(false);  // the input hook became unavailable before the first award
         REQUIRE(h.rc.RecordOnlineEarnings(epoch, "chris", 1, Cleared(*content, 2, Rating::A, 10, 90.0, 1, 4000)).ok());
         REQUIRE(h.rc.profile().online_run);
         CHECK(h.rc.profile().online_run->enhanced_movement);
@@ -395,10 +399,40 @@ TEST_CASE("Online run on the boards: Enhanced Movement in one arena's game marks
         CHECK(marked.value().profile.online_run->enhanced_movement);
         saved["online_run"]["enhanced_movement"] = "yes";
         CHECK_FALSE(ParseProfile(Resealed(saved)).ok());
+        // Turning ON in the menu before abandoning the old save cannot reclassify it.
+        h.rc.SetEnhancedMovement(true);
         auto plain = h.rc.BankOnlineEarnings(epoch + 1, false);
         REQUIRE(plain.ok());
         CHECK_FALSE(plain->enhanced_movement);
+        RunSummary old = *plain;
+        old.skin_id = "chris_bsaa";
+        h.rc.QueueOnlineReceipt(old, true, kPartner, false);
+        CHECK_FALSE(old.receipt.enhanced_movement);
     }
+}
+
+TEST_CASE("An online guest who walks then leaves mid-fight keeps WITH EM on the matching save",
+          "[online][online_boards][gameplay-options]") {
+    const auto content = Shipped();
+    test::TempDir dir("online-em-midfight");
+    ProfileStore store(dir.path() / "profile.json");
+    constexpr std::uint64_t epoch = 9020;
+    {
+        test::Harness h(content, {}, Capabilities::All(), &store);
+        REQUIRE(h.rc.RecordOnlineEarnings(epoch, "chris", 1, Cleared(*content, 2, Rating::A, 10, 90.0, 1, 4000)).ok());
+        h.rc.SetEnhancedMovement(true);
+        h.rc.NoteOnlineMovement(epoch + 1);
+        CHECK_FALSE(h.rc.profile().online_run->enhanced_movement);
+        h.rc.NoteOnlineMovement(epoch);
+    }
+    test::Harness later(content, store.Load().profile, Capabilities::All(), &store);
+    REQUIRE_FALSE(later.rc.EnhancedMovement());
+    const auto banked = later.rc.BankOnlineEarnings(epoch, false);
+    REQUIRE(banked.ok());
+    RunSummary s = *banked;
+    s.skin_id = "chris_bsaa";
+    later.rc.QueueOnlineReceipt(s, false, kPartner, false);
+    CHECK(s.receipt.enhanced_movement);
 }
 
 TEST_CASE("Online run on the boards: the pair is an online record's alone, and reads back only as one",

@@ -83,6 +83,15 @@ bool MatchesEconomy(const Content& content, const OnlineArenaEarnings& a) {
 }
 }
 
+void RunController::NoteOnlineMovement(std::uint64_t epoch) {
+    if (!epoch || !enhanced_movement_) return;
+    online_em_epoch_ = epoch;
+    auto& cp = profile_.online_run;
+    if (!cp || cp->first_epoch != epoch || cp->enhanced_movement) return;
+    cp->enhanced_movement = true;
+    (void)SaveProfile("online_movement");
+}
+
 Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view character, int arena,
                                           const OnlineArenaEarnings& award, bool replay, int ascension, std::string_view daily,
                                           bool unranked, const OnlineArenaFeats* feats) {
@@ -123,7 +132,7 @@ Status RunController::RecordOnlineEarnings(std::uint64_t epoch, std::string_view
         cp->nightmares = content_->economy().nightmare.enabled;  // NIGHTMARE online (2026-12-23): the run plans them
     }
     cp->arenas.push_back(award);
-    if (enhanced_movement_) cp->enhanced_movement = true;  // the boards' WITH EM side, kept to the banking (OnlineRunCheckpoint)
+    if (online_em_epoch_ == epoch) cp->enhanced_movement = true;
     // Ascension's kept curse online (2026-12-28, "Online: the next batch"): an arena cleared (not cut short) in a run whose level
     // has a Cursed start lets go of this PC's player's, as solo's ReleaseKeptCurse; a split-screen partner's stays.
     auto& keptCurse = profile_.ascension.kept_curse;
@@ -314,7 +323,6 @@ achievements::RunFacts RunController::OnlineRunFeatFacts(const OnlineRunCheckpoi
 
 void RunController::QueueOnlineReceipt(RunSummary& s, bool host, std::string_view partner, bool developer, int players, int seat) {
     s.rules_changed = s.rules_changed || !rules_changed_.empty();
-    s.enhanced_movement = s.enhanced_movement || enhanced_movement_;  // this PC's own (each PC posts its own record)
     s.receipt = MakeOnlineReceipt(s, receipt_context_, developer, host, partner, players, seat);
     // As solo's (EndRun): a fan map the mod does not name goes on the boards as "Fan map", never a player's own folder's name
     // (online since 2026-12-28: the fan maps both PCs have).
@@ -396,7 +404,7 @@ Result<RunSummary> RunController::BankOnlineEarnings(std::uint64_t epoch, bool c
     // Ascension: the run's level pays more Credits (its arenas' awards were the plain economy's).
     s.ascension = cp->ascension;
     s.unranked = cp->unranked;  // the host picked UNRANKED: QueueOnlineReceipt keeps it out of the outbox
-    s.enhanced_movement = cp->enhanced_movement;  // Enhanced Movement in one of its arenas' games (QueueOnlineReceipt adds this one's)
+    s.enhanced_movement = cp->enhanced_movement;  // Posting an untouched old save must ignore today's switch.
     if (s.ascension > 0) {
         const double paid = std::round(static_cast<double>(s.credits_banked) * AscensionCreditsMult(s.ascension));
         if (paid >= 0.0 && paid < 9.0e15) s.credits_banked = static_cast<std::int64_t>(paid);

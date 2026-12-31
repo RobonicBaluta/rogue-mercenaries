@@ -304,8 +304,8 @@ bool EmControlsMovement() { return !g_emOff.load() && GetModuleHandleW(pluginmod
 bool WalkReady() { return g_walkReady.load() && engine::Caps().gameplayWalk; }
 bool TintReady() { return engine::Caps().gameplayTint && scenelook::Ready(); }
 
-void Sync(const Options& o, bool rogue, bool enhancedMovement) {
-    const bool walk = Enabled(o.walk, rogue, enhancedMovement) && WalkReady();
+void Sync(const Options& o, Movement movement) {
+    const bool walk = movement.walk;
     const int field = ViewReady() ? Degrees(o.field) : 0, aim = ViewReady() ? Degrees(o.aim) : 0;
     const auto tint = TintReady() ? o.tint : Tint::Original;
     if (g_field == field && g_aim == aim && g_tint == tint && g_walk == walk) return;
@@ -315,8 +315,8 @@ void Sync(const Options& o, bool rogue, bool enhancedMovement) {
     g_aim = aim;
     g_tint = tint;
     g_logged = 0;
-    RM_LOGI("gameplay: field %s aim %s tint %s walk %s (Rogue=%d EM=%d)", Label(field).c_str(), Label(aim).c_str(),
-            Key(g_tint.load()), walk ? "on" : "off", rogue, enhancedMovement);
+    RM_LOGI("gameplay: field %s aim %s tint %s walk %s (boards %s)", Label(field).c_str(), Label(aim).c_str(),
+            Key(g_tint.load()), walk ? "on" : "off", movement.withEm ? "WITH EM" : "WITHOUT EM");
 }
 
 float ViewDegrees(Ptr camera, float base) {

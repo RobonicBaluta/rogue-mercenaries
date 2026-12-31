@@ -63,8 +63,18 @@ void Save(Json& j, const Options& o) {
 
 // GameWork +0x58 (the results resources at 007D4F8B). 1 is Versus.
 inline bool Playing(int mode) { return mode == 0 || (mode >= 2 && mode <= 5); }
-inline bool Enabled(bool wanted, bool rogue, bool enhancedMovement) { return wanted && !rogue && !enhancedMovement; }
 inline bool LocalControl(int control) { return control == 0; }
+
+// The same setting drives regular RE5 and every Rogue run. A loaded EM still counts for the
+// boards even when its own hooks declined to start and the built-in walk can take over.
+struct Movement {
+    bool walk;
+    bool withEm;
+};
+inline Movement MovementFor(bool wanted, bool ready, bool emLoaded, bool emControls) {
+    const bool walk = wanted && ready && !emControls;
+    return {walk, walk || emLoaded || emControls};
+}
 
 enum class Action { Other, Travel, Aim, Reload, Pickup };
 // Player table 0113AF80. Several otherwise identical handlers also run for knives and gun emplacements.

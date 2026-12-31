@@ -244,7 +244,7 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             continue;
         }
         if (b.page->rows.empty()) {
-            placeholder("NO RUNS YET", in.em == EmSide::With ? "No one has posted a run with Enhanced Movement here yet."
+            placeholder("NO RUNS YET", in.em == EmSide::With ? "No runs here yet with Move While Aiming or Enhanced Movement."
                                        : tab.coop_daily && in.period == Period::Today ? "No pair has posted today's DAILY FOR TWO yet: play it to be the first."
                                        : tab.today && in.period == Period::Today ? "No one has posted today's daily yet: play it to be the first."
                                                                                 : "No one has posted here yet: finish a run to be the first.");
@@ -284,7 +284,7 @@ inline BoardScreenParts BoardScreen(const rm::Content& content, const BoardInput
             row.stats.push_back({"SCORE", rm::score::FormatPoints(r.ranked)});
             row.stats.push_back({"WHO", RowWho(content, r)});
             if (const std::string online = OnlineLine(r, plain); !online.empty()) row.stats.push_back({"ONLINE", online});
-            if (r.em) row.stats.push_back({"WITH EM", "Enhanced Movement on"});
+            if (r.em) row.stats.push_back({"WITH EM", "Move while aiming or Enhanced Movement"});
             if (r.ascension > 0) row.stats.push_back({"ASCENSION " + std::to_string(r.ascension), AscensionLine(r)});
             if (!r.arenas.empty()) row.stats.push_back({"BOSS", BossesLine(r.arenas)});
             // The Cheaters workshop (2026-12-17, "redone arenas shown on the boards").

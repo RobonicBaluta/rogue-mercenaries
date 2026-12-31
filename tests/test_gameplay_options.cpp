@@ -96,20 +96,34 @@ TEST_CASE("Original, Soft and Neutral use only the stage's own grade", "[gamepla
     CHECK_FALSE(ColourStep(13, 8));
 }
 
-TEST_CASE("Only the opting-in local player walks in ordinary co-op, never in Rogue, Versus or beside EM", "[gameplay-options]") {
+TEST_CASE("The same walk switch works in Rogue and regular RE5 for the local player, never in Versus", "[gameplay-options]") {
     for (int mode : {0, 2, 3, 4, 5}) CHECK(Playing(mode));
     for (int mode : {-1, 1, 6}) CHECK_FALSE(Playing(mode));
-    CHECK_FALSE(Enabled(false, false, false));
-    CHECK_FALSE(Enabled(true, true, false));
-    CHECK_FALSE(Enabled(true, false, true));
-    CHECK_FALSE(Enabled(true, true, true));
+    const auto on = MovementFor(true, true, false, false);
+    CHECK(on.walk);
+    CHECK(on.withEm);
+    for (const auto off : {MovementFor(false, true, false, false), MovementFor(true, false, false, false)}) {
+        CHECK_FALSE(off.walk);
+        CHECK_FALSE(off.withEm);
+    }
     for (int own : {0, 1}) {
         const std::array<int, 2> controls{own == 0 ? 0 : 2, own == 1 ? 0 : 2};
         for (int slot = 0; slot < 2; ++slot)
-            CHECK((Enabled(true, false, false) && LocalControl(controls[slot])) == (own == slot));
+            CHECK((on.walk && LocalControl(controls[slot])) == (own == slot));
     }
     CHECK_FALSE(LocalControl(1));
     CHECK_FALSE(LocalControl(-1));
+}
+
+TEST_CASE("The plugin keeps its own category and only one movement handler runs", "[gameplay-options]") {
+    for (bool wanted : {false, true}) {
+        const auto plugin = MovementFor(wanted, true, true, true);
+        CHECK_FALSE(plugin.walk);
+        CHECK(plugin.withEm);
+        const auto hooksOff = MovementFor(wanted, true, true, false);
+        CHECK(hooksOff.walk == wanted);
+        CHECK(hooksOff.withEm);
+    }
 }
 
 TEST_CASE("Walking uses the stick opposite aim on each control layout, even when vanilla movement is idle", "[gameplay-options]") {

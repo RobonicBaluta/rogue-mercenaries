@@ -2741,20 +2741,19 @@ pluginmods::Status EmStatus() {
 // Enhanced Movement limited in Rogue runs (em_limits.h; the Enhanced Movement in runs workshop, the user's answers of 2026-12-23):
 // each frame its switches held off while `inRun`, the player's own values back after; the runs of a game with it marked for the
 // boards' WITH EM side; and one note in the first arena with it (again after a new version of it).
-void DriveEnhancedMovementLimits(bool inRun) {
+bool DriveEnhancedMovementLimits(bool inRun) {
     const emlimits::TickReport r = emlimits::Drive(inRun);
     static bool marked = false;
     static bool notePending = false;
     const emlimits::State st = emlimits::Current();
-    if (!st.loaded) return;
+    if (!st.loaded) return false;
     if (!marked) {
         marked = true;
-        g->run->SetEnhancedMovement(true);
         RM_LOGI("enhanced movement: in the game (version %s): this game's runs are marked for the boards' WITH EM side", st.version.c_str());
     }
     if (r.began && g->settings.emLimitsTold != st.version) notePending = true;
     if (r.ended) notePending = false;
-    if (!notePending || !st.holding || !g->match.inMatch) return;
+    if (!notePending || !st.holding || !g->match.inMatch) return true;
     notePending = false;
     const std::string what = st.hasDrone ? "its dodge, gun and speed changes and drone are off" : "its dodge, gun and speed changes are off";
     std::string line;
@@ -2769,6 +2768,7 @@ void DriveEnhancedMovementLimits(bool inRun) {
     g->settings.emLimitsTold = st.version;
     if (!SaveMenuSettings(g->paths, g->settings)) RM_LOGW("enhanced movement: the note's version could not be saved in menu_settings.json");
     RM_LOGI("enhanced movement: in run: the note (version %s): %s", st.version.c_str(), line.c_str());
+    return true;
 }
 
 // QOL Fixes held in ranked runs (qol_limits.h; the Enhanced Movement in runs workshop, 2026-12-23: QOL's game switches "Off in
@@ -5018,6 +5018,20 @@ void ResetBoards() {
         g_boards.boardCalls[i] = 0;
         g_boards.boardTimes[i] = -1.0;
     }
+}
+
+// Mark this PC's records before enabling movement. OFF changes the default for the next run.
+// The controller keeps an active run's mark, and online each PC still posts its own record.
+bool SyncGameplay(bool emLoaded) {
+    const auto& o = g->settings.gameplay;
+    const auto movement = gameplay::MovementFor(o.walk, gameplay::WalkReady(), emLoaded, o.walk && gameplay::EmControlsMovement());
+    if (g->run->EnhancedMovement() != movement.withEm) {
+        g->run->SetEnhancedMovement(movement.withEm);
+        g_boards.em.reset();
+        ResetBoards();
+    }
+    gameplay::Sync(o, movement);
+    return movement.walk;
 }
 
 // LEADERBOARDS opened from a menu starts on ALL LENGTHS (the run's end's X starts on the run's own length; the Online
@@ -9914,6 +9928,8 @@ private:
         } else if (key == st::kAimWalk) {
             if (!gameplay::WalkReady() || gameplay::EmControlsMovement()) return d;
             g->settings.gameplay.walk = !g->settings.gameplay.walk;
+            const bool walking = SyncGameplay(emlimits::Current().loaded);
+            g->toasts.Push(walking ? "Move while aiming ON. Ranked runs go in the WITH EM category." : "Move while aiming OFF.", 6.0);
         } else if (key == st::kSniper) {
             g->settings.sniperNormalAim = !g->settings.sniperNormalAim;
             RM_LOGI("sniper aim: %s (MOD SETTINGS)", g->settings.sniperNormalAim ? "shoulder" : "vanilla scope");
@@ -11379,13 +11395,13 @@ private:
                     add(st::kTint, valueRow("COLOUR TINT", "Colour adjustment is unavailable on this install.", {"UNAVAILABLE"}, 0, "crosshair", true));
                 const auto em = EmStatus();
                 if (gameplay::EmControlsMovement())
-                    add(st::kAimWalk, valueRow("MOVE WHILE AIMING", "Enhanced Movement controls walking.\nUse its page in RE5's OPTIONS.",
+                    add(st::kAimWalk, valueRow("MOVE WHILE AIMING", "Enhanced Movement controls walking in RE5's OPTIONS.\nRanked runs go in the WITH EM category.",
                                               {"EM"}, 0, "boot", true));
                 else if (!gameplay::WalkReady())
                     add(st::kAimWalk, valueRow("MOVE WHILE AIMING", "Walking is unavailable on this install.", {"UNAVAILABLE"}, 0, "boot", true));
                 else
-                    add(st::kAimWalk, valueRow("MOVE WHILE AIMING", "Walk with the stick you don't aim with, or movement keys.\nOff in Rogue runs and Versus, even when enabled here.",
-                                              {"OFF", "RE5 ONLY"}, options.walk ? 1 : 0, "boot", false));
+                    add(st::kAimWalk, valueRow("MOVE WHILE AIMING", "Walk while aiming, shooting and reloading.\nON puts ranked runs in the WITH EM category.",
+                                              {"OFF", "ON"}, options.walk ? 1 : 0, "boot", false));
                 add(st::kSniper, valueRow(
                     "SNIPER AIM",
                     g->settings.sniperNormalAim ? "Snipers aim over the shoulder. Press " + KeyName(g->settings.scopeKey) + " (P1) or\nclick RS while aiming to scope."
@@ -47728,16 +47744,23 @@ private:
             static bool toldUnranked = false;
             if (unranked && !toldUnranked) RM_LOGI("unranked: in an UNRANKED run: Enhanced Movement and QOL Fixes are not limited");
             toldUnranked = unranked;
-            DriveEnhancedMovementLimits(inRun && !unranked);
+            const bool emLoaded = DriveEnhancedMovementLimits(inRun && !unranked);
+            const bool walking = SyncGameplay(emLoaded);
+            if (g->run->EnhancedMovement() && InRogueOnlineMatch() && g_onlineStageStartup && g_onlineStageStartup->bridge)
+                g->run->NoteOnlineMovement(g_onlineStageStartup->firstEpoch);
+            static bool toldWalk = false;
+            if (!inRun) toldWalk = false;
+            if (walking && inRun && !unranked && g->match.inMatch && !toldWalk) {
+                toldWalk = true;
+                g->toasts.Push("Move while aiming ON. Ranked runs go in the WITH EM category.", 6.0);
+                RM_LOGI("gameplay: Rogue walk on, ranked category WITH EM");
+            }
             // QOL Fixes' game switches (qol_limits.h): the same runs, from their start's menus (a solo run starts, and a guest's
             // counts, only once its first arena is up, and QOL's code changes only between stages).
             // A solo, daily or style run starts once its first match is up (HandleNativeMenu): from START RUN on, its ranked pick.
             const bool onlineMenus = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
             const bool startPending = g->rogueModePending && !g->run->HasActiveRun() && !g->run->UnrankedPick();
             DriveQolLimits(((inRun || onlineMenus) && !UnrankedRunNow()) || startPending);
-            // Both ranked and unranked, including the first arena before the run controller takes over.
-            gameplay::Sync(g->settings.gameplay, inRun || onlineMenus || g->rogueModePending || autopilot::Armed(),
-                           g->settings.gameplay.walk && gameplay::EmControlsMovement());
         }
         // The run's boss takes gunfire where its own check would refuse it (Uroboros Wesker); online (2026-12-20) the host's
         // boss and the guest's copy of it (OnlineGunfireBoss).
