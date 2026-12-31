@@ -179,6 +179,7 @@ struct View {
     std::int64_t money = -1;  // nativemenu::Screen's money, cell columns and run map
     float health = -1.0f;     // nativemenu::Screen's: the player's health beside the money (-1 none)
     int healthMax = 0;
+    bool healthOnRevive = false;
     bool credits = false;     // nativemenu::Screen::credits: the money and prices are Credits
     int gridColumns = 3;
     nativemenu::RunMap map;

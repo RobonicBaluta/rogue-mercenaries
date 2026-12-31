@@ -1307,6 +1307,119 @@ void OpenShop(Model& ui) {
 }
 }  // namespace
 
+// MrPatriot, 2026-12-31: the guest bought Heal 50% at 0/1000, restocked and bought it again.
+// Both receipts waited for the same 500/1000 revival. Only the first could add any health.
+TEST_CASE("The online shop shows the fallen owner's health on revive as soon as the heal is confirmed",
+          "[online][online_stage_ui][online_shop_heals]") {
+    namespace oi = online_intermission;
+    using nativemenu::Outcome;
+    using nativemenu::ScreenId;
+    Model ui;
+    OpenShop(ui);
+    ui.SetHealth([] { return healthbar::Reading(0, 1000); });
+    REQUIRE(ui.SetOffers(10, 1, 30, Offers(), 3));
+    REQUIRE(ui.Decide(ScreenId::MatchRewards, 0).outcome == Outcome::Refresh);
+    REQUIRE(ui.ResolveReward(10, 1, 30, 0, true));
+    oi::OwnerHeals heals;
+    oi::View view;
+    view.epoch = 10; view.revision = 1; view.phase = oi::Phase::Shop; view.supplies = 5000;
+    view.count = 2;
+    view.rows[0] = {oi::Kind::BuyHeal, 0, true, "Heal 50%", "", "", 1000};
+    view.rows[1] = {oi::Kind::LeaveShop, 0, true, "LEAVE SHOP", "Continue"};
+    const auto show = [&] {
+        REQUIRE(ui.ShowIntermission(10, 1, view, heals.OnRevive(true, 0, 1000, 0.5)));
+        return ui.Build(ScreenId::MatchShop);
+    };
+    auto screen = show();
+    CHECK(screen.healthOnRevive);
+    CHECK(screen.health == 0.5f);
+    REQUIRE_FALSE(screen.items.empty());
+    CHECK(healthbar::Range(screen.items[0].health) == "500 TO 1,000");
+    REQUIRE(ui.Decide(ScreenId::MatchShop, 0).outcome == Outcome::Refresh);
+    const auto pending = ui.PendingIntermissionAction();
+    REQUIRE(pending);
+    CHECK(ui.Build(ScreenId::MatchShop).health == 0.5f);
+    ++view.revision;
+    view.acknowledged = pending->request;
+    SECTION("a refusal gives no health") {
+        view.receipt = oi::Receipt::Refused;
+        REQUIRE(heals.Observe(view, pending, 0.5));
+        CHECK(show().health == 0.5f);
+        CHECK_FALSE(heals.Pending());
+    }
+    SECTION("accepted, repeated and restocked") {
+        view.receipt = oi::Receipt::Accepted;
+        view.healFraction = 0.5;
+        view.rows[0].purchased = true;
+        view.rows[0].enabled = false;
+        REQUIRE(heals.Observe(view, pending, 0.5));
+        screen = show();
+        int offset = 0;
+        const auto menu = matchui::MenuView(screen, 0, offset, false, 1);
+        CHECK(menu.healthOnRevive);
+        CHECK(menu.health == 1.0f);
+        CHECK(menu.healthMax == 1000);
+        CHECK(screen.items[0].help == "Shop heals add 500 HP on revive.");
+        REQUIRE(heals.Observe(view, std::nullopt, 0.5));
+        CHECK(show().health == 1.0f);
+        ++view.revision;
+        ++view.acknowledged;
+        view.healFraction = 0;
+        view.rows[0].purchased = false;
+        view.rows[0].enabled = true;
+        screen = show();
+        CHECK(screen.items[0].locked);
+        CHECK(ui.Decide(ScreenId::MatchShop, 0).outcome == Outcome::Denied);
+        CHECK_FALSE(ui.PendingIntermissionAction());
+        CHECK(heals.ShopHeals() == 1);
+        CHECK_FALSE(heals.Target(0, 1000));
+        CHECK(heals.Target(500, 1000) == 1000);
+        heals.Applied();
+        CHECK_FALSE(heals.Target(500, 1000));
+    }
+}
+
+TEST_CASE("Revive HP uses the configured recovery and the owner's actual pending heals", "[online][online_shop_heals]") {
+    namespace oi = online_intermission;
+    oi::OwnerHeals heals;
+    CHECK_FALSE(heals.OnRevive(false, 451, 1000, 0.5));
+    CHECK_FALSE(heals.OnRevive(true, 0, 0, 0.5));
+    // At zero HP the clear can precede the death mark. The converse is possible on a remote copy.
+    const auto zero = heals.OnRevive(false, 0, 800, 0.4);
+    const auto fallen = heals.OnRevive(true, 1, 800, 0.4);
+    REQUIRE(zero);
+    REQUIRE(fallen);
+    CHECK(zero->hp == 320);
+    CHECK(fallen->hp == 320);
+    // The map loads a native 1,000 HP character. A lower outfit cap leaves the 500 intact.
+    const auto lower = heals.OnRevive(true, 0, 800, 0.5, 1000);
+    const auto higher = heals.OnRevive(true, 0, 1200, 0.5, 1000);
+    REQUIRE(lower);
+    REQUIRE(higher);
+    CHECK(lower->hp == 500);
+    CHECK(higher->hp == 600);
+    REQUIRE(heals.ObserveCombat(10, 20));
+    oi::View receipt;
+    receipt.epoch = 10; receipt.revision = 2; receipt.acknowledged = 1;
+    receipt.receipt = oi::Receipt::Accepted;
+    receipt.healFraction = 0.3;
+    REQUIRE(heals.Observe(receipt, oi::Action{10, 1, 1, oi::Kind::BuyHeal}, 0.3));
+    auto preview = heals.OnRevive(true, 0, 800, 0.4);
+    REQUIRE(preview);
+    CHECK(preview->hp == 580);
+    CHECK(preview->shopGain == 240);
+    CHECK(heals.KillHp() == 20);
+    ++receipt.revision;
+    ++receipt.acknowledged;
+    REQUIRE(heals.Observe(receipt, oi::Action{10, 2, 2, oi::Kind::BuyHeal}, 0.3));
+    preview = heals.OnRevive(true, 0, 800, 0.4);
+    REQUIRE(preview);
+    CHECK(preview->hp == 800);
+    CHECK(preview->shopGain == 460);
+    CHECK(heals.Target(320, 800) == preview->hp);
+    CHECK_FALSE(heals.OnRevive(false, 320, 800, 0.4));
+}
+
 TEST_CASE("The online shop draws solo's refine tile, gun lines, restocks and skill icon, and the REFINED card once bought",
           "[online][online_stage_ui]") {
     namespace oi = rmre5::online_intermission;

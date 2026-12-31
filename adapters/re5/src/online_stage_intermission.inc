@@ -716,9 +716,41 @@ private:
 
     bool ShowOwnerView(const online_intermission::View& view) {
         auto& model = g_onlineStageUiHost.ViewModel();
-        // Capture the pending request before ShowIntermission clears its receipt.
+        // Publish the owner's projected HP with the receipt that clears the pending request.
+        // Stage the heal until the model accepts this revision. A replay must never add HP twice.
         const auto pending = model.PendingIntermissionAction();
-        if (!model.ShowIntermission(epoch_, local_, view)) return false;
+        // Short on herbs uses the host's Ascension level on both PCs.
+        const rm::AscensionMods asc =
+            rm::ResolveAscension(g->content->economy().ascension, online_sessions::HostLobbyAscension());
+        const double healFraction = asc.heal_fraction >= 0.0 ? asc.heal_fraction : g->content->economy().shop.heal_fraction;
+        auto nextHeals = heals_;
+        if (!nextHeals.Observe(view, pending, healFraction)) {
+            RM_LOGW("online shop heal: %s: the heal's receipt did not check (request %u, its heal %.3f, this PC's %.3f, %s)",
+                    session_ ? "host" : "guest", static_cast<unsigned>(view.acknowledged), view.healFraction, healFraction,
+                    pending && pending->kind == online_intermission::Kind::BuyHeal ? "a heal asked" : "no heal asked");
+            return false;
+        }
+        const bool bought = nextHeals.ShopHeals() > heals_.ShopHeals();
+        const bool shop = view.phase == online_intermission::Phase::Shop;
+        const auto owner = (shop || bought) ? engine::LocalPlayer() : 0;
+        const auto hp = owner ? engine::ReadHp(owner) : std::nullopt;
+        std::optional<online_intermission::ReviveHealth> revive;
+        // Pair views have no recipient field. The fall mask and maximums use run seats, not native slots.
+        const unsigned seat = view.players == 2 ? (session_ ? 0u : 1u) : view.recipient;
+        if (shop && hp && seat < g_onlineMaxHealth.size()) {
+            const bool fallen = (g->onlineWave.downSeats & (1u << seat)) != 0;
+            const auto& cap = g_onlineMaxHealth[seat];
+            revive = nextHeals.OnRevive(fallen, hp->hp, hp->max, g->content->economy().coop.revive_health,
+                                        cap.Shared(g->matchGeneration) ? cap.baseMax : hp->max);
+        }
+        if (!model.ShowIntermission(epoch_, local_, view, revive)) return false;
+        heals_ = nextHeals;
+        if (bought) {
+            RM_LOGI("online shop heal: %s: request %u counted (%.0f%% each, %u waiting, %d HP of kills): this player at %d/%d",
+                    session_ ? "host" : "guest", static_cast<unsigned>(view.acknowledged), heals_.ShopFraction() * 100.0,
+                    heals_.ShopHeals(), heals_.KillHp(), hp ? hp->hp : -1, hp ? hp->max : -1);
+            if (revive) RM_LOGI("online shop heal: on revive %d/%d (+%d HP from shop heals)", revive->hp, revive->maximum, revive->shopGain);
+        }
         // A refine bought or taken (2026-12-20, desk next-online-work): its REFINED card, once on this machine (a reward's comes
         // with the first view after it).
         if (const auto note = model.TakeRefineNote()) RM_LOGI("online refine: %s: %s", session_ ? "host" : "guest", note->c_str());
@@ -832,24 +864,6 @@ private:
             taking_.reset();
         }
         ToldNewInStorage(view, pending);
-        // Ascension's Short on herbs: the host's level heals less, so the guest's check uses that level's share.
-        const rm::AscensionMods asc =
-            rm::ResolveAscension(g->content->economy().ascension, online_sessions::HostLobbyAscension());
-        const double healFraction = asc.heal_fraction >= 0.0 ? asc.heal_fraction : g->content->economy().shop.heal_fraction;
-        const auto counted = heals_.ShopHeals();
-        if (!heals_.Observe(view, pending, healFraction)) {
-            RM_LOGW("online shop heal: %s: the heal's receipt did not check (request %u, its heal %.3f, this PC's %.3f, %s)",
-                    session_ ? "host" : "guest", static_cast<unsigned>(view.acknowledged), view.healFraction, healFraction,
-                    pending && pending->kind == online_intermission::Kind::BuyHeal ? "a heal asked" : "no heal asked");
-            return false;
-        }
-        if (heals_.ShopHeals() > counted) {
-            const auto owner = engine::LocalPlayer();
-            const auto hp = owner ? engine::ReadHp(owner) : std::nullopt;
-            RM_LOGI("online shop heal: %s: request %u counted (%.0f%% each, %u waiting, %d HP of kills): this player at %d/%d",
-                    session_ ? "host" : "guest", static_cast<unsigned>(view.acknowledged), heals_.ShopFraction() * 100.0,
-                    heals_.ShopHeals(), heals_.KillHp(), hp ? hp->hp : -1, hp ? hp->max : -1);
-        }
         return true;
     }
 

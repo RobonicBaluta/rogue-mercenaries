@@ -41,6 +41,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     view.money = screen.money;
     view.health = screen.health;
     view.healthMax = screen.healthMax;
+    view.healthOnRevive = screen.healthOnRevive;
     view.credits = screen.credits;
     view.map = screen.map;
     view.lobby = screen.lobby;

@@ -12,6 +12,12 @@
 
 namespace rmre5::onlinemax {
 
+// On entry a larger maximum keeps the player's share. A smaller one only caps their HP.
+inline int InitialHp(int hp, int nativeMax, int maximum) {
+    const int scaled = maximum > nativeMax ? static_cast<int>(std::lround(static_cast<double>(hp) * maximum / nativeMax)) : hp;
+    return std::clamp(scaled, 1, maximum);
+}
+
 struct State {
     int generation = -1;
     int baseMax = 0;     // the game's own maximum this match
@@ -56,8 +62,7 @@ struct State {
         // More room comes filled; but the match's first raise keeps the health's share of the maximum: an outfit of 1,500 that
         // was at 900 goes into the next map's match at 600 of the game's 1,000 (online_survivors.h RestoredHp) and is at 900
         // again here, while a new run's full 1,000 is a full 1,500 (2026-12-20, the outfits' health online).
-        w.hp = first && w.max > max ? static_cast<int>(std::lround(static_cast<double>(hp) * w.max / max)) : hp + std::max(0, w.max - max);
-        w.hp = std::clamp(w.hp, 1, w.max);
+        w.hp = first ? InitialHp(hp, max, w.max) : std::clamp(hp + std::max(0, w.max - max), 1, w.max);
         return w;
     }
 };

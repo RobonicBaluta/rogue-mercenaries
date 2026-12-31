@@ -7721,11 +7721,12 @@ void DrawIntermissionPanel(const View& v, int seat) {
         const float size = layout.titleSize * 0.62f, label = size * 0.72f, barW = v.compact ? 64.0f : 92.0f, barH = std::max(6.0f, size * 0.42f);
         title.right -= HealthTag(c, v.healthMax, title.right, title, size);
         const std::string pct = v.compact ? healthbar::Amount(v.health, v.healthMax) : healthbar::Whole(v.health, v.healthMax);
-        const float pctW = c.Width(pct, size) + 2.0f, labelW = c.Width("HEALTH", label) + 2.0f, mid = (title.top + title.bottom) * 0.5f;
+        const char* healthLabel = v.healthOnRevive ? "ON REVIVE" : "HEALTH";
+        const float pctW = c.Width(pct, size) + 2.0f, labelW = c.Width(healthLabel, label) + 2.0f, mid = (title.top + title.bottom) * 0.5f;
         c.Line(pct, {title.right - pctW, title.top, title.right, title.bottom}, size, HealthColour(v.health), true);
         const Rect bar{title.right - pctW - 8.0f - barW, mid - barH * 0.5f, title.right - pctW - 8.0f, mid + barH * 0.5f};
         HealthBar(c, bar, healthbar::OfHeal(v.health, 0.0f));
-        c.Line("HEALTH", {bar.left - 8.0f - labelW, title.top, bar.left - 8.0f, title.bottom}, label, kMuted, true);
+        c.Line(healthLabel, {bar.left - 8.0f - labelW, title.top, bar.left - 8.0f, title.bottom}, label, kMuted, true);
         title.right = bar.left - 8.0f - labelW - 16.0f;
     }
     title.left += kPanelSlant * 0.6f;  // clear of the slanted corner

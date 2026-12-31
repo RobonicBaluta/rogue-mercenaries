@@ -1,6 +1,8 @@
 #pragma once
 
 #include "online_intermission_messages.h"
+#include "online_max_health.h"
+#include "online_survivors.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,6 +10,10 @@
 #include <utility>
 
 namespace rmre5::online_intermission {
+
+struct ReviveHealth {
+    int hp, maximum, shopGain;
+};
 
 // Owned by the local run across map changes. RE5 can refill the new actor on
 // load, so a purchased heal waits for the first injured, living owner just
@@ -48,6 +54,17 @@ public:
         if (!Pending() || hp <= 0 || hp >= maximum || maximum > INT16_MAX) return std::nullopt;
         const auto amount = static_cast<std::int64_t>(std::lround(fraction_ * maximum));
         return static_cast<int>(std::min<std::int64_t>(maximum, hp + combatPending_ + count_ * amount));
+    }
+    // At clear the old actor stays down throughout the shop. The new one revives against its
+    // native maximum, takes the outfit's cap, then receives the queued heals. Preview only.
+    std::optional<ReviveHealth> OnRevive(bool fallen, int hp, int maximum, double reviveFraction, int nativeMax = 0) const {
+        if ((!fallen && hp > 0) || maximum <= 0 || maximum > INT16_MAX) return std::nullopt;
+        if (nativeMax <= 0) nativeMax = maximum;
+        const int restored = online_survivors::RestoredHp(true, hp, nativeMax, reviveFraction);
+        if (!restored) return std::nullopt;
+        const int revived = onlinemax::InitialHp(restored, nativeMax, maximum);
+        const int after = Target(revived, maximum).value_or(revived);
+        return ReviveHealth{after, maximum, std::max(0, after - revived - combatPending_)};
     }
     void Applied() { count_ = 0; combatPending_ = 0; }
     // For the log (Discord "+50%/+30% Health Pickup on Shop Doesn't Always Work", 2026-12-29: the logs could not show

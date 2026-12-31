@@ -39,6 +39,7 @@
 #include "online_intermission_codec.h"
 #include "online_loan.h"
 #include "online_maps.h"
+#include "online_shop_heals.h"
 #include "online_shop_organizer.h"
 #include "run_map_view.h"
 #include "stage_clear.h"
@@ -411,6 +412,7 @@ public:
         phase_ = Phase::Hidden; epoch_ = resultsId_ = offerId_ = 0; ownerSlot_ = 0xFF;
         offerCount_ = 0; rerollTokens_ = 0; offers_ = {}; pending_.reset(); resultsAcked_ = false; finishAllowed_ = false; summary_.clear(); error_.clear();
         intermissionEnabled_ = false; voteMap_.reset(); intermissionView_.reset(); intermissionPending_.reset(); gifts_ = 0;
+        reviveHealth_.reset();
         again_ = false;
         intermissionRequest_ = 0; intermissionRefused_ = false;
         declinedPurchase_.reset();
@@ -665,7 +667,8 @@ public:
         std::lock_guard lock(mutex_);
         return organizer_.open && organizer_.NameBox(names);
     }
-    bool ShowIntermission(std::uint64_t epoch, std::uint8_t ownerSlot, const online_intermission::View& view) {
+    bool ShowIntermission(std::uint64_t epoch, std::uint8_t ownerSlot, const online_intermission::View& view,
+                          std::optional<online_intermission::ReviveHealth> reviveHealth = std::nullopt) {
         using namespace online_intermission;
         if (view.epoch != epoch || !online_intermission::wire::ValidView(view)) return false;
         std::lock_guard lock(mutex_);
@@ -696,6 +699,7 @@ public:
             for (auto& row : voteMap_->rows) row.enabled = false;
         } else voteMap_.reset();
         intermissionView_ = view;
+        reviveHealth_ = reviveHealth;
         if (view.phase != online_intermission::Phase::Shop) organizer_ = {};
         if (intermissionPending_ && view.acknowledged == intermissionPending_->request && view.receipt != Receipt::None) {
             intermissionRefused_ = view.receipt == Receipt::Refused;
@@ -1027,7 +1031,7 @@ public:
             }
             // At full health the heal would all be lost (the QoL Ideas workshop: "Can't heal when you are full health"): this
             // PC's own health, nothing sent.
-            if (row.kind == online_intermission::Kind::BuyHeal && !row.purchased && health_ && health_().share >= 1.0f) return {Outcome::Denied};
+            if (row.kind == online_intermission::Kind::BuyHeal && !row.purchased && ShopHealth().share >= 1.0f) return {Outcome::Denied};
             intermissionPending_ = online_intermission::Action{epoch_, view.revision, ++intermissionRequest_, row.kind, row.choice, 0};
             intermissionRefused_ = false;
             declinedPurchase_.reset();
@@ -1136,6 +1140,11 @@ private:
             if (view.rows[i].kind == online_intermission::Kind::Give) return &view.rows[i];
         return nullptr;
     }
+    // Both the bar and a fresh offer after RESTOCK use the same local balance.
+    healthbar::Reading ShopHealth() const {
+        if (reviveHealth_) return {healthbar::Share(reviveHealth_->hp, reviveHealth_->maximum), reviveHealth_->maximum};
+        return health_ ? health_() : healthbar::Reading{};
+    }
     void BuildShop(nativemenu::Screen& screen, const online_intermission::View& view) const {
         using online_intermission::Kind;
         // A stop's loan still owed (Irving's Loan online, 2026-12-28), under each offer as solo's: the shop it is due at takes it
@@ -1146,11 +1155,10 @@ private:
         screen.owner = view.owner;
         screen.header = view.ownWallets ? "SHOP" : "SHOP   SHARED";
         screen.money = view.supplies;
-        if (health_) {
-            const healthbar::Reading own = health_();
-            screen.health = own.share;
-            screen.healthMax = own.max;
-        }
+        const auto health = ShopHealth();
+        screen.health = health.share;
+        screen.healthMax = health.max;
+        screen.healthOnRevive = reviveHealth_.has_value();
         if (view.count && view.rows[0].kind == Kind::ChooseElement) {
             // M11b B5: a gun refined to Epic takes its element first, as solo (MatchElement): two offered and a random one (the
             // Tricell Lab Bench's three and a random one since 2026-12-28, as solo's).
@@ -1277,8 +1285,13 @@ private:
                 if (!row.purchased && row.price > view.supplies)
                     item.help += "\nShort by " + rm::NairaText(row.price - view.supplies) + ".";
                 item.help += loanLine;
-                if (row.kind == Kind::BuyHeal && !row.purchased && screen.health >= 0.0f)
-                    healthbar::OnHealSquare(item, screen.health, healthbar::HealShare(row.title), screen.healthMax);
+                if (row.kind == Kind::BuyHeal && screen.health >= 0.0f) {
+                    if (!row.purchased) healthbar::OnHealSquare(item, screen.health, healthbar::HealShare(row.title), screen.healthMax);
+                    if (reviveHealth_) {
+                        if (row.purchased) item.help = "Shop heals add " + ownhud::Points(reviveHealth_->shopGain) + " HP on revive.";
+                        else if (screen.health >= 1.0f) item.help = "You will revive at full health.";
+                    }
+                }
             } else if (row.kind == Kind::Upgrade) {
                 // M11b B5: an upgrade or a refine of one of your guns, done in the host's run (Shop B's UPGRADES tab).
                 item.key = "offer/upgrade/" + std::to_string(row.choice);
@@ -1635,6 +1648,7 @@ private:
     std::shared_ptr<const rm::Content> content_;
     UpgradeLines upgradeLines_;
     Health health_;
+    std::optional<online_intermission::ReviveHealth> reviveHealth_;
     ShopGuns shopGuns_;
     Short short_;
     NewMaps newMaps_;

@@ -1004,6 +1004,7 @@ struct Screen {
     std::int64_t money = -1;  // the player's Naira, after the header (-1 none)
     float health = -1.0f;     // the player's health beside it, a share of the most (the QoL Ideas workshop; -1 none)
     int healthMax = 0;        // ... and the most, in points (0: not known)
+    bool healthOnRevive = false;  // the online shop's projection for a fallen player
     bool credits = false;     // `money` and the prices are the profile's Credits (the menu's SHOP), not Naira
     int gridColumns = 3;      // the cells' columns (the shop's tiles: 4)
     RunMap map;               // NEXT ROUTE's run map (no layers: none)
