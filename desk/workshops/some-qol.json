@@ -1,0 +1,237 @@
+{
+  "title": "Some QoL for RE5",
+  "intro": "How much of the street should you see? Can you sidestep as you fire? Choose how field of view, colour tint and movement should work in MOD SETTINGS. Each change would be opt-in, saved on this PC and easy to undo on its own.",
+  "hero": {
+    "image": "street.webp",
+    "title": "A wider view with the original aim zoom",
+    "alt": "A mock MOD SETTINGS screen over a street scene. The player has widened the view, kept the original aim zoom, softened the tint and turned on walking while aiming.",
+    "caption": "Sample settings for one player. The drawings compare framing and colour. The exact angles and colours would need checking in the game."
+  },
+  "questions": [
+    {
+      "id": "modes",
+      "title": "Where should these options work?",
+      "hint": "All three choices cover the campaign, extra episodes and RE5’s own Mercenaries and Reunion. Versus stays as it is. Should anything carry over to Rogue runs?",
+      "pick": "regular",
+      "why": "You can change how a chapter plays without changing the controls you’ve learned for a Rogue run.",
+      "options": [
+        {
+          "id": "regular",
+          "title": "Regular RE5 only",
+          "detail": "Keep your choices when you switch from story to Mercenaries. Going into Rogue brings back your current run setup."
+        },
+        {
+          "id": "visuals",
+          "title": "Carry the view into Rogue",
+          "detail": "Keep your field of view and tint in every run, including ranked. New movement and control options stay in regular RE5, so your feet still behave differently in a run."
+        },
+        {
+          "id": "unranked",
+          "title": "Bring everything to unranked too",
+          "detail": "Use the same settings in unranked Rogue. Ranked keeps only the view and tint, so the new walk would switch off for ranked runs."
+        }
+      ]
+    },
+    {
+      "id": "menu",
+      "title": "Where would you look in MOD SETTINGS?",
+      "hint": "Both layouts use the same left and right arrows as SNIPER AIM. The pictures show a few example values.",
+      "pick": "comfort",
+      "why": "A separate tab keeps the settings that can affect a story chapter together, away from run-specific rows like HOURGLASS SIGNS.",
+      "options": [
+        {
+          "id": "game",
+          "title": "Add rows to GAME",
+          "detail": "Look beside SNIPER AIM and HIT SHAKE. There’s no new tab to learn, but you’ll pass more rows to find the one you want.",
+          "image": "menu-game.webp",
+          "alt": "GAME selected with field of view, aim view, colour tint and move while aiming below four existing settings."
+        },
+        {
+          "id": "comfort",
+          "title": "Give them a COMFORT tab",
+          "detail": "See the new options and their reset together on a short page. Getting from GAME to KEYS takes an extra tap.",
+          "image": "menu-comfort.webp",
+          "alt": "COMFORT selected between GAME and KEYS, with four new rows and Reset Comfort at the bottom."
+        }
+      ]
+    },
+    {
+      "id": "fov",
+      "title": "How should you widen the field of view?",
+      "hint": "Watch the red barrel on the right and the size of the man in the road. Both controls start at Original. These examples show the view while walking, before you raise a gun.",
+      "pick": "steps",
+      "why": "If Wide makes distant heads a little too small, a couple of taps let you keep some extra room at the sides.",
+      "options": [
+        {
+          "id": "presets",
+          "title": "Three quick presets",
+          "detail": "Cycle through Original, Wide and Extra wide. Quick to change on a pad, though your favourite view might be halfway between two presets.",
+          "image": "fov-presets.webp",
+          "alt": "Original framing above a Wide preset. The wider view brings a red barrel into frame and makes the central target smaller."
+        },
+        {
+          "id": "steps",
+          "title": "Fine steps in degrees",
+          "detail": "Try Original through +20° in 2° steps. You can match your screen closely, but reaching the widest setting takes more taps.",
+          "image": "fov-steps.webp",
+          "alt": "Original framing above a wider street with the control set five steps up to plus ten degrees."
+        }
+      ]
+    },
+    {
+      "id": "aim-view",
+      "title": "What happens when you raise your pistol?",
+      "hint": "Start from the same wider walking view in each pair. Look at the target under the red dot in the lower frame. Scopes, cutscenes and scripted cameras keep their own framing.",
+      "pick": "separate",
+      "why": "You can see both sides of a doorway while walking and still bring a distant head close enough for a careful shot.",
+      "options": [
+        {
+          "id": "original",
+          "title": "Keep RE5’s aim view",
+          "detail": "Widen only the walking camera. Targets stay familiar, but raising your gun makes a bigger jump into the close view.",
+          "image": "aim-original.webp",
+          "alt": "Wide walking frame above a tight pistol view. The distant figure fills most of the centre."
+        },
+        {
+          "id": "linked",
+          "title": "Widen both together",
+          "detail": "Apply the same increase to both cameras. The change feels smoother when you aim, but you give up some target size.",
+          "image": "aim-linked.webp",
+          "alt": "The same walking frame above a wider pistol view. More of the walls stay visible around a smaller target."
+        },
+        {
+          "id": "separate",
+          "title": "Give aim its own row",
+          "detail": "Start aim at Original and adjust it separately. You can keep a little more of the street in sight, at the cost of tuning two values.",
+          "image": "aim-separate.webp",
+          "alt": "The same walking frame above an independently adjusted pistol view, between the close and wide examples."
+        }
+      ]
+    },
+    {
+      "id": "tint",
+      "title": "How much of the green tint should you be able to take out?",
+      "hint": "Compare the sky, plaster and road in the same light. Neutral aims to remove the colour cast. Darkness, fog, damage warnings and the HUD should still do their jobs.",
+      "pick": "three",
+      "why": "Soft keeps some of the heat in a sunlit street, and Neutral is still one tap away if you want the cast gone.",
+      "options": [
+        {
+          "id": "switch",
+          "title": "Original or Neutral",
+          "detail": "One tap takes the tint out or puts it back. You lose the middle ground if a chapter suddenly looks too cool.",
+          "image": "tint-switch.webp",
+          "alt": "The same street with a yellow-green sky and walls above, then a blue sky and cream walls in Neutral."
+        },
+        {
+          "id": "three",
+          "title": "Add a Soft setting",
+          "detail": "Choose Original, Soft or Neutral. Soft cuts back the green while keeping some warmth. It’s one more stop when cycling.",
+          "image": "tint-three.webp",
+          "alt": "Three views from top to bottom show Original, a warmer Soft midpoint and Neutral with a blue sky."
+        }
+      ]
+    },
+    {
+      "id": "walk",
+      "title": "When should your feet stop?",
+      "hint": "Imagine holding left as you aim a handgun, fire once and reload. Pick how far the optional walk should go. Off keeps RE5’s planted stance. No sprint, free dodge or faster reload comes with it.",
+      "pick": "fire",
+      "why": "You can keep sidestepping as a shot goes off, but an empty magazine still makes you choose a safe moment to reload.",
+      "options": [
+        {
+          "id": "aim",
+          "title": "Walk until you shoot",
+          "detail": "Line up the shot on the move. Firing or reloading plants your feet, so a quick burst can leave you in reach.",
+          "image": "walk-aim.webp",
+          "alt": "The player moves sideways while aiming, then stays in place to shoot and reload."
+        },
+        {
+          "id": "fire",
+          "title": "Walk through the shot",
+          "detail": "Keep a slow walk while aiming and firing. Stop for the reload. You can back away from a grab while doing damage.",
+          "image": "walk-fire.webp",
+          "alt": "The player keeps moving through aim and fire, stopping at the reload."
+        },
+        {
+          "id": "reload",
+          "title": "Keep walking through reloads",
+          "detail": "Walk through all three actions. It feels continuous, but you can retreat through the most vulnerable part of a fight.",
+          "image": "walk-reload.webp",
+          "alt": "The player keeps stepping sideways through aim, fire and reload."
+        }
+      ]
+    },
+    {
+      "id": "movement-mod",
+      "title": "Should walking work on a fresh Rogue install?",
+      "hint": "Enhanced Movement (EM) already lets you move and shoot. If it’s running, MOD SETTINGS would tell you EM controls movement. Its run limits, leaderboards and saved settings stay as they are.",
+      "pick": "builtin",
+      "why": "Someone who just wants to sidestep with a pistol can turn it on from the same menu as their camera settings.",
+      "options": [
+        {
+          "id": "builtin",
+          "title": "Build an independent switch",
+          "detail": "Aim for the walk you picked using Rogue alone. Checking weapon animations and online movement may take longer, so camera and tint could arrive first."
+        },
+        {
+          "id": "em",
+          "title": "Rely on Enhanced Movement",
+          "detail": "Use the row to explain how to enable it in EM’s own options. Players need the extra mod and its available moves may differ from your preferred walk."
+        }
+      ]
+    },
+    {
+      "id": "coop",
+      "title": "You join a friend in story co-op. Can you walk while aiming?",
+      "hint": "Your view and tint stay local. For a built-in walk, pick who needs to have it. If you chose EM, its current behaviour stays and this answer only applies if Rogue adds its own walk later.",
+      "pick": "local",
+      "why": "You can keep your controls when a friend invites you without asking them to change their install or their play style.",
+      "options": [
+        {
+          "id": "local",
+          "title": "Each player chooses",
+          "detail": "Walk even with a friend on stock RE5, once their screen shows your movement and shots correctly. You may have an easier time avoiding grabs than they do."
+        },
+        {
+          "id": "both",
+          "title": "Both must opt in",
+          "detail": "Only enable walking when both copies agree. You get the same rules, but joining someone without the option puts you back in the planted stance."
+        },
+        {
+          "id": "solo",
+          "title": "Keep it solo",
+          "detail": "Everyone uses the original stance online. Co-op stays familiar, but the controls change as soon as a friend joins."
+        }
+      ]
+    },
+    {
+      "id": "extra",
+      "title": "What else deserves a slot in the first version?",
+      "hint": "Pick the one you’d use most. Add another idea below or describe the button you’d like to stop holding. These would be optional too.",
+      "pick": "core",
+      "why": "Keeping the same aim speed and buttons makes it easier to judge how the wider view and walking affect your shots.",
+      "options": [
+        {
+          "id": "core",
+          "title": "Stick to the three",
+          "detail": "Try the camera, tint and movement first. Hold controls and aiming speed stay as they are."
+        },
+        {
+          "id": "run",
+          "title": "Tap to run",
+          "detail": "Tap once to run until you stop or aim. Easier on long stretches, though releasing the button no longer slows you down."
+        },
+        {
+          "id": "aim",
+          "title": "Tap to aim",
+          "detail": "Tap once to raise the gun and again to lower it. Less strain during a long fight, but letting go won’t get you out of aim."
+        },
+        {
+          "id": "speed",
+          "title": "Separate aim sensitivity",
+          "detail": "Slow down fine corrections with a gun raised while keeping quick turns when walking. You’ll have two speeds to get used to."
+        }
+      ]
+    }
+  ]
+}

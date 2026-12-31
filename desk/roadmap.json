@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-31T01:00:32+01:00",
+ "updated": "2026-12-31T10:51:47+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -37972,9 +37972,54 @@
    "links": [
     "repo:desk/workshops/next-online-checks.md"
    ]
+  },
+  {
+   "id": "some-qol",
+   "title": "Some QoL",
+   "ask": "Options for normal gameplay like the FOV, Movement while aiming, stuff like that, taking the tint out of the game, all these should be options for the game, in the mod menu",
+   "source": "You, 2026-12-31",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 157,
+   "stage": "workshop",
+   "created": "2026-12-31T10:44:27+01:00",
+   "updated": "2026-12-31T10:51:47+01:00",
+   "history": [
+    {
+     "at": "2026-12-31T10:44:27+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2026-12-31T10:44:27+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Codex: make a workshop"
+    },
+    {
+     "at": "2026-12-31T10:51:47+01:00",
+     "by": "codex",
+     "stage": "workshop",
+     "text": "Choose where the new MOD SETTINGS apply, compare field of view, aim zoom and tint, and decide when you can walk while shooting, with or without Enhanced Movement, solo or in co-op. Pick one extra control or keep the first version to those three."
+    }
+   ],
+   "progress": "Choose where the new MOD SETTINGS apply, compare field of view, aim zoom and tint, and decide when you can walk while shooting, with or without Enhanced Movement, solo or in co-op. Pick one extra control or keep the first version to those three.",
+   "workshop": {
+    "url": "/workshops/some-qol",
+    "title": "Some QoL for RE5"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "/workshops/some-qol",
+   "title": "Some QoL for RE5",
+   "date": "2026-12-31",
+   "state": "open",
+   "about": "Choose where the new MOD SETTINGS apply, compare field of view, aim zoom and tint, and decide when you can walk while shooting, with or without Enhanced Movement, solo or in co-op. Pick one extra control or keep the first version to those three."
+  },
   {
    "url": "/workshops/next-online",
    "title": "What’s next for online?",
