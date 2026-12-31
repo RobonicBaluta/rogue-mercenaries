@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-31T12:48:35+01:00",
+ "updated": "2026-12-31T13:24:17+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -37983,7 +37983,7 @@
    "rank": 157,
    "stage": "testing",
    "created": "2026-12-31T10:44:27+01:00",
-   "updated": "2026-12-31T12:48:35+01:00",
+   "updated": "2026-12-31T13:24:17+01:00",
    "history": [
     {
      "at": "2026-12-31T10:44:27+01:00",
@@ -38088,28 +38088,90 @@
      "stage": "testing",
      "text": "Installed 8A24EF1151E940B7 on desktop-rjc1qut and desktop-ejb6m8p. Both FOV rows use absolute vertical angles. Pickups keep the walking view and swaps keep shoulder aim. Review caught controller layouts sharing the aim stick, idle input and scope zoom. Use the other stick for walking in regular RE5. At 12:26:22 the previous log showed Rogue switching walking off as originally chosen. The row now says RE5 ONLY. Both architectures passed all 40 groups. Backup pc-before-0.4.0j-testerbuild-some-qol-view-20261231-124723.",
      "commit": "307eac55"
+    },
+    {
+     "at": "2026-12-31T12:57:46+01:00",
+     "by": "codex",
+     "stage": "decided",
+     "text": "New playtest decision supersedes the original RE5-only restriction. One movement switch works in Rogue, including ranked. ON shows the WITH EM category."
+    },
+    {
+     "at": "2026-12-31T12:57:46+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Connecting MOVE WHILE AIMING to the existing WITH EM category and checking fresh, resumed and co-op runs. Keeping the separate Enhanced Movement plugin and unranked rules intact."
+    },
+    {
+     "at": "2026-12-31T13:02:50+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The switch and ranked notice are wired up. Local leaderboard tests passed for solo and pairs, including one player ON and one OFF. Checking saves and making sure the tests catch the old missing EM mark."
+    },
+    {
+     "at": "2026-12-31T13:07:21+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The second read found two ways a continued run could lose its category, and an untouched online save could inherit the new menu setting. The fixes now record ON when starting or continuing, even before an arena award, and keep an abandoned save on its own side. Checking these cases against the old behavior."
+    },
+    {
+     "at": "2026-12-31T13:15:48+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The 30 focused movement and EM cases passed (772 assertions), including the corrected empty leaderboard help. All 24 local leaderboard SQL tests passed. Running the final x64 and Win32 suites on 35a62716 before the install on desktop-rjc1qut and desktop-ejb6m8p."
+    },
+    {
+     "at": "2026-12-31T13:24:17+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "MOVE WHILE AIMING is OFF or ON in Rogue, including ranked. ON keeps walking through aim, fire and reload and shows WITH EM. Each PC chooses. Native co-op position updates stay in use. Review caught a stale notice, lost marks on continuing mid-fight and an unrelated save changing sides. All fixed. 40/40 test groups passed on x64 and Win32, plus 24 local board tests. Installed and verified B47579D265A4084F on desktop-rjc1qut and desktop-ejb6m8p. Check gameplay: Rogue walk on and walk resolved in adapter.log. Live movement and placement pending.",
+     "commit": "35a62716"
     }
    ],
-   "progress": "Installed 8A24EF1151E940B7 on desktop-rjc1qut and desktop-ejb6m8p. Both FOV rows use absolute vertical angles. Pickups keep the walking view and swaps keep shoulder aim. Review caught controller layouts sharing the aim stick, idle input and scope zoom. Use the other stick for walking in regular RE5. At 12:26:22 the previous log showed Rogue switching walking off as originally chosen. The row now says RE5 ONLY. Both architectures passed all 40 groups. Backup pc-before-0.4.0j-testerbuild-some-qol-view-20261231-124723.",
+   "progress": "MOVE WHILE AIMING is OFF or ON in Rogue, including ranked. ON keeps walking through aim, fire and reload and shows WITH EM. Each PC chooses. Native co-op position updates stay in use. Review caught a stale notice, lost marks on continuing mid-fight and an unrelated save changing sides. All fixed. 40/40 test groups passed on x64 and Win32, plus 24 local board tests. Installed and verified B47579D265A4084F on desktop-rjc1qut and desktop-ejb6m8p. Check gameplay: Rogue walk on and walk resolved in adapter.log. Live movement and placement pending.",
    "workshop": {
     "url": "/workshops/some-qol",
     "title": "Some QoL for RE5"
    },
    "waiting": "",
    "decisions": [
-    "Campaign, extra episodes, Mercenaries and Reunion. Carry FOV and tint into every Rogue run, even ranked. New movement stays in regular RE5. Leave Versus alone.",
+    "Use the same ON/OFF movement switch in every Rogue Mercenaries run, including ranked and unranked, and in regular RE5. With ON, tell the player their ranked runs enter the WITH EM category. Leave Versus alone.",
     "Add rows beside SNIPER AIM and HIT SHAKE under MOD SETTINGS > GAME.",
     "Show actual vertical angles instead of additions to the original. Keep Original and provide 40 to 60 degrees in steps of two. Hold that view while picking up items.",
     "Give shoulder aim a separate vertical angle. Keep the chosen angle through raised weapon swaps. Keep scope zoom, scripted cameras and cutscenes unchanged.",
     "Colour tint has Original, Soft and Neutral. Soft cuts back the green while keeping some warmth.",
-    "Keep walking through aiming, firing and reloading. No faster reload, sprint or free dodge.",
-    "Build an independent switch with Rogue alone. When Enhanced Movement is running, show that it handles movement and preserve its limits and boards.",
+    "ON lets you walk through aiming, shooting and reloading. OFF keeps RE5 movement. No faster reload, sprint or free dodge.",
+    "The built-in switch works without Enhanced Movement. ON uses the same WITH EM leaderboard category. When the Enhanced Movement plugin runs, let it handle movement and preserve its limits.",
     "Each player chooses in co-op, including with a stock RE5 partner once movement and shots show correctly on their screen.",
     "Stick to the three. Hold controls and aiming speed stay as they are."
    ],
    "checks": [
     {
-     "text": "On desktop-rjc1qut, open MOD SETTINGS > GAME. Your saved maximum should now read 60° on both view rows. COLOUR TINT should still be NEUTRAL and MOVE WHILE AIMING should show RE5 ONLY.",
+     "text": "On desktop-rjc1qut, open MOD SETTINGS > GAME. MOVE WHILE AIMING should be ON from your save. Check the help mentions WITH EM and both view rows still show 60° with COLOUR TINT set to NEUTRAL.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Start a ranked Rogue run with ON. Look for the WITH EM notice, then hold pistol aim and sidestep with the stick opposite aim or the movement keys. Keep walking as you fire and reload. Release to stop. Check that the run ranks WITH EM.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Save a ranked run after playing with ON. Turn OFF and continue it. Aim should plant your feet, pickups should keep the wide view and the result should still say WITH EM. A fresh ranked run with OFF and no plugin should use WITHOUT EM.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Play ranked Rogue co-op with one player ON and the other OFF, then swap. Only the player with ON should walk when aiming. Check each screen for snapping or repeated shots. Once both submit, the pair should appear WITH EM.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Try ON in unranked Rogue and story. Aim, strafe, fire and reload. Unranked should stay unranked. Host and then join a stock story player and compare the last step, shots and reload on both screens.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Try another controller type. Moving only the aiming stick should leave your feet still. Try the other stick by itself, then reverse, pause and release. Zooming a scoped rifle should not move you forward.",
      "result": "",
      "note": ""
     },
@@ -38127,36 +38189,12 @@
      "text": "Cycle COLOUR TINT in a green street. SOFT should sit between ORIGINAL and NEUTRAL. Check that the HUD and any fog or weather keep their colours and ORIGINAL restores the scene.",
      "result": "",
      "note": ""
-    },
-    {
-     "text": "In regular story, enable RE5 ONLY and hold pistol aim. Walk with the stick opposite aim or with movement keys. Keep moving through a shot and reload, then release. Switch OFF and check that your feet stay planted.",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Try another controller type. Moving only the aiming stick should leave your feet still. Try the other stick by itself, then reverse, pause and release. Zooming a scoped rifle should not move you forward.",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Resume a Rogue run. Check the view stays wide through pickups. The movement switch still applies only to regular RE5, so aiming should keep you stationary in Rogue.",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Host story with a friend on stock RE5. Aim, sidestep for five seconds, shoot, reload and stop. Check on their screen that you move and stop in the same place and your shots line up. They should keep their own controls.",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Join the stock player as a guest. Tap sideways, then hold aim still before walking and firing. Ask the host to compare the last step, hits and reload with your screen. Check for snapping or repeated shots.",
-     "result": "",
-     "note": ""
     }
    ],
    "commits": [
     "c4da4024",
-    "307eac55"
+    "307eac55",
+    "35a62716"
    ],
    "links": [
     "#guides/mod-settings",
