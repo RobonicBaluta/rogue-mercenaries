@@ -402,6 +402,9 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.gameplayWalk = normalCamera && SignatureOk("qol_ready_begin") && SignatureOk("qol_ready_loop") &&
                           SignatureOk("qol_fire") && SignatureOk("qol_reload") && SignatureOk("qol_step_clock") &&
                           SignatureOk("qol_local_input") && SignatureOk("qol_move_axes") && SignatureOk("qol_move_key") &&
+                          SignatureOk("qol_input_update") && SignatureOk("qol_dead_zone") && SignatureOk("qol_right_axes") &&
+                          SignatureOk("qol_control_type") && SignatureOk("qol_pad_mode") && SignatureOk("qol_aim_stick") &&
+                          SignatureOk("qol_zoom_input") &&
                           SignatureOk("qol_freeze") && SignatureOk("qol_input_lock") && SignatureOk("qol_suppressed") &&
                           SignatureOk("qol_leg_solve") && SignatureOk("qol_leg_call") && SignatureOk("qol_can_sync") &&
                           SignatureOk("qol_sync") && SignatureOk("qol_send_position") && SignatureOk("qol_receive_position");

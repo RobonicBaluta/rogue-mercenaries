@@ -26,10 +26,10 @@ Open the Rogue menu and pick **MOD SETTINGS**. Its rows are in tabs (since 2026-
 | | **HUD SIZE** | STANDARD / LARGE / EXTRA LARGE | How large everything the mod draws in a fight is. Until you set it, it is what MENU TEXT is |
 | | **MENU TEXT** | STANDARD / LARGE / EXTRA LARGE | The text size of all Rogue menus on this device |
 | | **TOP RIGHT TEXT** | ALWAYS / MENUS ONLY / HIDDEN | The *Rogue Mercenaries* tag at the top right (MENUS ONLY, the default, takes it off while a character is on screen) |
-| **GAME** | **FIELD OF VIEW** | ORIGINAL to +20 DEG | Widen your walking view in steps of two degrees. This also applies in ranked and unranked Rogue |
-| | **AIM VIEW** | ORIGINAL to +20 DEG | Set shoulder aim separately in the same steps. Scopes and scripted cameras keep their framing |
+| **GAME** | **FIELD OF VIEW** | ORIGINAL or 40° to 60° | Choose the vertical angle for walking and picking up items in steps of two degrees. Higher angles show more. ORIGINAL follows RE5's camera. Applies in both ranked and unranked Rogue |
+| | **AIM VIEW** | ORIGINAL or 40° to 60° | Choose the vertical angle for shoulder aim independently. Scopes and scripted cameras keep their framing |
 | | **COLOUR TINT** | ORIGINAL / SOFT / NEUTRAL | Soften the stage's green cast or balance its colour channels. This also applies in Rogue. The HUD, weather and bonus filters keep their colours |
-| | **MOVE WHILE AIMING** | OFF / WALK | Keep walking as you aim, shoot and reload in story, extra episodes and regular Mercenaries or Reunion. Each player chooses on their own PC. This switch stays off in Rogue and Versus. EM means Enhanced Movement handles walking |
+| | **MOVE WHILE AIMING** | OFF / RE5 ONLY | Walk as you aim, shoot and reload in story, extra episodes and regular Mercenaries or Reunion. Use the movement keys or the stick opposite aim. Each player chooses on their own PC. This switch stays off in Rogue and Versus. EM means Enhanced Movement handles walking |
 | | **SNIPER AIM** | SHOULDER / VANILLA SCOPE | Shoulder: snipers aim over the shoulder; Z (player 1) or a click of RS while aiming opens the scope. Vanilla: the game's own scope |
 | | **HIT SHAKE** | ON / OFF | Uroboros Wesker's big hits shake the camera and flash where they land |
 | | **HOURGLASS SIGNS** | AFTER FIGHTS / ALWAYS / OFF | When the sign over a Bonus Time hourglass shows |

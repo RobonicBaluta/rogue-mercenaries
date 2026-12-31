@@ -9906,7 +9906,7 @@ private:
             if (!gameplay::ViewReady()) return d;
             auto& o = g->settings.gameplay;
             int& degrees = key == st::kField ? o.field : o.aim;
-            degrees = gameplay::kStep * valuerows::Step(degrees / gameplay::kStep, step, gameplay::kViews);
+            degrees = gameplay::ViewAt(valuerows::Step(gameplay::ViewIndex(degrees), step, gameplay::kViews));
         } else if (key == st::kTint) {
             if (!gameplay::TintReady()) return d;
             auto& tint = g->settings.gameplay.tint;
@@ -11370,8 +11370,8 @@ private:
                     row.valueAtStart = row.valueAtEnd = !ready;
                     add(key, std::move(row));
                 };
-                lensRow(st::kField, "FIELD OF VIEW", "Walking view in RE5 and Rogue.\nOriginal to +20 degrees in steps of 2.", options.field);
-                lensRow(st::kAimView, "AIM VIEW", "Shoulder aim in RE5 and Rogue. Scopes stay as they are.\nOriginal to +20 degrees in steps of 2.", options.aim);
+                lensRow(st::kField, "FIELD OF VIEW", "Walking and pickups in RE5 and Rogue.\nOriginal or 40° to 60° vertically. Higher shows more.", options.field);
+                lensRow(st::kAimView, "AIM VIEW", "Over-the-shoulder aim. Scopes keep their own zoom.\nOriginal or 40° to 60° vertically. Higher shows more.", options.aim);
                 if (gameplay::TintReady())
                     add(st::kTint, valueRow("COLOUR TINT", "Reduce the green cast in RE5 and Rogue.\nSOFT keeps some warmth. NEUTRAL removes the cast.",
                                            {"ORIGINAL", "SOFT", "NEUTRAL"}, static_cast<int>(options.tint), "crosshair", false));
@@ -11384,8 +11384,8 @@ private:
                 else if (!gameplay::WalkReady())
                     add(st::kAimWalk, valueRow("MOVE WHILE AIMING", "Walking is unavailable on this install.", {"UNAVAILABLE"}, 0, "boot", true));
                 else
-                    add(st::kAimWalk, valueRow("MOVE WHILE AIMING", "Walk while aiming, firing and reloading.\nStory, extra episodes and RE5 Mercenaries only.",
-                                              {"OFF", "WALK"}, options.walk ? 1 : 0, "boot", false));
+                    add(st::kAimWalk, valueRow("MOVE WHILE AIMING", "Walk with the stick you don't aim with, or movement keys.\nOff in Rogue runs and Versus, even when enabled here.",
+                                              {"OFF", "RE5 ONLY"}, options.walk ? 1 : 0, "boot", false));
                 add(st::kSniper, valueRow(
                     "SNIPER AIM",
                     g->settings.sniperNormalAim ? "Snipers aim over the shoulder. Press " + KeyName(g->settings.scopeKey) + " (P1) or\nclick RS while aiming to scope."

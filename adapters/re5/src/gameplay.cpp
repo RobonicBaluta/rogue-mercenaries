@@ -24,6 +24,12 @@ using Ptr = std::uintptr_t;
 using Projection = void*(__fastcall*)(Ptr, void*, void*);
 using Update = void(__fastcall*)(Ptr);
 using Leg = void(__fastcall*)(unsigned, void*, Ptr, Ptr, unsigned);
+using InputUpdate = void(__fastcall*)(Ptr, void*, Ptr);
+using DeadZone = void(__stdcall*)(Ptr);
+InputUpdate g_inputUpdate = nullptr;
+DeadZone g_deadZone = nullptr;
+thread_local unsigned g_samples = 0;
+std::array<std::atomic<Ptr>, 4> g_fresh{};
 using Point = std::array<float, 3>;
 Projection g_projection = nullptr;
 Leg g_leg = nullptr;
@@ -74,21 +80,35 @@ bool Shoulder(Ptr player) {
     return false;
 }
 
+float EffectiveView(Ptr camera, float base, Action& action) {
+    const int field = g_field.load(), aim = g_aim.load();
+    if ((!field && !aim) || !camera || !Playing(Mode())) return base;
+    const auto player = ReadOr<Ptr>(camera + off::kCamCtrlOwner, 0);
+    if (!Local(player) || !Normal(camera, player) || ReadOr<int>(camera + off::kCamCtrlZoneCamera, -1) != -1) return base;
+    if (!FreeStance(ReadOr<unsigned>(player + off::kPlayerStateFlags, ~0u))) return base;
+    action = Classify(ReadOr<int>(player + off::kCharActionRequest, -1));
+    const bool scope = action == Action::Aim && !Shoulder(player);
+    return View(base, field, aim, action, scope);
+}
+
 // Scale the two projection terms only. The controller reads the unmodified lens next frame, even if it did not
 // refresh its state. Rogue's own world markers use the same effective angle through engine::ReadCameraViews.
 void* __fastcall Project(Ptr camera, void* edx, void* out) {
     void* result = g_projection(camera, edx, out);
     if (!out || (!g_field.load() && !g_aim.load())) return result;
     const float base = ReadOr<float>(camera + off::kCameraFov, 0);
-    const float angle = ViewDegrees(camera, base);
-    if (!(angle > base)) return result;
+    Action action = Action::Other;
+    const float angle = EffectiveView(camera, base, action);
+    if (angle == base || !std::isfinite(base)) return result;
     const float scale = ProjectionScale(base, angle);
     std::array<float, 16> projection;
     if (SafeRead(reinterpret_cast<Ptr>(out), projection)) {
         projection[0] *= scale;
         projection[5] *= scale;
-        if (SafeStore(reinterpret_cast<Ptr>(out), projection) && !(g_logged.fetch_or(1) & 1))
-            RM_LOGI("gameplay: widened player view %.1f -> %.1f degrees", base, angle);
+        const unsigned bit = action == Action::Pickup ? 128u : action == Action::Aim ? 256u : 1u;
+        if (SafeStore(reinterpret_cast<Ptr>(out), projection) && !(g_logged.fetch_or(bit) & bit))
+            RM_LOGI("gameplay: %s view %.1f vertical degrees (RE5 %.1f)",
+                    action == Action::Pickup ? "pickup" : action == Action::Aim ? "shoulder" : "player", angle, base);
     }
     return result;
 }
@@ -139,10 +159,26 @@ void __fastcall Solve(unsigned bone, void* edx, Ptr unit, Ptr matrix, unsigned t
     if (target) SafeStore(target, original);
 }
 
+// 00B8A3E0 calls 00B82CB0 for each stick only when the game accepts a fresh sample. Its early
+// exits leave +410/+420 unchanged. Observe this without writing to the game's input or aim controls.
+void __stdcall SampleStick(Ptr vector) {
+    g_deadZone(vector);
+    ++g_samples;
+}
+
+void __fastcall ReadControls(Ptr input, void* edx, Ptr player) {
+    const unsigned slot = g_walk.load() && player ? ReadOr<std::uint8_t>(player + off::kPlayerNumber, 0xff) : 0xff;
+    if (slot < g_fresh.size()) g_fresh[slot] = 0;
+    g_samples = 0;
+    g_inputUpdate(input, edx, player);
+    if (slot < g_fresh.size() && g_samples == 2) g_fresh[slot] = input;
+}
+
 void Walk(Ptr action, unsigned index) {
     const auto player = ReadOr<Ptr>(action + off::kWeaponActionPlayer, 0);
-    if (!Local(player) || !Playing(Mode()) || ReadOr<Ptr>(player + off::kPlayerAction, 0) != action ||
-        ReadOr<int>(player + off::kCharActionRequest, -1) != kWeaponActions[index] ||
+    if (!Local(player) || !Playing(Mode())) return;
+    const int id = ReadOr<int>(player + off::kCharActionRequest, -1);
+    if (ReadOr<Ptr>(player + off::kPlayerAction, 0) != action || id != kWeaponActions[index] ||
         !FreeStance(ReadOr<unsigned>(player + off::kPlayerStateFlags, ~0u)) ||
         ReadOr<Ptr>(player + off::kUnitAttachParent, 1) ||
         ReadOr<std::int16_t>(player + off::kHp, 0) <= 1) return;
@@ -153,21 +189,25 @@ void Walk(Ptr action, unsigned index) {
     if (!pads || !controller || ReadOr<std::uint8_t>(pads + off::kPadsInputOff, 1)) return;
     const Ptr app = ReadOr<Ptr>(addr::kGameRoot, 0);
     const Ptr input = controller + off::kLocalInput;
-    // RE5 sets input +4 on idle frames too. Treat those as a release so a one-frame tap still reaches
-    // a partner. Never resample stale stick or keyboard state on a blocked input frame.
-    if (!app) return;
+    const auto work = Work();
+    const int slot = ReadOr<std::uint8_t>(player + off::kPlayerNumber, 0xff);
+    if (!app || !work || slot >= 4) return;
+    const bool fresh = g_fresh[slot].exchange(0) == input;
     const auto flags = ReadOr<unsigned>(app + off::kAppFlags, ~0u);
     const bool open = InputOpen(flags, ReadOr<unsigned>(app + off::kAppRequests, ~0u),
                                 ReadOr<std::uint8_t>(input + off::kInputSuppressed, 1) != 0,
                                 ReadOr<std::uint8_t>(input + off::kInputBlocked, 1) != 0,
-                                ReadOr<std::uint8_t>(player + off::kPlayerFrozen, 1) != 0);
-    const int slot = ReadOr<std::uint8_t>(player + off::kPlayerNumber, 0xff);
-    if (slot >= 4) return;
+                                ReadOr<std::uint8_t>(player + off::kPlayerFrozen, 1) != 0, fresh);
+    const bool pad = ReadOr<int>(pads + off::kPadsKeyboardPlayer, -1) != slot || ReadOr<std::uint8_t>(pads + off::kPadsGamepad, 0);
+    const int layout = pad ? ReadOr<int>(work + off::kControlType + slot * off::kControlStride, -1) : -1;
     Axes axes;
-    if (open) {
-        axes = ReadOr<Axes>(input + off::kMoveAxes, {});
-        if (!engine::WalkKeys(slot, axes.right, axes.forward)) return;
-    }
+    if (open && pad) {
+        const bool zoom = ReadOr<std::uint8_t>(player + off::kPlayerZoomInput, 1) != 0;
+        axes = WalkStick(layout, zoom, ReadOr<Axes>(input + off::kMoveAxes, {}), ReadOr<Axes>(input + off::kRightAxes, {}));
+    } else if (open && !engine::WalkKeys(slot, axes.right, axes.forward)) return;
+    if (index == 1 && !(g_logged.fetch_or(512) & 512))
+        RM_LOGI("gameplay: aim walk ready for player %d, layout %d, input %s, axes %.2f %.2f", slot, layout,
+                open ? "open" : "idle or held", axes.right, axes.forward);
     const auto clock = ReadOr<Ptr>(addr::kStepClock, 0);
     if (!clock) return;
     const float seconds = ReadOr<float>(clock + off::kStepSeconds, 0) * ReadOr<float>(player + off::kUnitTimeRate, 0);
@@ -178,9 +218,8 @@ void Walk(Ptr action, unsigned index) {
     const Step step = Stride(axes, target[0] - eye[0], target[2] - eye[2], seconds);
     if (!std::isfinite(feet[0] + feet[1] + feet[2])) return;
     const float distance = std::hypot(step.x, step.z);
-    const auto work = Work();
     std::uint8_t online = 0;
-    if (!work || !SafeRead(work + off::kGameNetworked, online)) return;
+    if (!SafeRead(work + off::kGameNetworked, online)) return;
     const DWORD now = GetTickCount();
     Motion next;
     {
@@ -196,6 +235,8 @@ void Walk(Ptr action, unsigned index) {
         if (send && !(g_logged.fetch_or(64) & 64)) RM_LOGI("gameplay: native co-op walk position, player %d", slot);
     }
     const Step resolved = next.moved ? Step{feet[0] - next.previous.x, feet[2] - next.previous.z} : Step{};
+    if (next.moved && std::hypot(resolved.x, resolved.z) > 0.01f && !(g_logged.fetch_or(1024) & 1024))
+        RM_LOGI("gameplay: walk resolved for player %d, travelled %.2f %.2f cm", slot, resolved.x, resolved.z);
     next.gait.Advance(resolved, seconds);
     next.previous = {feet[0], feet[2]};
     next.moved = distance > 0;
@@ -238,6 +279,8 @@ void Install() {
                          reinterpret_cast<void**>(&g_projection), "field of view", &g_viewFailed) != MH_OK;
     // All four or none. With an unavailable action, any already queued detours simply call through.
     g_walkFailed = !caps.gameplayWalk ||
+        !WalkHook(addr::kFnLocalInput, reinterpret_cast<void*>(&ReadControls), reinterpret_cast<void**>(&g_inputUpdate), "walk input") ||
+        !WalkHook(addr::kFnStickDeadZone, reinterpret_cast<void*>(&SampleStick), reinterpret_cast<void**>(&g_deadZone), "walk sticks") ||
         !WalkHook(addr::kFnReadyBegin, reinterpret_cast<void*>(&Weapon<0>), reinterpret_cast<void**>(&g_action[0]), "walk raising") ||
         !WalkHook(addr::kFnReadyLoop, reinterpret_cast<void*>(&Weapon<1>), reinterpret_cast<void**>(&g_action[1]), "walk aiming") ||
         !WalkHook(addr::kFnFireUpdate, reinterpret_cast<void*>(&Weapon<2>), reinterpret_cast<void**>(&g_action[2]), "walk firing") ||
@@ -266,23 +309,19 @@ void Sync(const Options& o, bool rogue, bool enhancedMovement) {
     const int field = ViewReady() ? Degrees(o.field) : 0, aim = ViewReady() ? Degrees(o.aim) : 0;
     const auto tint = TintReady() ? o.tint : Tint::Original;
     if (g_field == field && g_aim == aim && g_tint == tint && g_walk == walk) return;
+    if (g_walk != walk) for (auto& sample : g_fresh) sample = 0;
     g_walk = walk;
     g_field = field;
     g_aim = aim;
     g_tint = tint;
     g_logged = 0;
-    RM_LOGI("gameplay: field +%d aim +%d tint %s walk %s (Rogue=%d EM=%d)", g_field.load(), g_aim.load(),
+    RM_LOGI("gameplay: field %s aim %s tint %s walk %s (Rogue=%d EM=%d)", Label(field).c_str(), Label(aim).c_str(),
             Key(g_tint.load()), walk ? "on" : "off", rogue, enhancedMovement);
 }
 
 float ViewDegrees(Ptr camera, float base) {
-    const int field = g_field.load(), aim = g_aim.load();
-    if ((!field && !aim) || !camera || !Playing(Mode())) return base;
-    const auto player = ReadOr<Ptr>(camera + off::kCamCtrlOwner, 0);
-    if (!Local(player) || !Normal(camera, player) || ReadOr<int>(camera + off::kCamCtrlZoneCamera, -1) != -1) return base;
-    if (!FreeStance(ReadOr<unsigned>(player + off::kPlayerStateFlags, ~0u))) return base;
-    const auto action = Classify(ReadOr<int>(player + off::kCharActionRequest, -1));
-    return View(base, field, aim, action, action == Action::Aim && !Shoulder(player));
+    Action action = Action::Other;
+    return EffectiveView(camera, base, action);
 }
 
 void ApplyTint(unsigned view, Ptr light) {

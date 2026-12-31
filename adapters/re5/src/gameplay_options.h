@@ -19,10 +19,16 @@ struct Options {
 };
 
 inline constexpr int kStep = 2;
-inline constexpr int kViews = 11;
-inline int Degrees(int n) { return std::clamp(n, 0, (kViews - 1) * kStep) / kStep * kStep; }
+// RE5's projection uses vertical degrees. Zero follows the game, including any dynamic zoom.
+// The first test build stored offsets from the normal 40 degree view. The ranges do not overlap.
+inline constexpr int kFirst = 40;
+inline constexpr int kLast = 60;
+inline constexpr int kViews = 2 + (kLast - kFirst) / kStep;
+inline int Degrees(int n) { return n >= kFirst && n <= kLast ? n / kStep * kStep : 0; }
+inline int ViewIndex(int degrees) { return degrees ? 1 + (degrees - kFirst) / kStep : 0; }
+inline int ViewAt(int index) { return index ? kFirst + (index - 1) * kStep : 0; }
 inline std::string Label(int degrees) {
-    return degrees ? "+" + std::to_string(degrees) + " DEG" : "ORIGINAL";
+    return degrees ? std::to_string(degrees) + "\xC2\xB0" : "ORIGINAL";
 }
 inline const char* Key(Tint t) { return t == Tint::Soft ? "soft" : t == Tint::Neutral ? "neutral" : "original"; }
 
@@ -31,7 +37,12 @@ template <class Json>
 void Load(const Json& j, Options& out) {
     const auto read = [&](const char* name, int& value) {
         const auto n = j.find(name);
-        if (n != j.end() && n->is_number_integer() && *n >= 0 && *n <= 20) value = Degrees(n->template get<int>());
+        if (n == j.end() || !n->is_number_integer() || *n < 0 || *n > kLast) return;
+        const int saved = n->template get<int>();
+        if (saved <= 20) {
+            const int offset = saved / kStep * kStep;
+            value = offset ? kFirst + offset : 0;
+        } else if (saved >= kFirst) value = Degrees(saved);
     };
     read("field_of_view", out.field);
     read("aim_view", out.aim);
@@ -55,25 +66,29 @@ inline bool Playing(int mode) { return mode == 0 || (mode >= 2 && mode <= 5); }
 inline bool Enabled(bool wanted, bool rogue, bool enhancedMovement) { return wanted && !rogue && !enhancedMovement; }
 inline bool LocalControl(int control) { return control == 0; }
 
-enum class Action { Other, Travel, Aim, Reload };
+enum class Action { Other, Travel, Aim, Reload, Pickup };
 // Player table 0113AF80. Several otherwise identical handlers also run for knives and gun emplacements.
 inline constexpr std::array<int, 4> kWeaponActions{0x1b, 0x1c, 0x1e, 0x1f};
 inline Action Classify(int id) {
+    // Both halves of item_get and item_get_use, including the first frame after input is taken away.
+    if (id >= 0x57 && id <= 0x5a) return Action::Pickup;
     if (id == 0x1f) return Action::Reload;
-    if (id == 0x1b || id == 0x1c || id == 0x1e) return Action::Aim;
+    if (id == 0x1b || id == 0x1c || id == 0x1e || id == 0x21) return Action::Aim;
     if ((id >= 0 && id <= 9) || id == 0x1d || id == 0x20 || id == 0x67 || id == 0x68) return Action::Travel;
     return Action::Other;
 }
 inline bool FreeStance(unsigned state) {
     return !(state & 0x4500u);  // wall crouch, wall stick, mounted gun
 }
-inline bool InputOpen(unsigned flags, unsigned requests, bool suppressed, bool blocked, bool frozen) {
-    return !(flags & 0x10001600u) && !(requests & 0x800000u) && !suppressed && !blocked && !frozen;
+inline bool InputOpen(unsigned flags, unsigned requests, bool idle, bool blocked, bool frozen, bool sampled = false) {
+    // RE5 can mark the movement command idle even with the free stick held. Only trust a fresh pair of
+    // samples in that case. Scripted holds and a dying partner can leave both previous vectors in place.
+    return !(flags & 0x10001600u) && !(requests & 0x800000u) && (!idle || sampled) && !blocked && !frozen;
 }
 inline float View(float base, int field, int aim, Action action, bool scope) {
     if (!(base > 1.0f && base < 179.0f) || scope || action == Action::Other) return base;
-    const int extra = action == Action::Aim ? aim : field;
-    return base + extra < 179.0f ? base + extra : base;
+    const int angle = action == Action::Aim ? aim : field;
+    return angle ? static_cast<float>(angle) : base;
 }
 inline float ProjectionScale(float before, float after) {
     constexpr float halfRadians = 0.00872664626f;
@@ -95,6 +110,13 @@ inline bool ColourStep(unsigned index, unsigned type) {
 }
 
 struct Axes { float right = 0, forward = 0; };
+inline Axes WalkStick(int layout, bool zoom, Axes left, Axes right) {
+    if (layout < 0 || layout > 3) return {};
+    const bool aimRight = layout == 1 || layout == 3;
+    Axes move = aimRight ? left : right;
+    if (zoom) move.forward = 0;  // 00B86EF3 consumes this axis for the scope
+    return move;
+}
 struct Step { float x = 0, z = 0; };
 // Same camera basis as Twin Fury. One game unit is one cm. Limit a single step on slow frames, including a hitch.
 inline Step Stride(Axes input, float fx, float fz, float seconds) {

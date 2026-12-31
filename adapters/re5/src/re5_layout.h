@@ -123,6 +123,8 @@ constexpr std::uintptr_t kFnReadyLoop = 0x00C899F0;
 constexpr std::uintptr_t kFnFireUpdate = 0x00C89F30;
 constexpr std::uintptr_t kFnReloadUpdate = 0x00C8AC30;
 constexpr std::uintptr_t kFnMovementKey = 0x0079A4D0;  // stdcall (binding 0..3, player number) -> AL, as in 00B8A3E0
+constexpr std::uintptr_t kFnLocalInput = 0x00B8A3E0;  // thiscall on the input, (player), ret 4
+constexpr std::uintptr_t kFnStickDeadZone = 0x00B82CB0;  // called twice in a completed local input update, (vector), ret 4
 constexpr std::uintptr_t kStepClock = 0x011B209C;     // 00C7A518, walk uses [+28] seconds times uPlayer+FD4
 constexpr std::uintptr_t kFnLegSolve = 0x005D2BC0;   // CL = first bone, then (unit, root matrix, constraint), ret 12
 constexpr std::uintptr_t kFnCanSyncPlayer = 0x00C64900;   // thiscall on player network part, returns AL
@@ -1270,6 +1272,10 @@ constexpr std::size_t kInputSuppressed = 0x4;
 constexpr std::size_t kInputBlocked = 0x404;
 constexpr std::size_t kPlayerFrozen = 0x17F0;
 constexpr std::size_t kMoveAxes = 0x410;
+constexpr std::size_t kRightAxes = 0x420;
+constexpr std::size_t kPlayerZoomInput = 0x2998;
+constexpr std::size_t kControlType = 0xA4;  // GameWork, 00C4298A
+constexpr std::size_t kControlStride = 0xF4;
 // uCharacter actions: the instances, one per id (MtArray at +0x10CC: count +0x10D0, data +0x10DC),
 // the requested id (+0x10E0, INT_MIN none) and the yaw (+0x1904, radians: the co-op sync writes a
 // packed short times 2 pi / 65536 there; the target of the turn, addr::kFnCharTurnTo).
@@ -1784,6 +1790,7 @@ constexpr std::size_t kPadStride = 0x2C0;
 constexpr std::size_t kPadTrigger = 0x198;
 constexpr std::size_t kPadRepeat = 0x1A4;
 constexpr std::size_t kPadsInputOff = 0x5DC;
+constexpr std::size_t kPadsGamepad = 0x5F0;
 constexpr std::size_t kPadsKeyboardPlayer = 0x614;
 constexpr std::size_t kAppMenuInputOff = 0x10428;
 // sMessage -> rMessage for etc\message\mes_system_<lang>
@@ -2319,6 +2326,13 @@ inline constexpr Signature kSignatures[] = {
     {"qol_step_clock", 0x00C7A518, "8B 0D 9C 20 1B 01 F3 0F 11 4C 24 18 F3 0F 10 49 28"},
     {"qol_local_input", 0x00B8CE5A, "8D 8E 20 02 00 00 E8"},
     {"qol_move_axes", 0x00B8C4CC, "F3 0F 11 83 10 04 00 00 F3 0F 10 44 24 64 F3 0F 11 83 14 04 00 00"},
+    {"qol_right_axes", 0x00B8C54F, "F3 0F 11 83 20 04 00 00 F3 0F 10 44 24 64 F3 0F 11 83 24 04 00 00"},
+    {"qol_input_update", addr::kFnLocalInput, "55 8B EC 83 E4 F0 81 EC 84 00 00 00 53 56 57 8B D9 8D 43 04 68 00 02 00"},
+    {"qol_dead_zone", addr::kFnStickDeadZone, "8B 0D B4 27 1B 01 8B 44 24 04 F3 0F 10 00 F3 0F 10 91 58 02 00"},
+    {"qol_pad_mode", 0x00799AF0, "8B 44 24 04 85 C0 7C 0A 3B 81 14 06 00 00 B0 01 75 06 8A 81 F0 05 00 00 C2 04"},
+    {"qol_control_type", 0x00C4298A, "69 F6 F4 00 00 00 8B 84 3E A4 00 00 00 5F 5E"},
+    {"qol_zoom_input", 0x00B86D42, "80 BF 98 29 00 00 00 0F 84 D7 03 00 00"},
+    {"qol_aim_stick", 0x00B87449, "83 F8 03 74 12 F3 0F 10 45 0C F3 0F 11 44 24 34 F3 0F 10 45 10 EB 10 F3 0F 10 45 14"},
     {"qol_move_key", addr::kFnMovementKey, "8B 4C 24 08 85 C9 A1 40 9C 24 01 7C 08 3B 88 14 06 00 00 75 0A"},
     {"qol_freeze", 0x00B8A514, "80 BE F0 17 00 00 00"},
     {"qol_input_lock", 0x00B8A58C, "8B 0D A4 40 23 01 32 C0 F7 81 3C 04 01 00 00 00 80 00 75 08 38 83 04 04 00 00"},

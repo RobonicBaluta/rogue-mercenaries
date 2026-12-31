@@ -20,8 +20,8 @@ TEST_CASE("GAME keeps both lenses, the stage tint and the independent walk acros
     nlohmann::json j = {{"sniper_normal_aim", true}};
     Load(j, old);
     CHECK(old == Options{0, 0, Tint::Original, false});
-    for (int i = 0; i <= 20; i += 2) {
-        Options want{i, 20 - i, static_cast<Tint>((i / 2) % 3), i % 4 != 0};
+    for (int i = 0; i < kViews; ++i) {
+        Options want{ViewAt(i), ViewAt(kViews - 1 - i), static_cast<Tint>(i % 3), i % 2 != 0};
         Save(j, want);
         Options got;
         Load(nlohmann::json::parse(j.dump()), got);
@@ -29,25 +29,52 @@ TEST_CASE("GAME keeps both lenses, the stage tint and the independent walk acros
         CHECK(j["sniper_normal_aim"] == true);
     }
     Load(nlohmann::json{{"aim_view", 99}, {"field_of_view", 13}, {"move_while_aiming", "false"}, {"colour_tint", 9}}, old);
-    CHECK(old == Options{12, 0, Tint::Original, false});
+    CHECK(old == Options{52, 0, Tint::Original, false});
+    Load(nlohmann::json{{"aim_view", 20}, {"field_of_view", 20}, {"move_while_aiming", true}, {"colour_tint", "neutral"}}, old);
+    CHECK(old == Options{60, 60, Tint::Neutral, true});
+    Save(j, old);
+    CHECK(j["field_of_view"] == 60);
+    CHECK(j["aim_view"] == 60);
+    Load(j, old);
+    CHECK(old == Options{60, 60, Tint::Neutral, true});
     CHECK(Label(0) == "ORIGINAL");
-    CHECK(rmre5::valuerows::Step(0, -1, kViews) * kStep == 20);
-    CHECK(rmre5::valuerows::Step(10, 1, kViews) == 0);
+    CHECK(ViewAt(rmre5::valuerows::Step(0, -1, kViews)) == 60);
+    CHECK(ViewAt(rmre5::valuerows::Step(ViewIndex(60), 1, kViews)) == 0);
+    for (int i = 1; i < kViews; ++i) {
+        const int angle = 40 + (i - 1) * 2;
+        CHECK(ViewAt(i) == angle);
+        CHECK(ViewIndex(angle) == i);
+        CHECK(Label(angle) == std::to_string(angle) + "°");
+    }
 }
 
 TEST_CASE("Original is a no-op, shoulder zoom is independent and event cameras are left to RE5", "[gameplay-options]") {
     for (auto action : {Action::Aim, Action::Travel, Action::Reload, Action::Other})
         CHECK(View(48, 0, 0, action, false) == 48);
-    CHECK(View(48, 20, 2, Classify(3), false) == 68);
-    CHECK(View(32, 20, 0, Classify(0x1c), false) == 32);
-    CHECK(View(32, 20, 2, Classify(0x1e), false) == 34);
-    CHECK(View(32, 20, 2, Classify(0x1f), false) == 52);
-    CHECK(View(12, 20, 20, Action::Aim, true) == 12);
+    CHECK(View(48, 60, 42, Classify(3), false) == 60);
+    CHECK(View(32, 60, 0, Classify(0x1c), false) == 32);
+    CHECK(View(32, 60, 42, Classify(0x1e), false) == 42);
+    CHECK(View(40, 60, 42, Classify(0x21), false) == 42);
+    CHECK(View(12, 60, 42, Classify(0x21), true) == 12);
+    CHECK(View(32, 52, 42, Classify(0x1f), false) == 52);
+    CHECK(View(12, 60, 60, Action::Aim, true) == 12);
     for (int id : {-1, 0x16, 0x23, 0x27, 0x6d, 0x6e, 999})
-        CHECK(View(40, 20, 20, Classify(id), false) == 40);
-    CHECK(View(179, 20, 20, Action::Travel, false) == 179);
+        CHECK(View(40, 60, 60, Classify(id), false) == 40);
+    CHECK(View(179, 60, 60, Action::Travel, false) == 179);
     CHECK(ProjectionScale(42, 42) == 1);
     CHECK(ProjectionScale(40, 60) == Catch::Approx(0.630415).margin(0.00001));
+}
+
+TEST_CASE("The angle on the row holds through both halves of a pickup and pick-up-and-use", "[gameplay-options]") {
+    for (int id : {0x57, 0x58, 0x59, 0x5a}) {
+        REQUIRE(Classify(id) == Action::Pickup);
+        for (float native : {32.f, 40.f, 45.f}) {
+            CHECK(View(native, 60, 44, Classify(id), false) == 60);
+            CHECK(View(native, 40, 60, Classify(id), false) == 40);
+            CHECK(View(native, 0, 60, Classify(id), false) == native);
+        }
+    }
+    CHECK(ProjectionScale(45, 40) > 1);
 }
 
 TEST_CASE("Original, Soft and Neutral use only the stage's own grade", "[gameplay-options]") {
@@ -83,6 +110,28 @@ TEST_CASE("Only the opting-in local player walks in ordinary co-op, never in Rog
     }
     CHECK_FALSE(LocalControl(1));
     CHECK_FALSE(LocalControl(-1));
+}
+
+TEST_CASE("Walking uses the stick opposite aim on each control layout, even when vanilla movement is idle", "[gameplay-options]") {
+    const Axes left{1, 0}, right{0, -1};
+    for (int layout : {0, 1, 2, 3}) {
+        const bool aimsRight = layout == 1 || layout == 3;
+        const auto free = WalkStick(layout, false, left, right);
+        CHECK(free.right == (aimsRight ? 1 : 0));
+        CHECK(free.forward == (aimsRight ? 0 : -1));
+        const auto zoom = WalkStick(layout, true, {1, 1}, {-1, -1});
+        CHECK(zoom.right == (aimsRight ? 1 : -1));
+        CHECK(zoom.forward == 0);
+        const auto aimOnly = WalkStick(layout, false, aimsRight ? Axes{} : left, aimsRight ? right : Axes{});
+        CHECK(aimOnly.right == 0);
+        CHECK(aimOnly.forward == 0);
+    }
+    CHECK(WalkStick(-1, false, left, right).right == 0);
+    CHECK(WalkStick(4, false, left, right).forward == 0);
+    CHECK(InputOpen(0, 0, true, false, false, true));
+    CHECK_FALSE(InputOpen(0, 0, true, false, false, false));
+    CHECK_FALSE(InputOpen(0x200, 0, true, false, false, true));
+    CHECK_FALSE(InputOpen(0, 0, true, true, false, true));
 }
 
 TEST_CASE("A walking step is relative to the camera. Diagonals, low frame rates and paused input cannot speed it up", "[gameplay-options]") {
