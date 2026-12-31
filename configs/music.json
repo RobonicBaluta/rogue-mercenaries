@@ -621,6 +621,72 @@
         }
       ],
       "cover_from": "drop"
+    },
+    {
+      "id": "rust-machine",
+      "title": "Rust Machine",
+      "composer": "Ekeno",
+      "folder": "Rust Machine",
+      "cover": "cover.png",
+      "cover_source": "core/music/Rust Machine/cover.jpg",
+      "color": "#A93119",
+      "price": 150,
+      "public": true,
+      "tracks": [
+        {
+          "id": "mechagodzilla",
+          "title": "Mechagodzilla",
+          "source": "core/music/Rust Machine/Mechagodzilla.mp3",
+          "plays": [
+            "shop"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "king-ghidorah",
+          "title": "King Ghidorah",
+          "source": "core/music/Rust Machine/King Ghidorah.mp3",
+          "plays": [
+            "boss"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "destoroyah",
+          "title": "Destoroyah",
+          "source": "core/music/Rust Machine/Destoroyah.mp3",
+          "plays": [
+            "arena"
+          ],
+          "plays_from": "desk",
+          "was": [
+            "destroyah"
+          ]
+        },
+        {
+          "id": "godzilla",
+          "title": "Godzilla",
+          "source": "core/music/Rust Machine/Godzilla.mp3",
+          "plays": [
+            "menu",
+            "shop"
+          ],
+          "plays_from": "desk"
+        },
+        {
+          "id": "christmas-grief",
+          "title": "Christmas Grief",
+          "source": "core/music/Rust Machine/Christmas Grief.mp3",
+          "plays": [
+            "menu"
+          ],
+          "plays_from": "desk",
+          "was": [
+            "christmas-grief-mp3"
+          ]
+        }
+      ],
+      "cover_from": "drop"
     }
   ]
 }

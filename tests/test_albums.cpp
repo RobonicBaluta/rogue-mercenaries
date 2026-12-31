@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <string>
 #include <vector>
@@ -507,7 +508,6 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
     CHECK(error.empty());
     // 2026-12-13 on the desk's Albums view: Resident Evil Code: Veronica X, twelve songs at 350 Credits (0.3.8b).
     // 2026-12-19 on the desk's Albums view: BLACKOUT PROTOCOL, six songs at 150 Credits, not public (closed betas only; 0.3.9h).
-    REQUIRE(c.albums.size() == 6);
     struct Want {
         const char* id;
         const char* title;
@@ -525,8 +525,10 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
                          {"resident-evil", "Resident Evil", "Masami Ueda", 150, 8},
                          {"resident-evil-2", "Resident Evil 2", "Shusaku Uchiyama, Masami Ueda, Shun Nishigaki", 250, 8},
                          {"resident-evil-code-veronica", "Resident Evil Code: Veronica X", "Takeshi Miura, Hijiri Anze, Sanae Kasahara", 350, 12},
-                         {"blackout-protocol", "BLACKOUT PROTOCOL", "OsoLibertoso, IA generated", 150, 6}};
-    for (std::size_t i = 0; i < 6; ++i) {
+                         {"blackout-protocol", "BLACKOUT PROTOCOL", "OsoLibertoso, IA generated", 150, 6},
+                         {"rust-machine", "Rust Machine", "Ekeno", 150, 5}};
+    REQUIRE(c.albums.size() == std::size(want));
+    for (std::size_t i = 0; i < c.albums.size(); ++i) {
         const Album& a = c.albums[i];
         INFO(want[i].id);
         CHECK(a.id == want[i].id);
@@ -535,7 +537,7 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
         CHECK(a.price == want[i].price);
         CHECK(a.tracks.size() == want[i].songs);
         CHECK(a.cover == "cover.png");
-        CHECK(a.public_release == (i < 5));  // as set on the album's form (BLACKOUT PROTOCOL not public)
+        CHECK(a.public_release == (a.id != "blackout-protocol"));
         for (const AlbumTrack& t : a.tracks) {
             INFO(t.id);
             CHECK(t.source.rfind("core/music/", 0) == 0);
@@ -548,6 +550,13 @@ TEST_CASE("albums: the shipped catalogue is the one set on Rogue Desk", "[music]
         return PoolsFor(Setting{Choice::Album, album}, c, rm::StringSet{album}, characters);
     };
     using Keys = std::vector<std::string>;
+
+    const char* rust = "rust-machine";
+    const Pools machine = pools(rust);
+    CHECK(machine.arena == Keys{key(rust, "destoroyah")});
+    CHECK(machine.boss == Keys{key(rust, "king-ghidorah")});
+    CHECK(machine.menu == Keys{key(rust, "godzilla"), key(rust, "christmas-grief")});
+    CHECK(machine.shop == Keys{key(rust, "mechagodzilla"), key(rust, "godzilla")});
 
     const Pools g = pools("goin-rogue");
     CHECK(g.arena == Keys{key("goin-rogue", "patrols-reaper"), key("goin-rogue", "breaking-in"), key("goin-rogue", "granade-burst-tech"),
