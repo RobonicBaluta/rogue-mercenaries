@@ -2,13 +2,19 @@
 
 A roguelite mod for **Resident Evil 5 Gold Edition (Steam, build 11465250, `re5dx9.exe` 1.0.0.129)**. Each run is three arenas, Mercenaries stages and campaign areas picked on a branching run map, and then a boss, with no game screens in between. Between arenas you take a reward (items, a weapon or Naira), shop with the run's Naira (at the game's own prices since 0.3.2m) and choose the next arena; perks are per-character traits unlocked only in the mod's menu, and a run banks permanent Credits for unlocks.
 
-## 0.4.0j tester build
+## 0.4.0k tester build
 
-**Group controls in 0.4.0j.** Use Tab or the right stick to inspect a lobby kit. In combat hold it and press Up to mark a target or Down for help. In inventory use Left or Right to select a recipient, Up to cycle ammo and Down to offer a round. Close inventory to settle it. In RUN, tap to switch players and hold with Left or Right to change tabs. On results, tap to inspect each player's contribution or hold with Up or Down to look back through earlier arenas.
+**MOD SETTINGS > GAME** lets you set FIELD OF VIEW for walking and pickups and AIM VIEW for shoulder aim separately. Both offer ORIGINAL or 40° to 60° in 2° steps. Scopes and scripted views keep their own framing. COLOUR TINT offers ORIGINAL, SOFT and NEUTRAL.
 
-For the **three- and four-player trial**, put everyone on 0.4.0j. With TEST BUILD on, choose ONLINE CO-OP > HOST for a fresh run. Use RB to invite up to three friends. Wait for everyone to join before pressing READY. The counter shows how many players joined. Each guest can cancel READY during the five-second countdown. Groups of three or four get a 24-slot team box. Daily lobbies stay at two. Saved groups need the original number of players in the original order. Hold RB or Shift while choosing QUICK JOIN to look for an open fourth seat. Trios and squads can call up to two helpers between them, one Sheva and one Jill. For AGAIN TOGETHER, everyone must agree. Group play still needs live testing, especially map changes and disconnects.
+**MOVE WHILE AIMING** lets you walk through aim, fire and reload in ranked and unranked Rogue and regular RE5 outside Versus. Use the movement keys or the stick opposite aim. Each PC has its own setting. Starting or continuing a ranked run with it on puts that run in WITH EM, even after switching it off and reloading the save. Start fresh with it off and no Enhanced Movement plugin for WITHOUT EM. Unranked runs stay off the boards.
 
-**0.4.0j** changes the group update, so everyone in the lobby needs the same test DLL. In a trio, Sheva uses RE5’s fourth player slot. The host controls Jill separately. With four human players the host controls both helpers separately. These extra fighters can move, shoot and reload without a player inventory. See [the playtest checklist](desk/workshops/three-and-four-player-experience-checks.md).
+**Short co-op** shows the first Naira gift after reconnecting, even if it arrives during reward selection. Try [a Short run in each role](desk/workshops/next-online-checks.md). The Merchant (RE4R) has seven sale replies and eight for insufficient Naira. PHASES LEFT counts down through the current phase. Four fenced entrances in Public Assembly now admit only small enemies.
+
+**Group controls.** Use Tab or the right stick to inspect a lobby kit. In combat hold it and press Up to mark a target or Down for help. In inventory use Left or Right to select a recipient, Up to cycle ammo and Down to offer a round. Close inventory to settle it. In RUN, tap to switch players and hold with Left or Right to change tabs. On results, tap to inspect each player's contribution or hold with Up or Down to look back through earlier arenas.
+
+For the **three- and four-player trial**, put everyone on 0.4.0k. With TEST BUILD on, choose ONLINE CO-OP > HOST for a fresh run. Use RB to invite up to three friends. Wait for everyone to join before pressing READY. The counter shows how many players joined. Each guest can cancel READY during the five-second countdown. Groups of three or four get a 24-slot team box. Daily lobbies stay at two. Saved groups need the original number of players in the original order. Hold RB or Shift while choosing QUICK JOIN to look for an open fourth seat. Trios and squads can call up to two helpers between them, one Sheva and one Jill. For AGAIN TOGETHER, everyone must agree. Group play still needs live testing, especially map changes and disconnects.
+
+**Josh’s backup** uses the group update introduced in 0.4.0j. In a trio, Sheva uses RE5’s fourth player slot. The host controls Jill separately. With four human players the host controls both helpers separately. These extra fighters can move, shoot and reload without a player inventory. See [the playtest checklist](desk/workshops/three-and-four-player-experience-checks.md).
 
 Try Chris's Hook on a hit and a miss, then check your equipped pose as the stage-clear tally opens.
 
@@ -143,7 +149,7 @@ LIMITED when something was not found), the first arena with it shows one note, a
 **Enhanced Movement's own boards** (2026-12-24, the same workshop: "A board of their own: BOARDS gets a WITH EM / WITHOUT EM
 filter, and each side ranks on its own", and "whatever I said in the questionnaire goes" for its follow-ups): LEADERBOARDS' LT
 (Z on the keyboard) shows ALL, WITHOUT EM or WITH EM, and opens on the game's own side; a side counts its own places, a
-person's best on that side, and ALL tags each run with Enhanced Movement EM. An online pair is WITH EM when either PC's record
+person's best on that side, and ALL marks qualifying runs EM. An online pair is WITH EM when either PC's record
 says so. The run's end, DAILY RUN's place and the boards from the run's end use the run's own side. The places that win
 something (the day's first, top 3 and top 10, World First and the other record boards) come from each side on its own, and the
 Discord bot's Monday card shows each side somebody played, a picture each.

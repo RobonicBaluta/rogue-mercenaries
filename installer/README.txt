@@ -289,7 +289,7 @@ ONLINE LEADERBOARDS
       settings (invulnerable, a damage multiplier, the Tester).
     - An UNRANKED run (the RANKING row of RUN LENGTH, DAILY RUN or STYLE RUN) is never
       sent either: it is for playing with your mods as you set them.
-    - Runs played with Enhanced Movement rank on a side of their own: LT (Z) on the
+    - MOVE WHILE AIMING and Enhanced Movement both count as WITH EM. LT (Z) on the
       leaderboards shows ALL, WITHOUT EM or WITH EM.
     - Online runs have their own board, ONLINE (and DAILY FOR TWO for the daily for
       two); split-screen runs theirs, SPLIT SCREEN. An online run shows as soon as one
@@ -1965,6 +1965,25 @@ ONLINE LEADERBOARDS
       Their shots should now match the damage enemies take.
     - New in 0.4.0j: Backup damage and kills count toward the teammate who called for
       help. A third call keeps its charge while both helpers are out.
+    - New in 0.4.0k: In MOD SETTINGS > GAME, set FIELD OF VIEW for walking and pickups
+      and AIM VIEW for shoulder aim. Choose ORIGINAL or 40 to 60 degrees in steps of
+      two. Scopes keep their own zoom.
+    - New in 0.4.0k: Try COLOUR TINT in a green street. SOFT tones down the cast and
+      NEUTRAL goes further. ORIGINAL brings it back.
+    - New in 0.4.0k: Turn on MOVE WHILE AIMING to walk while aiming, shooting and
+      reloading in Rogue and regular RE5 outside Versus. Use the movement keys or the
+      stick opposite aim.
+    - New in 0.4.0k: Starting or continuing a ranked run with MOVE WHILE AIMING on puts
+      it in WITH EM, even if you switch it off later. Either player can put a pair in
+      WITH EM.
+    - New in 0.4.0k: After you rejoin an online run, the first gift of Naira should show
+      up once, even if you are still picking your reward when it arrives.
+    - New in 0.4.0k: The Merchant (RE4R) has seven replies when you sell items and eight
+      when you are short of Naira.
+    - New in 0.4.0k: The red marks under PHASES LEFT now count down for bosses and
+      champions, including Nemesis. One red mark means you are in the last phase.
+    - New in 0.4.0k: Super Salvador and other large enemies should no longer start or
+      get moved behind the fences in Public Assembly.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that

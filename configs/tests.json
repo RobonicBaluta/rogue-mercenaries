@@ -1,7 +1,70 @@
 {
-  "version": "0.4.0j",
-  "made": "2026-12-30T19:21:19+01:00",
+  "version": "0.4.0k",
+  "made": "2026-12-31T14:47:44+01:00",
   "checks": [
+    {
+      "id": "next-online#1",
+      "card": "next-online",
+      "label": "SHORT CO-OP #1",
+      "text": "Host a Short run with separate wallets. Choose different rewards and leave a bag slot free. Did you get your pick just once?",
+      "since": "0.4.0k"
+    },
+    {
+      "id": "next-online#2",
+      "card": "next-online",
+      "label": "SHORT CO-OP #2",
+      "text": "Join a Short run as the guest. Pick a different reward from the host. Check that you receive your choice exactly once.",
+      "since": "0.4.0k"
+    },
+    {
+      "id": "next-online#3",
+      "card": "next-online",
+      "label": "SHORT CO-OP #3",
+      "text": "After arena 1, use GIVE once before buying. Did 1,000 Naira change hands with one notice for the recipient?",
+      "since": "0.4.0k"
+    },
+    {
+      "id": "next-online#4",
+      "card": "next-online",
+      "label": "SHORT CO-OP #4",
+      "text": "Spend ammo in arena 2. After 20 seconds, agree to SAVE AND LEAVE. Continue with the same host. Does the fight restart with saved health, ammo and Naira, without a second payout?",
+      "since": "0.4.0k"
+    },
+    {
+      "id": "next-online#5",
+      "card": "next-online",
+      "label": "SHORT CO-OP #5",
+      "text": "After resuming, clear arena 2. Have the same player send 1,000 while the other is picking. Did the recipient see one new notice in the shop and none in arena 3 if nobody gave again?",
+      "since": "0.4.0k"
+    },
+    {
+      "id": "next-online#6",
+      "card": "next-online",
+      "label": "SHORT CO-OP #6",
+      "text": "Compare the arena 4 boss with your partner. Does it move and lose health for both of you? Compare your final results.",
+      "since": "0.4.0k"
+    },
+    {
+      "id": "next-online#7",
+      "card": "next-online",
+      "label": "SHORT CO-OP #7",
+      "text": "Swap hosts for another Short. Keep your characters, opening map, difficulty and giver. Do the rewards, gifts and saved gear work both ways?",
+      "since": "0.4.0k"
+    },
+    {
+      "id": "some-qol#4",
+      "card": "some-qol",
+      "label": "MOVE WHILE AIMING",
+      "text": "Play a ranked pair with MOVE WHILE AIMING on for only one player and no movement plugins. Can only that player walk through aim, fire and reload? Swap settings in a fresh run and check for WITH EM.",
+      "since": "0.4.0k"
+    },
+    {
+      "id": "stability-and-performance-review#2",
+      "card": "stability-and-performance-review",
+      "label": "CO-OP STABILITY",
+      "text": "Try crowded fights and several arena changes with two or four players. Swap hosts for a second run. Did everyone stay connected, keep moving and load the same arena?",
+      "since": "0.4.0k"
+    },
     {
       "id": "three-and-four-player-experience#1",
       "card": "three-and-four-player-experience",
@@ -835,15 +898,15 @@
       "id": "online-the-29-perks#3",
       "card": "online-the-29-perks",
       "label": "ONLINE THE 29 PERKS #3",
-      "text": "START AT 4, 8 or 12: where it said 1 enemy left, both screens show the boss's health in percent and its name, falling as it is hit",
-      "since": "0.3.9k"
+      "text": "Compare the boss name and health on both screens. When PHASES LEFT appears, count the red marks. Each phase change should remove one, leaving one for the final phase.",
+      "since": "0.4.0k"
     },
     {
       "id": "online-the-29-perks#4",
       "card": "online-the-29-perks",
       "label": "ONLINE THE 29 PERKS #4",
-      "text": "A champion's arena: the enemy count as before, then the champion's percent and name once it is the last one",
-      "since": "0.3.9k"
+      "text": "When only a champion remains, check its name and health. On a multi-phase fight, does PHASES LEFT count down on both screens, including the current phase?",
+      "since": "0.4.0k"
     },
     {
       "id": "online-screens-as-solo-s-stage-clear-run#1",
@@ -947,8 +1010,8 @@
       "id": "online-your-own-naira-and-your-own-stora#2",
       "card": "online-your-own-naira-and-your-own-stora",
       "label": "ONLINE YOUR OWN NAIRA #2",
-      "text": "GIVE on the shop's bar: 1,000 leaves yours and arrives at your partner's",
-      "since": "0.4.0b"
+      "text": "Use GIVE before and after resuming. Each time, 1,000 Naira should leave your wallet, reach your partner and show one new notice.",
+      "since": "0.4.0k"
     },
     {
       "id": "online-your-own-naira-and-your-own-stora#3",
