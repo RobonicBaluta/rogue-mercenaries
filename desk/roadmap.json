@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-31T00:07:00+01:00",
+ "updated": "2026-12-31T01:00:32+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -28466,7 +28466,7 @@
      "text": "GIVE on the shop's bar: 1,000 leaves yours and arrives at the partner's",
      "result": "",
      "note": "",
-     "again": "0.4.0b"
+     "again": "0.4.0k"
     },
     {
      "text": "ORGANIZE: move a gun to YOUR STORAGE, and at the next shop take it out: same rounds, level and tier. The partner never sees it",
@@ -37846,9 +37846,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 156,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-30T23:58:45+01:00",
-   "updated": "2026-12-31T00:07:00+01:00",
+   "updated": "2026-12-31T01:00:32+01:00",
    "history": [
     {
      "at": "2026-12-30T23:58:45+01:00",
@@ -37867,14 +37867,111 @@
      "by": "codex",
      "stage": "workshop",
      "text": "Choose what comes first for online co-op. Compare Last Word, edited maps and the live RUN menu with solo, then weigh duo controls, shop requests, rejoining, team perks and when to start Showdown."
+    },
+    {
+     "at": "2026-12-31T00:34:28+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Codex to build"
+    },
+    {
+     "at": "2026-12-31T00:35:00+01:00",
+     "by": "codex",
+     "stage": "decided",
+     "text": "Play a Short run both ways first. Compare rewards and wallets, rejoin once and reach the arena 4 boss. Fix differences before new features."
+    },
+    {
+     "at": "2026-12-31T00:35:00+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Checking both PCs’ playtest logs for a Short run in each direction, then tracing the rewards, wallets, rejoin and arena 4 boss before any new features."
+    },
+    {
+     "at": "2026-12-31T00:40:19+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The paired Short logs agree on Popokarimu, 52,642 points and 379 Credits each. The save-and-leave logs are from a Marathon. Testing a missed GIVE notice after rejoining, both wallet views, reward retries and the arena 4 boss with host roles swapped."
+    },
+    {
+     "at": "2026-12-31T00:48:06+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Reproduced a missing GIVE notice when a rejoin resets the gift count. Checking both roles through arena 4 and comparing each chosen reward and wallet. The second read caught an ambiguous storage label and a test where both players picked the same slot."
+    },
+    {
+     "at": "2026-12-31T00:54:12+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Both role orders reached the arena 4 boss in simulation. The reward and GIVE checks pass on Win32 and x64. Preparing matching test DLLs for both PCs while the full suites run. Real co-op and the host swap still need playtesting."
+    },
+    {
+     "at": "2026-12-31T01:00:32+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "Installed the same 0.4.0j test DLL (120835BBE0ED3403) on this PC and desktop-rjc1qut. Fixed the first GIVE notice after rejoining, added paired reward and wallet logs, and corrected the boss startup log. Both roles passed in simulation through arena 4. All 40 groups passed on Win32 and x64. Please play the same Short opener twice with hosts swapped. Other features wait for your results.",
+     "commit": "92e60b43"
     }
    ],
-   "progress": "Choose what comes first for online co-op. Compare Last Word, edited maps and the live RUN menu with solo, then weigh duo controls, shop requests, rejoining, team perks and when to start Showdown.",
+   "progress": "Installed the same 0.4.0j test DLL (120835BBE0ED3403) on this PC and desktop-rjc1qut. Fixed the first GIVE notice after rejoining, added paired reward and wallet logs, and corrected the boss startup log. Both roles passed in simulation through arena 4. All 40 groups passed on Win32 and x64. Please play the same Short opener twice with hosts swapped. Other features wait for your results.",
    "workshop": {
     "url": "/workshops/next-online",
     "title": "What’s next for online?"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Last Word — Match solo for everyone with the pack. Give every eligible player both effects. Wait until a quick reload or a delayed shot can’t give the bonus twice or kill a boss outright.",
+    "F8 — Match the whole layout. Include starts and scenery changes when everyone can load them. Check every changed path on each PC. Keep the original layout on disagreement.",
+    "RUN — Hold for a quick look. Hold to see your weapon, skill and curse at the edge. Release to clear it. Open the full live menu for perks and other details.",
+    "Keep pairs simple. Leave the squad shortcuts for larger teams.",
+    "Pin the offer. Put one quiet request beside GIVE. Your partner can send the usual 1,000. Only the donor approves a transfer. The request expires if the offer changes.",
+    "REJOIN — Lead with what carries over. Show the restart, your saved health and ammo, and the lost bonus above REJOIN.",
+    "Combo Master — Deal double damage on the melee follow-up to a teammate’s strike. Unranked trial, only the player holding the perk can trigger it.",
+    "Leave Showdown for later. Finish the regular co-op work first. STYLE RUN remains a solo activity in the meantime.",
+    "Play a Short run both ways. Repeat the same opening map with host and guest swapped. Compare rewards and wallets, rejoin once and reach the arena 4 boss. Fix differences found there first. New features wait."
+   ],
+   "checks": [
+    {
+     "text": "Start a two-player Short on Public Assembly with separate wallets. Pick different reward slots. As host, check your card arrives once and your partner sees the same balances you do.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "As guest, check you receive your own choice once. If anything differs, send both logs. The host P2 and guest P2 reward entries should agree for the same arena.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After arena 1, send 1,000 with GIVE. Compare both wallets before buying. The giver loses 1,000 and the recipient gains 1,000 with one notice.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Spend ammo in arena 2 and stay up for 20 seconds. Both agree to SAVE AND LEAVE, then CONTINUE ONLINE RUN with the original host. The arena restarts with saved health, ammo and wallets. No untouched bonus or repeat reward.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "After clearing arena 2, the same giver picks first and sends 1,000 while the recipient is still picking. Expect one new notice when their shop opens. Skip GIVE in arena 3 and check it stays gone.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Reach arena 4. Both players should see the same boss moving and losing health. Finish and compare the result.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Swap hosts for a second Short with the same opener, characters, giver and difficulty. Repeat the checks. Report the first difference and which player was hosting. The reward rolls can differ between runs.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "92e60b43"
+   ],
+   "links": [
+    "repo:desk/workshops/next-online-checks.md"
+   ]
   }
  ],
  "workshops": [
@@ -37882,7 +37979,7 @@
    "url": "/workshops/next-online",
    "title": "What’s next for online?",
    "date": "2026-12-31",
-   "state": "open",
+   "state": "answered",
    "about": "Choose what comes first for online co-op. Compare Last Word, edited maps and the live RUN menu with solo, then weigh duo controls, shop requests, rejoining, team perks and when to start Showdown."
   },
   {
