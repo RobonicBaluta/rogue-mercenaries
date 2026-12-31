@@ -694,6 +694,35 @@ TEST_CASE("a big one breaks in as soon as its share of the budget is dead, with 
     CHECK(d.break_in_done());
 }
 
+TEST_CASE("Public Assembly keeps Salvador out of the fenced Majini entrances, even on a rescue", "[director][rosters]") {
+    const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(r.ok());
+    const MapDef* map = r.content->FindMapByStage(0);
+    REQUIRE(map != nullptr);
+    const auto chainsaw = GuestEntry(*r.content, "uEm22");
+    REQUIRE(chainsaw);
+    ArenaThreat threat;
+    threat.break_in = ArenaThreat::BreakIn{*chainsaw, 9000, 0.0, "Dr. Salvador"};
+
+    // Prefer only the entrance from run_0187, then each of the three where Executioners got stuck.
+    constexpr std::array<double, 3> entrances[] = {
+        {-1810.5, 300.0, 14.6}, {-2091.8, 221.5, -1460.3}, {-1646.2, 233.0, -1442.7}, {-1885.3, 219.0, -1461.6}};
+    for (const auto& fence : entrances) {
+        CAPTURE(fence);
+        const auto onlyFence = [&](const auto& p) { return p == fence; };
+        Director d(*map, 2, 1, 21, threat);
+        const auto pair = d.Tick(0.0, std::nullopt, onlyFence);
+        REQUIRE(pair.size() == 2);
+        REQUIRE(pair[0].break_in);
+        CHECK(pair[0].pos != fence);
+        CHECK(std::find(map->special_points.begin(), map->special_points.end(), pair[0].pos) != map->special_points.end());
+        CHECK(pair[1].pos == fence);  // regular Majini can still climb in
+        d.Spawned(pair[0].ticket, "doctor");
+        CHECK_FALSE(d.Relocate("doctor", std::nullopt, onlyFence));
+        CHECK(d.Relocate("doctor", std::nullopt));
+    }
+}
+
 TEST_CASE("a big one not loaded on the stage is dropped; one that fails tries again, three times at most", "[rosters]") {
     MapDef map = CapMap();
     map.roster.resize(1);

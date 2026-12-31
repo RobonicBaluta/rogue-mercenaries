@@ -22,6 +22,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fold_map_edits import near  # noqa: E402
 from special_points import dead_end  # noqa: E402
 
 # Mercenaries stage order of the game's stage select. 2 (Village) and 6 (Ship Deck) were
@@ -31,6 +32,10 @@ STAGE_NAMES = {
     4: 'Experimental Facility', 5: 'Missile Area', 6: 'Ship Deck', 7: 'Prison',
 }
 MERGE_DISTANCE = 150.0   # points closer than this (x/z) are one spawn point
+# Public Assembly's corrugated fences are missing from the campaign walkway estimate (s114). Majini climb in here.
+# MrPatriot's Salvador spawned at -1810 300 15 (Discord 1587964188037484616). Executioners from there stopped at
+# -1629 230 -75, and from the other three entrances at -1574 238 -1510. Keep big enemies off these even on a rescue.
+SMALL_ONLY = {0: [(-1810, 300, 15), (-2092, 222, -1460), (-1646, 233, -1443), (-1885, 219, -1462)]}
 MAIN_SHARE = 0.15        # Majini classes with at least this share of a stage's spawns are its main enemies
 # Never in a roster: uEm62 is a chicken (seen in game 2026-11-01).
 ALWAYS_EXCLUDED = {'uEm62'}
@@ -99,6 +104,7 @@ for stage_text, data in survey.items():
         roster.append(entry)
     if not points or not roster:
         continue
+    small_only = [p for p in points if any(near(p, q) for q in SMALL_ONLY.get(stage, ()))]
     maps.append({
         'id': f'merc_stage_{stage}',
         'name': STAGE_NAMES.get(stage, f'Stage {stage}'),
@@ -107,6 +113,7 @@ for stage_text, data in survey.items():
         'max_alive': max(6, min(12, sum(1 for p in data['points'] if p['set'] == 0))),
         'min_player_distance': 800,
         'points': points,
+        **({'small_only_points': small_only} if small_only else {}),
         **({'chests': [c['pos'] for c in chest_survey[stage_text]]} if chest_survey.get(stage_text) else {}),
         'roster': roster,
     })

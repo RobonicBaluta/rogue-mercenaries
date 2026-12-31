@@ -31,7 +31,7 @@ import sys
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fold_map_edits import MAPS, write_doc  # noqa: E402
+from fold_map_edits import MAPS, near, write_doc  # noqa: E402
 
 ARCHIVES = 'G:/SteamLibrary/steamapps/common/Resident Evil 5/nativePC_MT/Image/Archive'  # as campaign_maps.py
 WAYPOINT_TYPE = 0x5F36B659
@@ -161,7 +161,10 @@ def mark(entry, stage, verbose=True):
         votes = collections.Counter(area[i] for i, p in zip(by, entry['points']) if math.dist(ways[i], p) <= NEAR)
         home = votes.most_common(1)[0][0]
         where = "most points'"
-    inside = [p for i, p in zip(by, entry['points']) if area[i] == home and math.dist(ways[i], p) <= NEAR]
+    # Explicit climb-only entrances win over inferred walkways (Public Assembly's fences, scripts/write_maps.py).
+    small_only = entry.get('small_only_points', [])
+    inside = [p for i, p in zip(by, entry['points']) if area[i] == home and math.dist(ways[i], p) <= NEAR
+              and not any(near(p, q) for q in small_only)]
     off = sum(1 for i, p in zip(by, entry['points']) if math.dist(ways[i], p) > NEAR)
     if verbose:
         print(f"{entry['name']} (s{stage}, walkways of s{source}): {len(ways)} waypoints in {len(sizes)} walkable areas; {where} has {sizes[home]}")
