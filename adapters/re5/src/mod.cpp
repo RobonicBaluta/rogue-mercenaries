@@ -35919,7 +35919,7 @@ void DriveBonusTime(double now) {
     const rm::BonusTimeConfig& bt = g->content->missions().bonus_time;
     const bool on = bt.enabled && run.HasActiveRun();
     g_hourglasses.clear();
-    if (on && bt.sign_meters > 0.0 && g->match.inMatch && run.phase() == rm::Phase::ArenaActive) g_hourglasses = world::Hourglasses();
+    if (on && bt.sign_meters > 0.0 && g->match.inMatch && run.phase() == rm::Phase::ArenaActive) g_hourglasses = world::Hourglasses(g->matchGeneration);
     world::WatchBonusItem(on ? static_cast<int>(bt.game_item) : -1);
     const std::vector<world::BonusPickup> pickups = world::TakeBonusPickups();
     static int loggedGiven = -1, loggedEnd = 0;

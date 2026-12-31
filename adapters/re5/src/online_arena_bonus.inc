@@ -403,7 +403,7 @@ struct OnlineArenaBonus {
         }
         Glasses(active, now);
         g_hourglasses.clear();
-        if (active && Config().sign_meters > 0.0) g_hourglasses = world::Hourglasses();
+        if (active && Config().sign_meters > 0.0) g_hourglasses = world::Hourglasses(g->matchGeneration);
     }
 
     // The card for this PC's HUD while the arena runs.

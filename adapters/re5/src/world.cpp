@@ -359,6 +359,8 @@ DropRules g_drops;
 constexpr std::size_t kGroundItemId = ground_item::kId;        // uint16
 constexpr std::size_t kGroundItemCount = ground_item::kCount;  // int32 (-1: the item record's pickup amount)
 constexpr std::size_t kGroundItemPart = ground_item::kPart;    // what kFnItemFromHandle answers is its unit's +0x1A80 (0x007BEA20)
+static_assert(ground_item::kParent == re5::off::kUnitAttachParent && ground_item::kPlace == re5::off::kUnitPosition);
+constexpr auto ReadItem = [](std::uintptr_t address, auto& value) { return SafeRead(address, value); };
 
 std::uintptr_t GroundItem(int handle) {
     const auto manager = ReadOr<std::uintptr_t>(re5::addr::kItemManager, 0);
@@ -419,7 +421,7 @@ int __fastcall PickUpDetour(std::uintptr_t self, void*, std::uintptr_t player, i
                 BonusPickup taken{player};
                 // The item's unit's place, not its ground part's (ground_item.h): online, the place says which one was taken.
                 bool own = false;
-                taken.at = ground_item::PickedFrom(item, player, [](std::uintptr_t a, float& v) { return SafeRead(a, v); }, &own);
+                taken.at = ground_item::PickedFrom(item, player, ReadItem, &own);
                 if (!own && ++g_bonusPlaceGuessed <= 20) {
                     RM_LOGW("world: the Bonus Time item %08X taken by %08X has no place to read; the player's taken for it (%.0f %.0f %.0f)",
                             static_cast<unsigned>(ground_item::Unit(item)), static_cast<unsigned>(player), taken.at[0], taken.at[1], taken.at[2]);
@@ -934,7 +936,7 @@ bool LeaveItemNetwork(std::uintptr_t unit) {
     }
 }
 
-// The hourglasses on the ground (kVtIt0608), a live unit's state 1 or 2: `f(unit, position)` for each.
+// All live hourglasses, including ones whose pickup is disabled. Online cleanup still needs to find a partner's copy.
 template <class F>
 void EachHourglass(F&& f) {
     const auto manager = ReadOr<std::uintptr_t>(re5::addr::kItemManager, 0);
@@ -946,10 +948,7 @@ void EachHourglass(F&& f) {
         if (!unit || ReadOr<std::uintptr_t>(unit, 0) != re5::addr::kVtIt0608) continue;
         const std::uint32_t state = ReadOr<std::uint32_t>(unit + re5::off::kUnitState, 0) & 7;
         if (state != 1 && state != 2) continue;
-        std::array<float, 3> at{};
-        bool ok = true;
-        for (std::size_t k = 0; k < 3; ++k) ok = ok && SafeRead(unit + re5::off::kUnitPosition + k * 4, at[k]) && std::isfinite(at[k]);
-        if (ok) f(unit, at);
+        if (const auto at = ground_item::PlaceOf(unit, ReadItem)) f(unit, *at);
     }
 }
 
@@ -1015,9 +1014,18 @@ std::uintptr_t PlaceHourglass(const float spot[3], const GlassStand& stand, bool
     return unit;
 }
 
-std::vector<std::array<float, 3>> Hourglasses() {
+std::vector<std::array<float, 3>> Hourglasses(int matchGeneration) {
     std::vector<std::array<float, 3>> out;
-    EachHourglass([&](std::uintptr_t, const std::array<float, 3>& at) { out.push_back(at); });
+    int inactive = 0;
+    EachHourglass([&](std::uintptr_t unit, const std::array<float, 3>& at) {
+        if (ground_item::PickupEnabled(unit, ReadItem)) out.push_back(at);
+        else ++inactive;
+    });
+    static int loggedGeneration = -1;
+    if (inactive && loggedGeneration != matchGeneration) {
+        loggedGeneration = matchGeneration;
+        RM_LOGI("hourglass signs: skipped %d inactive pickups, %zu active", inactive, out.size());
+    }
     return out;
 }
 

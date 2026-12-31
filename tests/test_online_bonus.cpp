@@ -156,17 +156,18 @@ struct Match {
 /// A unit in memory as the game lays a ground item out (ground_item.h): its place at +0x30, its ground part at +0x1A80, which
 /// is what the game's item lookup answers. A player's place is at +0x30 too.
 struct FakeUnit {
-    std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(0x1B00, 0);
+    std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(0x1B50, 0);
     [[nodiscard]] std::uintptr_t unit() const { return reinterpret_cast<std::uintptr_t>(bytes.data()); }
     [[nodiscard]] std::uintptr_t part() const { return unit() + rmre5::ground_item::kPart; }
-    void Put(std::size_t offset, float v) { std::memcpy(bytes.data() + offset, &v, sizeof v); }
-    void At(const bonus::Position& p) {
-        for (std::size_t k = 0; k < 3; ++k) Put(rmre5::ground_item::kPlace + k * 4, p[k]);
+    template <class T>
+    void Put(std::size_t offset, T v) { std::memcpy(bytes.data() + offset, &v, sizeof v); }
+    void At(const bonus::Position& p, std::size_t offset = rmre5::ground_item::kPlace) {
+        for (std::size_t k = 0; k < 3; ++k) Put(offset + k * 4, p[k]);
     }
 };
 /// Reads the fakes' memory as the hook's SafeRead does: false outside them.
 auto Reader(std::vector<const FakeUnit*> units) {
-    return [units = std::move(units)](std::uintptr_t a, float& v) {
+    return [units = std::move(units)](std::uintptr_t a, auto& v) {
         for (const FakeUnit* u : units) {
             if (a >= u->unit() && a + sizeof v <= u->unit() + u->bytes.size()) {
                 std::memcpy(&v, u->bytes.data() + (a - u->unit()), sizeof v);
@@ -372,6 +373,31 @@ TEST_CASE("online hourglasses: a lost message costs nothing and no pickup counts
     CHECK(m.answers == 3);
     CHECK(m.told == Outcome::Taken);  // its own, taken already
     CHECK(m.arena().bonus_next.size() == 1);
+}
+
+// Discord 1587964476085375047, Night Terror Town. Five live uIt0608 units, one sign at their shared local origin.
+TEST_CASE("hourglass signs wait for pickup and use the same world location as an online take", "[hourglass-signs][online_bonus]") {
+    namespace gi = rmre5::ground_item;
+    FakeUnit glass, container, trigger;
+    const auto read = Reader({&glass, &container, &trigger});
+    glass.Put(0x18, container.unit());
+    const bonus::Position world{-1146.9f, 130.0f, -1526.5f};
+    glass.At(world, 0xD0);  // the local offset at +0x30 is still 0 0 0
+    CHECK_FALSE(gi::PickupEnabled(glass.unit(), read));  // not set up yet
+    glass.Put(0x1B20, trigger.unit());
+    CHECK_FALSE(gi::PickupEnabled(glass.unit(), read));  // closed
+    trigger.Put(0x0C, std::uint8_t{1});
+    CHECK(gi::PickupEnabled(glass.unit(), read));
+    CHECK(gi::PlaceOf(glass.unit(), read) == world);
+    CHECK(gi::PickedFrom(glass.part(), 0, read) == world);
+    CHECK_FALSE(gi::PickupEnabled(glass.unit(), Reader({&glass})));  // trigger disappeared
+
+    // A loose pickup at the origin is valid, even with an old transform. The per-player range mask stays zero.
+    glass.Put(0x18, std::uintptr_t{0});
+    CHECK(gi::PickupEnabled(glass.unit(), read));
+    CHECK(gi::PlaceOf(glass.unit(), read) == bonus::Position{});
+    trigger.Put(0x0C, std::uint8_t{0});
+    CHECK_FALSE(gi::PickupEnabled(glass.unit(), read));
 }
 
 // The user, 2026-12-23 (desk mission-hourglass-online): "if one of us takes 1 mission hourglass, all other ones say 'your partner

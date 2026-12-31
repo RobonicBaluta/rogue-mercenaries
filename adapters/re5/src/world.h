@@ -88,8 +88,8 @@ std::uintptr_t PlaceHourglass(const float spot[3], const GlassStand& stand, bool
 /// Takes the hourglasses standing at `at` away (within a metre, a metre and a half in height), as the engine lets a unit go:
 /// the other player had it. How many.
 int RetireHourglasses(const std::array<float, 3>& at);
-/// Where the hourglasses on the ground are now, the map's own and the mod's.
-std::vector<std::array<float, 3>> Hourglasses();
+/// World positions for signs and cues, only while the game enables pickup. Log inactive items once per match.
+std::vector<std::array<float, 3>> Hourglasses(int matchGeneration);
 
 /// Developer: logs every set record of the stage (enemies, objects, items: class, descriptor
 /// class and position), whether or not it was ever spawned. Returns the records logged.
