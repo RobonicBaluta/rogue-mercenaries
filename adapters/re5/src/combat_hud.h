@@ -14,6 +14,12 @@ constexpr int HealthRemoved(int before, int after, int applied) {
     return before > remaining && applied > 0 ? std::min(applied, before - remaining) : 0;
 }
 
+// Bosses and champions report a one-based current phase. Red pips count the
+// current phase and those still to come. A single phase needs no row.
+constexpr int LitPhasePips(int phase, int phases) {
+    return phases > 1 ? phases - std::clamp(phase, 1, phases) + 1 : 0;
+}
+
 // A run has one keyring. If just one build consumes keys, only its owner
 // needs the count. Otherwise both players read the shared strip at the divider.
 enum class KeyLocation { Hidden, Team, First, Second };

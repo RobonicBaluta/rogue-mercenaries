@@ -153,6 +153,7 @@ void DrawStyleSlab(const HudPen& p, float x, char letter, ImU32 colour, const rm
 struct HudMoments {
     int generation = -2, arena = -2;
     std::uint64_t epoch = 0;
+    int phasePips = 0;
     int rankKey = -1;
     double rankAt = -100.0;
     std::int64_t credits = -1, creditsGain = 0;
@@ -166,7 +167,7 @@ struct HudMoments {
 
 // Each frame the HUD draws: a new arena starts the moments afresh; a rank that grew, credits that came in and the last
 // kill's points are noted with their time.
-const HudMoments& UpdateHudMoments(const PanelReading& s, double now) {
+HudMoments& UpdateHudMoments(const PanelReading& s, double now) {
     HudMoments& mo = g_hudMoments;
     if (mo.generation != g_panel.generation || mo.arena != g_panel.arena || mo.epoch != g_panel.epoch) {
         const int gainSerial = mo.gainSerial;
@@ -814,7 +815,7 @@ void DrawHudModules(const PanelReading& s, double now) {
     if (!HudCanvasNow(c)) return;
     IDirect3DDevice9* device = overlay::FrameDevice();
     const PanelSeatReading& own = s.seats[static_cast<std::size_t>(s.owner)];
-    const HudMoments& mo = UpdateHudMoments(s, now);
+    HudMoments& mo = UpdateHudMoments(s, now);
 
     // ---- the strip: arena, arena time and its par, Naira, keys ----
     std::string arena;
@@ -1294,7 +1295,7 @@ void DrawHudModules(const PanelReading& s, double now) {
     if (bossBar) {
         {
             const int phases = bossBar->phases;
-            const int phase = std::min(phases, bossBar->phase);
+            const int litPips = L.boss.phases ? combathud::LitPhasePips(bossBar->phase, phases) : 0;
             const float share = bossBar->share;
             const std::string& title = bossBar->title;
             const std::array<float, 4>& marks = bossBar->marks;
@@ -1305,7 +1306,10 @@ void DrawHudModules(const PanelReading& s, double now) {
             const std::array<float, 4>& secondMarks = bossBar->secondMarks;
             DrawHudModule(c, L.boss, 1.0f, 1.0f, [&](const HudPen& p, ImVec2) {
                 const float w = L.boss.width;
-                const float pipsW = L.boss.phases && phases > 1 ? HudPen::W(p.body, 13.0f, "PHASE") + 6.0f + static_cast<float>(phases) * 15.0f : 0.0f;
+                constexpr const char* kPhaseLabel = "PHASES LEFT";
+                constexpr float kPipWidth = 10.0f, kPipStep = 15.0f;
+                const float pipsW = litPips > 0 ? HudPen::W(p.value, 13.0f, kPhaseLabel) + 6.0f + kPipWidth +
+                                                     static_cast<float>(phases - 1) * kPipStep : 0.0f;
                 const float titleW = title.empty() ? 0.0f : HudPen::W(p.value, 13.0f, title.c_str());
                 const float secondW = second ? HudPen::W(p.value, 12.0f, secondName.c_str()) : 0.0f;
                 const float width = std::max({w, pipsW, titleW, secondW});
@@ -1328,10 +1332,14 @@ void DrawHudModules(const PanelReading& s, double now) {
                 }
                 if (pipsW > 0.0f) {
                     float x = (width - pipsW) * 0.5f;
-                    x += p.Text(p.value, 13.0f, x, 8.0f, kHudDim, "PHASE", 1.0f, false) + 6.0f;
+                    x += p.Text(p.value, 13.0f, x, 8.0f, kHudDim, kPhaseLabel) + 6.0f;
                     for (int i = 1; i <= phases; ++i) {
-                        p.Slab(x, 11.5f, x + 10.0f, 20.5f, i <= phase ? kHudRed : IM_COL32(255, 255, 255, 51), 3.0f);
-                        x += 15.0f;
+                        p.Slab(x, 11.5f, x + kPipWidth, 20.5f, i <= litPips ? kHudRed : IM_COL32(255, 255, 255, 51), 3.0f);
+                        x += kPipStep;
+                    }
+                    if (p.list && p.alpha > 0.0f && mo.phasePips != litPips) {
+                        mo.phasePips = litPips;
+                        RM_LOGI("hud: boss phase %d of %d, red pips left %d", bossBar->phase, phases, litPips);
                     }
                 }
                 const float below = pipsW > 0.0f ? 24.0f : marked ? 11.0f : 4.0f;

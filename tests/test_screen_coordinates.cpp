@@ -8,6 +8,19 @@
 
 using namespace rmre5::screencoordinates;
 
+TEST_CASE("Boss pips count down through the current phase and reset for the next fight", "[combat_hud][hud]") {
+    using rmre5::combathud::LitPhasePips;
+    CHECK(LitPhasePips(1, 3) == 3);
+    CHECK(LitPhasePips(2, 3) == 2);
+    CHECK(LitPhasePips(3, 3) == 1);
+    CHECK(LitPhasePips(1, 2) == 2);
+    CHECK(LitPhasePips(2, 2) == 1);
+    CHECK(LitPhasePips(1, 1) == 0);  // no phase row
+    CHECK(LitPhasePips(0, 0) == 0);
+    CHECK(LitPhasePips(0, 3) == 3);
+    CHECK(LitPhasePips(4, 3) == 1);
+}
+
 TEST_CASE("Arena intel credits only the hit's observed health loss", "[combat_hud]") {
     using rmre5::combathud::HealthRemoved;
     CHECK(HealthRemoved(1000, 450, 550) == 550);

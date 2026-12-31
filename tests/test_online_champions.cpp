@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <set>
 
+#include "../adapters/re5/src/combat_hud.h"
 #include "../adapters/re5/src/online_arena_codec.h"
 #include "../adapters/re5/src/online_arena_pool.h"
 #include "../adapters/re5/src/online_run_session.h"
@@ -177,10 +178,18 @@ TEST_CASE("An online short run fights a champion at arena 4: the map's heavyweig
     CHECK(hud->champion->phases == 3);
     CHECK(hud->champion->hp == static_cast<std::uint32_t>(first[0].hp));
     CHECK(&content->economy().champions.classes[hud->champion->kind] == champion);
+    const auto redPips = [&](double at) {
+        const auto bar = host->CombatHud(at).value().champion.value();
+        return rmre5::combathud::LitPhasePips(bar.phase, bar.phases);
+    };
+    CHECK(redPips(now) == 3);
     CHECK(host->ObserveChampion(first[0].hp / 2, first[0].hp, now + 1.0) == 4);
+    CHECK(redPips(now + 1.0) == 2);
     CHECK(host->ObserveChampion(first[0].hp / 2, first[0].hp, now + 2.0) == 0);
+    CHECK(redPips(now + 2.0) == 2);
     CHECK(host->ObserveChampion(first[0].hp / 4, first[0].hp, now + 3.0) == 4);
     CHECK(host->CombatHud(now + 3.0)->champion->phase == 3);
+    CHECK(redPips(now + 3.0) == 1);
     std::vector<SpawnRequest> adds;
     for (double t = now + 4.0; t < now + 30.0 && adds.size() < 8; t += 1.0) {
         for (auto& r : host->Tick(t, players)) adds.push_back(r);
