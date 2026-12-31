@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-31T11:34:20+01:00",
+ "updated": "2026-12-31T12:25:25+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -37983,7 +37983,7 @@
    "rank": 157,
    "stage": "testing",
    "created": "2026-12-31T10:44:27+01:00",
-   "updated": "2026-12-31T11:34:20+01:00",
+   "updated": "2026-12-31T12:25:25+01:00",
    "history": [
     {
      "at": "2026-12-31T10:44:27+01:00",
@@ -38051,9 +38051,15 @@
      "stage": "testing",
      "text": "Installed 26E551F2F54BA5FE on this PC. MOD SETTINGS > GAME now has two independent views, three tint choices and an optional walk through aiming, firing and reloading in regular RE5. Rogue keeps only the views and tint. The second read caught missing position updates for stock peers, stale input, shared knife and turret actions, foot sliding, EM startup and Photo Mode hook timing. Each PC chooses locally. Walking uses RE5's position message alongside the usual weapon messages. Check gameplay: in adapter.log for degrees, stage colour, walk phases and native co-op walk position. Both architectur",
      "commit": "c4da4024"
+    },
+    {
+     "at": "2026-12-31T12:25:25+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "Installed the same tested build on the testing PC desktop-rjc1qut. All three DLL copies match 26E551F2F54BA5FE. Verified the ten rules, manifest, unchanged adapter.json and all five backup files. Both PCs now have Some QoL. Open MOD SETTINGS > GAME on desktop-rjc1qut for the nine live checks. Restore point pc-before-0.4.0j-testerbuild-some-qol-20261231-122412."
     }
    ],
-   "progress": "Installed 26E551F2F54BA5FE on this PC. MOD SETTINGS > GAME now has two independent views, three tint choices and an optional walk through aiming, firing and reloading in regular RE5. Rogue keeps only the views and tint. The second read caught missing position updates for stock peers, stale input, shared knife and turret actions, foot sliding, EM startup and Photo Mode hook timing. Each PC chooses locally. Walking uses RE5's position message alongside the usual weapon messages. Check gameplay: in adapter.log for degrees, stage colour, walk phases and native co-op walk position. Both architectur",
+   "progress": "Installed the same tested build on the testing PC desktop-rjc1qut. All three DLL copies match 26E551F2F54BA5FE. Verified the ten rules, manifest, unchanged adapter.json and all five backup files. Both PCs now have Some QoL. Open MOD SETTINGS > GAME on desktop-rjc1qut for the nine live checks. Restore point pc-before-0.4.0j-testerbuild-some-qol-20261231-122412.",
    "workshop": {
     "url": "/workshops/some-qol",
     "title": "Some QoL for RE5"
