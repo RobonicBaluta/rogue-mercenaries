@@ -18,6 +18,7 @@
 #include "memory.h"
 #include "re5_layout.h"
 #include "shared_hooks.h"
+#include "gameplay.h"
 
 namespace rmre5::engine {
 namespace {
@@ -60,6 +61,38 @@ std::uintptr_t GameWorkObject() {
 }  // namespace
 
 const Verified& Caps() { return g_caps; }
+
+bool WalkKeys(int player, float& right, float& forward) {
+    if (!g_caps.gameplayWalk || player < 0 || player > 3) return false;
+    const auto held = reinterpret_cast<bool(__stdcall*)(int, int)>(re5::addr::kFnMovementKey);
+    __try {
+        right += static_cast<int>(held(3, player)) - static_cast<int>(held(2, player));
+        forward += static_cast<int>(held(0, player)) - static_cast<int>(held(1, player));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_caps.gameplayWalk = false;
+        RM_LOGW("gameplay: movement key query failed, walking disabled");
+        return false;
+    }
+}
+
+bool WalkNetwork(std::uintptr_t player, bool send) {
+    if (!g_caps.gameplayWalk || !player) return false;
+    const auto part = ReadOr<std::uintptr_t>(player + re5::off::kPlayerNetPart, 0);
+    const auto manager = ReadOr<std::uintptr_t>(re5::addr::kNetworkManagerGlobal, 0);
+    if (!part || !manager || ReadOr<std::uintptr_t>(part + 4, 0) != player) return false;
+    using Check = bool(__thiscall*)(std::uintptr_t);
+    using Sync = void(__thiscall*)(std::uintptr_t, std::uintptr_t, int, int);
+    __try {
+        if (!reinterpret_cast<Check>(re5::addr::kFnCanSyncPlayer)(part)) return false;
+        if (send) reinterpret_cast<Sync>(re5::addr::kFnSyncPlayer)(manager, player, 4, 0);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_caps.gameplayWalk = false;
+        RM_LOGW("gameplay: position sync failed, walking disabled");
+        return false;
+    }
+}
 
 bool VerifySignatures(unsigned timeoutMs) {
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(re5::kImageBase);
@@ -362,6 +395,16 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.em84Tuning = SignatureOk("em84_chance_read") && SignatureOk("em84_cooldown_a_read") && SignatureOk("em84_cooldown_b_read") &&
                         SignatureOk("em84_chance_data") && SignatureOk("em84_cooldown_a_data") && SignatureOk("em84_cooldown_b_data");
     g_caps.weaponScope = g_caps.inventory && g_caps.actions && SignatureOk("weapon_record") && SignatureOk("weapon_scope_read");
+    const bool gameplayMode = g_caps.players && g_caps.gameWork && SignatureOk("gameplay_mode") && SignatureOk("gameplay_versus");
+    g_caps.gameplayTint = gameplayMode && g_caps.sceneLook && SignatureOk("stage_colours");
+    const bool normalCamera = gameplayMode && g_caps.weaponScope && SignatureOk("camera_normal") && SignatureOk("qol_action_ids");
+    g_caps.gameplayView = normalCamera && SignatureOk("camera_projection");
+    g_caps.gameplayWalk = normalCamera && SignatureOk("qol_ready_begin") && SignatureOk("qol_ready_loop") &&
+                          SignatureOk("qol_fire") && SignatureOk("qol_reload") && SignatureOk("qol_step_clock") &&
+                          SignatureOk("qol_local_input") && SignatureOk("qol_move_axes") && SignatureOk("qol_move_key") &&
+                          SignatureOk("qol_freeze") && SignatureOk("qol_input_lock") && SignatureOk("qol_suppressed") &&
+                          SignatureOk("qol_leg_solve") && SignatureOk("qol_leg_call") && SignatureOk("qol_can_sync") &&
+                          SignatureOk("qol_sync") && SignatureOk("qol_send_position") && SignatureOk("qol_receive_position");
     g_caps.twinGuns = SignatureOk("item_unit_create") && SignatureOk("unit_set_euler") && SignatureOk("unit_attach") &&
                       SignatureOk("wp76_fire") && DtiName(re5::addr::kDtiWp76) == "uWp76";
     g_caps.jointPosition = SignatureOk("joint_position");
@@ -1220,7 +1263,7 @@ std::vector<CameraView> ReadCameraViews() {
             v.target[k] = ReadOr<float>(camera + re5::off::kCameraTarget + static_cast<std::size_t>(k) * 4, 0.0f);
             v.up[k] = ReadOr<float>(camera + re5::off::kCameraUp + static_cast<std::size_t>(k) * 4, 0.0f);
         }
-        v.fov = ReadOr<float>(camera + re5::off::kCameraFov, 0.0f);
+        v.fov = gameplay::ViewDegrees(camera, ReadOr<float>(camera + re5::off::kCameraFov, 0.0f));
         v.aspect = ReadOr<float>(camera + re5::off::kCameraAspect, 0.0f);
         v.nearPlane = ReadOr<float>(camera + re5::off::kCameraNear, 0.0f);
         v.farPlane = ReadOr<float>(camera + re5::off::kCameraFar, 0.0f);
@@ -1934,6 +1977,14 @@ backgun::Rig BackGunRig(std::uintptr_t player) {
                             [player](int number) { return ReadModelJoint(player, number).value_or(backgun::Joint{}); });
 }
 }  // namespace
+
+std::uintptr_t JointTarget(std::uintptr_t unit, unsigned bone) {
+    const auto map = ReadOr<std::uintptr_t>(unit + re5::off::kModelBoneToJoint, 0);
+    if (!map || bone >= backgun::kBodyBones) return 0;
+    const auto index = ReadOr<std::uint8_t>(map + bone, backgun::kNone);
+    const auto joint = index != backgun::kNone ? ModelJointAt(unit, index) : 0;
+    return joint ? joint + backgun::kJointAt : 0;
+}
 
 backgun::Kept KeepBackGun(std::uintptr_t player) {
     struct Joints {

@@ -300,6 +300,11 @@ void ClearSceneCamera() {
     GiveFovBackLocked();
 }
 
+bool Overrides(std::uintptr_t camera) {
+    std::lock_guard lock(g_sceneMutex);
+    return camera != 0 && g_sceneCamera == camera;
+}
+
 int SceneCameraViews() { return g_sceneViews.load(std::memory_order_relaxed); }
 
 float SceneCameraGameRoll() {

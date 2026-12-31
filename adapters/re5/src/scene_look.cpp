@@ -14,6 +14,7 @@
 
 #include "crash.h"
 #include "engine.h"
+#include "gameplay.h"
 #include "log.h"
 #include "memory.h"
 #include "re5_layout.h"
@@ -131,6 +132,7 @@ void __cdecl ApplyDetour(unsigned view, std::uintptr_t light) {
         }
     }
     g_orig(view, light);
+    gameplay::ApplyTint(view, light);
 }
 
 }  // namespace

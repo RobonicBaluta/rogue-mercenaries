@@ -83,6 +83,7 @@ set(RM_RE5_SOURCES
     src/host.cpp
     src/file_redirect.cpp
     src/area_cameras.cpp
+    src/gameplay.cpp
     src/scene_look.cpp
     src/late_hooks.cpp
     src/stage_fixes.cpp

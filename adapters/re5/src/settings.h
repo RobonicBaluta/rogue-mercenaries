@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "gun_cells.h"
+#include "gameplay_options.h"
 #include "rm/key_binds.h"
 #include "rm/sound_mix.h"
 #include "hourglass_signs.h"
@@ -118,6 +119,7 @@ struct Settings {
     // Sniper rifles aim over the shoulder like any gun in a run; the scope is one button away while
     // aiming: this key (DirectInput scancode, default Z) or the right stick's click.
     bool sniperNormalAim = true;
+    gameplay::Options gameplay;
     // Split-screen menu text: 0 standard, 1 large, 2 extra large.
     int splitMenuTextSize = 1;
     // MOD SETTINGS > HUD and HUD SIZE (own_hud.h, the Custom UI workshop, 2026-12-20): the mod's own health ring, ammo and enemy

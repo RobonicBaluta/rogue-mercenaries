@@ -26,7 +26,11 @@ Open the Rogue menu and pick **MOD SETTINGS**. Its rows are in tabs (since 2026-
 | | **HUD SIZE** | STANDARD / LARGE / EXTRA LARGE | How large everything the mod draws in a fight is. Until you set it, it is what MENU TEXT is |
 | | **MENU TEXT** | STANDARD / LARGE / EXTRA LARGE | The text size of all Rogue menus on this device |
 | | **TOP RIGHT TEXT** | ALWAYS / MENUS ONLY / HIDDEN | The *Rogue Mercenaries* tag at the top right (MENUS ONLY, the default, takes it off while a character is on screen) |
-| **GAME** | **SNIPER AIM** | SHOULDER / VANILLA SCOPE | Shoulder: snipers aim over the shoulder; Z (player 1) or a click of RS while aiming opens the scope. Vanilla: the game's own scope |
+| **GAME** | **FIELD OF VIEW** | ORIGINAL to +20 DEG | Widen your walking view in steps of two degrees. This also applies in ranked and unranked Rogue |
+| | **AIM VIEW** | ORIGINAL to +20 DEG | Set shoulder aim separately in the same steps. Scopes and scripted cameras keep their framing |
+| | **COLOUR TINT** | ORIGINAL / SOFT / NEUTRAL | Soften the stage's green cast or balance its colour channels. This also applies in Rogue. The HUD, weather and bonus filters keep their colours |
+| | **MOVE WHILE AIMING** | OFF / WALK | Keep walking as you aim, shoot and reload in story, extra episodes and regular Mercenaries or Reunion. Each player chooses on their own PC. This switch stays off in Rogue and Versus. EM means Enhanced Movement handles walking |
+| | **SNIPER AIM** | SHOULDER / VANILLA SCOPE | Shoulder: snipers aim over the shoulder; Z (player 1) or a click of RS while aiming opens the scope. Vanilla: the game's own scope |
 | | **HIT SHAKE** | ON / OFF | Uroboros Wesker's big hits shake the camera and flash where they land |
 | | **HOURGLASS SIGNS** | AFTER FIGHTS / ALWAYS / OFF | When the sign over a Bonus Time hourglass shows |
 | **KEYS** | **SKILL**, **SECOND SPECIAL**, **THIRD SPECIAL**, **FOURTH SPECIAL**, **FORM ATTACK 1** to **4**, **TAUNT**, **SNIPER SCOPE**, **RUN CARD** | a key, and a combo | A, then the new key or mouse button (wheel click, mouse 4, mouse 5) takes it; B or Esc keeps the old one. X picks the controller's combo: LB with RB, R3, L3, A, B, X or Y (TAUNT's L3 + R3, the scope's R3 and the RUN card's START are fixed). Another of the mod's keys there swaps; one of RE5's asks KEEP IT or PICK ANOTHER. Esc, Enter, Alt, the Windows keys and Print Screen can't be picked |

@@ -114,6 +114,19 @@ constexpr std::uintptr_t kFnAreaCameraCheck = 0x00841840;
 // A camera's view (uCameraBase vtable +0x34, thiscall (out matrix), ret 4): the look-at of its +0x30 (eye), +0x50
 // (target) and +0x40 (up) through 0x006D1030 (research/re5-engine-map.md "The camera"). The scene camera's hook.
 constexpr std::uintptr_t kFnCameraView = 0x00835C20;
+// uCameraCtrl vtable +0x38, returns the projection into the caller's matrix.
+constexpr std::uintptr_t kFnCameraProjection = 0x00835C50;
+// Normal weapon actions, update slot +0x1C. As in the game's walk update 00C7A220, move during the action
+// before the game resolves the step. The action holds its uPlayer at +0x18. All four updates are thiscall, no args.
+constexpr std::uintptr_t kFnReadyBegin = 0x00C7BD50;
+constexpr std::uintptr_t kFnReadyLoop = 0x00C899F0;
+constexpr std::uintptr_t kFnFireUpdate = 0x00C89F30;
+constexpr std::uintptr_t kFnReloadUpdate = 0x00C8AC30;
+constexpr std::uintptr_t kFnMovementKey = 0x0079A4D0;  // stdcall (binding 0..3, player number) -> AL, as in 00B8A3E0
+constexpr std::uintptr_t kStepClock = 0x011B209C;     // 00C7A518, walk uses [+28] seconds times uPlayer+FD4
+constexpr std::uintptr_t kFnLegSolve = 0x005D2BC0;   // CL = first bone, then (unit, root matrix, constraint), ret 12
+constexpr std::uintptr_t kFnCanSyncPlayer = 0x00C64900;   // thiscall on player network part, returns AL
+constexpr std::uintptr_t kFnSyncPlayer = 0x00792E70;      // thiscall on network manager (player, kind, value)
 constexpr std::uintptr_t kFnAreaCameraForce = 0x008417C0;
 constexpr std::uintptr_t kFnAreaCameraSet = 0x0083D530;
 // The enemy hit check (research/re5-engine-map.md "Enemy hit collection"): thiscall (enemy, part
@@ -1248,6 +1261,15 @@ constexpr int kPlayerDownAtHp = 2;
 // uPlayer: the current action object (cPlAction_pl_act_*: relax at rest, weapon_fire while a shot
 // lands, attack_* for the hand-to-hand moves, knife_attack).
 constexpr std::size_t kPlayerAction = 0x10F8;
+constexpr std::size_t kWeaponActionPlayer = 0x18;
+constexpr std::size_t kStepSeconds = 0x28;
+constexpr std::size_t kUnitTimeRate = 0xFD4;
+// [player+2D64]+220 is the local input object (00B8CE5A). 00B8C4CC stores the dead-zoned left stick.
+constexpr std::size_t kLocalInput = 0x220;
+constexpr std::size_t kInputSuppressed = 0x4;
+constexpr std::size_t kInputBlocked = 0x404;
+constexpr std::size_t kPlayerFrozen = 0x17F0;
+constexpr std::size_t kMoveAxes = 0x410;
 // uCharacter actions: the instances, one per id (MtArray at +0x10CC: count +0x10D0, data +0x10DC),
 // the requested id (+0x10E0, INT_MIN none) and the yaw (+0x1904, radians: the co-op sync writes a
 // packed short times 2 pi / 65536 there; the target of the turn, addr::kFnCharTurnTo).
@@ -1553,6 +1575,9 @@ constexpr std::size_t kCorrectorFirst = 0x30;
 constexpr std::size_t kCorrectorStride = 0x30;
 constexpr std::size_t kCorrectorType = 0x8;
 constexpr std::size_t kCorrectorFactor = 0x10;
+constexpr std::size_t kCorrectorSecond = 0x20;
+constexpr std::size_t kCorrectorOn = 0x04;
+constexpr std::size_t kStageColours = 0x110;  // ViewFilter+100 has four steps from +10, stride 30 (007C2F80)
 // The player camera (uCameraCtrl) and its zone camera (addr::kFnAreaCameraCheck): bit 0 of the
 // flags is a forced zone (a script's), the zone it stands in, the zone camera's index (-1 none)
 // and the one before.
@@ -1588,6 +1613,8 @@ constexpr int kPartKindHead = 2;
 // The player camera's current camera (uCameraCtrl +0x1B0: its own +0xDF0 or the event one +0x2DE0)
 // and the zone check's answer (+0x30F0).
 constexpr std::size_t kCamCtrlCurrent = 0x1B0;
+constexpr std::size_t kCamCtrlOwner = 0x140;
+constexpr std::size_t kCamCtrlNormal = 0xDF0;  // pointer, as copied at 00841F87
 constexpr std::size_t kCamCtrlZoneAnswer = 0x30F0;
 // The fader (addr::kFadeInstance, vtable 0x00F67828, built by 0x007F1B70): its state +0x20..+0x2C.
 constexpr std::size_t kFaderState = 0x20;
@@ -1613,6 +1640,7 @@ constexpr std::size_t kSetInfoAreaKeepType = 0xC0;  // u32; +0xC4 mAreaKeepDist 
 constexpr std::size_t kAppLock = 0x4;
 constexpr std::size_t kAppThreadedFlag = 0x1C;
 constexpr std::size_t kAppFlags = 0x10438;
+constexpr std::size_t kAppRequests = 0x1043C;
 // More application flags. Uroboros Wesker's StageChange (his transformation) sets 0x100000, 0x80000000
 // and 0x20000000 here and 0x200 in kAppFlags as it begins (0x0092C6A0) and clears them as it ends
 // (0x0092C990, which also applies his second form through 0x00921220).
@@ -1655,6 +1683,7 @@ constexpr std::size_t kUnitNetworkId = 0xD80;
 // only when it is set, the unit has a network id (+0xD80), the owner test 0x007F2930 holds and the call's net flag (bit 0) is
 // clear (engine::StartAction passes 0). Read for the log alone (the host's thrown enemies online).
 constexpr std::size_t kEnemyForNet = 0x1980;
+constexpr std::size_t kGameNetworked = 0x56C;  // byte checked by the player's position and aim senders
 constexpr std::size_t kGameOwnSlot = 0x574;   // int32: this PC's player slot online
 constexpr std::size_t kGameHostSlot = 0x578;  // int32: the host's player slot online (== kGameOwnSlot on the host)
 // cHit
@@ -2277,6 +2306,29 @@ inline constexpr Signature kSignatures[] = {
     {"material_set_colour_map", addr::kFnMaterialSetColourMap, "53 8B 5C 24 08 56 8B F1 57 8B 7E 24 3B DF"},
     {"material_set_normal_map", addr::kFnMaterialSetNormalMap, "53 8B 5C 24 08 56 8B F1 57 8B BE D0 00 00 00 3B DF"},
     {"camera_view", addr::kFnCameraView, "55 8B EC 83 E4 F0 83 EC 0C 56 8B 75 08 8D 41 40 8D 51 50 50 83 C1 30 52 51 8B CE E8", 8},
+    {"gameplay_mode", 0x007D4F8B, "8B 48 58 85 C9 75 2E A1 58 21 1B 01"},
+    {"gameplay_versus", 0x007D4FC0, "83 F9 01 75 21 8B 88 D4 05 00 00 8B 14 8D 9C 92 0E 01"},
+    {"camera_projection", addr::kFnCameraProjection, "55 8B EC 83 E4 F0 D9 41 20 F3 0F 10 41 24 F3 0F 59 05 50 CA 0B 01", 8},
+    {"qol_action_ids", 0x0113B058, "8C 9E 20 01 00 00 00 00 B0 9E 20 01 00 00 00 00 D4 9E 20 01 00 00 00 00 F8 9E 20 01 00 00 00 00 1C 9F 20 01"},
+    {"camera_normal", 0x00841F87, "8B 96 F0 0D 00 00 89 96 B0 01 00 00"},
+    {"stage_colours", 0x007C9D7B, "8B 15 84 23 1B 01 8B 44 BA 74 50 8D 8E 00 01 00 00 E8"},
+    {"qol_ready_begin", addr::kFnReadyBegin, "55 8B EC 83 E4 F0 83 EC 14 53 56 8B F1 8B 4E 18 85 C9 57"},
+    {"qol_ready_loop", addr::kFnReadyLoop, "51 56 8B F1 8B 46 18 85 C0 0F 84 AF 02 00 00 55 57"},
+    {"qol_fire", addr::kFnFireUpdate, "83 EC 18 56 8B F1 8B 46 18 57 33 FF 3B C7 0F 84 AE 0C 00 00"},
+    {"qol_reload", addr::kFnReloadUpdate, "83 EC 0C 56 8B F1 8B 46 18 85 C0 0F 84 BA 03 00 00"},
+    {"qol_step_clock", 0x00C7A518, "8B 0D 9C 20 1B 01 F3 0F 11 4C 24 18 F3 0F 10 49 28"},
+    {"qol_local_input", 0x00B8CE5A, "8D 8E 20 02 00 00 E8"},
+    {"qol_move_axes", 0x00B8C4CC, "F3 0F 11 83 10 04 00 00 F3 0F 10 44 24 64 F3 0F 11 83 14 04 00 00"},
+    {"qol_move_key", addr::kFnMovementKey, "8B 4C 24 08 85 C9 A1 40 9C 24 01 7C 08 3B 88 14 06 00 00 75 0A"},
+    {"qol_freeze", 0x00B8A514, "80 BE F0 17 00 00 00"},
+    {"qol_input_lock", 0x00B8A58C, "8B 0D A4 40 23 01 32 C0 F7 81 3C 04 01 00 00 00 80 00 75 08 38 83 04 04 00 00"},
+    {"qol_suppressed", 0x00B82BF0, "56 8B F1 57 8D 8E E8 04 00 00 C6 46 04 01"},
+    {"qol_leg_solve", addr::kFnLegSolve, "55 8B EC 83 E4 F0 8B 55 08 81 EC A4 02 00 00 53 8B 5D 0C 56 8B F1 8B 8A 1C 03 00 00"},
+    {"qol_leg_call", 0x00589217, "0F B6 56 06 DD D8 0F B6 4E 07 DD D8 52 8D 44 24 34 50 53 E8"},
+    {"qol_can_sync", addr::kFnCanSyncPlayer, "A1 A4 40 23 01 8B 90 2C 04 01 00 80 BA 6C 05 00 00 00 75 03 32 C0"},
+    {"qol_sync", addr::kFnSyncPlayer, "A1 A4 40 23 01 57 8B F9 8B 88 2C 04 01 00 80 B9 6C 05 00 00"},
+    {"qol_send_position", 0x00790560, "55 8B EC 83 E4 F0 83 EC 34 8B 44 24 18 53 8B 5D 0C 83 E0 F1"},
+    {"qol_receive_position", 0x00789EE0, "55 8B EC 83 E4 F0 A1 A4 40 23 01 83 EC 14 F7 80 38 04 01 00"},
     // The enemy hit check: `mov ebp, [esp+8]` (the part), `cmovz eax, esi`, `mov edi, [eax+0x129C]`.
     // Uroboros Wesker's "may this hit hurt": `cmp ax, 0x3C`, `mov ecx, [esi+0x1F50]`; his getDTI.
     {"em82_may_hurt", addr::kFnEm82MayHurt, "8B 44 24 04 53 33 DB 66 3D 3C 00 56 8B F1 72 38 8B 8E 50 1F 00 00 83 C0 C4 0F B7 C0"},

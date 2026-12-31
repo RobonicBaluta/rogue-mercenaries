@@ -56,6 +56,9 @@ struct Verified {
     bool physicsShots = false;  // the physics system's shots of the frame, read and dropped (QueuedShots, DropQueuedShots)
     bool weaponLevels = false;  // a gun's capacity and reload levels (a SHOP upgrade raises them)
     bool weaponScope = false;   // a gun's scope can be turned off (sniper rifles aim like any gun)
+    bool gameplayView = false;
+    bool gameplayTint = false;
+    bool gameplayWalk = false;
     bool twinGuns = false;      // the boss Jill's SMG units on the player (E16 spike, developer commands)
     bool jointPosition = false; // a character's bone in the world (E16: the twin guns' shots leave her hands)
     bool grenadeBlasts = false; // the game's own hand grenade made and set off at a place (MakeBlastGrenade)
@@ -149,6 +152,11 @@ struct Verified {
     bool onlineSessionActions = false; // native high-level host/search/join request helpers
 };
 const Verified& Caps();
+/// Four game bindings (forward, back, left, right) for this player's keyboard. A fault retires walking.
+bool WalkKeys(int player, float& right, float& forward);
+/// Use the game's local-player check and position sender without changing the weapon's aim timer.
+bool WalkNetwork(std::uintptr_t player, bool send);
+std::uintptr_t JointTarget(std::uintptr_t unit, unsigned bone);
 
 // Waits for the packed executable to finish unpacking, then checks the PE
 // header identity and every signature. Returns false if the build differs.

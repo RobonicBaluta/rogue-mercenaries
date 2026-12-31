@@ -24,6 +24,7 @@ struct Kept {
     void** original = nullptr;
     std::string what;
     std::vector<const sharedhooks::Checker*> by;  // the loaded mods that check it
+    bool* lateFailure;
 };
 std::vector<Kept> g_kept;  // the startup thread's only
 
@@ -86,7 +87,7 @@ bool Waiting() {
     return waiting;
 }
 
-MH_STATUS Queue(std::uintptr_t target, void* detour, void** original, const char* what) {
+MH_STATUS Queue(std::uintptr_t target, void* detour, void** original, const char* what, bool* lateFailure) {
     std::vector<const sharedhooks::Checker*> by;
     for (const sharedhooks::Checker& c : sharedhooks::kCheckers) {
         if (sharedhooks::Checks(c, target) && Loaded(c)) by.push_back(&c);
@@ -96,7 +97,7 @@ MH_STATUS Queue(std::uintptr_t target, void* detour, void** original, const char
         for (const sharedhooks::Checker* c : by) names += std::string(names.empty() ? "" : " and ") + c->name;
         RM_LOGI("compat: hook %s at 0x%08X waits for %s (it checks that function before it hooks)", what, static_cast<unsigned>(target),
                 names.c_str());
-        g_kept.push_back({target, detour, original, what, std::move(by)});
+        g_kept.push_back({target, detour, original, what, std::move(by), lateFailure});
         return MH_OK;
     }
     auto* fn = reinterpret_cast<void*>(target);
@@ -136,12 +137,15 @@ void ApplyLate() {
         if (status == MH_OK) {
             ++made;
         } else {
+            if (k.lateFailure) *k.lateFailure = true;
             RM_LOGE("compat: hook %s at 0x%08X failed: %s", k.what.c_str(), static_cast<unsigned>(k.target), MH_StatusToString(status));
         }
     }
     const MH_STATUS applied = MH_ApplyQueued();
-    if (applied != MH_OK) RM_LOGE("compat: the late hooks could not be enabled: %s", MH_StatusToString(applied));
-    else RM_LOGI("compat: %d late hook(s) enabled", made);
+    if (applied != MH_OK) {
+        for (const Kept& k : g_kept) if (k.lateFailure) *k.lateFailure = true;
+        RM_LOGE("compat: the late hooks could not be enabled: %s", MH_StatusToString(applied));
+    } else RM_LOGI("compat: %d late hook(s) enabled", made);
     g_kept.clear();
 }
 

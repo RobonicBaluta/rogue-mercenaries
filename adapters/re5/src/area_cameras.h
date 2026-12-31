@@ -43,6 +43,8 @@ void SetSceneCamera(std::uintptr_t camera, const float eye[3], const float targe
 /// own field of view is given back when the scene camera is cleared or set without one.
 void SetSceneCameraTurned(std::uintptr_t camera, const float eye[3], const float target[3], const float up[3], float fov);
 void ClearSceneCamera();
+/// True for a camera currently driven by a scene, the editor or the drone.
+bool Overrides(std::uintptr_t camera);
 /// The scene camera's views built since it was set (0 while none: the hook is not reached).
 int SceneCameraViews();
 /// The most the up the camera's controller kept would have turned the scene camera's picture since it was set, in

@@ -30,6 +30,10 @@ inline constexpr const char* kHudSize = "set/hud-size";
 inline constexpr const char* kMenuText = "set/menu-text";
 inline constexpr const char* kTopRight = "set/top-right";
 inline constexpr const char* kSniper = "set/sniper";
+inline constexpr const char* kField = "set/field-of-view";
+inline constexpr const char* kAimView = "set/aim-view";
+inline constexpr const char* kTint = "set/colour-tint";
+inline constexpr const char* kAimWalk = "set/move-while-aiming";
 inline constexpr const char* kHitShake = "set/hit-shake";
 inline constexpr const char* kHourglass = "set/hourglass";
 inline constexpr const char* kGunCells = "set/gun-cells";
@@ -94,6 +98,7 @@ struct Place {
 inline constexpr Place kPlaces[] = {
     {kHud, kHudTab},          {kHudSize, kHudTab},       {kMenuText, kHudTab},     {kTopRight, kHudTab},
     {kGunCells, kGameTab},    {kSniper, kGameTab},       {kHitShake, kGameTab},    {kHourglass, kGameTab},
+    {kField, kGameTab},       {kAimView, kGameTab},      {kTint, kGameTab},        {kAimWalk, kGameTab},
     {kKeySkill, kKeysTab},    {kKeySecond, kKeysTab},    {kKeyThird, kKeysTab},    {kKeyFourth, kKeysTab},
     {kKeyForm1, kKeysTab},    {kKeyForm2, kKeysTab},     {kKeyForm3, kKeysTab},    {kKeyForm4, kKeysTab},
     {kKeyTaunt, kKeysTab},    {kKeyScope, kKeysTab},     {kKeyRunCard, kKeysTab},

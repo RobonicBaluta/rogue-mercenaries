@@ -56,6 +56,7 @@
 #include "mod_unpack.h"
 #include "mod_extract.h"
 #include "area_cameras.h"
+#include "gameplay.h"
 #include "scene_look.h"
 #include "scene_look_math.h"
 #include "stage_fixes.h"
@@ -2726,6 +2727,7 @@ pluginmods::Status EmStatus() {
         f.notLimited = limits.notFound;
         f.limitsDrone = limits.hasDrone;
     }
+    gameplay::SetEmHooksOff(f.running && f.hooks == pluginmods::EmHooks::Off);
     const pluginmods::Status s = pluginmods::Judge(f);
     if (s.value != last.value) {
         std::string help = s.help;
@@ -9900,7 +9902,19 @@ private:
             d.outcome = Outcome::Denied;
             return d;
         }
-        if (key == st::kSniper) {
+        if (key == st::kField || key == st::kAimView) {
+            if (!gameplay::ViewReady()) return d;
+            auto& o = g->settings.gameplay;
+            int& degrees = key == st::kField ? o.field : o.aim;
+            degrees = gameplay::kStep * valuerows::Step(degrees / gameplay::kStep, step, gameplay::kViews);
+        } else if (key == st::kTint) {
+            if (!gameplay::TintReady()) return d;
+            auto& tint = g->settings.gameplay.tint;
+            tint = static_cast<gameplay::Tint>(valuerows::Step(static_cast<int>(tint), step, 3));
+        } else if (key == st::kAimWalk) {
+            if (!gameplay::WalkReady() || gameplay::EmControlsMovement()) return d;
+            g->settings.gameplay.walk = !g->settings.gameplay.walk;
+        } else if (key == st::kSniper) {
             g->settings.sniperNormalAim = !g->settings.sniperNormalAim;
             RM_LOGI("sniper aim: %s (MOD SETTINGS)", g->settings.sniperNormalAim ? "shoulder" : "vanilla scope");
         } else if (key == st::kMenuText) {
@@ -11347,6 +11361,31 @@ private:
                     if (!locked) item.help += "\n" + valuerows::Choices(values);
                     return item;
                 };
+                const auto& options = g->settings.gameplay;
+                const auto lensRow = [&](const char* key, const char* title, const char* help, int degrees) {
+                    const bool ready = gameplay::ViewReady();
+                    Item row{title, ready ? help : "View control is unavailable on this install.", !ready, 0, "crosshair"};
+                    row.value = ready ? gameplay::Label(degrees) : "UNAVAILABLE";
+                    row.stepper = ready;
+                    row.valueAtStart = row.valueAtEnd = !ready;
+                    add(key, std::move(row));
+                };
+                lensRow(st::kField, "FIELD OF VIEW", "Walking view in RE5 and Rogue.\nOriginal to +20 degrees in steps of 2.", options.field);
+                lensRow(st::kAimView, "AIM VIEW", "Shoulder aim in RE5 and Rogue. Scopes stay as they are.\nOriginal to +20 degrees in steps of 2.", options.aim);
+                if (gameplay::TintReady())
+                    add(st::kTint, valueRow("COLOUR TINT", "Reduce the green cast in RE5 and Rogue.\nSOFT keeps some warmth. NEUTRAL removes the cast.",
+                                           {"ORIGINAL", "SOFT", "NEUTRAL"}, static_cast<int>(options.tint), "crosshair", false));
+                else
+                    add(st::kTint, valueRow("COLOUR TINT", "Colour adjustment is unavailable on this install.", {"UNAVAILABLE"}, 0, "crosshair", true));
+                const auto em = EmStatus();
+                if (gameplay::EmControlsMovement())
+                    add(st::kAimWalk, valueRow("MOVE WHILE AIMING", "Enhanced Movement controls walking.\nUse its page in RE5's OPTIONS.",
+                                              {"EM"}, 0, "boot", true));
+                else if (!gameplay::WalkReady())
+                    add(st::kAimWalk, valueRow("MOVE WHILE AIMING", "Walking is unavailable on this install.", {"UNAVAILABLE"}, 0, "boot", true));
+                else
+                    add(st::kAimWalk, valueRow("MOVE WHILE AIMING", "Walk while aiming, firing and reloading.\nStory, extra episodes and RE5 Mercenaries only.",
+                                              {"OFF", "WALK"}, options.walk ? 1 : 0, "boot", false));
                 add(st::kSniper, valueRow(
                     "SNIPER AIM",
                     g->settings.sniperNormalAim ? "Snipers aim over the shoulder. Press " + KeyName(g->settings.scopeKey) + " (P1) or\nclick RS while aiming to scope."
@@ -11408,7 +11447,7 @@ private:
                 add(st::kHudSize, valueRow("HUD SIZE", "How large the fight's HUD is: your health, the counter,\nthe skills and the cards.",
                                            {"STANDARD", "LARGE", "EXTRA LARGE"}, ownhud::ClampSize(g->settings.hudSize), "badge", false));
                 // Enhanced Movement, when something of it is there (plugin_mods.h): whether it runs, or the one thing to do.
-                if (const pluginmods::Status em = EmStatus(); em.show) {
+                if (em.show) {
                     Item item{"ENHANCED MOVEMENT   " + em.value, em.help, false, 0, "boot"};
                     if (em.problem) item.detail = "!";
                     add(st::kMovement, std::move(item));
@@ -47696,6 +47735,9 @@ private:
             const bool onlineMenus = g->onlineMenuMode >= 1 && g->onlineMenuMode <= 6;
             const bool startPending = g->rogueModePending && !g->run->HasActiveRun() && !g->run->UnrankedPick();
             DriveQolLimits(((inRun || onlineMenus) && !UnrankedRunNow()) || startPending);
+            // Both ranked and unranked, including the first arena before the run controller takes over.
+            gameplay::Sync(g->settings.gameplay, inRun || onlineMenus || g->rogueModePending || autopilot::Armed(),
+                           g->settings.gameplay.walk && gameplay::EmControlsMovement());
         }
         // The run's boss takes gunfire where its own check would refuse it (Uroboros Wesker); online (2026-12-20) the host's
         // boss and the guest's copy of it (OnlineGunfireBoss).

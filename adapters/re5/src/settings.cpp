@@ -56,6 +56,7 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
             try {
                 const auto json = nlohmann::json::parse(in);
                 settings.sniperNormalAim = json.value("sniper_normal_aim", settings.sniperNormalAim);
+                gameplay::Load(json, settings.gameplay);
                 settings.musicRotation = json.value("music_rotation", settings.musicRotation);
                 settings.music = json.value("music", settings.music);
                 if (const auto on = json.find("music_on"); on != json.end() && on->is_array()) {
@@ -218,6 +219,7 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
     if (!settings.qolLimitsTold.empty()) json["qol_limits_told"] = settings.qolLimitsTold;  // and QOL Fixes' (version, switches)
     for (const rm::soundmix::Field& f : rm::soundmix::kFields) json[std::string(f.key)] = rm::soundmix::Clamp(settings.sound.*(f.level));
     // The keys changed in the KEYS tab alone: the others stay adapter.json's.
+    gameplay::Save(json, settings.gameplay);
     const rm::keybinds::Keys keys = KeysOf(settings);
     for (int i = 0; i < rm::keybinds::kBindCount; ++i) {
         const auto bind = static_cast<rm::keybinds::Bind>(i);
@@ -370,6 +372,7 @@ Settings LoadAdapterSettings(const Paths& paths, std::string* error) {
         }
         settings.special2Key = json.value("special2_key_scancode", settings.special2Key);
         settings.sniperNormalAim = json.value("sniper_normal_aim", settings.sniperNormalAim);
+        gameplay::Load(json, settings.gameplay);
         settings.everythingUnlocked = json.value("everything_unlocked", settings.everythingUnlocked);
         settings.mapEditor = json.value("map_editor", settings.mapEditor);
         settings.onlineMoreEnemies = json.value("online_more_enemies", settings.onlineMoreEnemies);

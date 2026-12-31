@@ -294,6 +294,7 @@ if(RM_BUILD_TESTS)
         tests/test_hud_layout.cpp
         tests/test_own_hud.cpp
         tests/test_settings_tabs.cpp
+        tests/test_gameplay_options.cpp
         tests/test_online_sell.cpp
         tests/test_online_team_box.cpp
         tests/test_online_champions.cpp

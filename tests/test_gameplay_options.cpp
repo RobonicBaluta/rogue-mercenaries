@@ -1,0 +1,153 @@
+#include <catch_amalgamated.hpp>
+#include "nlohmann/json.hpp"
+
+#include "../adapters/re5/src/gameplay_options.h"
+#include "../adapters/re5/src/settings_tabs.h"
+#include "../adapters/re5/src/value_rows.h"
+
+namespace gp = rmre5::gameplay;
+using namespace gp;
+
+TEST_CASE("GAME keeps both lenses, the stage tint and the independent walk across restarts", "[gameplay-options]") {
+    namespace tabs = rmre5::settingstabs;
+    for (const char* key : {tabs::kField, tabs::kAimView, tabs::kTint, tabs::kAimWalk}) {
+        const int row = tabs::PlaceOf(key);
+        REQUIRE(row >= 0);
+        REQUIRE(row < static_cast<int>(std::size(tabs::kPlaces)));
+        CHECK(std::string_view(tabs::kPlaces[row].tab) == tabs::kGameTab);
+    }
+    Options old;
+    nlohmann::json j = {{"sniper_normal_aim", true}};
+    Load(j, old);
+    CHECK(old == Options{0, 0, Tint::Original, false});
+    for (int i = 0; i <= 20; i += 2) {
+        Options want{i, 20 - i, static_cast<Tint>((i / 2) % 3), i % 4 != 0};
+        Save(j, want);
+        Options got;
+        Load(nlohmann::json::parse(j.dump()), got);
+        CHECK(got == want);
+        CHECK(j["sniper_normal_aim"] == true);
+    }
+    Load(nlohmann::json{{"aim_view", 99}, {"field_of_view", 13}, {"move_while_aiming", "false"}, {"colour_tint", 9}}, old);
+    CHECK(old == Options{12, 0, Tint::Original, false});
+    CHECK(Label(0) == "ORIGINAL");
+    CHECK(rmre5::valuerows::Step(0, -1, kViews) * kStep == 20);
+    CHECK(rmre5::valuerows::Step(10, 1, kViews) == 0);
+}
+
+TEST_CASE("Original is a no-op, shoulder zoom is independent and event cameras are left to RE5", "[gameplay-options]") {
+    for (auto action : {Action::Aim, Action::Travel, Action::Reload, Action::Other})
+        CHECK(View(48, 0, 0, action, false) == 48);
+    CHECK(View(48, 20, 2, Classify(3), false) == 68);
+    CHECK(View(32, 20, 0, Classify(0x1c), false) == 32);
+    CHECK(View(32, 20, 2, Classify(0x1e), false) == 34);
+    CHECK(View(32, 20, 2, Classify(0x1f), false) == 52);
+    CHECK(View(12, 20, 20, Action::Aim, true) == 12);
+    for (int id : {-1, 0x16, 0x23, 0x27, 0x6d, 0x6e, 999})
+        CHECK(View(40, 20, 20, Classify(id), false) == 40);
+    CHECK(View(179, 20, 20, Action::Travel, false) == 179);
+    CHECK(ProjectionScale(42, 42) == 1);
+    CHECK(ProjectionScale(40, 60) == Catch::Approx(0.630415).margin(0.00001));
+}
+
+TEST_CASE("Original, Soft and Neutral use only the stage's own grade", "[gameplay-options]") {
+    // s100_a00 input levels (type 10). The stage has more green because it clips less of that channel.
+    const Colour levels{0.131f, 0.075f, 0.15f};
+    CHECK(Balance(levels, Tint::Original) == levels);
+    const auto soft = Balance(levels, Tint::Soft), neutral = Balance(levels, Tint::Neutral);
+    CHECK(neutral[0] == neutral[1]);
+    CHECK(neutral[1] == neutral[2]);
+    CHECK(neutral[0] == Catch::Approx(0.356 / 3).margin(1.e-6));
+    for (int c = 0; c < 3; ++c) CHECK(soft[c] == Catch::Approx((levels[c] + neutral[c]) / 2));
+    CHECK(ColourStep(0, 2));
+    CHECK(ColourStep(1, 4));
+    CHECK(ColourStep(2, 10));
+    CHECK(ColourStep(3, 7));
+    CHECK_FALSE(ColourStep(3, 14));
+    CHECK_FALSE(ColourStep(10, 4));
+    CHECK_FALSE(ColourStep(12, 8));
+    CHECK_FALSE(ColourStep(13, 8));
+}
+
+TEST_CASE("Only the opting-in local player walks in ordinary co-op, never in Rogue, Versus or beside EM", "[gameplay-options]") {
+    for (int mode : {0, 2, 3, 4, 5}) CHECK(Playing(mode));
+    for (int mode : {-1, 1, 6}) CHECK_FALSE(Playing(mode));
+    CHECK_FALSE(Enabled(false, false, false));
+    CHECK_FALSE(Enabled(true, true, false));
+    CHECK_FALSE(Enabled(true, false, true));
+    CHECK_FALSE(Enabled(true, true, true));
+    for (int own : {0, 1}) {
+        const std::array<int, 2> controls{own == 0 ? 0 : 2, own == 1 ? 0 : 2};
+        for (int slot = 0; slot < 2; ++slot)
+            CHECK((Enabled(true, false, false) && LocalControl(controls[slot])) == (own == slot));
+    }
+    CHECK_FALSE(LocalControl(1));
+    CHECK_FALSE(LocalControl(-1));
+}
+
+TEST_CASE("A walking step is relative to the camera. Diagonals, low frame rates and paused input cannot speed it up", "[gameplay-options]") {
+    for (int fps : {30, 60, 120, 240}) {
+        const auto step = Stride({1, 1}, 0, -250, 1.0f / fps);
+        CHECK(std::hypot(step.x, step.z) * fps == Catch::Approx(95).margin(0.001));
+        CHECK(step.x > 0);
+        CHECK(step.z < 0);
+    }
+    CHECK(Stride({0, -1}, 3, 0, 0.01f).x == Catch::Approx(-0.95));
+    CHECK(Stride({0, 0.5f}, 3, 0, 0.01f).x == Catch::Approx(0.475));
+    CHECK(Stride({1, 0}, 0, 1, 0.2f).x == Catch::Approx(-4.75));
+    CHECK(Stride({1, 1}, 0, 0, 0.01f).x == 0);
+    CHECK(Stride({1, 1}, 0, 1, 0).x == 0);
+    CHECK(Stride({}, 1, 0, 0.01f).x == 0);
+}
+
+TEST_CASE("Knife, turrets, cover and input holds cannot reuse a weapon walk", "[gameplay-options]") {
+    for (int id : {0x1b, 0x1c, 0x1e, 0x1f, 0x23, 0x27, 0x6d, 0x6e}) {
+        const bool allowed = std::find(kWeaponActions.begin(), kWeaponActions.end(), id) != kWeaponActions.end();
+        CHECK(allowed == (id <= 0x1f));
+    }
+    CHECK(FreeStance(0));
+    for (unsigned state : {0x100u, 0x400u, 0x4000u}) CHECK_FALSE(FreeStance(state));
+    CHECK(InputOpen(0, 0, false, false, false));
+    for (unsigned flag : {0x200u, 0x400u, 0x1000u, 0x10000000u}) CHECK_FALSE(InputOpen(flag, 0, false, false, false));
+    CHECK_FALSE(InputOpen(0, 0x800000, false, false, false));
+    CHECK_FALSE(InputOpen(0, 0, true, false, false));
+    CHECK_FALSE(InputOpen(0, 0, false, true, false));
+    CHECK_FALSE(InputOpen(0, 0, false, false, true));
+}
+
+TEST_CASE("Stock co-op gets regular resolved positions and the last step on release", "[gameplay-options]") {
+    for (int fps : {30, 60, 120, 240}) {
+        PositionClock clock;
+        const float dt = 1.f / fps;
+        int sent = 0;
+        for (int i = 0; i < fps * 5; ++i) if (clock.Due(true, dt)) ++sent;
+        CHECK(sent == 49);
+        CHECK(clock.Due(false, dt));
+        CHECK_FALSE(clock.Due(false, dt));
+        CHECK_FALSE(clock.Due(true, dt));
+        CHECK(clock.Due(false, dt));
+    }
+}
+
+TEST_CASE("The foot targets alternate without changing the weapon pose", "[gameplay-options]") {
+    CHECK(FootOffset(0, {0, 1}, false).up == 0);
+    CHECK(FootOffset(0, {0, 1}, false).z - FootOffset(26, {0, 1}, false).z == Catch::Approx(26));
+    CHECK(FootOffset(21, {1, 0}, false).x == Catch::Approx(-8));
+    CHECK(FootOffset(13, {0, -1}, false).up == 0);
+    CHECK(FootOffset(13, {0, -1}, true).up == Catch::Approx(7));
+    CHECK(FootOffset(39, {-1, 0}, false).up == Catch::Approx(7));
+    Gait feet;
+    feet.Advance({}, 0.03f);
+    CHECK(feet.weight == 0);
+    for (int i = 0; i < 10; ++i) feet.Advance({1, 0}, 0.016f);
+    CHECK(feet.phase == 10);
+    feet.Advance({-1, 0}, 0.016f);
+    CHECK(feet.direction.x > 0);
+    feet.Advance({}, 0.016f);
+    CHECK(feet.weight > 0);
+    for (int i = 0; i < 10; ++i) feet.Advance({}, 0.016f);
+    CHECK(feet.weight == 0);
+    CHECK(feet.phase == 0);
+    feet.Advance({100, 0}, 0.016f);
+    CHECK(feet.weight == 0);
+}

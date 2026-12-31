@@ -11,8 +11,9 @@
 namespace rmre5::latehooks {
 
 /// MH_CreateHook and MH_QueueEnableHook now (the first batch), or kept for ApplyLate when a loaded mod checks `target`.
-/// `what` names it in the log.
-MH_STATUS Queue(std::uintptr_t target, void* detour, void** original, const char* what);
+/// `what` names it in the log. Optional startup storage `lateFailure` must live through ApplyLate.
+/// A group can share a flag to stay inactive if any deferred hook fails.
+MH_STATUS Queue(std::uintptr_t target, void* detour, void** original, const char* what, bool* lateFailure = nullptr);
 /// Whether hooks are being kept for later (a checking mod is loaded).
 bool Waiting();
 /// From the startup thread after the first batch: waits until each loaded mod that checks a kept hook has checked (its log,

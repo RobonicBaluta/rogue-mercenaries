@@ -17,6 +17,7 @@
 #include "file_redirect.h"
 #include "gpu_memory.h"
 #include "area_cameras.h"
+#include "gameplay.h"
 #include "scene_look.h"
 #include "stage_fixes.h"
 #include "hook_create.h"
@@ -189,6 +190,7 @@ DWORD StartMod() {
         areacams::Install();
         areacams::InstallSceneCamera();
         scenelook::Install();
+        gameplay::Install();
         stagefix::Install();
         if (settings.directStart || engine::Caps().onlineSessionActions) autopilot::Install();
     }
@@ -211,6 +213,7 @@ DWORD StartMod() {
     RM_LOGI("initialization complete");
     // The hooks a checking mod (RE5 Photo Mode) reads before it hooks: now that it has (late_hooks.h).
     latehooks::ApplyLate();
+    gameplay::PublishReady(applied == MH_OK);
     // A hook whose code page another program held without execute (code_pages.h): each one's own line above says which.
     if (const int waited = HooksThatWaited(); waited > 0) {
         RM_LOGW("hooks: %d waited for a code page another program held without execute; %d of them made", waited,
