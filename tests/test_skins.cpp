@@ -293,6 +293,18 @@ TEST_CASE("a mod skin needs its mod installed", "[characters]") {
               "unknown field 'as'"));
 }
 
+TEST_CASE("Excella Experimenter requires the voice folder her costume archive names", "[characters][skins]") {
+    // RE5 exits on the first missing line (e_60.sngw and e_51.sngw in the two co-op crashes).
+    const ContentLoadResult shipped = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(shipped.ok());
+    const CharacterDef* excella = shipped.content->FindCharacter("excella");
+    REQUIRE(excella != nullptr);
+    const SkinDef* skin = FindSkin(*excella, "excella_experimenter");
+    REQUIRE(skin != nullptr);
+    REQUIRE(skin->mod.has_value());
+    CHECK(skin->mod->folders == std::vector<std::string>{"sound\\grimrose\\excella_it"});
+}
+
 TEST_CASE("Leon Jacket's motion sounds are read under the name its costume's class asks for", "[characters]") {
     // 2026-12-18, Discord "Jacket Leon has the wrong voice" (brody): the Jacket's archive (Chris's slot 2, uPl00ChrisCos2)
     // names its motion sounds se_pl00 as DSC's does, while the Cos2 class asks for se_pl0006; DSC's voice was right.

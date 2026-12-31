@@ -898,6 +898,9 @@
                 "size": 13847141
               }
             ],
+            "folders": [
+              "sound\\grimrose\\excella_it"
+            ],
             "portrait": {
               "file": "excella_experimenter.png"
             },

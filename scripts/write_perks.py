@@ -1100,6 +1100,8 @@ MOD_SKINS = [
      'mod': {'name': 'Excella the Experimenter', 'author': 'TheGrimrose',
              'url': 'https://www.nexusmods.com/residentevil5goldedition/mods/387',
              'files': [{'name': 'uPl05ExcellaNormal.arc', 'size': 13847141}],
+             # The costume's emo_vo_1e_e names 24 loose voice clips here, including e_60 and e_51.
+             'folders': ['sound\\grimrose\\excella_it'],
              # Its own character select bust, in its copy of the game's Mercenaries archive.
              'portrait': {'file': 'Merce2Resource.arc', 'entry': 'id\\jpn\\merce_dc\\versus_22_360_NOMIP_BM'}}},
     {'character': 'sheva', 'base': 'sheva_fairy_tale', 'id': 'sheva_hound_wolf', 'name': 'Hound Wolf Squad',
