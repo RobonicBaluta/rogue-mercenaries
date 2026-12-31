@@ -1984,6 +1984,14 @@ ONLINE LEADERBOARDS
       champions, including Nemesis. One red mark means you are in the last phase.
     - New in 0.4.0k: Super Salvador and other large enemies should no longer start or
       get moved behind the fences in Public Assembly.
+    - New in 0.4.0l: If you finish an online arena down, ON REVIVE shows how much health
+      you will return with. Buying a heal updates it right away. At full health, even
+      after RESTOCK, you cannot buy another heal.
+    - New in 0.4.0l: Hourglass signs and sounds now wait until you can pick up the
+      hourglass. When you open a container, the sign points to the pickup.
+    - New in 0.4.0l: Excella can now reply to her partner without the game closing when
+      she wears Experimenter. Install the full Excella the Experimenter download,
+      including the voices.
     - New in 0.3.6b: Ammo Belt really makes every ammo stack half again as high: handgun
       75, machine gun 225, shotgun and rifle 45, magnum and grenade rounds 18. It aimed
       below the game's own stacks and changed nothing; the other perks and skins that
