@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-31T10:51:47+01:00",
+ "updated": "2026-12-31T11:34:20+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -37981,9 +37981,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 157,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2026-12-31T10:44:27+01:00",
-   "updated": "2026-12-31T10:51:47+01:00",
+   "updated": "2026-12-31T11:34:20+01:00",
    "history": [
     {
      "at": "2026-12-31T10:44:27+01:00",
@@ -38002,14 +38002,128 @@
      "by": "codex",
      "stage": "workshop",
      "text": "Choose where the new MOD SETTINGS apply, compare field of view, aim zoom and tint, and decide when you can walk while shooting, with or without Enhanced Movement, solo or in co-op. Pick one extra control or keep the first version to those three."
+    },
+    {
+     "at": "2026-12-31T10:57:59+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Codex to build"
+    },
+    {
+     "at": "2026-12-31T10:58:32+01:00",
+     "by": "codex",
+     "stage": "decided",
+     "text": "Four optional GAME rows for regular RE5. Only the view and tint carry into Rogue."
+    },
+    {
+     "at": "2026-12-31T10:58:33+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Checking the regular RE5 and Rogue camera, scene colours and player movement paths, including how to keep stock co-op in sync."
+    },
+    {
+     "at": "2026-12-31T11:05:21+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Adding separate walking and aim views, Soft and Neutral tint, and a local-only walk switch to GAME. RE5’s results code identifies Versus separately. The stage files show which colour channels give the street its cast."
+    },
+    {
+     "at": "2026-12-31T11:11:34+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Four opt-in GAME rows are wired. Checking that old saves start unchanged and that tests catch disabled view, tint and walking. Reviewing co-op ownership, animation and camera compatibility before installing."
+    },
+    {
+     "at": "2026-12-31T11:18:21+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The second read found that aim packets omit position, knife and mounted-gun actions share handlers, and pauses can leave stale stick input. Adding native co-op position updates, movement guards and Photo Mode checks."
+    },
+    {
+     "at": "2026-12-31T11:27:25+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "All eight new cases caught the disabled behavior. All 23 engine checks match this copy. Fixed the last co-op step on release, made the feet follow actual travel and checked EM startup without visiting MOD SETTINGS. Building with those fixes."
+    },
+    {
+     "at": "2026-12-31T11:34:20+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "Installed 26E551F2F54BA5FE on this PC. MOD SETTINGS > GAME now has two independent views, three tint choices and an optional walk through aiming, firing and reloading in regular RE5. Rogue keeps only the views and tint. The second read caught missing position updates for stock peers, stale input, shared knife and turret actions, foot sliding, EM startup and Photo Mode hook timing. Each PC chooses locally. Walking uses RE5's position message alongside the usual weapon messages. Check gameplay: in adapter.log for degrees, stage colour, walk phases and native co-op walk position. Both architectur",
+     "commit": "c4da4024"
     }
    ],
-   "progress": "Choose where the new MOD SETTINGS apply, compare field of view, aim zoom and tint, and decide when you can walk while shooting, with or without Enhanced Movement, solo or in co-op. Pick one extra control or keep the first version to those three.",
+   "progress": "Installed 26E551F2F54BA5FE on this PC. MOD SETTINGS > GAME now has two independent views, three tint choices and an optional walk through aiming, firing and reloading in regular RE5. Rogue keeps only the views and tint. The second read caught missing position updates for stock peers, stale input, shared knife and turret actions, foot sliding, EM startup and Photo Mode hook timing. Each PC chooses locally. Walking uses RE5's position message alongside the usual weapon messages. Check gameplay: in adapter.log for degrees, stage colour, walk phases and native co-op walk position. Both architectur",
    "workshop": {
     "url": "/workshops/some-qol",
     "title": "Some QoL for RE5"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Campaign, extra episodes, Mercenaries and Reunion. Carry FOV and tint into every Rogue run, even ranked. New movement stays in regular RE5. Leave Versus alone.",
+    "Add rows beside SNIPER AIM and HIT SHAKE under MOD SETTINGS > GAME.",
+    "Field of view starts at Original, then +2 to +20 degrees in two-degree steps.",
+    "Give aim its own row starting at Original. Keep scopes, cutscenes and scripted cameras unchanged.",
+    "Colour tint has Original, Soft and Neutral. Soft cuts back the green while keeping some warmth.",
+    "Keep walking through aiming, firing and reloading. No faster reload, sprint or free dodge.",
+    "Build an independent switch with Rogue alone. When Enhanced Movement is running, show that it handles movement and preserve its limits and boards.",
+    "Each player chooses in co-op, including with a stock RE5 partner once movement and shots show correctly on their screen.",
+    "Stick to the three. Hold controls and aiming speed stay as they are."
+   ],
+   "checks": [
+    {
+     "text": "Open MOD SETTINGS > GAME on your old setup. The two views and COLOUR TINT start at ORIGINAL, and MOVE WHILE AIMING starts OFF. Change them, restart and check that all four choices return.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Stand in a doorway. Cycle FIELD OF VIEW through +20 by twos and back to ORIGINAL. More of both sides should appear without changing pistol aim.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Keep FIELD OF VIEW at +12 and AIM VIEW at +4. Compare pistol aim with ORIGINAL. Check the laser against a shot, then check that a sniper scope and a scripted view keep their usual framing.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Cycle COLOUR TINT in a green street. SOFT should sit between ORIGINAL and NEUTRAL. Check that the HUD and any fog or weather keep their colours and ORIGINAL restores the scene.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "With WALK in story, hold sideways while aiming, shooting and reloading. Check the feet, aim, shots and reload timing. Try a short tap, reverse, walk into a wall and release. OFF should plant you again.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Try WALK in an extra episode or regular Mercenaries. Check that a pause, taking cover, using the knife or mounting a gun cannot pull you out of place.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Try ranked and unranked Rogue with WALK saved. The wider views and tint should stay. The new walk should switch off in both runs and return in story.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Host story with a friend on stock RE5. Aim, sidestep for five seconds, shoot, reload and stop. Check on their screen that you move and stop in the same place and your shots line up. They should keep their own controls.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Join the stock player as a guest. Tap sideways, then hold aim still before walking and firing. Ask the host to compare the last step, hits and reload with your screen. Check for snapping or repeated shots.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "c4da4024"
+   ],
+   "links": [
+    "#guides/mod-settings",
+    "repo:TESTING.md"
+   ]
   }
  ],
  "workshops": [
@@ -38017,7 +38131,7 @@
    "url": "/workshops/some-qol",
    "title": "Some QoL for RE5",
    "date": "2026-12-31",
-   "state": "open",
+   "state": "answered",
    "about": "Choose where the new MOD SETTINGS apply, compare field of view, aim zoom and tint, and decide when you can walk while shooting, with or without Enhanced Movement, solo or in co-op. Pick one extra control or keep the first version to those three."
   },
   {
