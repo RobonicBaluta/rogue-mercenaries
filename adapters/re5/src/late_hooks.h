@@ -17,7 +17,7 @@ MH_STATUS Queue(std::uintptr_t target, void* detour, void** original, const char
 /// Whether hooks are being kept for later (a checking mod is loaded).
 bool Waiting();
 /// From the startup thread after the first batch: waits until each loaded mod that checks a kept hook has checked (its log,
-/// at most shared_hooks.h kLateHookWaitMs in all), then makes, enables and applies the kept hooks in one batch.
+/// each deadline measured from the start of the wait), then makes, enables and applies the kept hooks in one batch.
 void ApplyLate();
 /// The log a loaded module writes beside itself (`logName`), as written since this process started ("" when the module is
 /// not loaded, the file is older or unreadable).

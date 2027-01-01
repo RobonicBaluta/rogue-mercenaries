@@ -10,6 +10,7 @@
 #ifdef _WIN32
 #include "../adapters/re5/src/code_pages.h"
 #endif
+#include "../adapters/re5/src/re5_layout.h"
 #include "../adapters/re5/src/shared_hooks.h"
 
 using namespace rmre5::sharedhooks;
@@ -35,6 +36,31 @@ TEST_CASE("Enhanced Movement's log says when its checks are over", "[compat]") {
     CHECK_FALSE(EnhancedMovementChecked("Waiting for unpacked game code; no hooks are installed yet.\nStartup pending validation = 0x00000014\n"));
     CHECK(EnhancedMovementChecked("Runtime ready after checks = 0x00000005\nHooks installed successfully. .131 uses native interpolation\n"));
     CHECK(EnhancedMovementChecked("Runtime ready after checks = 0x00000005\nERROR: hook install failed; rollback attempted.\n"));
+}
+
+TEST_CASE("Enhanced Movement sees the original walk functions until it finishes startup", "[compat]") {
+    // 0.4.0l, Discord 1588410390658683023. The DLL and private archive were ready, the hooks were not.
+    const auto& em = kCheckers[1];
+    const std::string pending = "ASSET248: private ARC ready\nWaiting for unpacked game code; no hooks are installed yet.\n"
+                                "Startup pending validation = 0x0000000C\n";
+    CHECK_FALSE(em.checked(pending));
+    CHECK(em.waitMs > 120000);  // the old 60 s fallback could still interrupt the last minute of EM's checks
+    CHECK(kCheckers[0].waitMs == 60000);
+    CHECK(kCheckers[2].waitMs == 60000);
+    CHECK(em.checked(pending + "Hooks installed successfully.\n"));
+    CHECK(em.checked(pending + "ERROR: compatible runtime did not become ready within 120 seconds; nothing patched.\n"));
+
+    using namespace re5::addr;
+    for (const auto target : {kFnLocalInput, kFnReadyLoop, kFnFireUpdate, kFnReloadUpdate}) {
+        CAPTURE(target);
+        CHECK(Checks(em, target));
+        CHECK(Checks(kCheckers[0], target));  // Photo Mode still waits on all late hooks
+        CHECK_FALSE(Checks(kCheckers[2], target));  // RE3Controls only checks prompts
+    }
+    for (const auto target : {kFnCameraProjection, kFnStickDeadZone, kFnReadyBegin, kFnLegSolve}) {
+        CAPTURE(target);
+        CHECK_FALSE(Checks(em, target));
+    }
 }
 
 TEST_CASE("RE3Controls' log says when its checks are over", "[compat]") {
@@ -68,7 +94,7 @@ TEST_CASE("each checking mod keeps only the hooks it checks", "[compat]") {
     CHECK(std::wstring(photo.module) == kPhotoModeModule);
     CHECK(std::wstring(em.module) == std::wstring(rmre5::pluginmods::kEmDll));
     CHECK(std::wstring(em.log) == std::wstring(rmre5::pluginmods::kEmLog));
-    // Photo Mode checks all three of ours queued through latehooks; Enhanced Movement only the camera view (0x00835C20).
+    // Of these three, only the camera view is also checked by Enhanced Movement.
     for (const std::uintptr_t target : {std::uintptr_t{0x00835C20}, std::uintptr_t{0x009F1020}, std::uintptr_t{0x00A308C0}}) {
         CHECK(Checks(photo, target));
     }

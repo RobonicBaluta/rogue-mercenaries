@@ -58,8 +58,6 @@ inline constexpr std::size_t kSiteCount = std::size(kSites);
 inline constexpr std::uint8_t kCallOpcode = 0xE8;
 /// How long Bingo has to patch the calls given back to the game's function for it, after Enhanced Movement checked first.
 inline constexpr std::uint32_t kBingoWaitMs = 20000;
-/// After this the watch stops waiting for Enhanced Movement's word (it gives up itself 120 s after its start).
-inline constexpr std::uint32_t kEmLimitMs = 125000;
 
 /// A module's place in memory.
 struct Range {
@@ -118,7 +116,7 @@ struct Plan {
 /// What Enhanced Movement's log says.
 enum class EmWord {
     Checking,  // nothing yet
-    Checked,   // its hooks are installed (or kEmLimitMs went by without a word: the calls as they are)
+    Checked,   // its hooks are installed (or the wait expired without a word: the calls as they are)
     Off,       // it turned itself off: what it wrote it took back (or should have)
 };
 

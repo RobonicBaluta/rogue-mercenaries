@@ -167,22 +167,23 @@ DWORD WINAPI Watch(LPVOID) {
         if (!settled && (!logReadOnce || ms - logReadAt >= 100)) {
             logReadOnce = true;
             logReadAt = ms;
-            if (said == pluginmods::EmHooks::Unknown) {
+            if (!pluginmods::EmFinished(said)) {
                 said = pluginmods::EmHookState(latehooks::ModuleLog(emDll.c_str(), emLog.c_str()));
-                if (said != pluginmods::EmHooks::Unknown) saidAt = ms;
+                if (pluginmods::EmFinished(said)) saidAt = ms;
             }
             if (!photoChecked && sharedhooks::PhotoModeChecked(latehooks::ModuleLog(sharedhooks::kPhotoModeModule, sharedhooks::kPhotoModeLog))) {
                 photoChecked = true;
                 RM_LOGI("em+bingo: RE5 Photo Mode has checked after %lu ms (it checks the camera's call too)", static_cast<unsigned long>(ms));
             }
             // A moment after its word: it may still be turning on what it hooked (as latehooks waits too).
-            if (said != pluginmods::EmHooks::Unknown && ms - saidAt >= 500 && photoChecked) {
+            if (pluginmods::EmFinished(said) && ms - saidAt >= 500 && photoChecked) {
                 settled = true;
                 RM_LOGI("em+bingo: Enhanced Movement has checked after %lu ms (%s)", static_cast<unsigned long>(ms), EmSaid(said));
-            } else if (ms >= kEmLimitMs) {
+            } else if (ms >= pluginmods::kEmLimitMs) {
                 settled = true;
                 RM_LOGW("em+bingo: %s said nothing in %lu s: the calls are settled as they are",
-                        said == pluginmods::EmHooks::Unknown ? "Enhanced Movement" : "RE5 Photo Mode", static_cast<unsigned long>(kEmLimitMs / 1000));
+                        pluginmods::EmFinished(said) ? "RE5 Photo Mode" : "Enhanced Movement",
+                        static_cast<unsigned long>(pluginmods::kEmLimitMs / 1000));
             }
         }
         Seen now[kSiteCount];

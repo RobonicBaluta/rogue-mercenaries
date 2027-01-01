@@ -67,24 +67,30 @@ inline std::wstring CopyRoot(std::wstring_view dllPath) {
 
 /// Its log (RE5EnhancedMovement.log beside its DLL), written as it starts.
 inline constexpr std::wstring_view kEmLog = L"RE5EnhancedMovement.log";
+// EM retries validation for 120 s. Both the shared hooks and the Bingo watch allow it to finish and write its log.
+inline constexpr unsigned kEmLimitMs = 125000;
 
 /// What its log says of its hooks: it checks the first bytes of the game functions it needs, then hooks them all, or, when
 /// one differs, none ("ERROR: hook install failed; rollback attempted."; the user's Deck, 2026-12-04 10:51: our camera
 /// view hook, area_cameras.cpp, had gone on first; shared_hooks.h now keeps it until EM has checked).
 enum class EmHooks {
-    Unknown,    // nothing yet (still starting, or a version that says it otherwise)
+    Unknown,    // no log yet, or a version that says it otherwise
+    Pending,    // this start's log explicitly says it is waiting
     Installed,  // "Hooks installed successfully."
     Off,        // it left everything out: "hook install failed", "... nothing patched."
 };
 
+inline bool EmFinished(EmHooks state) { return state == EmHooks::Installed || state == EmHooks::Off; }
+
 inline EmHooks EmHookState(std::string_view log) {
     // This start's part: from its last "Waiting for unpacked game code" on, when the file holds more than one start.
-    if (const std::size_t at = log.rfind("Waiting for unpacked game code"); at != std::string_view::npos) log = log.substr(at);
+    const auto at = log.rfind("Waiting for unpacked game code");
+    if (at != std::string_view::npos) log = log.substr(at);
     if (log.find("Hooks installed successfully") != std::string_view::npos) return EmHooks::Installed;
     if (log.find("hook install failed") != std::string_view::npos || log.find("nothing patched") != std::string_view::npos) {
         return EmHooks::Off;
     }
-    return EmHooks::Unknown;
+    return at != std::string_view::npos ? EmHooks::Pending : EmHooks::Unknown;
 }
 
 /// Its moves archive from 4.0 on: RE5EM_*.arc (RE5EM_Legs.arc in 4.0) in nativePC_MT\Image\Archive beside its plugins.
@@ -176,6 +182,12 @@ inline Status Judge(const Facts& f) {
     s.show = true;
     s.problem = true;
     if (f.running) {
+        if (f.hooks == EmHooks::Pending) {
+            s.problem = false;
+            s.value = "STARTING";
+            s.help = "Enhanced Movement is checking the game.\nIts OPTIONS page appears when it is ready.";
+            return s;
+        }
         if (f.hooks == EmHooks::Off) {
             // Loaded, but it turned all its changes off: no step of the player's would help; its log says which function.
             s.value = "TURNED ITSELF OFF";

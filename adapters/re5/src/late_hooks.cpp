@@ -117,7 +117,7 @@ void ApplyLate() {
     const DWORD start = GetTickCount();
     for (const sharedhooks::Checker* c : waitFor) {
         bool checked = false;
-        while (GetTickCount() - start < sharedhooks::kLateHookWaitMs) {
+        while (GetTickCount() - start < c->waitMs) {
             if (c->checked(ModuleLog(c->module, c->log))) {
                 checked = true;
                 break;

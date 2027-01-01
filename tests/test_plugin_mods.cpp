@@ -113,7 +113,7 @@ TEST_CASE("its log says whether its hooks went in, from this start's part", "[mo
           EmHooks::Installed);
     CHECK(EmHookState("ERROR: compatible runtime did not become ready within 120 seconds; nothing patched.\n") == EmHooks::Off);
     CHECK(EmHookState("Waiting for unpacked game code; no hooks are installed yet.\nStartup pending validation = 0x00000089\n") ==
-          EmHooks::Unknown);  // still starting
+          EmHooks::Pending);
     CHECK(EmHookState("") == EmHooks::Unknown);
     // A file with an earlier start in it: only the last start counts.
     CHECK(EmHookState(off + "Waiting for unpacked game code; no hooks are installed yet.\nHooks installed successfully.\n") ==
@@ -135,8 +135,25 @@ TEST_CASE("loaded but turned itself off: never RUNNING, and no step of the playe
     CHECK(s.help.find("mods\\Enhanced Movement") == std::string::npos);  // moving its files would not help
     f.hooks = EmHooks::Installed;
     CHECK(Judge(f).value == "RUNNING");
-    f.hooks = EmHooks::Unknown;  // still starting, or a version that says it otherwise
+    f.hooks = EmHooks::Unknown;  // no log, or a version that says it otherwise
     CHECK(Judge(f).value == "RUNNING");
+}
+
+TEST_CASE("a loaded EM with its archive ready is still starting until validation finishes", "[modfiles]") {
+    const std::string log = "ASSET248: private ARC ready\nWaiting for unpacked game code; no hooks are installed yet.\n"
+                            "Startup pending validation = 0x0000000C\n";
+    Facts f;
+    f.running = true;
+    f.arc = EmArcState(log);
+    f.limitsRead = true;
+    f.hooks = EmHookState("Hooks installed successfully.\n" + log);
+    CHECK_FALSE(EmFinished(f.hooks));
+    CHECK(Judge(f).value == "STARTING");
+    CHECK_FALSE(Judge(f).problem);
+    f.hooks = EmHookState(log + "Hooks installed successfully.\n");
+    CHECK(Judge(f).value == "LIMITED IN RUNS");
+    f.hooks = EmHookState(log + "ERROR: compatible runtime did not become ready within 120 seconds; nothing patched.\n");
+    CHECK(Judge(f).value == "TURNED ITSELF OFF");
 }
 
 TEST_CASE("4.0's moves come in one archive it opens itself: RUNNING, not MOVES MISSING", "[modfiles]") {

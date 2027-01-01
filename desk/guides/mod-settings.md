@@ -59,6 +59,7 @@ When it needs something, the main menu's MOD SETTINGS row shows a "!" too.
 
 | It says | What it means and the one thing to do |
 |---|---|
+| STARTING | Enhanced Movement is checking the game. Its page appears in RE5's OPTIONS once the checks finish successfully |
 | LIMITED IN RUNS | It runs. In a ranked Rogue run its dodge, its gun changes (fire rate, damage, range, reload), its movement and running speed changes and its drone (F8) are off; moving while shooting stays. An UNRANKED run (RUN LENGTH's RANKING row, since 2026-12-24) keeps all of it, and its record never goes to the boards. Its own page is in the game's OPTIONS menu. After the run, in the story and in the game's own Mercenaries, all of it is back |
 | NEW VERSION | A version of it Rogue was not checked with. Rogue still finds and limits it in runs; when something of it could not be found, the help names it and the line has "!": ask for the `adapter.log` |
 | NOT ALL LIMITED | A version Rogue was checked with, but something of it (its dodge, gun changes, speed or drone) could not be found this time, so a run cannot turn that off; the help names it. Ask for the `adapter.log` |
