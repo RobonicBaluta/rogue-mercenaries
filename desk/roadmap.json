@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2027-01-01T22:33:53+01:00",
+ "updated": "2027-01-01T22:44:24+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -39138,7 +39138,7 @@
    "rank": 158,
    "stage": "testing",
    "created": "2027-01-01T20:09:59+01:00",
-   "updated": "2027-01-01T21:00:17+01:00",
+   "updated": "2027-01-01T22:44:24+01:00",
    "history": [
     {
      "at": "2027-01-01T20:09:59+01:00",
@@ -39212,9 +39212,52 @@
      "stage": "testing",
      "text": "Installed 07ebaed8 on both PCs. GAME > AIMING adds free aim near the edges, mouse pointing, custom sights and separate laser colours per player. RESET ALL MOD SETTINGS has confirmation and Undo. Only free aim affects WITH EM. The second read caught P2 save and camera ownership, missing sight fallback, inversion, pause and music reset issues. Fixed those and passed 40/40 test groups on x64 and Win32. Live checks below.",
      "commit": "07ebaed8"
+    },
+    {
+     "at": "2027-01-01T22:17:06+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Rechecking Enhanced Movement and RE5 after the playtest report. Fixing the flat overlay laser and incorrect sights on grenades and other non-guns."
+    },
+    {
+     "at": "2027-01-01T22:21:41+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Inspected EM 4.0 from your downloads and traced RE5’s laser unit. Moving beam and spot colour into the native draw path and excluding thrown items, mines and melee weapons from custom input and sights."
+    },
+    {
+     "at": "2027-01-01T22:27:06+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Replaced the in-game overlay beam with RE5’s laser and impact effect. Checking the grenade regression, launcher exception, split-screen colours and native fades before installing."
+    },
+    {
+     "at": "2027-01-01T22:31:37+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Reproduced the grenade bug with the old filter. The corrected Win32 callback simulation passed. The second read caught split-screen hit alignment, an invalid mouse hit fallback, the free-aim bow guide and two logs sharing a flag. All 29 aim signatures match the game dump."
+    },
+    {
+     "at": "2027-01-01T22:36:06+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "The 200 focused assertions passed on x64 and Win32. Simulated the inventory, camera and both inputs using RE5’s weapon records. The full merge check is running with the other launcher changes included. No settings changes needed."
+    },
+    {
+     "at": "2027-01-01T22:43:33+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Landed ce26a6d7 after 40/40 groups on both architectures and a clean stack check. Installing and verifying the native laser build on the playing PC and desk PC."
+    },
+    {
+     "at": "2027-01-01T22:44:24+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "Installed 7473F0DAA5C45BBD on both PCs. After checking EM 4.0, moved LASER and BOTH to RE5's beam and hit effect. Grenades, mines, melee weapons and swaps keep the game's controls and indicators. The second review caught mismatched endpoints between views, invalid mouse hits, the bow guide and a log flag collision. The old filter failed on a grenade. All 40 groups passed on x64 and Win32, plus the stack check and simulated controls with RE5's weapon records. Please check the look and feel in game.",
+     "commit": "ce26a6d7"
     }
    ],
-   "progress": "Installed 07ebaed8 on both PCs. GAME > AIMING adds free aim near the edges, mouse pointing, custom sights and separate laser colours per player. RESET ALL MOD SETTINGS has confirmation and Undo. Only free aim affects WITH EM. The second read caught P2 save and camera ownership, missing sight fallback, inversion, pause and music reset issues. Fixed those and passed 40/40 test groups on x64 and Win32. Live checks below.",
+   "progress": "Installed 7473F0DAA5C45BBD on both PCs. After checking EM 4.0, moved LASER and BOTH to RE5's beam and hit effect. Grenades, mines, melee weapons and swaps keep the game's controls and indicators. The second review caught mismatched endpoints between views, invalid mouse hits, the bow guide and a log flag collision. The old filter failed on a grenade. All 40 groups passed on x64 and Win32, plus the stack check and simulated controls with RE5's weapon records. Please check the look and feel in game.",
    "workshop": {
     "url": "/workshops/better-crosshair",
     "title": "Better crosshair"
@@ -39236,7 +39279,22 @@
    ],
    "checks": [
     {
-     "text": "Open MOD SETTINGS > GAME > AIMING beside SNIPER AIM. Verify both controls start on ORIGINAL and the preview shows an open cross.",
+     "text": "Keep your P1 FREE AIM and blue LASER. Aim the handgun across a doorway, then at a wall and an enemy. Look for one blue beam from the gun, a matching hit spot and normal fading. Lower the gun and check it disappears. Try mouse and pad.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Switch from a raised handgun to a grenade. Try a flash or incendiary grenade, a mine, an egg, a knife or the stun rod. LASER, CROSSHAIR and BOTH should leave their original controls and indicators alone. Switch back to a gun or the grenade launcher to get the sight back.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Select BOTH with a yellow dot and blue laser. Shoot near cover and at a distant wall. The dot should track the impact. CROSSHAIR should hide the beam, and ORIGINAL should bring back the usual sight. Scoped weapons should keep their own markings.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "In split screen, give P1 a blue mouse laser and P2 a green pad laser. Aim across cover. Each local sight should keep its colour and the partner's beam should meet its glow. Solo should still use P1.",
      "result": "",
      "note": ""
     },
@@ -39247,16 +39305,6 @@
     },
     {
      "text": "Try mouse aim with MOUSE POINTER off and on. A fast sweep should travel farther with it on. Pause while aiming off-centre and check that the sight stays there when you resume.",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Choose BOTH and change shapes, size, thickness, gap, dot size and CUSTOM colours. Check the preview and fire near a wall and at a distant target. The sight should follow the impact and the spot should match the beam.",
-     "result": "",
-     "note": ""
-    },
-    {
-     "text": "Give P1 and P2 different sights. Switch devices and restart. In split screen each half should keep its own sight, including when a partner goes down. Solo should use P1.",
      "result": "",
      "note": ""
     },
@@ -39277,7 +39325,8 @@
     }
    ],
    "commits": [
-    "07ebaed8"
+    "07ebaed8",
+    "ce26a6d7"
    ]
   },
   {
