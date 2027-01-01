@@ -1,0 +1,286 @@
+{
+  "title": "Next steps for Rogue",
+  "intro": "Give Nemesis a rocket you can see coming. Then pick a surprise for ordinary arenas, decide what a paid restock should buy you and choose a screen to improve. The pictures are mockups. Your first pick sets the playtest order.",
+  "hero": {
+    "image": "intercept.webp",
+    "title": "Nemesis / Act II",
+    "alt": "Nemesis with his Gatling gun above a sketch of a rocket leaving a smoke trail on its way to the locked point.",
+    "caption": "Today the red line locks and the blast appears at its tip. The proposal adds a launch flash, a rocket in flight and one explosion on impact. The extra time is your chance to move."
+  },
+  "questions": [
+    {
+      "id": "first-test",
+      "title": "What do you want to play first?",
+      "hint": "Choose the first test. The other picks stay on the list for later. Nemesis gets a flying rocket in every plan.",
+      "pick": "nemesis",
+      "why": "One fight lets you try the same shot in the open and behind a pillar, then check that a partner sees the same impact.",
+      "options": [
+        {
+          "id": "nemesis",
+          "title": "Start at arena 4",
+          "detail": "Try the launcher, dodge and warning together. You’ll need a run with Nemesis available. Regular arenas and menus wait."
+        },
+        {
+          "id": "arenas",
+          "title": "Start on the street",
+          "detail": "Try one new encounter on a familiar map. Anyone with that arena can play it, though the boss fight stays as it is for this test."
+        },
+        {
+          "id": "between",
+          "title": "Start between fights",
+          "detail": "Test your restock and screen picks in a Short run. You can compare decisions across several arenas before seeing a new attack."
+        }
+      ]
+    },
+    {
+      "id": "launcher",
+      "title": "What should Nemesis fire from?",
+      "hint": "He fights with the Gatling Majini’s movements. We still need to see whether he can shoulder a launcher cleanly. Every choice sends a visible rocket from his weapon, including for a guest who sees the Gatling Majini.",
+      "pick": "backup",
+      "why": "Try the full weapon change first. A tube beside the barrels still gives the rocket an obvious source if the shoulder pose clips through him.",
+      "options": [
+        {
+          "id": "swap",
+          "title": "Require the shoulder swap",
+          "detail": "He lowers the Gatling, shoulders a launcher, fires and switches back. Hold the change until the grip, recoil and return all look right.",
+          "image": "shoulder.webp",
+          "alt": "Side view of a heavy gunner raising a long launcher to shoulder height, with the Gatling lowered."
+        },
+        {
+          "id": "backup",
+          "title": "Try the swap, allow a side tube",
+          "detail": "Go for the shoulder shot. If the pose fails, mount a launcher beside the Gatling instead. You still see a separate barrel, but he keeps both hands down.",
+          "image": "mount.webp",
+          "alt": "Fallback sketch with a dedicated launch tube mounted above the spinning barrels at waist height."
+        },
+        {
+          "id": "flight-first",
+          "title": "Get the rocket flying first",
+          "detail": "Let the barrels wind down and fire from the existing gun. You get the trail and impact sooner, even if the weapon still looks like a machine gun.",
+          "image": "current.webp",
+          "alt": "The original Gatling assembly fires a rocket from its muzzle without a second tube."
+        }
+      ]
+    },
+    {
+      "id": "flight",
+      "title": "You sidestep after lock. Where does the rocket go?",
+      "hint": "Keep the two-second warning. Aim freezes for the final 0.6 seconds, then the rocket flies straight. Imagine another 0.6 seconds across a 15 m street. A wall in the way takes the hit and shields anyone behind it.",
+      "pick": "point",
+      "why": "The red dot already teaches you where the danger is. Keeping that promise lets your partner cross behind you once the shot locks.",
+      "options": [
+        {
+          "id": "point",
+          "title": "Burst at the locked point",
+          "detail": "Unless cover stops it first, the rocket explodes where the laser froze. You can bait it away from a teammate, but a small sidestep may still catch the blast.",
+          "image": "lock.webp",
+          "alt": "Overhead view of a player stepping aside while the rocket bursts at the original red mark, short of the far wall."
+        },
+        {
+          "id": "through",
+          "title": "Fly past a clean dodge",
+          "detail": "A miss keeps going until it hits a player or scenery. A narrow dodge can save you in the open. Anyone behind you is now in the firing line.",
+          "image": "through.webp",
+          "alt": "The player steps aside and the rocket passes the empty mark before exploding against the far wall."
+        }
+      ]
+    },
+    {
+      "id": "blast",
+      "title": "How much should a near miss hurt?",
+      "hint": "Today an exposed player anywhere within 3.5 m takes 30% of max health before modifiers. Keep the 10-second rhythm in Act II and 7 seconds in The Hunt. Nightmare still opens with rockets and the hunt.",
+      "pick": "flat",
+      "why": "Flight already gives you more time to escape. Keeping the current damage for one test tells us how much easier that alone makes the fight.",
+      "options": [
+        {
+          "id": "flat",
+          "title": "Keep the full blast",
+          "detail": "Take 30% anywhere inside 3.5 m. Cover matters even at the edge, and one late step costs as much as standing still.",
+          "image": "full.webp",
+          "alt": "A single 3.5 metre blast circle deals 30 percent damage at both centre and edge."
+        },
+        {
+          "id": "edge",
+          "title": "Reward a partial dodge",
+          "detail": "Take 30% within 2 m and 15% in the outer band up to 3.5 m. A late move helps, though longer shots become more forgiving twice over.",
+          "image": "edge.webp",
+          "alt": "A 30 percent inner circle out to 2 metres is surrounded by a 15 percent ring reaching 3.5 metres."
+        },
+        {
+          "id": "core",
+          "title": "Make the centre dangerous",
+          "detail": "Take 40% within 1.5 m and 15% out to 3.5 m. A good dodge pays off, but a direct hit can leave you one Gatling burst from defeat.",
+          "image": "core.webp",
+          "alt": "A 40 percent central hit reaches 1.5 metres, with a wider 15 percent outer ring."
+        }
+      ]
+    },
+    {
+      "id": "warning",
+      "title": "How do you know the rocket is meant for you?",
+      "hint": "All three keep the red beam, the blink at lock and a launch sound. Compare the same moment from Player 2’s side in the Cemetery.",
+      "pick": "tag",
+      "why": "A short YOU label works even when Nemesis is behind the camera. Your partner can see who needs room without another marker over their sights.",
+      "options": [
+        {
+          "id": "line",
+          "title": "Trust the laser",
+          "detail": "Watch the beam and listen for the shot. The street stays clear, but two players standing together may both think they’re safe.",
+          "image": "beam.webp",
+          "alt": "A red laser crosses the Cemetery beneath the boss bar. The centre of the screen has no extra warning."
+        },
+        {
+          "id": "tag",
+          "title": "Name the target by the boss bar",
+          "detail": "Show ROCKET / YOU to the target and ROCKET / P2 to the others until launch. It tells you who should move, though you still have to find the beam.",
+          "image": "target.webp",
+          "alt": "A warning tab reading ROCKET / YOU sits directly below the Nemesis health bar above the red beam."
+        },
+        {
+          "id": "marker",
+          "title": "Mark the aim point",
+          "detail": "Put brackets where the beam stops and leave them at lock. They help you spot the line of fire, but can cover a small target. A shot that flies past can still land farther away.",
+          "image": "bracket.webp",
+          "alt": "Four bright corner marks and a LOCK label surround the end of the red laser in the street."
+        }
+      ]
+    },
+    {
+      "id": "set-piece",
+      "title": "Which ordinary arena gets the first surprise?",
+      "hint": "The earlier arena plan calls for one special encounter alongside the usual enemies, tested one map at a time. Try one of these halfway through a regular fight. No extra enemies join the Nemesis fight.",
+      "pick": "runner",
+      "why": "A lit fuse in the square gives you a quick decision you can see from a distance. Shoot the runner now or draw him into the crowd.",
+      "options": [
+        {
+          "id": "runner",
+          "title": "Public Assembly / Lit fuse",
+          "detail": "A Majini sprints across the square with dynamite. Drop him near the pack for a chain reaction. A late shot puts the blast at your feet.",
+          "image": "fuse.webp",
+          "alt": "Lit dynamite above the market in Public Assembly. The caption reads A sprint through the market."
+        },
+        {
+          "id": "pack",
+          "title": "Oil Field Dock / Loose dogs",
+          "detail": "A bark warns you before two dogs rush along the walkways. A shotgun shines here. Rifle players have little space to turn around.",
+          "image": "dogs.webp",
+          "alt": "An Oil Field Dock encounter card shows two dogs closing on the narrow walkway."
+        },
+        {
+          "id": "sniper",
+          "title": "Shanty Town / Rooftop sniper",
+          "detail": "A glint on the roof gives away a marksman. Cross between shots or take the high ground. Finding the right angle can slow a close-range run.",
+          "image": "roof.webp",
+          "alt": "A rifle sight and a bright glint on the Shanty Town encounter card."
+        }
+      ]
+    },
+    {
+      "id": "pressure",
+      "title": "What if the surprise is due during a break-in?",
+      "hint": "A heavyweight can already join an ordinary fight. Choose how much can happen at once. Keep the arena’s kill target and payout steady for this test.",
+      "pick": "wait",
+      "why": "You get a chance to hear the cue and respond. Skipping a late arrival also keeps the last few kills from turning into a second wave.",
+      "options": [
+        {
+          "id": "wait",
+          "title": "Give it a clear moment",
+          "detail": "Wait until the heavyweight falls. Skip the surprise if fewer than ten kills remain. You’ll sometimes miss it on a fast clear."
+        },
+        {
+          "id": "replace",
+          "title": "Allow one event per arena",
+          "detail": "On maps with the new encounter, give it the break-in’s place. The pressure stays predictable, but you’ll see fewer heavy enemies there."
+        },
+        {
+          "id": "overlap",
+          "title": "Let them collide",
+          "detail": "Start on time even when the heavyweight is still up. You can turn the chaos against the crowd, or get pinned between both threats."
+        }
+      ]
+    },
+    {
+      "id": "restock",
+      "title": "What should a paid RESTOCK guarantee?",
+      "hint": "At base prices the first roll costs 1,500 Naira and the second costs 2,500 in the same visit. That’s 4,000 before you buy anything. Keep free rolls, special stock and Ascension limits as they are.",
+      "pick": "fresh",
+      "why": "Spending 1,500 should give you a new decision. Changing one offer protects that choice without handing out a stronger weapon or extra cash.",
+      "options": [
+        {
+          "id": "fresh",
+          "title": "One different supply",
+          "detail": "When another eligible item exists, show at least one supply type absent from the previous shelf. It might still be something you don’t need."
+        },
+        {
+          "id": "ammo",
+          "title": "One useful ammo offer",
+          "detail": "If a carried gun has no rounds left, offer a compatible box at its usual price when available. That takes a slot from herbs or throwables and makes saving ammo less important."
+        },
+        {
+          "id": "unchanged",
+          "title": "Leave the odds alone",
+          "detail": "Keep the whole eligible pool in play. You can roll a favourite item again, but the money can disappear with little to show for it."
+        }
+      ]
+    },
+    {
+      "id": "screen",
+      "title": "Which screen should give you one more useful clue?",
+      "hint": "Pick one improvement for everyday runs. These are sample screens. The boss warning above is a separate choice.",
+      "pick": "budget",
+      "why": "Showing what you’ll have left makes it easy to decide whether you can risk another roll and still afford a heal.",
+      "options": [
+        {
+          "id": "budget",
+          "title": "Shop / Cash after restock",
+          "detail": "Highlight RESTOCK to see your remaining Naira and the cost of the next roll. You can plan two buys ahead, at the cost of a busier help panel.",
+          "image": "budget.webp",
+          "alt": "A shop preview shows 4,000 Naira now, a 1,500 restock, 2,500 left and a next roll costing 2,500."
+        },
+        {
+          "id": "scout",
+          "title": "Next Route / Scout the fight",
+          "detail": "Show one known threat and a short counter on the highlighted route. It helps you choose a loadout, but gives away part of the surprise. Mystery stops stay hidden.",
+          "image": "scout.webp",
+          "alt": "The selected Public Assembly route shows a lit fuse warning and a tip to shoot the runner early."
+        },
+        {
+          "id": "recap",
+          "title": "Run End / Hardest hit",
+          "detail": "After a loss, show which attack cost you the most health in the final arena and one way to avoid it. You learn for the retry, but get no help during the run.",
+          "image": "recap.webp",
+          "alt": "A loss at arena four names the Nemesis rocket as the hardest hit and suggests moving when the beam blinks."
+        }
+      ]
+    },
+    {
+      "id": "follow-up",
+      "title": "What deserves the next content workshop?",
+      "hint": "This last pick sets a direction for later. It won’t add another mode or map pack to the first test.",
+      "pick": "intercept",
+      "why": "An optional radio call can make the boss feel present before arena 4. Players who prefer the surprise can leave the radio alone.",
+      "options": [
+        {
+          "id": "intercept",
+          "title": "A “?” stop before Nemesis",
+          "detail": "When he’s ahead, let a radio crackle with S.T.A.R.S. Risk a short ambush for a supply cache, pay for intel or walk away. It hints at the boss early."
+        },
+        {
+          "id": "rush",
+          "title": "Revisit Boss Arena",
+          "detail": "Use the existing Boss Arena workshop to plan a short shuffle of bosses and mini-bosses. More time fighting big threats means fewer chances to build a kit."
+        },
+        {
+          "id": "maps",
+          "title": "Take Map Pack 4 forward",
+          "detail": "Start with Urban District, then check Underground Garden, Monarch Room Entrance and Virus Lab. More routes for everyone, with each map needing its own spawn and co-op tests."
+        },
+        {
+          "id": "hold",
+          "title": "Play this batch first",
+          "detail": "Use the first tests to choose what comes next. Bigger additions wait until you know which fights you want more of."
+        }
+      ]
+    }
+  ]
+}

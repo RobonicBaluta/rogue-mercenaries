@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2027-01-01T22:44:24+01:00",
+ "updated": "2027-01-02T00:57:27+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -39439,9 +39439,54 @@
    "commits": [
     "bcde43d7"
    ]
+  },
+  {
+   "id": "next-steps",
+   "title": "next steps",
+   "ask": "what next logical steps for content, balance and UI should we have? add here nemesis using an actual rocker launcher, or at least actually launch rockets...",
+   "source": "You, 2027-01-02",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 160,
+   "stage": "workshop",
+   "created": "2027-01-02T00:45:49+01:00",
+   "updated": "2027-01-02T00:57:27+01:00",
+   "history": [
+    {
+     "at": "2027-01-02T00:45:49+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2027-01-02T00:45:49+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Codex: make a workshop"
+    },
+    {
+     "at": "2027-01-02T00:57:27+01:00",
+     "by": "codex",
+     "stage": "workshop",
+     "text": "Pick the first playtest, how Nemesis launches a rocket, where it lands, blast damage and warnings. Choose an arena surprise, how it fits with break-ins, what a paid restock should guarantee, which screen to improve and what content comes next."
+    }
+   ],
+   "progress": "Pick the first playtest, how Nemesis launches a rocket, where it lands, blast damage and warnings. Choose an arena surprise, how it fits with break-ins, what a paid restock should guarantee, which screen to improve and what content comes next.",
+   "workshop": {
+    "url": "/workshops/next-steps",
+    "title": "Next steps for Rogue"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "/workshops/next-steps",
+   "title": "Next steps for Rogue",
+   "date": "2027-01-02",
+   "state": "open",
+   "about": "Pick the first playtest, how Nemesis launches a rocket, where it lands, blast damage and warnings. Choose an arena surprise, how it fits with break-ins, what a paid restock should guarantee, which screen to improve and what content comes next."
+  },
   {
    "url": "/workshops/better-crosshair",
    "title": "Better crosshair",
