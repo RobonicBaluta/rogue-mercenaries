@@ -344,8 +344,9 @@ std::vector<ModState> Engine::ScanMods(const M::List& l) const {
         } else if (d.kind == M::Kind::Movement) {
             const auto copies = d.needsEm ? rmre5::movementfiles::FindEmFix(settings.game)
                                           : rmre5::movementfiles::FindEnhancedMovement(settings.game);
-            if (!copies.empty()) {
-                const fs::path active = copies.front();
+            const auto first = std::find_if_not(copies.begin(), copies.end(), rmre5::movementfiles::IsPluginLoader);
+            if (first != copies.end()) {
+                const fs::path active = *first;
                 s.state = 2;
                 s.inFolder = mf::IsBelowFolder(active, Below(settings.game, d.rel));
                 s.where = s.inFolder ? d.folder : RelText(settings.game, active.parent_path());

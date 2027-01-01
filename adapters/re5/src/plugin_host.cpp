@@ -6,8 +6,6 @@
 
 #include "plugin_mods.h"
 
-#pragma comment(lib, "version.lib")
-
 namespace rmre5::plugins {
 namespace {
 
@@ -59,40 +57,6 @@ HMODULE LoadGuarded(const wchar_t* path, DWORD* error) {
     }
     return module;
 }
-
-}  // namespace
-
-bool IsPluginLoader(const std::wstring& path) {
-    DWORD ignored = 0;
-    const DWORD size = GetFileVersionInfoSizeW(path.c_str(), &ignored);
-    if (size == 0 || size > (1u << 20)) return false;
-    std::vector<unsigned char> data(size);
-    if (!GetFileVersionInfoW(path.c_str(), 0, size, data.data())) return false;
-    struct Translation {
-        WORD language, codepage;
-    };
-    std::vector<Translation> translations;
-    Translation* listed = nullptr;
-    UINT bytes = 0;
-    if (VerQueryValueW(data.data(), L"\\VarFileInfo\\Translation", reinterpret_cast<LPVOID*>(&listed), &bytes) && listed) {
-        translations.assign(listed, listed + bytes / sizeof(Translation));
-    }
-    translations.push_back({0x0409, 0x04B0});  // US English, Unicode: what the loader's own resource carries
-    for (const Translation& t : translations) {
-        wchar_t key[64];
-        std::swprintf(key, 64, L"\\StringFileInfo\\%04x%04x\\ProductName", t.language, t.codepage);
-        wchar_t* value = nullptr;
-        UINT chars = 0;
-        if (VerQueryValueW(data.data(), key, reinterpret_cast<LPVOID*>(&value), &chars) && value && chars > 0) {
-            std::wstring_view name(value, wcsnlen(value, chars));
-            while (!name.empty() && name.back() == L' ') name.remove_suffix(1);
-            if (pluginmods::SameText(name, pluginmods::kLoaderProduct)) return true;
-        }
-    }
-    return false;
-}
-
-namespace {
 
 void LoadFirst(const std::vector<std::wstring>& copies, const char* why) {
     if (copies.empty()) return;

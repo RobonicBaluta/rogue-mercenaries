@@ -2081,7 +2081,7 @@ void Took(App& a, int i, const rl::Result& r, bool notThis, bool broken, bool fr
     const bool waiting = a.waitFor >= 0 && a.waitFor < static_cast<int>(a.mods.items.size());
     if (r.ok) {
         a.modFail.erase(i);
-        Say(a, r.message);
+        Say(a, StateOf(a, i).missingEm ? "EM FPS Fix installed. Get Enhanced Movement to use it." : r.message);
         if (a.waitFor == i) a.waitFor = -1;
     } else if (fromCatch && waiting && (notThis || guessed || i != a.waitFor)) {
         // Something else came in meanwhile (another file, another download's old version): still waiting for this one.

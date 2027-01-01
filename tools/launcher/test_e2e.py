@@ -97,6 +97,12 @@ def movement(cli, game, tmp):
     base.parent.mkdir(parents=True)
     base.write_bytes(b'base')
     check('EM FPS Fix  ready (EM FPS Fix)' in cli('mods')[1], 'fix ready with the base in mods')
+    loose = root / 'plugins/A/RE5EnhancedMovement.dll'
+    nested = root / 'plugins/B/plugins/RE5EnhancedMovement.dll'
+    for path in (loose, nested):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'base')
+    check('Enhanced Movement  ready elsewhere (plugins\\B\\plugins)' in cli('mods')[1], 'nested plugin loads before loose fallback')
     manual = root / 'plugins/plugins' / fix
     manual.parent.mkdir(parents=True, exist_ok=True)
     manual.write_bytes(b'manual')

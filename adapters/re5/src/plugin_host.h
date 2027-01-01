@@ -42,7 +42,7 @@ void LoadAll(HMODULE self, const std::wstring& gameDir);
 [[nodiscard]] const std::vector<Entry>& Entries();
 
 // Whether the DLL at `path` is the scene's plugin loader (its version info's ProductName, plugin_mods.h kLoaderProduct).
-bool IsPluginLoader(const std::wstring& path);
+using movementfiles::IsPluginLoader;
 
 // Enhanced Movement's plugin (RE5EnhancedMovement.dll) where players put it, the one to use first: the game's plugins\,
 // a folder in plugins\ as it comes (its plugins\ or itself), RogueMercenaries\mods\Enhanced Movement (up to two folders
