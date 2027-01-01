@@ -633,6 +633,7 @@ void ParsePerks(const Diag& file, const json& doc, std::vector<PerkDef>& out) {
                                    "cluster_bomblets", "cluster_damage_fraction", "cluster_radius_m", "incendiary_burns",
                                    "flash_masked", "flash_extra_seconds", "empty_ammo_regen", "charms", "kill_refill",
                                    "headshot_refund", "melee_execute_below", "melee_kill_heal", "clear_items", "kill_supplies",
+                                   "fifth_survivor", "elite_training", "funded_ammo",
                                    "shop_price_mult", "chain_items", "overcharge", "special", "bow_arrows", "gun_elements",
                                    "chest_keys_exempt", "regen", "knockback", "special_refund_per_kill", "special_burns",
                                    "special_sure_crits", "bow_laser", "supply_take_mult", "supply_rounds_mult"});
@@ -1299,7 +1300,7 @@ bool KnownFormMove(const std::string& kind) {
 constexpr std::string_view kSpecialKinds[] = {"dash", "dual_smg", "backup", "burst", "element_pick", "flip", "perfect_dodge",
                                               "arm_sweep", "charge", "haymaker", "scout_mark", "sweep_flip", "cobra_chain",
                                               "max_straight", "demolition", "field_surgery", "disco_spin", "lucky_break",
-                                              "assassin_mark", "umbrella_strike", "overcharge", "g_surge", "smg_spin", "smg_slide",
+                                              "assassin_mark", "umbrella_strike", "overcharge", "g_surge", "gas_grenade", "smg_spin", "smg_slide",
                                               "smg_stream"};
 bool KnownSpecial(const std::string& kind) {
     return std::find(std::begin(kSpecialKinds), std::end(kSpecialKinds), kind) != std::end(kSpecialKinds);
@@ -1545,6 +1546,7 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
                      "heal_damage_bonus", "heal_damage_seconds", "drops_as", "chest_keys_exempt", "extra_chests", "special",
                      "special_2", "special_3", "special_4", "stack_mult", "never_offered", "drops_as_held_ammo", "pickup_as", "break_grabs",
                      "shop_weapon", "shop_weapon_price", "gun_elements", "arena_element", "refine_every_shop",
+                     "fifth_survivor", "elite_training", "funded_ammo",
                      "refine_price_mult", "fuel_regen_mult", "pistol_in_hand", "more_starting_weapons", "infinite_ammo",
                      "only_build_weapons", "items_as", "mine_damage", "mine_blast_m", "mine_blast_fraction", "kill_item", "kill_item_every",
                      "kill_item_amount", "explosion_damage_mult", "melee_execute_below", "melee_kill_heal", "clear_items",
@@ -1558,6 +1560,9 @@ void ParseBuild(const Diag& d, const json& b, SkinBuild& out) {
     }
     GetBool(d, b, "arena_element", out.arena_element, false);
     GetBool(d, b, "refine_every_shop", out.refine_every_shop, false);
+    GetBool(d, b, "fifth_survivor", out.fifth_survivor, false);
+    GetBool(d, b, "funded_ammo", out.funded_ammo, false);
+    GetBool(d, b, "elite_training", out.elite_training, false);
     GetBool(d, b, "pistol_in_hand", out.pistol_in_hand, false);
     GetBool(d, b, "only_build_weapons", out.only_build_weapons, false);
     if (GetNumber(d, b, "refine_price_mult", out.refine_price_mult, false)) {

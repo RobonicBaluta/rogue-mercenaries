@@ -113,14 +113,16 @@ struct Message {
     bool operator==(const Message&) const = default;
 };
 
+// An egg use is a separate, arena-bound action. It cannot carry a hit, a heal or a skill use.
+constexpr std::uint8_t kEggEaten = 3;
 inline bool Valid(const Action& a) {
     // A heal is that alone: its health, no hits, holds or crits; any other use has no heal.
     // A skill's heal is a percent (Field Surgery's for the partner).
     if (a.move == Move::Heal ? (!a.heal || a.count || a.flags || a.holdTenths || a.crits)
                              : a.move == Move::Skill ? a.heal > kMaxSkillHeal : a.heal != 0) return false;
-    if (a.stacks && a.move != Move::Transform && a.move != Move::End && !(a.move == Move::Skill && (a.stacks == 1 || a.stacks == 2)))
+    if (a.stacks && a.move != Move::Transform && a.move != Move::End && !(a.move == Move::Skill && (a.stacks == 1 || a.stacks == 2 || a.stacks == kEggEaten)))
         return false;
-    if (a.move == Move::Skill && a.stacks == 2 && (a.count || a.flags || a.holdTenths || a.crits)) return false;  // the get-up alone
+    if (a.move == Move::Skill && a.stacks >= 2 && (a.count || a.flags || a.holdTenths || a.crits)) return false;  // the get-up or the egg alone
     if (a.move == Move::Skill && a.heal && a.stacks != 1) return false;  // the heal goes with the use itself
     if (a.move == Move::Vampire && (a.count != 1 || a.flags || a.crits)) return false;  // one hit: the mini-boss, the health
     if ((a.move == Move::Ally || a.move == Move::Flash) && (a.count || a.flags || a.holdTenths || a.crits)) return false;  // the call, the throw alone

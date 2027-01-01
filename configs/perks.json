@@ -1555,6 +1555,93 @@
       "icon": "supplies"
     },
     {
+      "id": "lady_survivor",
+      "name": "5th Survivor",
+      "description": "Going down stuns nearby enemies within 5 m for 5 seconds, once an arena.",
+      "category": "style",
+      "rarity": "common",
+      "tags": [
+        "defense"
+      ],
+      "max_stacks": 1,
+      "effects": [],
+      "characters": [
+        "ladyhunk"
+      ],
+      "build": {
+        "fifth_survivor": true
+      },
+      "icon": "second_wind"
+    },
+    {
+      "id": "lady_funding",
+      "name": "Umbrella's Funding",
+      "description": "One free ammo bundle per gun each shop. No healing sold.",
+      "category": "style",
+      "rarity": "epic",
+      "tags": [
+        "ammo"
+      ],
+      "max_stacks": 1,
+      "effects": [],
+      "characters": [
+        "ladyhunk"
+      ],
+      "unlock_cost_credits": 200,
+      "build": {
+        "funded_ammo": true
+      },
+      "icon": "ammo"
+    },
+    {
+      "id": "lady_training",
+      "name": "Elite Training",
+      "description": "Every gun reloads in half the time.",
+      "category": "style",
+      "rarity": "rare",
+      "tags": [
+        "weapon"
+      ],
+      "max_stacks": 1,
+      "effects": [],
+      "characters": [
+        "ladyhunk"
+      ],
+      "unlock_cost_credits": 150,
+      "build": {
+        "elite_training": true
+      },
+      "icon": "bolt"
+    },
+    {
+      "id": "lady_breaker",
+      "name": "Horde Breaker",
+      "description": "Lady HUNK starts with a Jail Breaker and 30 shells.",
+      "category": "supply",
+      "rarity": "epic",
+      "tags": [
+        "weapon"
+      ],
+      "max_stacks": 1,
+      "effects": [
+        {
+          "kind": "item_on_start",
+          "game_item": 279,
+          "amount": 1
+        },
+        {
+          "kind": "item_on_start",
+          "game_item": 515,
+          "amount": 30
+        }
+      ],
+      "characters": [
+        "ladyhunk"
+      ],
+      "unlock_cost_credits": 200,
+      "icon": "shotgun"
+    },
+    {
       "id": "hunk_neck_snap",
       "name": "Neck Snap",
       "description": "HUNK. A melee hit on an enemy under half its health kills it. Heals 25 percent weaker.",

@@ -15,6 +15,7 @@
 namespace rm {
 
 struct ProfileStats;
+struct AchievementsRecord;
 
 /// What a themed unlock challenge counts (configs/characters.json "unlock_kind").
 enum class ChallengeKind {
@@ -26,6 +27,8 @@ enum class ChallengeKind {
     CreditsEarned,    // lifetime banked credits
     NoDamageArenas,   // arenas cleared without taking damage
     SRankArenas,      // arenas rated S
+    SPlusArenas,      // all characters, from the profile achievement counters
+    JillMirror,       // the secret earned by beating Jill as Jill
     BossBeaten,       // "unlock_boss" in the profile's bosses beaten (a ladder key or boss:<class>)
 };
 std::optional<ChallengeKind> ParseChallengeKind(std::string_view name);
@@ -412,6 +415,9 @@ struct SkinBuild {
     // The run starts with a handgun in the hands: a costume whose loadout holds another gun (Fairy
     // Tale Sheva's M3, under Hound Wolf Sheva) takes its own handgun instead (the adapter).
     bool pistol_in_hand = false;
+    bool fifth_survivor = false;
+    bool funded_ammo = false;
+    bool elite_training = false;
     // Weapons whose rounds never run out (the tester): the adapter marks them the way the game's own
     // Infinite Ammo bonus does, so no shot uses a round and a one-use gun is never thrown away.
     WeaponFilter infinite_ammo;
@@ -562,7 +568,10 @@ struct ChallengeProgress {
     std::int64_t target = 0;
     [[nodiscard]] bool met() const { return target > 0 && current >= target; }
 };
-ChallengeProgress CheckChallenge(const Challenge& challenge, const ProfileStats& stats);
+/// Old profiles have only per-character counts. Keep those, then record one S+ per arena.
+std::int64_t SPlusClears(const AchievementsRecord& achievements);
+ChallengeProgress CheckChallenge(const Challenge& challenge, const ProfileStats& stats,
+                                 const AchievementsRecord* achievements = nullptr);
 ChallengeProgress CheckChallenge(const CharacterDef& def, const ProfileStats& stats);
 
 /// The named skin, or the default (first) one for an empty id; nullptr if unknown.

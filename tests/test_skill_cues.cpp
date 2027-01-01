@@ -71,6 +71,7 @@ TEST_CASE("a skill's cue crosses both ways as it was made", "[skills][online][cu
         cue::Next({}, cue::Kind::Umbrella, kSpot, -2.5f, 2.0, 0),
         cue::Next({}, cue::Kind::Bolt, kSpot, 3.14159f, 4.0, 0),
         cue::Next({}, cue::Kind::Mark, kSpot, 1.0f, 10.0, 7),
+        cue::Next({}, cue::Kind::Zone, kSpot, 0.0f, 5.0, 40, 0, cue::kGas),
         cue::Cue{},  // no skill used yet
     };
     for (const cue::Cue& c : kCues) {

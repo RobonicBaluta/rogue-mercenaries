@@ -486,6 +486,7 @@ void PlayerToJson(const RunState& run, json& j, bool offers) {
     }
     j["specials"] = std::move(specials);
     j["perks"] = MapToJson(run.perks);
+    if (run.unhurt_kills) j["unhurt_kills"] = run.unhurt_kills;
     // Each curse's note (CurseNote): where it came from and the arena it was first fought in. A save without them: none.
     if (!run.curse_notes.empty()) {
         json notes = json::object();
@@ -554,6 +555,7 @@ void PlayerFromJson(const json& j, RunState& r) {
         r.specials[i].level = std::clamp(Get(sp[i], "level", 0), 0, 2);
     }
     MapFromJson(Get(j, "perks", json::object()), r.perks);
+    r.unhurt_kills = std::clamp(Get(j, "unhurt_kills", 0), 0, 19);
     if (const json notes = Get(j, "curse_notes", json::object()); notes.is_object()) {
         for (const auto& [id, n] : notes.items()) {
             if (!n.is_object()) continue;

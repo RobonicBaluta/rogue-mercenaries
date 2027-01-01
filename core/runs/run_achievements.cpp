@@ -105,6 +105,13 @@ RunController::BuildFeatFacts RunController::BuildFeats() const {
     return out;
 }
 
+void RunController::CountSPlusArena() {
+    if (!AchievementsCount()) return;
+    auto& record = profile_.achievements;
+    const auto prior = SPlusClears(record);
+    if (prior < INT32_MAX) record.counters["splus_arenas"] = prior + 1;
+}
+
 void RunController::CountAchievement(std::string_view counter, std::int64_t n) {
     if (!AchievementsCount() || n <= 0 || counter.empty()) return;
     profile_.achievements.counters[std::string(counter)] += n;
@@ -309,6 +316,7 @@ void RunController::AchievementArenaEnd(const ArenaResult& result, const ArenaMe
     StringSet feats;
     if (!result.cut) {
         CountAchievement("arenas");
+        if (result.plus) CountSPlusArena();
         const int seats = run_.seats.empty() ? 1 : static_cast<int>(run_.seats.size());
         for (int i = 0; i < seats && i < 4; ++i) {
             const std::string who = SeatCharacter(i);
@@ -336,6 +344,11 @@ void RunController::AchievementArenaEnd(const ArenaResult& result, const ArenaMe
         f.knife_only = run_.ach.boss_knife_hit && !run_.ach.boss_other_hit;
         f.local_hour = clock_hour_ ? clock_hour_() : LocalHourNow();
         feats = achievements::ArenaFeats(f);
+        // Local co-op shares its profile. Online awards run separately per owner.
+        if (boss_key == "boss:uEm84") {
+            for (int i = 1; i < seats; ++i)
+                if (SeatCharacter(i) == "jill") feats.insert("boss_as:boss:uEm84:jill");
+        }
     } else {
         // A cut arena still counts its kills toward each seat's.
         const int seats = run_.seats.empty() ? 1 : static_cast<int>(run_.seats.size());
@@ -429,6 +442,7 @@ void RunController::AchievementOnlineArena(std::string_view character, const Onl
         CountAchievement("melee_kills", award.own_melee);
         CountAchievement("explosive_kills", award.own_explosive);
     }
+    if (award.plus) CountSPlusArena();
     if (award.plus) CountAchievement("splus_as:" + who);
     if (award.cult) CountCultMap(content_->FindMapByStage(award.stage));  // MISSIONARIES: each PC's own count
     std::string boss_key;

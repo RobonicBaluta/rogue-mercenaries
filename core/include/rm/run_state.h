@@ -488,6 +488,10 @@ struct PlayerSeat {
     double transformed_until = -1.0;
     double transform_started_at = -1.0;
     double stacks_held_until = -1.0;
+    int unhurt_kills = 0;
+    double lady_death_until = -1.0;
+    int basket_stacks = 0;
+    bool survivor_used = false;
     double surge_until = -1.0;
     double surge_started = -1.0;
     double surge_most_until = -1.0;
@@ -675,6 +679,11 @@ struct RunState {
     // No kill stacks until then: the seat's player (an online guest) is transformed on its own machine
     // (RunController::MirrorTransformation).
     double stacks_held_until = -1.0;
+    // Only the unfinished kill count carries over to another arena.
+    int unhurt_kills = 0;
+    double lady_death_until = -1.0;
+    int basket_stacks = 0;
+    bool survivor_used = false;
     // G-Virus Surge (the Sherry surge rework, 2026-12-27): until surge_until each of the seat's kills heals it surge_heal of its
     // health (a HealRequest "g_surge") and nothing makes it flinch. It began at surge_started; from Lv 2 each kill in it adds a
     // second, up to surge_most_until (-1: none). Not saved: an arena's.
@@ -791,6 +800,10 @@ inline void SwapSeat(RunState& run, PlayerSeat& seat) {
     swap(run.transformed_until, seat.transformed_until);
     swap(run.transform_started_at, seat.transform_started_at);
     swap(run.stacks_held_until, seat.stacks_held_until);
+    swap(run.unhurt_kills, seat.unhurt_kills);
+    swap(run.lady_death_until, seat.lady_death_until);
+    swap(run.basket_stacks, seat.basket_stacks);
+    swap(run.survivor_used, seat.survivor_used);
     swap(run.surge_until, seat.surge_until);
     swap(run.surge_started, seat.surge_started);
     swap(run.surge_most_until, seat.surge_most_until);

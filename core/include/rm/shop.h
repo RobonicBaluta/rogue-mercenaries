@@ -48,6 +48,9 @@ std::int64_t ItemSaleValue(const Content& content, std::int64_t game_item, std::
 /// `share` of a price of `full`, rounded down (0.5: the half every sale pays, `full / 2`).
 std::int64_t SalePart(double full, double share);
 
+/// One free bundle per gun. Its instance ID survives a restock, even for guns sharing a caliber.
+void AddFundedAmmo(std::vector<ShopOffer>& out, const Content& content, const WeaponInstance& gun);
+
 /// Shop stock drawn from the "shop" stream: heal (only with the "heal" capability), a reroll
 /// token (if below the cap), one upgrade for a random upgradeable instance, one weapon and
 /// economy shop.perk_offers distinct perks. Prices come from economy.json.

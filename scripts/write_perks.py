@@ -277,6 +277,14 @@ perks += [
 # made of the page's other options (the user did not pick these; they are mine, to change). ----
 GREEN_HERB_ITEM, LAUNCHER_EXPLOSIVE_ITEM, LAUNCHER_ROUNDS_ITEM, S75 = 0x0305, 0x0125, 0x0206, 0x0105
 perks += [
+    perk('lady_survivor', '5th Survivor', 'Going down stuns nearby enemies within 5 m for 5 seconds, once an arena.',
+         'style', [], ['ladyhunk'], tags=['defense'], build={'fifth_survivor': True}),
+    perk('lady_funding', "Umbrella's Funding", 'One free ammo bundle per gun each shop. No healing sold.',
+         'style', [], ['ladyhunk'], cost=200, rarity='epic', tags=['ammo'], build={'funded_ammo': True}),
+    perk('lady_training', 'Elite Training', 'Every gun reloads in half the time.',
+         'style', [], ['ladyhunk'], cost=150, rarity='rare', tags=['weapon'], build={'elite_training': True}),
+    perk('lady_breaker', 'Horde Breaker', 'Lady HUNK starts with a Jail Breaker and 30 shells.',
+         'supply', [item_start(0x0117), item_start(SHELLS, 30)], ['ladyhunk'], cost=200, rarity='epic', tags=['weapon']),
     perk('hunk_neck_snap', 'Neck Snap', 'HUNK. A melee hit on an enemy under half its health kills it. Heals 25 percent weaker.',
          'style', [], ['hunk'], tags=['melee'], build={'melee_execute_below': 0.5, 'heal_mult': 0.75}),
     perk('hunk_sole_survivor', 'Sole Survivor', 'HUNK. Once per arena he survives a lethal hit with 10 percent health. 20 percent less Naira.',
@@ -403,6 +411,14 @@ def excella_pace():
 
 # ---- Skin builds (characters.json skin "build", core/include/rm/characters.h SkinBuild). ----
 BUILDS = {
+    'lady_hunk_v3': {
+        'name': 'Lady Death', 'icon': 'crosshair', 'pistol_in_hand': True,
+        'summary': '20 kills without losing health make every hit critical for 20 seconds. The count carries over.',
+    },
+    'jill_fairytale': {
+        'name': "Grandma's Basket", 'icon': 'egg', 'starting_items': {'0x013e': 5},
+        'summary': '5 gold eggs, 1 per S or better. Each adds 20 percent damage up to 100. Special 2 eats one at full HP.',
+    },
     # Grenades only become bombs, wherever they come from (drops, chests, the shop, rewards, perks); ammo and the
     # rest stay (the user, 2026-11-23: "safari chris should pick only change mines from grenades and stuff, also when
     # bought from shop or given by chest, but should get ammo"; "the blast should be bigger").
@@ -909,6 +925,7 @@ ICONS = {
     'excella_golden_parachute': 'parachute',
     'leon_roundhouse': 'boot', 'leon_suplex': 'fist', 'leon_agent_training': 'crosshair', 'leon_matilda': 'handgun',
     'ada_butterfly': 'star', 'ada_grapple': 'chain', 'ada_double_agent': 'credits', 'ada_assassin': 'crosshair', 'ada_bowgun': 'smg',
+    'lady_survivor': 'second_wind', 'lady_funding': 'ammo', 'lady_training': 'bolt', 'lady_breaker': 'shotgun',
     'hunk_neck_snap': 'fist', 'hunk_sole_survivor': 'second_wind', 'hunk_umbrella_cleaner': 'grenade', 'hunk_rocket': 'rocket',
     'claire_redfield_grit': 'last_stand', 'claire_biker': 'dash', 'claire_survivor_kit': 'herb', 'claire_escape_artist': 'key', 'claire_launcher': 'launcher',
     'krauser_mutated_arm': 'lunge', 'krauser_knife_master': 'fist', 'krauser_plaga_hunter': 'bow', 'krauser_quiver': 'ammo',
@@ -974,13 +991,14 @@ pools = {
     'excella': ['excella_hostile_takeover', 'excella_golden_parachute', 'excella_rifle'],
     'leon': ['leon_suplex', 'leon_agent_training', 'leon_matilda'],
     'ada': ['ada_grapple', 'ada_double_agent', 'ada_assassin', 'ada_bowgun'],
+    'ladyhunk': ['lady_funding', 'lady_training', 'lady_breaker'],
     'hunk': ['hunk_sole_survivor', 'hunk_umbrella_cleaner', 'hunk_rocket'],
     'claire': ['claire_redfield_grit', 'claire_survivor_kit', 'claire_escape_artist', 'claire_launcher'],
     'krauser': ['krauser_knife_master', 'krauser_plaga_hunter', 'krauser_quiver'],
     'piers': ['piers_marksman', 'piers_mutation', 'piers_rifle'],
     'sherry': ['sherry_g_virus', 'sherry_dso_agent', 'sherry_stun_rod'],
 }
-passives = {'chris': 'chris_veteran', 'sheva': 'sheva_field_training', 'jill': 'jill_battle_instinct', 'wesker': 'wesker_firestarter',
+passives = {'ladyhunk': 'lady_survivor', 'chris': 'chris_veteran', 'sheva': 'sheva_field_training', 'jill': 'jill_battle_instinct', 'wesker': 'wesker_firestarter',
             'josh': 'josh_squad_tactics', 'barry': 'barry_demolition_man', 'rebecca': 'rebecca_combat_medic', 'excella': 'excella_executive_bonus',
             'leon': 'leon_roundhouse', 'ada': 'ada_butterfly', 'hunk': 'hunk_neck_snap', 'claire': 'claire_redfield_grit',
             'krauser': 'krauser_mutated_arm', 'piers': 'piers_overcharge', 'sherry': 'sherry_regeneration'}
@@ -1026,6 +1044,7 @@ def _stat(kind, n, text):
 def _boss(key, text):
     return {'unlock_kind': 'boss_beaten', 'unlock_boss': key, 'unlock_count': 1, 'unlock_text': text}
 CHARACTER_UNLOCKS = {
+    'ladyhunk': _stat('s_plus_arenas', 10, 'Earn 10 S plus ratings with any character'),
     'jill': _runs_as('chris', 'Chris', 1),
     'josh': _runs_as('sheva', 'Sheva', 1),
     'barry': _stat('total_kills', 500, 'Kill 500 enemies in total'),
@@ -1041,6 +1060,7 @@ CHARACTER_UNLOCKS = {
     'sherry': _stat('total_kills', 1000, 'Kill 1000 enemies in total'),
 }
 SKIN_UNLOCKS = {
+    'jill_fairytale': _stat('jill_mirror', 1, 'An old fight, from the other side'),
     'chris_safari': _runs_as('chris', 'Chris', 2),
     'chris_stars': _stat('s_rank_arenas', 3, 'Earn an S rating in 3 arenas'),
     'chris_warrior': _runs_as('chris', 'Chris', 5),
@@ -1202,6 +1222,7 @@ ROUND1_CHARACTERS = [
     {'id': 'krauser', 'name': 'Jack Krauser', 'starting_weapons': ['h_and_k_p8'], 'costume_index': 5},
     {'id': 'piers', 'name': 'Piers Nivans', 'starting_weapons': ['samurai_edge'], 'costume_index': 16},  # Barry's since 2026-12-02
     {'id': 'sherry', 'name': 'Sherry Birkin', 'starting_weapons': ['px4'], 'costume_index': 6},
+    {'id': 'ladyhunk', 'name': 'Lady HUNK', 'starting_weapons': ['m92f'], 'costume_index': 11},
 ]
 for rc in ROUND1_CHARACTERS:
     if not any(x['id'] == rc['id'] for x in c['characters']):
@@ -1228,7 +1249,7 @@ MOD_SKINS += [
              'portrait': {'file': 'Screenshot.png', 'crop': [260, 210, 330, 330]}}},
     {'character': 'hunk', 'base': 'chris_warrior', 'id': 'hunk_death', 'name': 'Mr. Death',
      'mod': {'name': 'Mr. Death and Lady Hunk', 'author': 'Ironsoul, Cond3mned, Deere, Yumiko, Izacky, Freyr95', 'url': NX + '616',
-             'files': [{'name': 'uPl00ChrisCos3.arc', 'sizes': [10141543, 10269463]}],
+             'files': [{'name': 'uPl00ChrisCos3.arc', 'sizes': [10141543, 10269463, 19558000]}],
              'folders': ['sound\\bgm\\oto\\emo_voice'],
              # Its second screenshot (1100 x 793): the reaper facing us on his plinth.
              'portrait': {'file': 'screenshot2.png', 'crop': [290, 140, 360, 360]}}},
@@ -1306,6 +1327,16 @@ MOD_SKINS += [
              # A bust from its Nexus preview's plain one (the left: no camouflage; its download has none; 2026-11-30).
              'portrait': {'file': 'sheva_andf.png'}}},
 ]
+# V3 has separate costume and voice folders for the two characters. Never mount GameResource_e.arc.
+MOD_SKINS += [
+    {'character': 'ladyhunk', 'base': 'sheva_fairy_tale', 'id': 'lady_hunk_v3', 'name': 'Lady HUNK',
+     'mod': {'name': 'Mr. Death and Lady Hunk Reimagined', 'author': 'Freyr95 and team', 'url': NX + '1094',
+             'files': [{'name': 'uPl01ShebaCos4.arc', 'size': 29062279}],
+             'folders': [r'sound\dlc_characters\bertha'], 'portrait': {'file': 'lady_hunk_v3.png'}}},
+    {'character': 'jill', 'base': 'jill_battle_suit', 'id': 'jill_fairytale', 'name': 'Fairytale',
+     'mod': {'name': 'Red Riding Hood Jill', 'author': 'pipp', 'url': NX + '519',
+             'files': [{'name': 'uPl02JillCos2.arc', 'size': 18032713}], 'portrait': {'file': 'jill_fairytale.png'}}},
+]
 # The tester: listed only on an install whose adapter.json says "test_character": true (never shipped
 # on); Heavy Metal Chris's slot, whose back carries the Gatling. Last in the list.
 TESTER = {'id': 'tester', 'name': 'Tester', 'enabled': True, 'tester_only': True, 'starting_weapons': ['m92f'],
@@ -1316,6 +1347,8 @@ c['characters'] = [x for x in c['characters'] if x['id'] != 'tester'] + [TESTER]
 # mods sometimes, can we specify?"): the Nexus download names in the PC's mods folder ("<title>-<mod id>-<version>-<time>",
 # scratchpad modversions/find_downloads.py). The mods whose download was renamed are left with their main file.
 SKIN_DOWNLOADS = {
+    'lady_hunk_v3': 'Mr Death And Lady Hunk Reimagined Chris Sheva V3',
+    'jill_fairytale': 'red riding hood jill mercs',
     'chris_gunslinger': 'Chris Western Gunslinger, version 1.1.2 (1.0 works too)',
     'chris_re6': 'Chris RE6, version 1.0.0',
     'sheva_andf': 'NAtional Defence No camufle, version 2.0',
@@ -1324,7 +1357,7 @@ SKIN_DOWNLOADS = {
     'leon_jacket': 'Leon Definitive Edition by kreed, version 1.2',
     'ada_damnation': 'Ada Wong Damnation - 0.5 over Sheva FairyTale, version 0.5',
     'hunk_re2r': 'HUNK RE2 Remake - Compatible With Fluffy Manager 5000',
-    'hunk_death': 'Mr. Death, version 1',
+    'hunk_death': 'Mr. Death, version 1 or Nexus 1094 Chris Sheva V3',
     'claire_degeneration': 'Claire Redfield Degeneration Costume, version 1.5',
     'claire_ultimate': 'Claire Over Jill, version 1',
     'claire_ultimate_two': 'Claire Over Jill, version 1',
@@ -1339,6 +1372,8 @@ SKIN_DOWNLOADS = {
 # people to add the mods, the weapon ones too, maybe with already created directories where they only have to drop the zips?
 # and some info"; scripts/mod_folders.py writes the note in each). Skins that share a download share its folder.
 SKIN_DROP_FOLDERS = {
+    'lady_hunk_v3': 'Lady HUNK',
+    'jill_fairytale': 'Jill - Fairytale',
     'chris_gunslinger': 'Chris - Western Gunslinger',
     'chris_re6': 'Chris - RE6',
     'sheva_hound_wolf': 'Sheva - Hound Wolf Squad',
@@ -1401,10 +1436,10 @@ for ch in c['characters']:
 # Wesker starts with his Lightning Hawk made Epic ..."; the Wesker Supply Perk workshop, 2026-12-09).
 SHORT_NAMES = {'chris': 'Chris', 'sheva': 'Sheva', 'jill': 'Jill', 'josh': 'Josh', 'barry': 'Barry', 'rebecca': 'Rebecca',
                'excella': 'Excella', 'wesker': 'Wesker', 'leon': 'Leon', 'ada': 'Ada', 'hunk': 'HUNK', 'claire': 'Claire',
-               'krauser': 'Krauser', 'piers': 'Piers', 'sherry': 'Sherry', 'tester': 'Tester'}
+               'krauser': 'Krauser', 'piers': 'Piers', 'sherry': 'Sherry', 'ladyhunk': 'Lady HUNK', 'tester': 'Tester'}
 POSSESSIVES = {'chris': 'his', 'sheva': 'her', 'jill': 'her', 'josh': 'his', 'barry': 'his', 'rebecca': 'her', 'excella': 'her',
                'wesker': 'his', 'leon': 'his', 'ada': 'her', 'hunk': 'his', 'claire': 'her', 'krauser': 'his', 'piers': 'his',
-               'sherry': 'her', 'tester': 'their'}
+               'sherry': 'her', 'ladyhunk': 'her', 'tester': 'their'}
 for ch in c['characters']:
     ch['short_name'] = SHORT_NAMES[ch['id']]
     ch['possessive'] = POSSESSIVES[ch['id']]

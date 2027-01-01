@@ -3296,6 +3296,13 @@ void ScanModSkins() {
                 std::optional<std::filesystem::path> match;
                 std::vector<std::filesystem::path> ordered = candidates;  // the first in path order: a mod's variants
                 modfiles::PreferFolder(ordered, SkinDropFolder(*s.mod));
+                // When both packs are installed, use the version with HUNK's moves.
+                if (s.id == "hunk_death") {
+                    std::stable_partition(ordered.begin(), ordered.end(), [](const auto& p) {
+                        std::error_code ec;
+                        return std::filesystem::file_size(p, ec) == 19558000;
+                    });
+                }
                 for (const auto& p : ordered) {
                     std::error_code sizeError;
                     const auto size = std::filesystem::file_size(p, sizeError);
@@ -3378,7 +3385,14 @@ void ScanModSkins() {
                 }
             }
             // Its folders of new files (a costume's voice lines): found by the end of their path.
-            for (const std::string& entry : s.mod->folders) {
+            // The Reimagined download moves only Mr. Death's voice. Bind it to the matched
+            // archive so a copy of the old pack cannot lend the new one the wrong clips.
+            std::error_code sizeError;
+            const auto& costumeFile = firstModSource.empty()
+                ? g->paths.gameDir / L"nativePC_MT" / L"Image" / L"Archive" / L"uPl00ChrisCos3.arc" : firstModSource;
+            const bool reimagined = s.id == "hunk_death" && std::filesystem::file_size(costumeFile, sizeError) == 19558000;
+            for (const std::string& spec : s.mod->folders) {
+                const std::string entry = reimagined ? "sound\\dlc_characters\\hunk" : spec;
                 if (!missing.empty()) break;
                 // "<game folder>=<a folder of the download>" (the Piers Nivans Pack, 2026-12-02: its voices sit in "Piers Voice"
                 // and the voice list it must put in place in "STQ MUST REPLACE"): that folder, found by the end of its path,
@@ -12719,7 +12733,7 @@ private:
                         item.level = level;
                     }
                     item.price = o.purchased ? -1 : o.price;
-                    item.detail = o.purchased ? "BOUGHT" : rm::NairaText(o.price);
+                    item.detail = o.purchased ? "BOUGHT" : o.price ? rm::NairaText(o.price) : "FREE";
                     item.help = OfferDetail(o);
                     if (o.kind == "upgrade" || o.kind == "refine") {
                         // The gun's own picture with the star in its corner, and what it does line by line (the Shop
@@ -13244,6 +13258,16 @@ private:
                 const rm::CharacterDef* def = run.content().FindCharacter(c.id);
                 for (const auto& s : c.skins) {
                     Item item;
+                    if (s.id == "jill_fairytale" && s.gate == rm::CharacterGate::Locked) {
+                        item.key = s.id;
+                        item.label = "???";
+                        item.detail = "SECRET";
+                        item.icon = "key";
+                        item.locked = true;
+                        item.help = "???\n" + s.unlock_text + ".";
+                        screen.items.push_back(std::move(item));
+                        continue;
+                    }
                     item.label = Upper(s.name);
                     item.key = s.id;
                     item.portrait = static_cast<int>(s.costume_index);
@@ -14699,7 +14723,7 @@ private:
                     d.next = ScreenId::Characters;
                     RM_LOGI("menu: %s wears %s; back past CHARACTERS", characters[g->selectedCharacter].id.c_str(), g->selectedSkin.c_str());
                 } else if (skins[index].gate == rm::CharacterGate::NotInstalled ||
-                           (skins[index].gate == rm::CharacterGate::Locked && ModMissing(skins[index].id))) {
+                           (skins[index].gate == rm::CharacterGate::Locked && skins[index].id != "jill_fairytale" && ModMissing(skins[index].id))) {
                     // A mod skin without its mod, locked or not: the MOD screen (its page, the mods folder, a check).
                     g_modSetupSkin = skins[index].id;
                     g_modSetupDaily.clear();
@@ -29498,7 +29522,7 @@ online_specials::Move SpecialsMoveOf(const std::string& kind) {
     if (kind == "charge") return Move::Charge;  // Claire's Biker Charge (2026-12-21)
     if (kind == "haymaker" || kind == "sweep_flip" || kind == "cobra_chain" || kind == "max_straight" || kind == "disco_spin" ||
         kind == "scout_mark" || kind == "demolition" || kind == "field_surgery" || kind == "lucky_break" || kind == "assassin_mark" ||
-        kind == "umbrella_strike" || kind == "overcharge" || kind == "g_surge") {
+        kind == "gas_grenade" || kind == "umbrella_strike" || kind == "overcharge" || kind == "g_surge") {
         return Move::Skill;  // the character skills (2026-12-10)
     }
     return Move::Other;
@@ -29564,7 +29588,7 @@ std::string QueueOnlineSpecialHit(std::uintptr_t enemy, int damage, int reaction
     }
     online_specials::Action* use = gs.out.Open();
     if (!use || use->move != g_specialsMove || use->count >= online_specials::kHits ||
-        (use->move == online_specials::Move::Skill && use->stacks == 2))  // a get-up's message (QueueGuestGetUp) holds no hits
+        (use->move == online_specials::Move::Skill && use->stacks >= 2))  // an egg or a get-up's message (QueueGuestGetUp) holds no hits
         use = gs.out.Open(g_specialsMove);
     if (!use) {
         static int told = 0;
@@ -29635,6 +29659,7 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
     struct GuestLevels {
         int burst = -1, dodge = -1, skill = -1, dashSlot = -1, dash = -1, bolt = -1;
         std::string skillKind, dashTrick;
+        bool gas = false;
     } lv;
     session.WithSeatRun(seat, [&](rm::RunController& run) {
         if (const int s = run.MoveSlotOf("burst"); s >= 0) lv.burst = run.MoveLevel(s);
@@ -29642,6 +29667,7 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
         if (const int s = run.SkillSlot(); s >= 0 && run.MoveUpgradeOf(s) != nullptr) {
             lv.skill = run.MoveLevel(s);
             lv.skillKind = run.MoveTrick(s);
+            lv.gas = run.state().character.build.Special(s).kind == "gas_grenade";
         }
         if (const int s = run.MoveSlotOf("piers_dash"); s >= 0) {
             lv.dashSlot = s;
@@ -29651,6 +29677,8 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
     });
     for (std::size_t n = 0; n < online_specials::kActions && in && in->next; ++n) {
         const online_specials::Action use = *in->next;
+        // Wait for this guest's actor before spending or acknowledging a following cloud.
+        if (use.move == online_specials::Move::Skill && use.stacks == 1 && lv.gas && !combat.context.actors[seat].object) break;
         if (use.move == online_specials::Move::Flame) {
             // The guest's flamethrower (desk flamethrower): its own lines (ApplyGuestFlame's tally), not the uses' 40.
             ApplyGuestFlame(session, use, now);
@@ -29791,6 +29819,11 @@ void ApplyGuestSpecials(online_run::HostSession& session, double now) {
         // The guest's character skill (2026-12-10): its charge spent on its seat, and what it does here.
         if (use.move == online_specials::Move::Skill && use.stacks == 1) results += HostAppliesGuestSkill(session, use, now);
         if (use.move == online_specials::Move::Skill && use.stacks == 2) results += HostFillsGuestSkill(session, now);
+        if (use.move == online_specials::Move::Skill && use.stacks == online_specials::kEggEaten) {
+            session.WithSeatRun(seat, [&](rm::RunController& owner) {
+                if (owner.EatGoldenEgg()) results += " gold egg, stacks " + std::to_string(owner.state().basket_stacks);
+            });
+        }
         // Josh's Call for Backup from the guest (desk josh-online): Sheva beside its player, her slot in the heartbeat.
         if (use.move == online_specials::Move::Ally) {
             const auto result = HostAddsGuestAlly(seat, use.revision, now);
@@ -33157,7 +33190,11 @@ void HurtPlayerBy(std::uintptr_t player, int seat, double fraction, const char* 
     const int amount = std::max(1, static_cast<int>(std::lround(hp->max * fraction)));
     // Never under the dying line: 1 written straight in is the game's "in death" (player_rescues.h HealthAfterOwnHurt).
     const int wanted = HealthAfterOwnHurt(hp->hp, amount, re5::off::kPlayerDownAtHp);
-    engine::WriteHp(player, wanted);
+    if (!engine::WriteHp(player, wanted)) return;
+    if (!OnlineArenaOwnsMatch() && wanted < hp->hp) {
+        SeatTurn turn(seat);
+        g->run->NoteHealthLoss();
+    }
     static std::map<std::string, int> logged;
     if (logged[why]++ < 3) RM_LOGI("elites: %s: player %d's health %d -> %d", why, seat + 1, hp->hp, wanted);
 }
@@ -35708,6 +35745,10 @@ void DriveCurseBlood(double now) {
         // Never under the dying line: 1 written straight in is the game's "in death" (player_rescues.h HealthAfterOwnHurt).
         const int left = HealthAfterOwnHurt(hp->hp, take, re5::off::kPlayerDownAtHp);
         if (!engine::WriteHp(unit, left)) continue;
+        if (!online && left < hp->hp) {
+            SeatTurn turn(static_cast<int>(seat));
+            g->run->NoteHealthLoss();
+        }
         g_curseTolls[std::min<std::size_t>(seat, 1)].Add(static_cast<double>(hp->hp - left) / hp->max, now);
         // A supply crate being taken: the curse's cost is no hit on them (supply_crates.h StepTake).
         if (online) {
@@ -39368,7 +39409,7 @@ constexpr ImU32 kSkillBlastRing = IM_COL32(224, 65, 44, 235);
 
 bool IsSkillKind(const std::string& kind) {
     return SkillChainOf(kind) != nullptr || kind == "scout_mark" || kind == "demolition" || kind == "field_surgery" ||
-           kind == "lucky_break" || kind == "assassin_mark" || kind == "umbrella_strike" || kind == "overcharge" || kind == "g_surge";
+           kind == "lucky_break" || kind == "assassin_mark" || kind == "gas_grenade" || kind == "umbrella_strike" || kind == "overcharge" || kind == "g_surge";
 }
 
 // Sheva's marks: enemy -> until. Any player's hit on a marked enemy crits (rm::HitContext::target_marked); they show gold.
@@ -39494,6 +39535,51 @@ int SkillProcSeat(int seat) {
     return skillcue::Owner(seat, g_onlineStageStartup->ownRunSeat);
 }
 
+// Only the PC running the enemies starts reactions. The gas follows the wearer and
+// catches later arrivals. 5th Survivor takes one snapshot when the wearer goes down.
+void HoldNearby(const float at[3], float radius, double now, double until, bool gas) {
+    if (!EnemiesAreOurs()) return;
+    for (const auto& [enemy, distance] : EnemiesNear(at, radius, 0)) {
+        (void)distance;
+        if (IsArenaBoss(enemy)) continue;
+        float p[3];
+        UnitPosition(enemy, p);
+        const float h = Horizontal(at, p);
+        if (h * h + (p[1] - at[1]) * (p[1] - at[1]) > radius * radius) continue;
+        auto& stun = g_rodStuns[enemy];
+        if (stun.until > now) {
+            stun.until = std::max(stun.until, until);
+            continue;
+        }
+        stun = {now, until, -1, true};
+        if (!gas || !React(enemy, Reaction::Yoroke, now, true)) React(enemy, Reaction::Flash, now, true);
+    }
+}
+
+void FifthSurvivor(rm::RunController& run, std::uintptr_t player, double now) {
+    if (!player || !run.state().character.build.fifth_survivor || run.state().survivor_used) return;
+    const auto hp = engine::ReadHp(player);
+    if (!hp || hp->hp != 1 || !(ReadOr<float>(player + re5::off::kPlayerLastPointTimer, 0.0f) > 0.0f)) return;
+    if (!run.TriggerFifthSurvivor()) return;
+    float at[3];
+    UnitPosition(player, at);
+    HoldNearby(at, 500.0f, now, now + 5.0, false);
+    AddFloorRing(at, now, 500.0f, kSkillMarkRing);
+    RM_LOGI("5th Survivor: player %d down, 5 m for 5 s", run.ActiveSeat() + 1);
+}
+
+void DriveFifthSurvivor(double now) {
+    if (!g->match.inMatch || !EnemiesAreOurs()) return;
+    if (auto* session = OnlineHostSpecialsSession()) {
+        for (int seat = 0; seat < session->Seats(); ++seat) {
+            const auto actor = g_onlineStageCombat.context.actors[seat].object;
+            session->WithSeatRun(seat, [&](rm::RunController& run) { FifthSurvivor(run, actor, now); });
+        }
+    } else if (g->run->phase() == rm::Phase::ArenaActive) {
+        ForEachSeatTurn([&] { FifthSurvivor(*g->run, engine::LocalPlayer(), now); });
+    }
+}
+
 // Each seat's turn: its zones (skillcue::RemoteTurn: the partner's, StepPartnerSkillBlasts).
 void StepSkillZones(double now, int seat) {
     for (auto it = g_skillZones.begin(); it != g_skillZones.end();) {
@@ -39506,7 +39592,7 @@ void StepSkillZones(double now, int seat) {
             ++it;
             continue;
         }
-        if (z.kind == skillcue::kMist && skillcue::IsRemote(z.seat) && netprobe::GroupSize() > 2)
+        if ((z.kind == skillcue::kMist || z.kind == skillcue::kGas) && skillcue::IsRemote(z.seat) && netprobe::GroupSize() > 2)
             z.follows = OnlineGroupUnits(netprobe::CurrentGroup(), engine::LocalPlayer())[skillcue::Owner(z.seat, 0)];
         if (z.follows) {
             if (const auto hp = engine::ReadHp(z.follows); hp && hp->hp > 0) UnitPosition(z.follows, z.at);
@@ -39517,6 +39603,7 @@ void StepSkillZones(double now, int seat) {
         }
         z.nextTick = now + kZoneTick;
         AddFloorRing(z.at, now, z.radius, z.kind == skillcue::kNapalm ? kNapalmRing : kMistRing);
+        if (z.kind == skillcue::kGas) HoldNearby(z.at, z.radius, now, std::min(z.until, now + 0.6), true);
         const auto effects = skillcue::Effects(z.kind, EnemiesAreOurs());
         if (effects.burn || effects.poison) {
             const int before = std::exchange(g_procSeat, SkillProcSeat(z.seat));
@@ -39799,6 +39886,12 @@ void ShowPartnerSkill(const skillcue::Cue& cue, std::uintptr_t unit, int turn, d
             what = (cue.flags & skillcue::kBoom) ? "a blast" : "a shockwave";
             break;
         case skillcue::Kind::Zone:
+            if (cue.flags == skillcue::kGas) {
+                // A visual cue can never start a stun on the host. It checks the charge first.
+                if (!EnemiesAreOurs()) AddSkillZone(at, cue.flags, cue.Radius(), cue.Seconds(), 0, turn, unit, now);
+                what = "Gas Grenade";
+                break;
+            }
             // The mist follows their copy here; the napalm stays where it fell.
             AddSkillZone(at, cue.flags, cue.Radius(), cue.Seconds(), cue.flags == skillcue::kNapalm ? kPartnerBurnDps : kMistPoisonDps, turn,
                          cue.flags == skillcue::kMist ? unit : 0, now);
@@ -40300,6 +40393,14 @@ void StartSkillEffect(double now, const rm::SkinSpecial& sp, std::uintptr_t loca
         ShowSkillToPartner(skillcue::Kind::Mark, at, 0.0f, seconds, count, level);
         notice += "   " + std::to_string(marked) + " MARKED";
         detail = std::to_string(marked) + " of " + std::to_string(count) + " marked for " + std::to_string(static_cast<int>(seconds)) + " s";
+    } else if (sp.kind == "gas_grenade") {
+        float at[3];
+        UnitPosition(local, at);
+        const float radius = level >= 1 ? 500.0f : 400.0f;
+        const double seconds = level >= 2 ? 7.0 : 5.0;
+        AddSkillZone(at, skillcue::kGas, radius, seconds, 0, seat, local, now);
+        ShowSkillToPartner(skillcue::Kind::Zone, at, 0.0f, seconds, static_cast<int>(radius), level, skillcue::kGas);
+        detail = "gas around the player for " + std::to_string(static_cast<int>(seconds)) + " s";
     } else if (sp.kind == "demolition") {
         float at[3];
         UnitPosition(local, at);
@@ -40444,6 +40545,15 @@ std::string HostAppliesGuestSkill(online_run::HostSession& session, const online
         }
     });
     std::string out = " skill " + (kind.empty() ? std::string("none") : kind) + " Lv " + std::to_string(level + 1) + (spent ? "" : " (nothing to spend here)");
+    if (kind == "gas_grenade" && spent) {
+        const int seat = netprobe::CurrentPeer() + 1;
+        if (const auto guest = g_onlineStageCombat.context.actors[seat].object) {
+            float at[3];
+            UnitPosition(guest, at);
+            AddSkillZone(at, skillcue::kGas, level >= 1 ? 500.0f : 400.0f, level >= 2 ? 7.0 : 5.0,
+                         0, skillcue::RemoteTurn(seat), guest, now);
+        }
+    }
     if (kind == "scout_mark") {
         // The marks the host's hits read (OnlineHostOutgoing): the nearest around the guest's player here.
         const auto guest = g_onlineStageCombat.context.actors[netprobe::CurrentPeer() + 1].object;
@@ -40487,6 +40597,7 @@ std::optional<netprobe::ArenaSkills> HostGuestSkills(online_run::HostSession& se
         if (st.charge == "long") s.longLeft = static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::ceil(st.cooldown_left)), 0, 255));
         // G-Virus Surge (a kills skill, no long clock): its time left in the same byte, in tenths of a second (16 s at most), as
         // the host counts it (each kill in it adds a second from Lv 2; the Sherry surge rework, 2026-12-27).
+        if (st.kind == "gas_grenade") s.longLeft = static_cast<std::uint8_t>(run.LadyDeathClock(now));
         if (st.kind == "g_surge") s.longLeft = static_cast<std::uint8_t>(std::clamp(static_cast<int>(std::lround(run.SurgeLeft(now) * 10.0)), 0, 255));
     });
     if (!any) return std::nullopt;
@@ -40504,6 +40615,7 @@ void GuestMirrorsSkill(rm::RunController& shadow, const netprobe::ArenaSkills& s
         shadow.MirrorMoveLevels(s.moveLevels);
         RM_LOGI("skill: this player's move levels from the host: %02X", static_cast<unsigned>(s.moveLevels));
     }
+    if (shadow.state().skin_id == "lady_hunk_v3") shadow.MirrorLadyDeath(s.longLeft, now);
     if (shadow.SkillSlot() >= 0) shadow.MirrorSkill(now, s.charges, s.fill / 255.0, s.level, s.longLeft, pending);
     if (const int slot = shadow.SkillSlot(); slot >= 0 && shadow.state().character.build.Special(slot).kind == "g_surge" && s.longLeft > 0)
         shadow.MirrorSurge(now, s.longLeft / 10.0);  // its kills there added seconds (the Sherry surge rework)
@@ -41478,9 +41590,72 @@ void DriveGrabBreak(double now) {
 
 #include "online_traits_drive.inc"  // what an online player's perks and outfit give them (2026-12-21)
 
+// Native healing and throwing both consume eggs. A native use needs BOTH the
+// local heal callback and the missing gold egg. The second binding lets her eat
+// from her bag at full health, where the game's Use command is disabled.
+struct BasketWatch {
+    int generation = -1, arena = -1, eggs = -1, pending = 0;
+    bool healed = false;  // a raw gold-egg heal since the last inventory sample
+};
+std::array<BasketWatch, 4> g_baskets;
+
+void NoteBasketHeal(std::uintptr_t player) {
+    if (!player || (OnlineArenaOwnsMatch() && player != engine::LocalPlayer())) return;
+    const int seat = OnlineArenaOwnsMatch() ? 0 : SeatTurn::OfUnit(player);
+    if (seat >= 0 && seat < 4) g_baskets[seat].healed = true;
+}
+
+void ApplyBasketEgg(rm::RunController& run, BasketWatch& basket, double now) {
+    if (!run.EatGoldenEgg()) return;
+    if (g_specialsSide == SpecialsSide::OnlineGuest) ++basket.pending;
+    const int bonus = 20 * run.state().basket_stacks;
+    g->notice = "GRANDMA'S BASKET   +" + std::to_string(bonus) + "% DAMAGE";
+    g->noticeUntil = now + 2.0;
+    RM_LOGI("basket: gold egg eaten, player %d damage +%d%%", run.ActiveSeat() + 1, bonus);
+}
+
+void DriveBasket(rm::RunController& run, double now, bool fullHealthPress = false) {
+    const auto player = engine::LocalPlayer();
+    if (!player || !engine::Caps().inventory || run.state().skin_id != "jill_fairytale") return;
+    auto& b = g_baskets[std::clamp(g_adapterSeat, 0, 3)];
+    if (b.generation != g->matchGeneration || b.arena != run.state().arena_index) {
+        b = {};
+        b.generation = g->matchGeneration;
+        b.arena = run.state().arena_index;
+    }
+    const int count = CountItem(0x013E);
+    if (count < 0) return;
+    // A native use consumes the item and heals in the same game tick. Never pair a
+    // throw or trade with healing sampled on another tick.
+    if (std::exchange(b.healed, false) && b.eggs == count + 1) ApplyBasketEgg(run, b, now);
+    b.eggs = count;
+    if (fullHealthPress && count > 0) {
+        const auto hp = engine::ReadHp(player);
+        const auto record = FindRecord(player, 0x013E);
+        if (hp && hp->hp == hp->max && hp->hp > 1 && record &&
+            ReadOr<int>(record + re5::off::kSlotEquipped, 1) != 1) {
+            TakeOneFrom(record);
+            b.eggs = CountItem(0x013E);
+            if (b.eggs == count - 1) ApplyBasketEgg(run, b, now);
+        } else {
+            g->notice = "GOLD EGG   USE FROM BAG WHEN HURT, UNEQUIP TO EAT AT FULL HP";
+            g->noticeUntil = now + 2.0;
+        }
+    }
+    if (b.pending > 0 && g_specialsSide == SpecialsSide::OnlineGuest) {
+        if (auto* use = g_onlineGuest.out.Open(online_specials::Move::Skill)) {
+            use->stacks = online_specials::kEggEaten;
+            --b.pending;
+            if (g_onlineGuest.waitingSince < 0.0) g_onlineGuest.waitingSince = now;
+            RM_LOGI("online basket: gold egg sent to host");
+        }
+    }
+}
+
 // A special button means something now: the build's own (0..3: Battle Suit Jill's four), a charm's transformation's own
 // button (2), or while it lasts its moves (0..6).
 bool SpecialButtonLive(rm::RunController& run, double now, int slot) {
+    if (slot == 1 && run.state().skin_id == "jill_fairytale") return true;
     if (slot < rm::kSpecialSlots && run.state().character.build.Special(slot).Any()) return true;
     return !run.ActiveSpecial(now, slot).kind.empty();
 }
@@ -41844,6 +42019,7 @@ void DriveSpecial(double now) {
         return;
     }
     const auto me = engine::LocalPlayer();
+    DriveBasket(run, now);
     const std::string blocked = SpecialBlocked(me);
     for (int slot = 0; slot < rm::kFormSlots; ++slot) {
         if (!SpecialButtonLive(run, now, slot)) {
@@ -41859,6 +42035,8 @@ void DriveSpecial(double now) {
             if (blocked.empty() && sinceDying < skillkeys::kBackFromDyingGrace) {
                 RM_LOGI("special: slot %d pressed %.2f s after the skill buttons came back from the dying state; not used [%s]", slot,
                         sinceDying, source);
+            } else if (slot == 1 && run.state().skin_id == "jill_fairytale") {
+                if (blocked.empty() && g_busy.slot < 0) DriveBasket(run, now, true);
             } else if (blocked.empty() || (blocked == kHoldClass && g_busy.slot >= 0)) {
                 PressSpecial(now, slot, source);
             } else {
@@ -42069,6 +42247,16 @@ void DrawSpecialWidget(int slot, int count) {
             if (n < st.charges) list->AddCircleFilled(at, pip, HudFade(arenalook::kGold, op), 12);
             else list->AddCircle(at, pip, HudFade(arenalook::kMuted, op), 12, std::max(1.0f, k));
         }
+    }
+    if (slot == 0 && st.kind == "gas_grenade") {
+        const int clock = run.LadyDeathClock(now);
+        const std::string status = clock > 20 ? "CRIT  " + std::to_string((clock - 11) / 10) + "s"
+                                              : std::to_string(clock) + " / 20";
+        centred(arenalook::Body(14.0f * k), status, 14.0f * k, c.y - r - 30.0f * k, clock > 20 ? arenalook::kRed : arenalook::kGold);
+    }
+    if (slot == 0 && run.state().skin_id == "jill_fairytale") {
+        const auto label = "EGG  +" + std::to_string(run.state().basket_stacks * 20) + "%";
+        centred(arenalook::Body(14.0f * k), label, 14.0f * k, c.y - r - 22.0f * k, arenalook::kGold);
     }
     // Krauser's arrows, above his first ring (skins round 1): red when none are left.
     if (slot == 0) {
@@ -42307,10 +42495,13 @@ void ApplyMoveSpeed() {
                        : run.HasActiveRun()                         ? run.state().stats.move_speed + run.CharmStats().move_speed
                                                                     : 0.0;
     const double bonus = own - EliteChill(g_adapterSeat, now);
-    const double mult = std::clamp(1.0 + bonus, kSpeedMultMin, kSpeedMultMax);
+    const double moveMult = std::clamp(1.0 + bonus, kSpeedMultMin, kSpeedMultMax);
     const auto local = engine::LocalPlayer();
     const bool arena = local && run.HasActiveRun() && run.phase() == rm::Phase::ArenaActive && g->match.inMatch;
     const std::string action = arena ? engine::CurrentActionName(local) : std::string();
+    // Scale this player's actual animation after the gun's upgrades. Never change the shared gun table.
+    const bool reload = arena && run.state().character.build.elite_training && action.find("weapon_reload") != std::string::npos;
+    const double mult = reload ? 2.0 : moveMult;
     const bool running = action.rfind("cPlAction_pl_act_run", 0) == 0;
     const bool moving = running || action.rfind("cPlAction_pl_act_walk", 0) == 0 || action.rfind("cPlAction_pl_act_back", 0) == 0;
     const bool still = !arena || GamePaused() || ItemScreenOpen();
@@ -42349,7 +42540,7 @@ void ApplyMoveSpeed() {
         g_speed.player = local;
         g_speed.haveLast = false;
     }
-    if (!moving || still || mult == 1.0 || MovePlaying()) {
+    if ((!moving && !reload) || still || mult == 1.0 || MovePlaying()) {
         RestoreLayerSpeeds();
         return;
     }
@@ -42518,6 +42709,14 @@ void HoldSpecialsThroughPause(double now, double seconds) {
     for (SkillBlast& b : g_skillBlasts) {
         p.Since(b.when);
         p.Since(b.nextPulse);
+    }
+    for (SkillZone& zone : g_skillZones) {
+        p.Ahead(zone.until);
+        p.Since(zone.nextTick);
+    }
+    for (auto& [enemy, stun] : g_rodStuns) {
+        p.Since(stun.hitAt);
+        p.Ahead(stun.until);
     }
     for (auto& [enemy, until] : g_skillMarks) p.Ahead(until);
 }
@@ -47106,9 +47305,9 @@ private:
 
     // M8: a build's heals (Rebecca): the core scales the game's heal and may start buffs.
     int HealAmount(std::uintptr_t player, int amount) override {
-        (void)player;
         return Guarded("heal", amount, [&] {
             std::lock_guard lock(g->mutex);
+            if (amount == 1000) NoteBasketHeal(player);  // raw gold egg heal, before perk scaling
             if (const auto online = OnlineHeal(player, amount)) return *online;  // M11b B3
             if (!g->run->HasActiveRun()) return amount;
             SeatTurn turn(SeatTurn::OfUnit(player));
@@ -47604,6 +47803,7 @@ private:
         { ProfileScope p("tick:DriveElements"); DriveElements(now); }
         { ProfileScope p("tick:DriveHeld"); DriveHeld(now); }
         { ProfileScope p("tick:DriveMapPictures"); DriveMapPictures(now); }
+        DriveFifthSurvivor(now);
         { ProfileScope p("tick:DriveLevelHits"); DriveLevelHits(now); }
         { ProfileScope p("tick:DriveElites"); DriveElites(now); }
         { ProfileScope p("tick:DriveSwift"); DriveSwift(now); }
@@ -50096,6 +50296,23 @@ void DrawFloorRings() {
             rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
                                    rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
         list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
+        // Low, rising wisps inside the ring, projected separately for each split-screen camera.
+        for (const auto& z : g_skillZones) {
+            if (z.kind != skillcue::kGas || z.generation != g->matchGeneration || now >= z.until) continue;
+            const float left = static_cast<float>(z.until - now);
+            for (int n = 0; n < 54; ++n) {
+                const float t = std::fmod(left * 0.53f + n * 0.618f, 1.0f);
+                const float a = n * 2.4f + t * 0.35f;
+                const float r = z.radius * (0.25f + 0.65f * std::sqrt((n + 1) / 54.0f));
+                const float p[3] = {z.at[0] + r * std::cos(a), z.at[1] + 140.0f - 115.0f * t, z.at[2] + r * std::sin(a)};
+                const auto s = rm::screenfx::Project(viewProj, p, w, h);
+                if (!s) continue;
+                const float size = h * (0.064f - 0.03f * t);
+                const int alpha = static_cast<int>(10.0f * std::sin(t * IM_PI) * std::min(left * 2.0f, 1.0f));
+                for (int layer = 1; layer <= 3; ++layer)
+                    list->AddCircleFilled(ImVec2(x0 + s->x, y0 + s->y), size * layer * 0.5f, IM_COL32(173, 202, 95, alpha), 16);
+            }
+        }
         for (const FloorRing& ring : g_floorRings) {
             const float t = static_cast<float>((now - ring.born) / std::max(0.01, ring.until - ring.born));
             const float grow = std::min(1.0f, t / 0.4f);

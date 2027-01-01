@@ -34,6 +34,7 @@
     "lucky_break": {"lv2": "8 shots; kills in a row 4 s apart", "lv3": "A kill with a lucky shot gives it back"},
     "assassin_mark": {"lv2": "12 s; each kill reloads her gun", "lv3": "Each kill adds 1 s, up to 20 s", "harder": false},
     "umbrella_strike": {"lv2": "Five blasts, in a wider ring", "lv3": "Napalm: the ground burns for 6 s"},
+    "gas_grenade": {"lv2": "Gas reaches 5 m", "lv3": "Gas lasts 7 seconds", "harder": false},
     "overcharge": {"lv2": "Holds four", "lv3": "Chain lightning: each hit arcs to 2"},
     "g_surge": {"lv2": "Each kill in it adds 1 s, up to 16 s", "lv3": "Kicks in it floor everyone they hit"},
     "charge": {"lv2": "Two charges, each back in 10 s", "lv3": "Ends in a shotgun blast: all within 4 m"},
@@ -69,7 +70,7 @@
     {
       "character": "jill",
       "enabled": true,
-      "skins": {"jill_bsaa": true, "jill_battle_suit": false, "jill_classic": false},
+      "skins": {"jill_bsaa": true, "jill_battle_suit": false, "jill_classic": false, "jill_fairytale": true},
       "skill": {"kind": "sweep_flip", "name": "Sweep and Flip", "icon": "boot", "cooldown_seconds": 12, "power": 500,
                 "charge": {"kind": "time"},
                 "text": "Sweep Kick knocks down those ahead, Flip Kick finishes one. 12 s."}
@@ -129,6 +130,14 @@
       "skill": {"kind": "assassin_mark", "name": "Assassin's Mark", "icon": "crosshair", "power": 0.5, "duration_seconds": 8,
                 "charge": {"kind": "style", "kills": 5, "style": "headshot"},
                 "text": "For 8 s her shots kill enemies under half health. 5 headshots."}
+    },
+    {
+      "character": "ladyhunk",
+      "enabled": true,
+      "skins": {"lady_hunk_v3": true},
+      "skill": {"kind": "gas_grenade", "name": "Gas Grenade", "icon": "grenade", "duration_seconds": 5, "power": 4,
+                "charge": {"kind": "stock", "stock": 2, "kills": 10},
+                "text": "Stagger enemies within 4 m for 5 s. 10 kills per grenade, holds two."}
     },
     {
       "character": "hunk",

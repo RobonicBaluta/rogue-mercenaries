@@ -65,6 +65,7 @@ export const PC: Record<string, Metal[]> = {
   "feat-nm-nemesis": ["gold"],
   "feat-nm-all": ["platinum"],
   "sec-mirror": ["gold"],
+  "sec-fairytale": ["gold"],
   "sec-reunion": ["silver"],
   "sec-zero": ["bronze"],
   "sec-quick": ["bronze"],
@@ -149,6 +150,11 @@ export const PC: Record<string, Metal[]> = {
   "mas-sherry-splus": ["silver"],
   "mas-sherry-boss": ["silver"],
   "mas-sherry-marathon": ["gold"],
+  "mas-ladyhunk-runs": ["bronze"],
+  "mas-ladyhunk-kills": ["bronze"],
+  "mas-ladyhunk-splus": ["silver"],
+  "mas-ladyhunk-boss": ["silver"],
+  "mas-ladyhunk-marathon": ["gold"],
 };
 
 /** Every look a PC-counted achievement gives (rm/achievement_looks.h's ids): its WARDROBE slot and the claims that give
@@ -280,6 +286,7 @@ export const PC_LOOKS: Record<string, PcLook> = {
   "ach-feat-nm-all-title": {"slot": "title", "needs": {"feat-nm-all": 1}},
   "ach-sec-mirror-title": {"slot": "title", "needs": {"sec-mirror": 1}},
   "ach-sec-mirror-emblem": {"slot": "badge", "needs": {"sec-mirror": 1}},
+  "ach-sec-fairytale-title": {"slot": "title", "needs": {"sec-fairytale": 1}},
   "ach-sec-reunion-title": {"slot": "title", "needs": {"sec-reunion": 1}},
   "ach-sec-reunion-emblem": {"slot": "badge", "needs": {"sec-reunion": 1}},
   "ach-sec-zero-title": {"slot": "title", "needs": {"sec-zero": 1}},
@@ -368,6 +375,11 @@ export const PC_LOOKS: Record<string, PcLook> = {
   "ach-mas-sherry-colour": {"slot": "colour", "needs": {"mas-sherry-splus": 1}},
   "ach-mas-sherry-title": {"slot": "title", "needs": {"mas-sherry-boss": 1}},
   "ach-mas-sherry-banner": {"slot": "plate", "needs": {"mas-sherry-marathon": 1}},
+  "ach-mas-ladyhunk-emblem": {"slot": "badge", "needs": {"mas-ladyhunk-runs": 1}},
+  "ach-mas-ladyhunk-plate": {"slot": "plate", "needs": {"mas-ladyhunk-kills": 1}},
+  "ach-mas-ladyhunk-colour": {"slot": "colour", "needs": {"mas-ladyhunk-splus": 1}},
+  "ach-mas-ladyhunk-title": {"slot": "title", "needs": {"mas-ladyhunk-boss": 1}},
+  "ach-mas-ladyhunk-banner": {"slot": "plate", "needs": {"mas-ladyhunk-marathon": 1}},
   "ach-mas-chris-master": {"slot": "title", "needs": {"mas-chris-runs": 1, "mas-chris-kills": 1, "mas-chris-splus": 1, "mas-chris-boss": 1, "mas-chris-marathon": 1}},
   "ach-mas-sheva-master": {"slot": "title", "needs": {"mas-sheva-runs": 1, "mas-sheva-kills": 1, "mas-sheva-splus": 1, "mas-sheva-boss": 1, "mas-sheva-marathon": 1}},
   "ach-mas-jill-master": {"slot": "title", "needs": {"mas-jill-runs": 1, "mas-jill-kills": 1, "mas-jill-splus": 1, "mas-jill-boss": 1, "mas-jill-marathon": 1}},
@@ -383,6 +395,7 @@ export const PC_LOOKS: Record<string, PcLook> = {
   "ach-mas-krauser-master": {"slot": "title", "needs": {"mas-krauser-runs": 1, "mas-krauser-kills": 1, "mas-krauser-splus": 1, "mas-krauser-boss": 1, "mas-krauser-marathon": 1}},
   "ach-mas-piers-master": {"slot": "title", "needs": {"mas-piers-runs": 1, "mas-piers-kills": 1, "mas-piers-splus": 1, "mas-piers-boss": 1, "mas-piers-marathon": 1}},
   "ach-mas-sherry-master": {"slot": "title", "needs": {"mas-sherry-runs": 1, "mas-sherry-kills": 1, "mas-sherry-splus": 1, "mas-sherry-boss": 1, "mas-sherry-marathon": 1}},
+  "ach-mas-ladyhunk-master": {"slot": "title", "needs": {"mas-ladyhunk-runs": 1, "mas-ladyhunk-kills": 1, "mas-ladyhunk-splus": 1, "mas-ladyhunk-boss": 1, "mas-ladyhunk-marathon": 1}},
 };
 
 export const SERVER: ServerAchievement[] = [

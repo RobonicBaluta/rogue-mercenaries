@@ -227,6 +227,16 @@
       "latin": {
         "barry": "piers_barry.png"
       }
+    },
+    "ladyhunk": {
+      "latin": {
+        "chris": "ladyhunk_chris.png",
+        "sheva": "ladyhunk_sheva.png"
+      },
+      "rus": {
+        "chris": "ladyhunk_chris_rus.png",
+        "sheva": "ladyhunk_sheva_rus.png"
+      }
     }
   },
   "labels": {
@@ -236,6 +246,7 @@
     "krauser": "Krauser",
     "claire": "Claire",
     "sherry": "Sherry",
-    "piers": "Piers"
+    "piers": "Piers",
+    "ladyhunk": "Lady HUNK"
   }
 }

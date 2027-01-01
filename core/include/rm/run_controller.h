@@ -1342,6 +1342,16 @@ public:
     [[nodiscard]] double SurgeLeft(double now) const {
         return run_.active && now < run_.surge_until ? run_.surge_until - now : 0.0;
     }
+    // A verified local item use or a bound, deduplicated online use from the owner.
+    // Gas Grenade uses stock, leaving the skill clock free for Lady Death's
+    // unhurt count (0..19) or remaining tenths (20 + 1..200).
+    // A health cost can end Lady Death's streak without counting as an enemy hit.
+    void NoteHealthLoss() { run_.unhurt_kills = 0; }
+    [[nodiscard]] double BasketMultiplier() const { return 1.0 + 0.2 * run_.basket_stacks; }
+    [[nodiscard]] int LadyDeathClock(double now) const;
+    void MirrorLadyDeath(int clock, double now);
+    bool EatGoldenEgg();
+    bool TriggerFifthSurvivor();
     [[nodiscard]] double SurgeStarted() const { return run_.surge_started; }
     /// An online guest's shadow: its surge as the host counts it (each kill in it adds a second from Lv 2), `left` seconds.
     /// Taken when it says over half a second more than this machine's own count (the byte is tenths; a message's delay
@@ -1782,6 +1792,7 @@ private:
     void NoteOnlineAchievementsOf(std::uint64_t epoch, int arena);  // starts the arena's list (and a new run's)
     std::function<int()> clock_hour_;
     std::string AchievementTime() const;
+    void CountSPlusArena();
     void CountAchievement(std::string_view counter, std::int64_t n = 1);
     /// Awards with the run's live counts and these facts; queued (and the arena's and run's lists).
     void AwardAchievementsNow(const StringSet& feats);

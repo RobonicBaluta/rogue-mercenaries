@@ -44,7 +44,7 @@ export const PERIODS = [
 const NAMES = {
     chris: 'Chris Redfield', sheva: 'Sheva Alomar', jill: 'Jill Valentine', josh: 'Josh Stone', barry: 'Barry Burton',
     rebecca: 'Rebecca Chambers', excella: 'Excella Gionne', wesker: 'Albert Wesker', leon: 'Leon S. Kennedy', ada: 'Ada Wong',
-    hunk: 'HUNK', claire: 'Claire Redfield', krauser: 'Jack Krauser', piers: 'Piers Nivans', sherry: 'Sherry Birkin',
+    hunk: 'HUNK', ladyhunk: 'Lady HUNK', claire: 'Claire Redfield', krauser: 'Jack Krauser', piers: 'Piers Nivans', sherry: 'Sherry Birkin',
 };
 
 /** The page asked for: a known tab, period and length, else the defaults (a day board on TODAY, the others on ALL TIME). */

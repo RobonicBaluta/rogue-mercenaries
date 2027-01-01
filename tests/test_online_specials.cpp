@@ -52,6 +52,7 @@ std::unique_ptr<RunController> Shadow(const std::shared_ptr<const Content>& cont
     auto shadow = std::make_unique<RunController>(content, Profile{}, options);
     OnlineSeatContext context;
     context.unlocked_characters = {character, skin};
+    context.installed_mod_skins.insert(skin);
     REQUIRE(shadow->SetOnlineSeatContext(0, context).ok());
     REQUIRE(shadow->StartRun(character, 1, skin).ok());
     return shadow;
@@ -284,7 +285,17 @@ TEST_CASE("an online guest's special uses cross the wire intact, bound to its se
     bad.actions[0].stacks = 2;  // no hits with it
     CHECK_FALSE(sp::Valid(bad));
     bad = getUp;
-    bad.actions[0].stacks = 3;
+    bad.actions[0].stacks = sp::kEggEaten;
+    REQUIRE(sp::Encode(kGuest, bad, packet));
+    REQUIRE(sp::Decode(kHost, packet, back));
+    CHECK(back == bad);
+    auto stale = kHost;
+    ++stale.epoch;
+    CHECK_FALSE(sp::Decode(stale, packet, back));
+    bad.actions[0].heal = 10;
+    CHECK_FALSE(sp::Valid(bad));
+    bad = getUp;
+    bad.actions[0].stacks = 4;
     CHECK_FALSE(sp::Valid(bad));
 }
 
@@ -790,6 +801,18 @@ TEST_CASE("a busy or full arena refuses only the requesting guest and never dupl
         CHECK(seen.refusedWhy == (recipient == 2 ? np::BackupWhyCode("BOTH ARE HERE") : 0));
         CHECK(seen.ally == 0);
     }
+}
+
+TEST_CASE("Fairytale guest keeps her buff across updates and loses it on the next arena", "[online][online_specials][gift]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    auto shadow = Shadow(loaded.content, "jill", "jill_fairytale");
+    REQUIRE(shadow->MirrorOnlineArena(1, true).ok());
+    REQUIRE(shadow->EatGoldenEgg());
+    REQUIRE(shadow->MirrorOnlineArena(1, true).ok());
+    CHECK(shadow->state().basket_stacks == 1);
+    REQUIRE(shadow->MirrorOnlineArena(2, true).ok());
+    CHECK(shadow->state().basket_stacks == 0);
 }
 
 TEST_CASE("P3 keeps Josh's charge when the arena ends before the host answers", "[online][online_specials]") {

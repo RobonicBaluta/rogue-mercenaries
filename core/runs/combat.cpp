@@ -375,6 +375,11 @@ OutgoingResult RunController::ComputeOutgoingMultiplier(const HitContext& hit) {
     }
     b.crit_multiplier = (best_crit_mult > 0.0 ? best_crit_mult : eco.damage.default_crit_multiplier) + crit_extra;
     b.crit_multiplier = std::max(b.crit_multiplier, sure_mult);
+    if (!no_crits && hit.now < run_.lady_death_until) {
+        b.crit = true;
+        b.crit_multiplier = std::max(2.0, b.crit_multiplier);
+    }
+    b.target_mult *= BasketMultiplier();
 
     b.raw = b.route_mult * std::max(0.0, 1.0 + b.perk_bonus + b.kill_streak_bonus + b.build_bonus) * b.weapon_base_mult *
             std::max(0.0, 1.0 + b.weapon_bonus) * (b.crit ? b.crit_multiplier : 1.0) * b.status_mult * b.target_mult;

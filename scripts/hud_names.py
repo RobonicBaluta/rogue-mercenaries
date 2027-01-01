@@ -27,7 +27,7 @@ SLOTS = {
 }
 # Characters that wear Chris's or Sheva's costume slots (configs/characters.json), and their names (2026-11-30, the user:
 # "Krauser is named sheva and hunk chris in game menu and all that, we did it for ada and leon, make it for all the others").
-NAMES = {'leon': 'Leon', 'ada': 'Ada', 'hunk': 'HUNK', 'krauser': 'Krauser', 'claire': 'Claire'}
+NAMES = {'leon': 'Leon', 'ada': 'Ada', 'hunk': 'HUNK', 'ladyhunk': 'Lady HUNK', 'krauser': 'Krauser', 'claire': 'Claire'}
 # Characters on Jill's or Wesker's slots only (Claire's Ultimate skins are Jill's too): their text names (LABELS_ONLY), and
 # their pictures in cp05's boxes (ITEM_NAMES, below).
 LABELS_ONLY = {'sherry': 'Sherry', 'piers': 'Piers'}
@@ -194,7 +194,7 @@ def reunion_fingerprint(tex):
 
 
 # The Russian HUD names its characters in Cyrillic.
-NAMES_RUS = {'leon': 'Леон', 'ada': 'Ада', 'hunk': 'ХАНК', 'krauser': 'Краузер', 'claire': 'Клэр'}
+NAMES_RUS = {'leon': 'Леон', 'ada': 'Ада', 'hunk': 'ХАНК', 'ladyhunk': 'Леди ХАНК', 'krauser': 'Краузер', 'claire': 'Клэр'}
 
 
 def build(tex_dir, out_dir):

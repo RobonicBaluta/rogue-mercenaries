@@ -19,7 +19,7 @@ public:
             const double share = ui.SaleShare();
             for (const auto& e : kept) {
                 const auto tier = online_intermission::GunItem(e.item) ? ui.GunTier(e.item) : std::nullopt;
-                prices[e.id] = rm::ItemSaleValue(*g->content, e.item, e.count, tier.value_or(rm::Rarity::Common), share);
+                prices[e.id] = e.item == 0x013E && OnlineLocalSkin() == "jill_fairytale" ? 0 : rm::ItemSaleValue(*g->content, e.item, e.count, tier.value_or(rm::Rarity::Common), share);
             }
             if (ui.PriceOwnStorage(prices)) g_onlineStageUiHost.RequestRefresh();
         }
@@ -106,7 +106,7 @@ public:
             const bool gun = IsWeaponItem(a.item) && !IsKnifeItem(a.item);
             if (a.item != re5::addr::kItemKnife && a.item != re5::addr::kItemUnarmed) {
                 const std::optional<rm::Rarity> tier = gun ? ui.GunTier(a.item) : std::nullopt;
-                info.prices[i] = rm::ItemSaleValue(*g->content, MakeItemId(RecordItemId(a.item)), a.count, tier.value_or(rm::Rarity::Common), share);
+                info.prices[i] = a.item == 0x013E && OnlineLocalSkin() == "jill_fairytale" ? 0 : rm::ItemSaleValue(*g->content, MakeItemId(RecordItemId(a.item)), a.count, tier.value_or(rm::Rarity::Common), share);
                 info.atLeast[i] = gun && !tier && info.prices[i] > 0;
             }
             for (std::size_t j = 0; j < view.cells.size(); ++j) {

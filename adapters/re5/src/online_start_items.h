@@ -220,9 +220,13 @@ inline std::optional<online_inventory::ItemRule> Rule(const rm::Content& content
     // The team box's consumables come back out even when none is held (the 9 Dec tester logs: Flash Rounds refused as "no room").
     if (online_intermission::TeamBoxGivesBack(content.loadouts(), id)) known = true;
     for (const auto& character : content.characters()) {
-        for (const auto& skin : character.skins)
+        for (const auto& skin : character.skins) {
             for (const auto& charm : skin.build.charms)
                 if (charm.game_item >= 0 && static_cast<std::uint64_t>(charm.game_item) == id) known = true;
+            // A build can grant a consumable that has a resale value but no shop entry (gold eggs).
+            for (const auto& item : skin.build.starting_items)
+                if (item.first == id && item.second > 0) known = true;
+        }
     }
     for (const auto& perk : content.perks()) {
         if (!perk.build) continue;

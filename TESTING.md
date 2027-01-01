@@ -4,6 +4,17 @@
 
 The portable core (`rm_core`) has an automated Catch2 suite (`rm_tests`, 63 test cases) and a headless simulator (`rm_sim`); both build and pass on x64 and Win32 (see Commands). These results say nothing about in-game behaviour on their own. In-game behaviour is verified separately with adapter logs, JSONL telemetry and in-process frame captures from the installed game (`research/capabilities.md` lists the evidence per capability; runs are stored under `build/runs/`).
 
+## Lady HUNK, Fairytale and the Village (1 January 2027)
+
+| Try | Expected result and evidence |
+| --- | --- |
+| Open Characters on a normal profile with the 1094 Chris Sheva V3 and 519 Mercs downloads in mods. | Ten lifetime S+ clears unlock Lady HUNK. Without the pack she requests it. Mr. Death also accepts his original 616 pack. A locked fourth Jill tile shows ??? and a hint until a Jill beats boss Jill. |
+| Carry 14 unhurt Lady HUNK kills to the next arena. Get six more. Repeat after losing HP. | Twenty seconds of criticals include melee. Health loss clears the count. The first down each arena stuns nearby non-bosses for five seconds. Check `5th Survivor: player` in adapter.log and `lady_death` in telemetry. |
+| Change styles. Try Horde Breaker, Funding and Elite Training. | Jail Breaker and 30 shells. Funding offers each gun one free bundle per shop and no healing. Reroll keeps purchases. Elite Training halves reload time. |
+| Eat a gold egg, throw one, then use Special 2 with an unequipped egg at full HP. | Begin with five. Only eating adds 20% each, capped at 100%. The next arena resets it and S or S+ pays one egg. Look for `basket: gold egg eaten`. LB+RB performs Sweep and Flip. |
+| Join as Fairytale. Eat a gold egg and start another arena. Swap roles and use Gas Grenade after ten kills. | On the guest check `online basket: gold egg sent to host`. On the host check `gold egg, stacks 1`. Only the wearer gets the bonus. Both displays reset. Both see gas and the host staggers nearby enemies. |
+| Pick Village by Day in an offline run with the day pack and 4GB patch. | Night lighting on the same layout. No separate night download. Shared online map lighting stays as before. |
+
 ## Core automated tests
 
 Build a headless test runner with no RE5 dependency. Cover:

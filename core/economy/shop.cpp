@@ -56,6 +56,25 @@ std::int64_t ItemSaleValue(const Content& content, std::int64_t game_item, std::
     return 0;
 }
 
+void AddFundedAmmo(std::vector<ShopOffer>& out, const Content& content, const WeaponInstance& gun) {
+    const auto* base = content.FindWeapon(gun.base_id);
+    if (!base || base->id == "rocket_launcher") return;
+    ShopOffer o;
+    o.kind = ShopOfferKind::Item;
+    o.target_instance_id = gun.instance_id;
+    switch (base->category) {
+        case WeaponCategory::Handgun: o.item_id = "handgun_ammo"; break;
+        case WeaponCategory::Shotgun: o.item_id = "shotgun_shells"; break;
+        case WeaponCategory::Rifle: o.item_id = "rifle_ammo"; break;
+        case WeaponCategory::Smg:
+        case WeaponCategory::MachineGun: o.item_id = "machine_gun_ammo"; break;
+        case WeaponCategory::Magnum: o.item_id = "magnum_ammo"; break;
+        case WeaponCategory::Launcher: o.item_id = "explosive_rounds"; break;
+        default: return;
+    }
+    if (content.loadouts().FindEquipment(o.item_id)) out.push_back(std::move(o));
+}
+
 std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
                                           const std::vector<WeaponInstance>& owned_weapons,
                                           int reroll_tokens,
@@ -66,7 +85,8 @@ std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
     const Capabilities all = Capabilities::All();
     const Capabilities& caps = ctx.capabilities != nullptr ? *ctx.capabilities : all;
 
-    if (caps.Has(cap::kHeal)) {
+    const bool funded = ctx.build && ctx.build->funded_ammo;
+    if (!funded && caps.Has(cap::kHeal)) {
         ShopOffer o;
         o.kind = ShopOfferKind::Heal;
         o.price = eco.shop.heal_price;
@@ -161,7 +181,11 @@ std::vector<ShopOffer> GenerateShopOffers(Rng& rng, const OfferContext& ctx,
 
     std::vector<const EquipmentDef*> items;
     std::vector<const EquipmentDef*> shared;
+    if (funded && caps.Has(cap::kInventory)) {
+        for (const auto& gun : owned_weapons) AddFundedAmmo(out, *ctx.content, gun);
+    }
     for (const EquipmentDef* item : OfferableItems(ctx)) {
+        if (funded && ((item->game_item >> 8) == 2 || (item->game_item >> 8) == 3)) continue;
         (OfferAvoided(ctx, "item", item->id) ? shared : items).push_back(item);
     }
     for (int i = 0; i < eco.shop.item_offers; ++i) {

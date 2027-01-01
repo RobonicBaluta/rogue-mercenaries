@@ -76,6 +76,7 @@
     {"id": "lad-first", "tab": "ladder", "name": "World First", "icon": "crown", "metal": "platinum", "server": "ascension_15_first", "text": "Be the first player to win Ascension 15.", "items": ["ach-title-first", "ach-banner-first"]},
 
     {"id": "sec-mirror", "tab": "secrets", "name": "Mirror Match", "icon": "skull", "metal": "gold", "feat": "boss_as:boss:uEm82:wesker", "text": "Beat Uroboros Wesker as Wesker.", "hint": "Face yourself.", "gives": [{"kind": "title", "text": "Mirror Image"}, {"kind": "emblem", "name": "Uroboros Wesker", "picture": "slot:8"}]},
+    {"id": "sec-fairytale", "tab": "secrets", "name": "Through the Looking Glass", "icon": "egg", "metal": "gold", "feat": "boss_as:boss:uEm84:jill", "text": "Beat Jill as Jill. Unlock Jill Fairytale.", "hint": "An old fight, from the other side.", "gives": [{"kind": "title", "text": "Red Riding Hood"}]},
     {"id": "sec-reunion", "tab": "secrets", "name": "Reunion", "icon": "person", "metal": "silver", "feat": "boss_as:boss:uEm84:chris", "text": "Beat Jill as Chris.", "hint": "An old partner.", "gives": [{"kind": "title", "text": "Old Partners"}, {"kind": "emblem", "name": "Jill", "picture": "slot:7"}]},
     {"id": "sec-zero", "tab": "secrets", "name": "Down to Zero", "icon": "credits", "metal": "bronze", "feat": "zero_naira", "text": "Complete a run with exactly 0 Naira left.", "hint": "Spend every last one.", "gives": [{"kind": "title", "text": "Broke"}]},
     {"id": "sec-quick", "tab": "secrets", "name": "That Was Quick", "icon": "last_stand", "metal": "bronze", "feat": "quick_death", "text": "Die in the first arena within 30 seconds.", "hint": "Not your day.", "gives": [{"kind": "title", "text": "Speedrunner"}]},
@@ -106,6 +107,7 @@
     "wesker": {"title": "Seven Minutes", "colors": ["#0b0b0b", "#3d0b0b", "#0b0b0b"], "line": "#e2412c", "color": "#ff5a46", "glow": "#a00c0c", "banner": "m6"},
     "leon": {"title": "Rookie Cop", "colors": ["#2e1c10", "#76502e", "#2e1c10"], "line": "#e0b080", "color": "#e8bc8c", "glow": "#8a5a2a", "banner": "grind"},
     "ada": {"title": "Woman in Red", "colors": ["#3d060d", "#b01c28", "#3d060d"], "line": "#ff5a6a", "color": "#ff6a78", "glow": "#c0101e", "banner": "m4"},
+    "ladyhunk": {"title": "Lady Death", "colors": ["#15171b", "#851f28", "#15171b"], "line": "#eb6064", "color": "#ffe0dd", "glow": "#bb2430", "banner": "m7"},
     "hunk": {"title": "Mr. Death", "colors": ["#15171b", "#454b53", "#15171b"], "line": "#c0c8d0", "color": "#d0d8e0", "glow": "#55606c", "banner": "m7"},
     "claire": {"title": "Raccoon City Biker", "colors": ["#3d1212", "#a23a3a", "#3d1212"], "line": "#ff9a8a", "color": "#ffa898", "glow": "#c03030", "banner": "village"},
     "krauser": {"title": "The Knife", "colors": ["#23230f", "#5a4c26", "#23230f"], "line": "#c8b070", "color": "#d4bc7c", "glow": "#7a6420", "banner": "road"},

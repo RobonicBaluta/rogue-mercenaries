@@ -23,7 +23,7 @@ enum class Kind : std::uint8_t { None, Demolition, Umbrella, Bolt, Mark, Blast, 
 constexpr std::uint8_t kLastKind = static_cast<std::uint8_t>(Kind::Surge);
 constexpr std::size_t kSize = 20;  // kind, serial, amount, tenths; yaw 2, level, flags; the place 3 x 4
 // flags: a Blast's explosion (else a ring and the blow alone) and its fire; a Zone's one kind.
-constexpr std::uint8_t kBoom = 1, kBurn = 2, kMist = 4, kNapalm = 8;
+constexpr std::uint8_t kBoom = 1, kBurn = 2, kMist = 4, kNapalm = 8, kGas = 16;
 constexpr float kFarthest = 1.0e6f;  // a place farther out than this is none of a stage's
 constexpr float kYawUnits = 10000.0f;  // the yaw's units a radian
 
@@ -48,7 +48,7 @@ inline bool Valid(const Cue& c) {
     const bool sized = c.kind == Kind::Mark || c.kind == Kind::Blast || c.kind == Kind::Zone;
     if (sized ? c.amount == 0 : c.amount != 0) return false;
     if ((c.kind == Kind::Mark || c.kind == Kind::Zone || c.kind == Kind::Surge) && c.tenths == 0) return false;
-    if (c.kind == Kind::Blast ? (c.flags & ~(kBoom | kBurn)) != 0 : c.kind == Kind::Zone ? (c.flags != kMist && c.flags != kNapalm) : c.flags != 0)
+    if (c.kind == Kind::Blast ? (c.flags & ~(kBoom | kBurn)) != 0 : c.kind == Kind::Zone ? (c.flags != kMist && c.flags != kNapalm && c.flags != kGas) : c.flags != 0)
         return false;
     if (c.kind == Kind::Bolt && c.tenths != 0) return false;
     if (c.kind != Kind::Umbrella && c.kind != Kind::Bolt && c.yaw != 0) return false;
@@ -68,7 +68,7 @@ inline Cue Next(const Cue& last, Kind kind, const float at[3], float yaw, double
     if (kind == Kind::Mark || kind == Kind::Blast || kind == Kind::Zone)
         c.amount = static_cast<std::uint8_t>(amount < 1 ? 1 : amount > 255 ? 255 : amount);
     if (kind == Kind::Blast) c.flags = static_cast<std::uint8_t>(flags & (kBoom | kBurn));
-    if (kind == Kind::Zone) c.flags = flags == kNapalm ? kNapalm : kMist;
+    if (kind == Kind::Zone) c.flags = flags == kGas ? kGas : flags == kNapalm ? kNapalm : kMist;
     if (kind != Kind::Bolt) {
         const long t = std::lround(seconds * 10.0);
         c.tenths = static_cast<std::uint8_t>(t < 0 ? 0 : t > 255 ? 255 : t);

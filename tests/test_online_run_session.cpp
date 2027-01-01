@@ -84,6 +84,34 @@ TEST_CASE("Field Training heals only the verified direct killer in either online
 // The Sherry surge rework (2026-12-27): online the host counts each seat's G-Virus Surge (a guest's use comes as HostUsesSkill on
 // its seat): a kill of hers in it earns her player 10 percent (her PC heals it), her partner's kills nothing; and the host fills a
 // guest's skill when it says it got up and her G-Virus does that (HostFillsGuestSkill: GetUpFillsSkill, then FillSkill).
+TEST_CASE("online: the basket and fifth survivor follow their owner in either seat", "[online][gift]") {
+    const auto content = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(content.ok());
+    const int jill = GENERATE(0, 1);
+    const Player fairy{"jill", "jill_fairytale"}, lady{"ladyhunk", "lady_hunk_v3"};
+    HostSession host(content.content, {}, Capabilities::All());
+    OnlineSeatContext outfit;
+    outfit.unlocked_characters = {"jill", "jill_fairytale", "ladyhunk", "lady_hunk_v3"};
+    outfit.installed_mod_skins = {"jill_fairytale", "lady_hunk_v3"};
+    REQUIRE(host.SetSeatContext(0, outfit).ok());
+    REQUIRE(host.SetSeatContext(1, outfit).ok());
+    REQUIRE(host.AllowOnlyClasses({"uEm10"}).ok());
+    const auto started = host.Start(jill == 0 ? fairy : lady, jill == 1 ? fairy : lady, 108, 0, 1);
+    INFO(started.message);
+    REQUIRE(started.ok());
+    REQUIRE(host.WithSeatRun(jill, [](RunController& run) {
+        CHECK(run.EatGoldenEgg());
+        CHECK_FALSE(run.TriggerFifthSurvivor());
+    }));
+    REQUIRE(host.WithSeatRun(1 - jill, [](RunController& run) {
+        CHECK_FALSE(run.EatGoldenEgg());
+        CHECK(run.state().basket_stacks == 0);
+        CHECK(run.TriggerFifthSurvivor());
+        CHECK_FALSE(run.TriggerFifthSurvivor());
+    }));
+    REQUIRE(host.WithSeatRun(jill, [](RunController& run) { CHECK(run.state().basket_stacks == 1); }));
+}
+
 TEST_CASE("online: G-Virus Surge heals the seat that used it, and her get-up fills it", "[online][online_heal][sherry_surge]") {
     const auto content = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(content.ok());

@@ -142,9 +142,9 @@ TEST_CASE("achievements.json loads: every tab's achievements, five mastery ones 
     // 2026-12-25), and SHOWMAN (own every taunt: the Taunts workshop, 2026-12-29).
     CHECK(feats == 32);
     CHECK(ladder == 10);
-    CHECK(secrets == 11);
+    CHECK(secrets == 12);  // Through the Looking Glass
     CHECK(mastery == static_cast<int>(chars.size()) * 5);
-    CHECK(chars.size() == 15);
+    CHECK(chars.size() == 16);
     REQUIRE(c.events.size() == 1);
     CHECK(c.events[0].missions.size() == 6);
     CHECK(c.events[0].starts == "2026-12-20T00:00:00Z");

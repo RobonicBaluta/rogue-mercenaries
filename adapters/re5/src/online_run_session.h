@@ -998,9 +998,10 @@ public:
         // Field Medkit's larger maximum may not be seen here: its player pays the share of it.
         const int full = static_cast<int>(std::lround(max * std::max(1.0, share)));
         const bool tolled = prior.second == max && hp < prior.first && !shareClamp && toll.Explains(prior.first - hp, full, now);
-        if (prior.second == max && hp < prior.first && !shareClamp && !tolled) {
+        if (prior.second == max && hp < prior.first && !shareClamp) {
             rm::SeatScope scope(*run_, seat);
-            if (scope.ok()) run_->OnPlayerDamaged({now, static_cast<double>(prior.first - hp),
+            if (scope.ok() && tolled) run_->NoteHealthLoss();
+            else if (scope.ok()) run_->OnPlayerDamaged({now, static_cast<double>(prior.first - hp),
                 static_cast<double>(prior.first), static_cast<double>(hp), static_cast<double>(max)});
         }
         prior = {hp, max};

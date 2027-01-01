@@ -21,6 +21,8 @@ constexpr struct {
     {ChallengeKind::CreditsEarned, "credits_earned"},
     {ChallengeKind::NoDamageArenas, "no_damage_arenas"},
     {ChallengeKind::SRankArenas, "s_rank_arenas"},
+    {ChallengeKind::SPlusArenas, "s_plus_arenas"},
+    {ChallengeKind::JillMirror, "jill_mirror"},
     {ChallengeKind::BossBeaten, "boss_beaten"},
 };
 
@@ -68,7 +70,17 @@ CharacterGate CheckSkin(const SkinDef& skin, const StringSet& unlocked_character
     return CharacterGate::Selectable;
 }
 
-ChallengeProgress CheckChallenge(const Challenge& challenge, const ProfileStats& stats) {
+std::int64_t SPlusClears(const AchievementsRecord& achievements) {
+    const auto it = achievements.counters.find("splus_arenas");
+    if (it != achievements.counters.end()) return it->second;
+    std::int64_t total = 0;
+    for (const auto& [key, count] : achievements.counters) {
+        if (key.starts_with("splus_as:") && count > 0) total += std::min<std::int64_t>(count, INT32_MAX - total);
+    }
+    return total;
+}
+
+ChallengeProgress CheckChallenge(const Challenge& challenge, const ProfileStats& stats, const AchievementsRecord* achievements) {
     ChallengeProgress p;
     if (challenge.kind == ChallengeKind::None || challenge.count <= 0) return p;
     p.target = challenge.count;
@@ -86,6 +98,12 @@ ChallengeProgress CheckChallenge(const Challenge& challenge, const ProfileStats&
         case ChallengeKind::CreditsEarned: current = stats.credits_earned; break;
         case ChallengeKind::NoDamageArenas: current = stats.no_damage_arenas; break;
         case ChallengeKind::SRankArenas: current = stats.s_rank_arenas; break;
+        case ChallengeKind::SPlusArenas:
+            if (achievements) current = SPlusClears(*achievements);
+            break;
+        case ChallengeKind::JillMirror:
+            current = achievements && achievements->earned.count("sec-fairytale") ? 1 : 0;
+            break;
         case ChallengeKind::BossBeaten: current = stats.bosses_beaten.count(challenge.boss) != 0 ? 1 : 0; break;
     }
     p.current = std::clamp<std::int64_t>(current, 0, p.target);
@@ -181,6 +199,9 @@ void ApplyPerkBuild(SkinBuild& build, const SkinBuild& perk) {
     build.melee_kill_heal += perk.melee_kill_heal;
     for (const auto& item : perk.clear_items) build.clear_items.push_back(item);
     build.kill_supplies += perk.kill_supplies;
+    build.fifth_survivor |= perk.fifth_survivor;
+    build.funded_ammo |= perk.funded_ammo;
+    build.elite_training |= perk.elite_training;
     build.shop_price_mult *= perk.shop_price_mult;
     for (const auto& c : perk.chain_items) build.chain_items.push_back(c);
     if (perk.overcharge.every > 0 && build.overcharge.every <= 0) build.overcharge = perk.overcharge;

@@ -266,6 +266,7 @@ void RunController::PauseClocks(double now, double seconds) {
         p.Ahead(run_.no_reaction_until);
         p.Ahead(run_.execute_until);  // Assassin's Mark
         p.Ahead(run_.execute_most_until);
+        p.Ahead(run_.lady_death_until);
         p.Ahead(run_.surge_until);  // G-Virus Surge
         p.Ahead(run_.surge_most_until);
         if (run_.surge_started >= 0.0) p.Since(run_.surge_started);
@@ -1225,7 +1226,7 @@ void RunController::ExtendEndless() {
     if (!run_.style) MarkStops(*content_, Stops(), run_.seed, run_.run_map, static_cast<std::size_t>(from), StopsUntil(), FreshMaps());
     PlanBingo(run_.seed);
     Rng looks = Rng::Derive(run_.seed, streams::kLook);
-    PlanLooks(*content_, looks, run_.run_map, static_cast<std::size_t>(from));
+    PlanLooks(*content_, looks, run_.run_map, static_cast<std::size_t>(from), online_run_);
     Event e = MakeEvent(EventType::PerkTriggered);
     e.Add("source", "ladder").Add("trigger", "endless_grown").Add("arenas", to);
     Emit(std::move(e));
@@ -1571,6 +1572,14 @@ Result<std::string> RunController::ResumeRun() {
     RunState r;
     const Status parsed = ParseRunResume(profile_.active_run->resume, r);
     if (!parsed.ok()) return Fail(op, parsed.code, parsed.message);
+    // Older offline saves have no look on the day Village. Preserve every other roll.
+    if (!online_run_ && content_->economy().map_looks.enabled) {
+        for (auto& layer : r.run_map.layers) for (auto& node : layer) {
+            if (node.stop || !node.look.empty()) continue;
+            const auto* map = content_->FindMapByStage(node.map_key);
+            if (map && map->id == "fan_village_by_day") node.look = "night";
+        }
+    }
     // Each player's character as StartRun (AddSeat) made it: the skin, then the builds of their perks.
     const auto build = [this](RunState& view) -> bool {
         const CharacterDef* ch = content_->FindCharacter(view.character_id);
@@ -1698,9 +1707,9 @@ std::vector<CharacterAvailability> RunController::Characters() const {
     for (const CharacterDef& c : content_->characters()) {
         if (c.tester_only && !tester_characters_) continue;
         CharacterAvailability a{c.id, c.name, CheckCharacter(&c, profile_.unlocked_characters), c.unlock_cost_credits,
-                                c.unlock.text, CheckChallenge(c, profile_.stats), c.costume_index};
+                                c.unlock.text, CheckChallenge(c.unlock, profile_.stats, &profile_.achievements), c.costume_index};
         for (const SkinDef& s : c.skins) {
-            a.skins.push_back({s.id, s.name, s.costume_index, SkinGate(s), s.unlock.text, CheckChallenge(s.unlock, profile_.stats)});
+            a.skins.push_back({s.id, s.name, s.costume_index, SkinGate(s), s.unlock.text, CheckChallenge(s.unlock, profile_.stats, &profile_.achievements)});
         }
         // A character that is only mod skins (Leon) waits for one of its mods.
         const bool allMods = !c.skins.empty() && std::all_of(c.skins.begin(), c.skins.end(), [](const SkinDef& s) { return s.mod.has_value(); });
@@ -1733,7 +1742,7 @@ std::vector<std::string> RunController::ApplyCharacterUnlocks(std::vector<Event>
     std::vector<std::string> unlocked;
     auto consider = [&](const std::string& id, const Challenge& challenge, const char* kind) {
         if (challenge.kind == ChallengeKind::None || profile_.unlocked_characters.count(id)) return;
-        const ChallengeProgress progress = CheckChallenge(challenge, profile_.stats);
+        const ChallengeProgress progress = CheckChallenge(challenge, profile_.stats, &profile_.achievements);
         if (!progress.met()) return;
         profile_.unlocked_characters.insert(id);
         unlocked.push_back(id);
@@ -2233,7 +2242,7 @@ Status RunController::StartRunWith(std::string_view op, std::string_view charact
     PlanBingo(seed);  // Project Bingo's enemies, around all of it
     // Night and fog (the New Maps and Arenas workshop): solo, together, daily and style alike.
     Rng looks = Rng::Derive(seed, streams::kLook);
-    PlanLooks(*content_, looks, run_.run_map);
+    PlanLooks(*content_, looks, run_.run_map, 0, online_run_);
     last_summary_.reset();
     ++profile_.next_run_number;
     ++profile_.stats.runs_started;
@@ -2809,6 +2818,9 @@ Status RunController::BeginArena(double now) {
         run_.kill_records.clear();
         run_.last_melee_time.reset();
         run_.last_cheat_death.reset();
+        run_.basket_stacks = 0;
+        run_.survivor_used = false;
+        run_.lady_death_until = -1.0;  // the unfinished count carries to the next arena
         run_.surge_until = run_.surge_most_until = -1.0;  // G-Virus Surge is an arena's
         // A build with arena_element: every gun carries one random element this arena.
         run_.arena_element = -1;
@@ -4076,6 +4088,13 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
                 ++a.melee_kills;
             }
             NoteAchievementKill(kill);  // CAREER's kinds of kill, a blast's kills, handguns only (rm/achievements.h)
+            if (run_.skin_id == "lady_hunk_v3" && ++run_.unhurt_kills >= 20) {
+                run_.unhurt_kills = 0;
+                run_.lady_death_until = kill.now + 20.0;
+                Event started = MakeEvent(EventType::PerkTriggered);
+                started.Add("source", "lady_death").Add("trigger", "unhurt_kills").Add("seconds", 20);
+                Emit(std::move(started));
+            }
             ApplyBuildKill(kill, out);
             ChargeSkillsOnKill(kill, kill.now < run_.surge_until);  // G-Virus Surge's own kills don't fill it again
             MoveTricksOnKill(kill, out);
@@ -4299,6 +4318,32 @@ KillOutcome RunController::OnEnemyKilled(const KillEvent& kill, std::vector<Heal
     return out;
 }
 
+int RunController::LadyDeathClock(double now) const {
+    if (run_.lady_death_until <= now) return run_.unhurt_kills;
+    return 20 + std::clamp(static_cast<int>(std::ceil(10 * (run_.lady_death_until - now))), 1, 200);
+}
+
+void RunController::MirrorLadyDeath(int clock, double now) {
+    if (run_.skin_id != "lady_hunk_v3" || clock < 0 || clock > 220) return;
+    run_.unhurt_kills = clock < 20 ? clock : 0;
+    run_.lady_death_until = clock > 20 ? now + (clock - 20) / 10.0 : -1.0;
+}
+
+bool RunController::EatGoldenEgg() {
+    if (!run_.active || run_.phase != Phase::ArenaActive || run_.skin_id != "jill_fairytale") return false;
+    run_.basket_stacks = std::min(run_.basket_stacks + 1, 5);
+    Event e = MakeEvent(EventType::PerkTriggered);
+    e.Add("source", "grandmas_basket").Add("trigger", "gold_egg").Add("stacks", run_.basket_stacks);
+    Emit(std::move(e));
+    return true;
+}
+
+bool RunController::TriggerFifthSurvivor() {
+    if (!run_.active || run_.phase != Phase::ArenaActive || !run_.character.build.fifth_survivor || run_.survivor_used) return false;
+    run_.survivor_used = true;
+    return true;
+}
+
 void RunController::OnPlayerDamaged(const DamageEvent& damage) {
     if (damage.hp_max > 0.0) {
         run_.player_hp = damage.hp_after;
@@ -4313,6 +4358,7 @@ void RunController::OnPlayerDamaged(const DamageEvent& damage) {
     ArenaMetrics& a = *CurrentArena();
     ++a.damage_events;
     if (damage.amount > 0.0) {
+        NoteHealthLoss();
         ++a.hits;
         run_.ach.hit = true;  // achievements: Flawless
         a.damage_taken += damage.amount;
@@ -5086,6 +5132,8 @@ Result<ArenaResult> RunController::CompleteArena(double now, ArenaEnd end) {
     if (!cut) ForEachSeat([&](int) {
         // The build's own items on every clear (RE6 Chris's hand grenade).
         if (caps_.Has(cap::kInventory)) {
+            if (run_.skin_id == "jill_fairytale" && rating == Rating::S)
+                run_.item_grants.push_back(ItemGrant{0x013E, 1, "build"});
             for (const auto& [item, amount] : run_.character.build.clear_items)
                 run_.item_grants.push_back(ItemGrant{ItemAsGameItem(run_.character.build, item), amount, "build"});
         }
@@ -5856,7 +5904,8 @@ int RunController::SkillLevel() const {
 
 double RunController::SkillPower(int slot) const {
     const MoveUpgrade* u = MoveUpgradeOf(slot);
-    return u != nullptr && u->harder && MoveLevel(slot) >= 2 ? 1.0 + content_->skills().harder : 1.0;
+    const double level = u != nullptr && u->harder && MoveLevel(slot) >= 2 ? 1.0 + content_->skills().harder : 1.0;
+    return level * BasketMultiplier();
 }
 
 const MoveUpgrade* RunController::MoveUpgradeOf(int slot) const {
@@ -6512,10 +6561,17 @@ Status RunController::RerollShop() {
     } else {
         --run_.free_shop_rerolls;
     }
+    StringSet claimed;
+    for (const auto& o : run_.shop_offers) {
+        if (o.kind == ShopOfferKind::Item && !o.price && o.purchased) claimed.insert(o.target_instance_id);
+    }
     PruneLostWeapons();
     const RouteDef* route = Route();
     run_.shop_offers = GenerateShopOffers(streams_->shop, MakeOfferContext(route != nullptr ? route->rarity_bonus : 0.0),
                                           run_.weapons, run_.reroll_tokens, [this] { return NextInstanceId(); });
+    for (auto& o : run_.shop_offers) {
+        if (o.kind == ShopOfferKind::Item && !o.price && claimed.count(o.target_instance_id)) o.purchased = true;
+    }
     AddRefineOffer();
     AddSkillOffer();
     DiscountShop();
@@ -6619,7 +6675,7 @@ Status RunController::Purchase(std::size_t index, std::optional<HealRequest>* ow
         return Fail(op, ErrorCode::GrantFailed, grant.message);
     }
     ++offer.purchases;
-    offer.purchased = offer.kind != ShopOfferKind::Item;
+    offer.purchased = offer.kind != ShopOfferKind::Item || offer.price == 0;
     run_.ach.bought = true;  // achievements: Frugal
     Event e = MakeEvent(EventType::Purchase);
     e.Add("index", index).Add("kind", ShopOfferKindName(offer.kind)).Add("price", offer.price)
@@ -6629,6 +6685,9 @@ Status RunController::Purchase(std::size_t index, std::optional<HealRequest>* ow
     if (!offer.target_instance_id.empty()) e.Add("weapon_instance", offer.target_instance_id);
     if (offer.kind == ShopOfferKind::Weapon) e.Add("weapon", offer.weapon.base_id);
     Emit(std::move(e));
+    // Append only after the last use of the offer reference, since this can reallocate the vector.
+    if (offer.kind == ShopOfferKind::Weapon && run_.character.build.funded_ammo && caps_.Has(cap::kInventory))
+        AddFundedAmmo(run_.shop_offers, *content_, offer.weapon);
     return Status::Success();
 }
 
@@ -7554,7 +7613,7 @@ void RunController::DiscountShop() {
     }
     const double off = std::clamp(PerkEffectSum(EffectKind::ShopDiscount, &EffectParams::value), 0.0, 0.9);
     if (off <= 0.0) return;
-    for (ShopOffer& o : run_.shop_offers) o.price = std::max<std::int64_t>(1, RoundAmount(static_cast<double>(o.price) * (1.0 - off)));
+    for (ShopOffer& o : run_.shop_offers) if (o.price > 0) o.price = std::max<std::int64_t>(1, RoundAmount(static_cast<double>(o.price) * (1.0 - off)));
 }
 
 std::vector<StopRequest> RunController::ConsumeStopRequests() {
@@ -8139,8 +8198,13 @@ Status RunController::MirrorOnlineArena(int arena, bool active, double now) {
     const bool begun = active && (run_.phase != Phase::ArenaActive || arena != run_.arena_index);
     run_.arena_index = arena;
     run_.phase = active ? Phase::ArenaActive : Phase::RouteSelection;
-    if (begun) RefillTimedCharges();
-    if (begun) StampCurses();
+    if (begun) {
+        run_.basket_stacks = 0;
+        run_.survivor_used = false;
+        run_.lady_death_until = -1.0;
+        RefillTimedCharges();
+        StampCurses();
+    }
     return Status::Success();
 }
 
@@ -8541,6 +8605,7 @@ Status RunController::StartAtArena(int arena, int stage, bool nightmare) {
 }
 
 std::int64_t RunController::SaleValue(std::int64_t game_item, std::int64_t count) const {
+    if (game_item == 0x013E && run_.skin_id == "jill_fairytale") return 0;  // basket eggs stack with found eggs
     // A gun at the rarity the run holds it at (Common when it holds none).
     Rarity rarity = Rarity::Common;
     for (const WeaponBaseDef& base : content_->weapons()) {
@@ -8555,7 +8620,8 @@ std::int64_t RunController::SaleValue(std::int64_t game_item, std::int64_t count
 // The shop's upgrade and refine offers for a gun that left the run (sold, lost): gone with it, never offered under its id.
 void RunController::ForgetOffersFor(const std::string& instance_id) {
     const auto stale = [&instance_id](const ShopOffer& o) {
-        return !o.purchased && (o.kind == ShopOfferKind::WeaponUpgrade || o.kind == ShopOfferKind::Refine) && o.target_instance_id == instance_id;
+        return !o.purchased && (o.kind == ShopOfferKind::WeaponUpgrade || o.kind == ShopOfferKind::Refine ||
+                                (o.kind == ShopOfferKind::Item && !o.price)) && o.target_instance_id == instance_id;
     };
     run_.shop_offers.erase(std::remove_if(run_.shop_offers.begin(), run_.shop_offers.end(), stale), run_.shop_offers.end());
 }

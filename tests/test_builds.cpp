@@ -1734,6 +1734,7 @@ TEST_CASE("skins round 1 as shipped: HUNK, Claire, Krauser, Piers and four more 
         CHECK(s->mod->files.front().Accepts(w.size));
     }
     // The variants each mod page offers.
+    CHECK(skin("hunk", "hunk_death")->mod->files.front().Accepts(19558000));
     CHECK(skin("hunk", "hunk_death")->mod->files.front().Accepts(10269463));
     CHECK(skin("chris", "chris_gunslinger")->mod->files.front().Accepts(10267413));
     CHECK(skin("krauser", "krauser_face_paint")->mod->files.front().Accepts(52203751));
@@ -1859,11 +1860,11 @@ std::pair<int, int> PngSize(const std::filesystem::path& file) {
 // The user, 2026-12-07: "you have portraits made by MrPatriot (credit him for the portraits from now on)": a square bust
 // on transparency, 512 a side, for every mod skin but Ada's Agent and Claire's Degeneration (the user's render and a cut
 // from its mod's preview, as before), each shipped as <skin id>.png.
-TEST_CASE("every mod skin's picture ships in configs/portraits under its id: MrPatriot's 28, Ada Agent's and Claire Degeneration's",
+TEST_CASE("each mod outfit has a portrait, including MrPatriot's 28 and two temporary emblems",
           "[builds]") {
     const ContentLoadResult r = Content::LoadFromDirectory(test::ConfigDir());
     REQUIRE(r.ok());
-    const std::set<std::string> notHis = {"ada_agent", "claire_degeneration"};
+    const std::set<std::string> notHis = {"ada_agent", "claire_degeneration", "lady_hunk_v3", "jill_fairytale"};
     std::set<std::string> named;
     int his = 0;
     for (const CharacterDef& c : r.content->characters()) {
@@ -2266,4 +2267,146 @@ TEST_CASE("Every health perk's row says the health its run starts with", "[build
     }
     CHECK(perks >= 3);  // Predator, Assassin, G-Virus
     CHECK(rows >= 4);   // Midnight Wesker; Ada's Assignment and Damnation; Sherry's Asia and Monitor
+}
+
+TEST_CASE("Lady Death, Gas Grenade and 5th Survivor are separate counters", "[builds][gift]") {
+    const auto content = test::Load(ReadContentSources(test::ConfigDir()));
+    Profile p;
+    const auto* lady = content->FindCharacter("ladyhunk");
+    REQUIRE(lady);
+    p.achievements.counters["splus_as:chris"] = 4;
+    p.achievements.counters["splus_as:wesker"] = 5;
+    p.stats.s_rank_arenas = 99;
+    CHECK(CheckChallenge(lady->unlock, p.stats, &p.achievements).current == 9);
+    CHECK_FALSE(CheckChallenge(lady->unlock, p.stats, &p.achievements).met());
+    ++p.achievements.counters["splus_as:wesker"];
+    // A shared-screen game now has one clear counter, even when two masteries progress.
+    p.achievements.counters["splus_arenas"] = 9;
+    CHECK_FALSE(CheckChallenge(lady->unlock, p.stats, &p.achievements).met());
+    ++p.achievements.counters["splus_arenas"];
+    REQUIRE(CheckChallenge(lady->unlock, p.stats, &p.achievements).met());
+    test::Harness h(content, p);
+    auto& run = h.rc;
+    run.SetInstalledModSkins({"lady_hunk_v3"});
+    REQUIRE(run.StartRun("ladyhunk", 12, "lady_hunk_v3").ok());
+    REQUIRE(run.BeginArena(0).ok());
+    REQUIRE(run.TriggerFifthSurvivor());
+    CHECK_FALSE(run.TriggerFifthSurvivor());
+    REQUIRE(run.Special(0, 0).kind == "gas_grenade");
+    const int n = run.RemainingEnemies();
+    REQUIRE(n >= 14);
+    test::KillN(run, n - 14, 0.0);
+    run.OnPlayerDamaged({4, 10, 1000, 990, 1000});
+    CHECK(run.state().unhurt_kills == 0);
+    test::KillN(run, 14, 5.0);
+    REQUIRE(run.CompleteArena(10).ok());
+    REQUIRE(run.ContinueToRewards().ok());
+    REQUIRE(run.ChooseReward(0).ok());
+    REQUIRE(run.LeaveShop().ok());
+    REQUIRE(run.ChooseRoute(0).ok());
+    REQUIRE(run.BeginArena(15).ok());
+    CHECK(run.TriggerFifthSurvivor());
+    CHECK(run.LadyDeathClock(15) == 14);
+    test::KillN(run, 6, 16);
+    CHECK(run.Special(17, 0).charges == 2);
+    REQUIRE(run.UseSpecial(17, 1, 0).ok());
+    CHECK(run.Special(18, 0).charges == 1);
+    HitContext hit;
+    hit.now = 18;
+    hit.is_melee = true;
+    const auto melee = run.ComputeOutgoingMultiplier(hit);
+    CHECK(melee.crit);
+    CHECK(melee.breakdown.crit_multiplier == Catch::Approx(2));
+    hit.is_melee = false;
+    hit.weapon_id = "m92f";
+    CHECK(run.ComputeOutgoingMultiplier(hit).crit);
+    CHECK(run.LadyDeathClock(36.6) == 0);
+    REQUIRE(run.DevGrantPerk("curse_shaky_hands").ok());
+    CHECK_FALSE(run.ComputeOutgoingMultiplier(hit).crit);
+}
+
+TEST_CASE("Fairytale earns a hidden outfit, eggs stack through five and do not sell", "[builds][gift]") {
+    const auto content = test::Load(ReadContentSources(test::ConfigDir()));
+    const auto* jill = content->FindCharacter("jill");
+    REQUIRE(jill);
+    const auto* skin = FindSkin(*jill, "jill_fairytale");
+    REQUIRE(skin);
+    Profile p;
+    p.unlocked_characters.insert("jill");
+    p.stats.bosses_beaten.insert("boss:uEm84");
+    CHECK_FALSE(CheckChallenge(skin->unlock, p.stats, &p.achievements).met());
+    p.achievements.earned["sec-fairytale"].tier = 1;
+    test::Harness h(content, p);
+    auto& run = h.rc;
+    run.SetInstalledModSkins({"jill_fairytale"});
+    REQUIRE(run.StartRun("jill", 5, "jill_fairytale").ok());
+    CHECK(run.state().character.build.special.kind == "sweep_flip");
+    const auto& grants = run.state().item_grants;
+    CHECK(std::any_of(grants.begin(), grants.end(), [](const ItemGrant& g) { return g.game_item == 0x013E && g.count == 5; }));
+    CHECK(run.SaleValue(0x013E, 5) == 0);
+    run.ConsumeItemGrants();
+    REQUIRE(run.BeginArena(0).ok());
+    HitContext hit;
+    hit.now = 1;
+    hit.is_melee = true;
+    const double base = run.ComputeOutgoingMultiplier(hit).multiplier;
+    for (int i = 1; i <= 6; ++i) {
+        REQUIRE(run.EatGoldenEgg());
+        CHECK(run.SkillPower(0) == Catch::Approx(1 + std::min(i, 5) * 0.2));
+        CHECK(run.ComputeOutgoingMultiplier(hit).multiplier == Catch::Approx(base * (1 + std::min(i, 5) * 0.2)));
+    }
+    test::KillN(run, run.RemainingEnemies(), 2.0);
+    REQUIRE(run.CompleteArena(10).ok());
+    CHECK_FALSE(run.EatGoldenEgg());
+    REQUIRE(run.state().results.back().rating == Rating::S);
+    const auto bonus = run.ConsumeItemGrants();
+    CHECK(std::count_if(bonus.begin(), bonus.end(), [](const ItemGrant& g) { return g.game_item == 0x013E && g.count == 1; }) == 1);
+    REQUIRE(run.ContinueToRewards().ok());
+    REQUIRE(run.ChooseReward(0).ok());
+    REQUIRE(run.LeaveShop().ok());
+    REQUIRE(run.ChooseRoute(0).ok());
+    REQUIRE(run.BeginArena(15).ok());
+    CHECK(run.state().basket_stacks == 0);
+}
+
+TEST_CASE("Umbrella's Funding pays once per gun, including a magnum, even with a reroll", "[builds][gift]") {
+    const auto content = test::Load(ReadContentSources(test::ConfigDir()));
+    Profile open;
+    UnlockEverything(open, *content);
+    open.equipped_perks["ladyhunk"] = {"lady_funding", "lady_breaker"};
+    test::Harness h(content, open);
+    auto& run = h.rc;
+    run.SetInstalledModSkins({"lady_hunk_v3"});
+    REQUIRE(run.StartRun("ladyhunk", 5, "lady_hunk_v3").ok());
+    CHECK(run.state().character.build.funded_ammo);
+    REQUIRE(run.DevGrantWeapon(MakeStartingWeapon("l_hawk", "")).ok());
+    ToShop(run, 0);
+    REQUIRE(run.AdjustSupplies(50000, "test").ok());
+    SECTION("sell a gun before taking its ammunition") {
+        REQUIRE(run.DropWeapon(0x0117, "sold").ok());
+        for (const auto& o : run.ShopOffers()) CHECK(o.item_id != "shotgun_shells");
+        return;
+    }
+    SECTION("claim the bundles") { CHECK(run.state().character.build.funded_ammo); }
+    std::set<std::string> bundles;
+    for (std::size_t n = 0; n < run.ShopOffers().size(); ++n) {
+        const auto o = run.ShopOffers()[n];
+        CHECK(o.kind != ShopOfferKind::Heal);
+        if (o.kind != ShopOfferKind::Item) continue;
+        const auto* def = content->loadouts().FindEquipment(o.item_id);
+        REQUIRE(def);
+        CHECK((def->game_item >> 8) != 3);
+        if ((def->game_item >> 8) != 2) continue;
+        CHECK(o.price == 0);
+        bundles.insert(o.item_id);
+        REQUIRE(run.Purchase(n).ok());
+        CHECK(run.Purchase(n).code == ErrorCode::AlreadyBought);
+    }
+    CHECK(bundles.count("handgun_ammo"));
+    CHECK(bundles.count("shotgun_shells"));
+    CHECK(bundles.count("magnum_ammo"));
+    REQUIRE(run.RerollShop().ok());
+    for (const auto& o : run.ShopOffers()) {
+        if (o.kind == ShopOfferKind::Item && !o.price) CHECK(o.purchased);
+    }
 }

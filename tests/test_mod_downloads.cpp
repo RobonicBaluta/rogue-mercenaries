@@ -210,8 +210,8 @@ TEST_CASE("mod downloads: the shipped configs give every costume, enemy and plug
         if (d.kind == M::Kind::Bingo) ++bingo;
         if (d.kind == M::Kind::Movement) ++movement;
     }
-    CHECK(skins == 21);
-    CHECK(looks == 30);
+    CHECK(skins == 23);
+    CHECK(looks == 32);
     CHECK(enemies == 10);
     CHECK(bingo == 1);
     CHECK(movement == 1);

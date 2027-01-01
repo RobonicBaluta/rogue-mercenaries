@@ -617,6 +617,38 @@
           "unlock_boss": "boss:uEm43",
           "unlock_count": 1,
           "unlock_text": "Beat U-8"
+        },
+        {
+          "id": "jill_fairytale",
+          "name": "Fairytale",
+          "costume_index": 7,
+          "mod": {
+            "name": "Red Riding Hood Jill",
+            "author": "pipp",
+            "url": "https://www.nexusmods.com/residentevil5goldedition/mods/519",
+            "files": [
+              {
+                "name": "uPl02JillCos2.arc",
+                "size": 18032713
+              }
+            ],
+            "portrait": {
+              "file": "jill_fairytale.png"
+            },
+            "download": "red riding hood jill mercs",
+            "drop_folder": "Jill - Fairytale"
+          },
+          "build": {
+            "name": "Grandma's Basket",
+            "icon": "egg",
+            "starting_items": {
+              "0x013e": 5
+            },
+            "summary": "5 gold eggs, 1 per S or better. Each adds 20 percent damage up to 100. Special 2 eats one at full HP."
+          },
+          "unlock_kind": "jill_mirror",
+          "unlock_count": 1,
+          "unlock_text": "An old fight, from the other side"
         }
       ],
       "short_name": "Jill",
@@ -1419,7 +1451,8 @@
                 "name": "uPl00ChrisCos3.arc",
                 "sizes": [
                   10141543,
-                  10269463
+                  10269463,
+                  19558000
                 ]
               }
             ],
@@ -1429,7 +1462,7 @@
             "portrait": {
               "file": "hunk_death.png"
             },
-            "download": "Mr. Death, version 1",
+            "download": "Mr. Death, version 1 or Nexus 1094 Chris Sheva V3",
             "drop_folder": "HUNK - Mr. Death"
           },
           "build": {
@@ -2251,6 +2284,60 @@
       "unlock_kind": "total_kills",
       "unlock_count": 1000,
       "unlock_text": "Kill 1000 enemies in total"
+    },
+    {
+      "id": "ladyhunk",
+      "name": "Lady HUNK",
+      "enabled": true,
+      "starting_weapons": [
+        "m92f"
+      ],
+      "exclusive_mechanic": "",
+      "unlock_cost_credits": 0,
+      "costume_index": 11,
+      "skins": [
+        {
+          "id": "lady_hunk_v3",
+          "name": "Lady HUNK",
+          "costume_index": 11,
+          "mod": {
+            "name": "Mr. Death and Lady Hunk Reimagined",
+            "author": "Freyr95 and team",
+            "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1094",
+            "files": [
+              {
+                "name": "uPl01ShebaCos4.arc",
+                "size": 29062279
+              }
+            ],
+            "folders": [
+              "sound\\dlc_characters\\bertha"
+            ],
+            "portrait": {
+              "file": "lady_hunk_v3.png"
+            },
+            "download": "Mr Death And Lady Hunk Reimagined Chris Sheva V3",
+            "drop_folder": "Lady HUNK"
+          },
+          "build": {
+            "name": "Lady Death",
+            "icon": "crosshair",
+            "pistol_in_hand": true,
+            "summary": "20 kills without losing health make every hit critical for 20 seconds. The count carries over."
+          }
+        }
+      ],
+      "short_name": "Lady HUNK",
+      "possessive": "her",
+      "starting_passive": "lady_survivor",
+      "skill_pool": [
+        "lady_funding",
+        "lady_training",
+        "lady_breaker"
+      ],
+      "unlock_kind": "s_plus_arenas",
+      "unlock_count": 10,
+      "unlock_text": "Earn 10 S plus ratings with any character"
     },
     {
       "id": "tester",

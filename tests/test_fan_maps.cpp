@@ -16,6 +16,7 @@
 
 #include "rm/effects.h"
 #include "rm/fan_maps.h"
+#include "rm/map_looks.h"
 #include "rm/project_bingo.h"
 #include "rm/routes.h"
 #include "test_support.h"
@@ -946,4 +947,18 @@ TEST_CASE("fan maps: the real downloads", "[.][fan_maps_real]") {
         for (const fan::Point& p : arena->chests) std::printf(" [%.0f, %.0f, %.0f]", p[0], p[1], p[2]);
         std::printf("\n");
     }
+}
+
+TEST_CASE("Village uses its day archive with the native night look offline only", "[map_looks][gift]") {
+    const auto content = WithFans();
+    RunMap map;
+    map.layers.resize(1);
+    auto& node = map.layers[0].emplace_back();
+    node.map_key = fan::kFirstKey + 2;
+    Rng rng = Rng::Derive(42, streams::kLook);
+    PlanLooks(*content, rng, map);
+    REQUIRE(LookOf(*content, node));
+    CHECK(LookOf(*content, node)->id == "night");
+    PlanLooks(*content, rng, map, 0, true);
+    CHECK_FALSE(LookOf(*content, node));
 }
