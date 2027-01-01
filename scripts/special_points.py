@@ -131,7 +131,12 @@ def areas(points):
 
 
 def sealed(stage, p):
-    """Whether `p` is inside one of the stage's shut containers (SEALED)."""
+    """Whether `p` is behind a door that stays closed in a run."""
+    # Mkono's room (Discord 1588503679168942213): exclude the upper passages and both ground-floor corridors.
+    # Stay a metre inside OM0914 U019 (z -19512.5) and OM0918 U018 (z -16485), clear of the doorways.
+    # All eight Majini spawned at -10195 0 -16193, and the rescue moved Mkono to -10385 0 -16149.
+    if stage == 308:
+        return p[1] > 50 or not -19400 <= p[2] <= -16600
     return any(b[0] <= p[0] <= b[3] and b[1] <= p[1] <= b[4] and b[2] <= p[2] <= b[5] for b in SEALED.get(stage, []))
 
 

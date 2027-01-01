@@ -918,6 +918,44 @@ TEST_CASE("an enemy's call for help joins the arena's count: the counter goes up
     CHECK(h.rc.IsArenaComplete());
 }
 
+// Discord 1588503679168942213, run_0457: both waves chose the same point past OM0918. The rescue
+// moved Mkono into that corridor too, and one chest stood past OM0914 at the other end of the room.
+TEST_CASE("Mkono's reinforcements, rescues and supplies stay inside the two shut doors", "[director]") {
+    const auto loaded = Content::LoadFromDirectory(test::ConfigDir());
+    REQUIRE(loaded.ok());
+    const MapDef* map = loaded.content->FindMapByStage(308);
+    REQUIRE(map != nullptr);
+    using Spot = std::array<double, 3>;
+    const auto inside = [](const Spot& p) { return p[1] <= 50 && p[2] >= -19400 && p[2] <= -16600; };
+    CHECK(map->chests.size() == 8);
+    for (const auto* spots : {&map->points, &map->chests}) {
+        for (const Spot& p : *spots) {
+            CAPTURE(p);
+            CHECK(inside(p));
+        }
+    }
+
+    Director d(*map, 1, 3, 457);
+    const Spot player{-10400, -15, -17960};
+    const auto boss = d.Tick(0.0, player);
+    REQUIRE(boss.size() == 1);
+    REQUIRE(boss[0].unit_class == "uEm41");
+    d.Spawned(boss[0].ticket, "mkono");
+    // Even if the line-of-sight check prefers only the reported spot, both waves must arrive inside.
+    const auto preferred = [](const Spot& p) { return p == Spot{-10194.9, 0, -16193.3}; };
+    for (double now : {7.0, 19.0}) {
+        d.AddWave(std::vector<Director::AddSpec>(4, Director::AddSpec{MapEnemy{"uEm10"}}), now);
+        const auto wave = d.Tick(now, player, preferred);
+        REQUIRE(wave.size() == 4);
+        for (const auto& add : wave) {
+            CHECK(add.add);
+            CHECK(inside(add.pos));
+            d.Spawned(add.ticket, std::to_string(add.ticket));
+        }
+    }
+    CHECK_FALSE(d.Relocate("mkono", player, [](const Spot& p) { return p == Spot{-10385.4, 0, -16149.4}; }));
+}
+
 TEST_CASE("a boss's adds come at their time from map points and never count toward the budget", "[director]") {
     MapDef map = TestMap(5);
     map.boss = MapBoss{"uEm81", "Wesker", 8500};

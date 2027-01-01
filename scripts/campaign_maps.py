@@ -86,11 +86,10 @@ STARTS = {
 # the ledge where that climb ends (its waypoints: boat 41-46, the climb 77, the ledge 113).
 # Points below a height are left out: nobody spawned there could leave either.
 BELOW = {204: 90.0}
-# Points above a height are left out. s308: the lair's floor only (its 78 points are one linked floor);
-# the corridors above it are past the doors the story keeps closed, so a chest there could not be reached.
+# Points above a height are left out. For s308, special_points.sealed checks both the floor and the doors.
 # s108: Popokarimu's fight floor (its waypoints within 30 m of the landing are 6 to 13.4 m up); a chest
 # went on a ledge 21.5 m up.
-ABOVE = {108: 1400.0, 308: 50.0}
+ABOVE = {108: 1400.0}
 # Boxes (x0, z0, x1, z1) whose points and chests are left out. s204: the western walkway (x 27700 to
 # 31300, 3 to 4.5 m up) ends 17 m short of the floor the player fights on and 3.4 m above it, with no
 # waypoint between: of 7 Majini spawned there in a player's arena (2026-11-19, alpha.33, adapter.log

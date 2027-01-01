@@ -370,6 +370,8 @@ def check(entry):
     back = set().union(*(reach.back_to(r) for r in roots | {home}))  # or to a player's start
 
     def judge(p):
+        if sealed(stage, p):
+            return None, 'behind a shut door'
         if area and not (area[0] <= p[0] <= area[3] and area[2] <= p[2] <= area[5]):
             return None, "outside the map's area (the next map's yard on the same stage)"
         floor, walked, why = stand(meshes, p, stage)
@@ -396,7 +398,7 @@ def check(entry):
         def good(spots):
             out = []
             for p in spots:
-                if sealed(stage, p) or any(math.dist(p, c) < MERGE for c in kept):
+                if any(math.dist(p, c) < MERGE for c in kept):
                     continue
                 if area and min(p[0] - area[0], area[3] - p[0], p[2] - area[2], area[5] - p[2]) < AREA_EDGE:
                     continue  # walking round it would start the yard's count (LEAVING THE YARD)
