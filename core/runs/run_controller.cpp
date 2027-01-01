@@ -1564,7 +1564,7 @@ bool RunController::CanResumeRun() const {
     return !run_.active && profile_.active_run && !profile_.active_run->resume.empty();
 }
 
-Result<std::string> RunController::ResumeRun() {
+Result<std::string> RunController::ResumeRun(bool secondPlayerMovement) {
     constexpr std::string_view op = "resume_run";
     if (run_.active) return Fail(op, ErrorCode::RunInProgress, "run " + run_.run_id + " is active");
     if (!CanResumeRun()) return Fail(op, ErrorCode::NoActiveRun, "no run to go on with");
@@ -1632,7 +1632,7 @@ Result<std::string> RunController::ResumeRun() {
     const bool fightKept = saved.fight_arena > 0 || !saved.fight_marks.empty();
     if (saved.save_mismatch) r.save_mismatch = true;
     if (!rules_changed_.empty()) r.rules_changed = true;
-    const bool addedMovement = enhanced_movement_ && !r.enhanced_movement;
+    const bool addedMovement = (enhanced_movement_ || (secondPlayerMovement && r.seats.size() > 1)) && !r.enhanced_movement;
     if (addedMovement) r.enhanced_movement = true;
     std::string adapter = redo && !saved.fight_adapter.empty() ? saved.fight_adapter : saved.resume_adapter;
     run_ = std::move(r);

@@ -57,6 +57,8 @@
 #include "mod_extract.h"
 #include "area_cameras.h"
 #include "gameplay.h"
+#include "aim_menu.h"
+#include "settings_reset.h"
 #include "scene_look.h"
 #include "scene_look_math.h"
 #include "stage_fixes.h"
@@ -5036,14 +5038,21 @@ void ResetBoards() {
 
 // Mark this PC's records before enabling movement. OFF changes the default for the next run.
 // The controller keeps an active run's mark, and online each PC still posts its own record.
+bool FreeAimForRun() {
+    const bool split = g->onlineMenuMode == 0 && engine::Caps().splitScreen && g->run->SeatCount() > 1;
+    return aim::WithEm(g->settings.aiming, gameplay::AimReady(), split);
+}
+
 bool SyncGameplay(bool emLoaded) {
     const auto& o = g->settings.gameplay;
-    const auto movement = gameplay::MovementFor(o.walk, gameplay::WalkReady(), emLoaded, o.walk && gameplay::EmControlsMovement());
+    auto movement = gameplay::MovementFor(o.walk, gameplay::WalkReady(), emLoaded, o.walk && gameplay::EmControlsMovement());
+    movement.withEm = movement.withEm || FreeAimForRun();
     if (g->run->EnhancedMovement() != movement.withEm) {
         g->run->SetEnhancedMovement(movement.withEm);
         g_boards.em.reset();
         ResetBoards();
     }
+    gameplay::SyncAim(g->settings.aiming);
     gameplay::Sync(o, movement);
     return movement.walk;
 }
@@ -9852,6 +9861,8 @@ private:
     using Item = nativemenu::Item;
     using Outcome = nativemenu::Outcome;
     using ScreenId = nativemenu::ScreenId;
+    MenuReset menuReset_;
+    int aimSeat_ = 0;
 
     // LEADERBOARDS' items and table as they stand (board_menus.h).
     boardmenus::BoardScreenParts BoardsParts(rm::RunController& run) {
@@ -10047,7 +10058,7 @@ private:
     // The confirm card (ScreenId::Confirm; the user's pick in the Smaller Improvements workshop, 2026-12-09, U5: "a card
     // for the big ones", A to go on, B to keep): a new run over the saved one, today's DAILY, abandoning the saved online
     // run. What it goes on to, set as it opens.
-    enum class ConfirmKind { None, NewRun, NewRunLength, Daily, Style, AbandonOnline, DiscordLobby, ResetSound, ResetKeys, KeyClash };
+    enum class ConfirmKind { None, NewRun, NewRunLength, Daily, Style, AbandonOnline, DiscordLobby, ResetSound, ResetKeys, KeyClash, ResetAll, ResetAim };
     ConfirmKind confirmKind_ = ConfirmKind::None;
     std::string confirmLength_;
     // RANDOM's reveal (ScreenId::RandomDraw): what it shows, when it goes on by itself, and the start it goes on with.
@@ -10145,6 +10156,18 @@ private:
                                             false, 0, ""});
                 return screen;
             }
+            case ConfirmKind::ResetAim:
+                screen.header = aimSeat_ ? "RESET P2 AIM?" : "RESET P1 AIM?";
+                text = "Restore the original controls and sight for this player.";
+                go = "CANCEL";
+                keep = "RESET AIM";
+                break;
+            case ConfirmKind::ResetAll:
+                screen.header = "RESET ALL MOD SETTINGS?";
+                text = "Restore controls, sound, both sights and other local options.\nUndo is available until you close MOD SETTINGS.";
+                go = "CANCEL";
+                keep = "RESET ALL";
+                break;
             case ConfirmKind::ResetSound:
                 // MOD SETTINGS' RESET SOUND and RESET KEYS (the Sound and keys workshop's quick pick "a RESET row on each").
                 screen.header = "RESET SOUND?";
@@ -10173,6 +10196,48 @@ private:
         screen.items.push_back(Item{go, text, false, 0, ""});
         screen.items.push_back(Item{keep, text, false, 0, ""});
         return screen;
+    }
+
+    void ResetOrUndo() {
+        const bool undo = menuReset_.CanUndo();
+        if (!menuReset_.Apply(g->settings, [](const Settings& v) { return SaveMenuSettings(g->paths, v); })) {
+            g->toasts.Push("Could not save. Settings unchanged.", 5.0);
+            return;
+        }
+        overlay::SetToggleKey(g->settings.overlayKey);
+        g_keyNotes.clear();
+        matchui::SetSplitTextSize(g->settings.splitMenuTextSize);
+        DriveSoundMix(Now(), true);
+        SyncGameplay(emlimits::Current().loaded);
+        g->toasts.Push(undo ? "Previous settings restored." : "Settings reset. Undo before leaving MOD SETTINGS.", 5.0);
+    }
+
+    bool SaveAim(const aim::Options& next) {
+        auto& current = g->settings.aiming[aimSeat_];
+        const auto previous = current;
+        current = next;
+        if (!SaveMenuSettings(g->paths, g->settings)) {
+            current = previous;
+            g->toasts.Push("Could not save. Aiming unchanged.", 5.0);
+            return false;
+        }
+        SyncGameplay(emlimits::Current().loaded);
+        return true;
+    }
+
+    nativemenu::Decision StepAim(int index, int dir, bool accept) {
+        nativemenu::Decision d;
+        d.outcome = Outcome::Denied;
+        auto profiles = g->settings.aiming;
+        const auto rows = aim::Rows(profiles[aimSeat_]);
+        if (index < 0 || index >= static_cast<int>(rows.size())) return d;
+        const auto row = rows[index];
+        if (row == aim::Row::Reset && accept) return AskFirst(ConfirmKind::ResetAim);
+        if ((row == aim::Row::Camera || row == aim::Row::Pointer) && !gameplay::AimReady()) return d;
+        if (row == aim::Row::Display && !gameplay::SightReady()) return d;
+        if (aim::Step(profiles, aimSeat_, row, dir) && (row == aim::Row::Seat || SaveAim(profiles[aimSeat_])))
+            d.outcome = Outcome::Refresh;
+        return d;
     }
 
     // ONLINE CO-OP's QUICK JOIN ("quick"), BROWSE HOSTS ("browse") and HOST PUBLIC ("host"): into RE5's flow, else why not.
@@ -10299,7 +10364,8 @@ private:
             d.outcome = Outcome::Back;
             return d;
         }
-        if (index != 0 || kind == ConfirmKind::None) {
+        const int yes = kind == ConfirmKind::ResetAll || kind == ConfirmKind::ResetAim ? 1 : 0;
+        if (index != yes || kind == ConfirmKind::None) {
             RM_LOGI("menu: the confirm card kept things as they are (kind %d)", static_cast<int>(kind));
             confirmKind_ = ConfirmKind::None;
             d.outcome = Outcome::Back;
@@ -10314,6 +10380,14 @@ private:
             case ConfirmKind::Style: return StartStyleNow(run);
             case ConfirmKind::AbandonOnline:
                 AbandonOnlineSaved(run);
+                d.outcome = Outcome::Back;
+                return d;
+            case ConfirmKind::ResetAll:
+                ResetOrUndo();
+                d.outcome = Outcome::Back;
+                return d;
+            case ConfirmKind::ResetAim:
+                SaveAim({});
                 d.outcome = Outcome::Back;
                 return d;
             case ConfirmKind::ResetSound:
@@ -10693,6 +10767,9 @@ private:
                 // Left and right on RANKING (under PLAY: the second row, DAILY RUN's third under GET <NAME>'S MOD).
                 if ((button == "LEFT" || button == "RIGHT") && index == (id == ScreenId::Daily && DailyGetRowShown(run) ? 2 : 1))
                     d = StepRanking(run, button == "LEFT" ? -1 : 1, false);
+                break;
+            case ScreenId::Aiming:
+                if (button == "LEFT" || button == "RIGHT") d = StepAim(index, button == "RIGHT" ? 1 : -1, false);
                 break;
             case ScreenId::ModSettings:
                 // A KEYS row waiting for its key (native_menu's Screen::keyCapture): each frame, and B (sound_keys.inc).
@@ -11370,6 +11447,9 @@ private:
             case ScreenId::Confirm: screen = ConfirmScreen(run); break;
             case ScreenId::RunCard: screen = RunCardScreen(run); break;
             case ScreenId::SoundSettings: screen = SoundSettingsScreen(); break;  // the RUN card's SOUND (sound_keys.inc)
+            case ScreenId::Aiming: OwnFrame([&] {
+                screen = aim::Menu(g->settings.aiming, aimSeat_, gameplay::AimReady(), gameplay::SightReady());
+            }); break;
             case ScreenId::PadPick: screen = PadPickScreen(); break;              // a KEYS row's combo (X)
             case ScreenId::ModSettings: OwnFrame([&] {
                 // In tabs (the user, 2026-12-20: "make different tabs for settings, they are starting to be many options"): each
@@ -11416,6 +11496,10 @@ private:
                 else
                     add(st::kAimWalk, valueRow("MOVE WHILE AIMING", "Walk while aiming, shooting and reloading.\nON puts ranked runs in the WITH EM category.",
                                               {"OFF", "ON"}, options.walk ? 1 : 0, "boot", false));
+                add(st::kAiming, Item{"AIMING", "Choose a camera, sight and laser for each player. Free aim puts ranked runs in WITH EM.", false, 0, "crosshair"});
+                add(st::kResetAll, Item{menuReset_.CanUndo() ? "UNDO RESET" : "RESET ALL MOD SETTINGS",
+                    menuReset_.CanUndo() ? "Restore your previous settings. This discards changes made since the reset." :
+                    "Restore all local preferences, including key bindings. Saves and permissions stay as they are.", false, 0, ""});
                 add(st::kSniper, valueRow(
                     "SNIPER AIM",
                     g->settings.sniperNormalAim ? "Snipers aim over the shoulder. Press " + KeyName(g->settings.scopeKey) + " (P1) or\nclick RS while aiming to scope."
@@ -13513,6 +13597,8 @@ private:
                     break;
                 }
                 if (row == MainRow::Settings) {
+                    menuReset_.Close();
+                    aimSeat_ = 0;
                     d.outcome = Outcome::Push;
                     d.next = ScreenId::ModSettings;
                     break;
@@ -13916,14 +14002,27 @@ private:
                 d.outcome = Outcome::StartRun;
                 break;
             }
+            case ScreenId::Aiming:
+                if (index < 0) d.outcome = Outcome::Back;
+                else d = StepAim(index, 1, true);
+                break;
             case ScreenId::ModSettings: {
                 if (index < 0) {
+                    menuReset_.Close();
                     d.outcome = Outcome::Back;
                     break;
                 }
                 namespace st = settingstabs;
                 const std::string key = SettingKey(index);
-                if (key == st::kMovement || key == st::kQol || key == st::kBingo || key == st::kEnemyMods || key == st::kFanMaps) {
+                if (key == st::kAiming) {
+                    d.outcome = Outcome::Push;
+                    d.next = ScreenId::Aiming;
+                } else if (key == st::kResetAll) {
+                    if (menuReset_.CanUndo()) {
+                        ResetOrUndo();
+                        d.outcome = Outcome::Refresh;
+                    } else d = AskFirst(ConfirmKind::ResetAll);
+                } else if (key == st::kMovement || key == st::kQol || key == st::kBingo || key == st::kEnemyMods || key == st::kFanMaps) {
                     d.outcome = Outcome::Denied;  // the MODS tab only tells
                 } else if (key == st::kSeasonTag) {
                     // The tag to the clipboard (a supporter writes it in their Ko-fi message).
@@ -15387,6 +15486,7 @@ void HandleNativeMenu(double now) {
         return;
     }
     if (g->coopPlayers == 2 && engine::Caps().splitScreen) JoinPlayerTwo(run);
+    SyncGameplay(emlimits::Current().loaded);  // include P2 only after joining, before the first resume point
     if (run.state().unranked)
         RM_LOGI("unranked: the run %s is UNRANKED: its mods free, its record never sent to the boards", run.state().run_id.c_str());
     SaveRunStartResume(run);  // S3: a quit or a crash in arena 1 goes on from arena 1 (player 2's seat in it)
@@ -44340,12 +44440,15 @@ bool ContinueRun() {
     // started nothing had told the run.
     run.SetArenaPool(RotationMaps(), -1);
     const int fight = run.SavedFightKind();  // the Cheaters workshop: a fight left (1) or one a crash ended (2)
-    const auto resumed = run.ResumeRun();
+    // The title menu's PLAYERS choice can differ from the seats in this save.
+    SyncGameplay(emlimits::Current().loaded);
+    const auto resumed = run.ResumeRun(gameplay::AimReady() && engine::Caps().splitScreen && g->settings.aiming[1].free);
     if (!resumed.ok()) {
         RM_LOGW("resume: %s", resumed.status().message.c_str());
         g->toasts.Push("The run cannot go on: " + resumed.status().message);
         return false;
     }
+    SyncGameplay(emlimits::Current().loaded);
     if (!RestoreAdapterResumeState(*resumed)) RM_LOGW("resume: going on without the carried inventory");
     // Played again: a fight left now (1), or one left before and backed out of since (its state is the resume point's now).
     const rm::RunState& again = run.state();
@@ -47948,6 +48051,12 @@ private:
             const bool walking = SyncGameplay(emLoaded);
             if (g->run->EnhancedMovement() && InRogueOnlineMatch() && g_onlineStageStartup && g_onlineStageStartup->bridge)
                 g->run->NoteOnlineMovement(g_onlineStageStartup->firstEpoch);
+            static bool toldAim = false;
+            if (!inRun) toldAim = false;
+            if (inRun && !unranked && g->match.inMatch && !toldAim && FreeAimForRun()) {
+                toldAim = true;
+                g->toasts.Push("Free aim ON. Ranked runs go in the WITH EM category.", 6.0);
+            }
             static bool toldWalk = false;
             if (!inRun) toldWalk = false;
             if (walking && inRun && !unranked && g->match.inMatch && !toldWalk) {
@@ -51530,6 +51639,7 @@ void DrawUnguarded() {
     { std::lock_guard lock(g->mutex); DrawSquad(); }
     if (menuVisible && !overlay::IsFocused()) return;
     std::lock_guard lock(g->mutex);
+    if (!menuVisible && !overlay::IsFocused() && !matchui::PauseMenuOpen()) gameplay::DrawAim();
     { ProfileScope p("draw:DrawElementArcs"); DrawElementArcs(); }
     { ProfileScope p("draw:DrawFloorRings"); DrawFloorRings(); }
     { ProfileScope p("draw:DrawNemesisLaser"); DrawNemesisLaser(); }

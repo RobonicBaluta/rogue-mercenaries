@@ -399,6 +399,13 @@ bool VerifySignatures(unsigned timeoutMs) {
     g_caps.gameplayTint = gameplayMode && g_caps.sceneLook && SignatureOk("stage_colours");
     const bool normalCamera = gameplayMode && g_caps.weaponScope && SignatureOk("camera_normal") && SignatureOk("qol_action_ids");
     g_caps.gameplayView = normalCamera && SignatureOk("camera_projection");
+    g_caps.gameplaySight = normalCamera && SignatureOk("aim_beam") && SignatureOk("aim_reticle") &&
+                           SignatureOk("aim_laser_fields") && SignatureOk("qol_pad_mode");
+    g_caps.gameplayAim = g_caps.gameplaySight && SignatureOk("aim_controls") && SignatureOk("aim_angles") &&
+                         SignatureOk("aim_mouse_reverse") &&
+                         SignatureOk("aim_ray") && SignatureOk("aim_cursor") && SignatureOk("aim_split") &&
+                         SignatureOk("aim_pose") && SignatureOk("qol_step_clock") && SignatureOk("qol_input_lock") &&
+                         SignatureOk("qol_freeze") && SignatureOk("qol_local_input");
     g_caps.gameplayWalk = normalCamera && SignatureOk("qol_ready_begin") && SignatureOk("qol_ready_loop") &&
                           SignatureOk("qol_fire") && SignatureOk("qol_reload") && SignatureOk("qol_step_clock") &&
                           SignatureOk("qol_local_input") && SignatureOk("qol_move_axes") && SignatureOk("qol_move_key") &&
@@ -2496,6 +2503,11 @@ bool SetSoundScale(SoundKind kind, float scale, bool now) {
 }
 
 bool SetMusicScale(float scale) { return SetSoundScale(SoundKind::Music, scale, true); }
+
+int AimInversion() {
+    const auto options = SaveOptions();
+    return options && g_caps.gameplayAim ? ReadOr<int>(options + re5::off::kSaveAimReverse, 0) : 0;
+}
 
 bool ReadGameKeys(std::array<std::vector<int>, 40>& out) {
     for (auto& codes : out) codes.clear();

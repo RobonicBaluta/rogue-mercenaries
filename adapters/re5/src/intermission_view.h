@@ -28,6 +28,7 @@ inline View MenuView(const nativemenu::Screen& screen, int cursor, int& offset, 
     View view;
     view.panel = screen.panel;
     view.header = screen.header;
+    view.aimPreview = screen.aimPreview;
     view.motion = screen.motion;
     view.owner = screen.owner;
     view.portrait = screen.portrait;

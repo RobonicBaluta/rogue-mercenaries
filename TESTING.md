@@ -4,6 +4,18 @@
 
 The portable core (`rm_core`) has an automated Catch2 suite (`rm_tests`, 63 test cases) and a headless simulator (`rm_sim`); both build and pass on x64 and Win32 (see Commands). These results say nothing about in-game behaviour on their own. In-game behaviour is verified separately with adapter logs, JSONL telemetry and in-process frame captures from the installed game (`research/capabilities.md` lists the evidence per capability; runs are stored under `build/runs/`).
 
+## Better crosshair (1 January 2027)
+
+| Try | Expected result and evidence |
+| --- | --- |
+| Open MOD SETTINGS > GAME > AIMING on an older install. | CAMERA and SIGHT start at ORIGINAL. The first custom shape is an open cross. Look for `aiming: available sight=1 free=1` in adapter.log. |
+| Turn on FREE AIM, sweep the stick between two targets, push to a side and release aim. Repeat with a mouse and toggle MOUSE POINTER. | The camera waits through the middle 70% of each axis, then follows further travel. Holding still at the boundary stops turning. Lowering hides the sight and raising starts at centre. Pointer mode follows fast mouse travel directly. Check reversed axes with the pointer off. |
+| Choose BOTH. Try each shape, the dimensions, a swatch and CUSTOM for both colours. Fire near a wall and at a distant target. | The live sample follows the edits. The sight follows the shot. The laser spot matches its beam. Try a bow without a native laser. Scope markings remain RE5's. |
+| Give the two players distinct colours and controls. Swap input devices, pause with the sight off centre and try one player going down. | The settings stay with each half and survive a restart. Solo uses P1. Check `aiming: P1` and `aiming: P2` in adapter.log. |
+| Set free aim on P2 only. Continue a solo ranked save and a split ranked save. Try Versus. | The solo run keeps its previous category. The split run enters WITH EM and stays there after disabling free aim. Versus keeps RE5's controls and sight. |
+| Host with free aim and have the guest use a custom sight alone. Swap roles. | Both players see shots and impacts. Each PC keeps its own controls and colours. With no other movement mods only the free aim user gets WITH EM. Compare `aiming: P1 free=1` and `free=0` on the two PCs. |
+| Cancel RESET ALL MOD SETTINGS, then confirm it. Change sound and P2 aim and choose UNDO RESET. Confirm a second reset and leave MOD SETTINGS. | Cancel leaves everything intact. Undo restores the original setup including keys and discards intervening tweaks. Leaving closes the Undo window. Saves, unlocks, identity and sharing choices stay intact. |
+
 ## Lady HUNK, Fairytale and the Village (1 January 2027)
 
 | Try | Expected result and evidence |

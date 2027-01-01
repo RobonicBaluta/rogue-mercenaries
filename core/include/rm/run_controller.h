@@ -1192,7 +1192,8 @@ public:
     /// count so later draws never repeat what was shown. The character rebuilt from content (skin and perk builds),
     /// cooldowns ready. Returns the adapter's state saved with it. Fails when the content no longer has its character or
     /// skin.
-    Result<std::string> ResumeRun();
+    // A movement option specific to local player two only counts if the save has that seat.
+    Result<std::string> ResumeRun(bool secondPlayerMovement = false);
     /// The active run's match was left (a quit, a crash's aftermath): the run stops without being
     /// settled and goes on later from its resume point (the arena it was in is played again; a
     /// screen between arenas comes back as saved). `reason` goes in the RunSuspended event.

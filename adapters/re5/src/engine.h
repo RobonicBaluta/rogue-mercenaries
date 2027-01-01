@@ -57,6 +57,8 @@ struct Verified {
     bool weaponLevels = false;  // a gun's capacity and reload levels (a SHOP upgrade raises them)
     bool weaponScope = false;   // a gun's scope can be turned off (sniper rifles aim like any gun)
     bool gameplayView = false;
+    bool gameplaySight = false;
+    bool gameplayAim = false;
     bool gameplayTint = false;
     bool gameplayWalk = false;
     bool twinGuns = false;      // the boss Jill's SMG units on the player (E16 spike, developer commands)
@@ -564,6 +566,7 @@ bool SetSoundScale(SoundKind kind, float scale, bool now);
 /// key the game takes as it), 0x100 + the mouse's button for its left, right and middle (rm/key_binds.h kMouseMiddle). An
 /// action with none: empty. False (nothing read) without Caps().gameKeys or the save. Any thread (aligned reads).
 bool ReadGameKeys(std::array<std::vector<int>, 40>& out);
+int AimInversion();
 
 // Character id used by the core for a uPlayer subclass ("chris", "sheva", ...).
 std::string CharacterIdForClass(const std::string& className);

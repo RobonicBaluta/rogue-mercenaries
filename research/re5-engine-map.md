@@ -4,6 +4,15 @@ Target: Steam app 21690, build `11465250`, `re5dx9.exe` 1.0.0.129, SHA-256 `7517
 
 Status words: **verified-runtime** (observed in the running game with logs), **verified-static** (bytes/disassembly of the unpacked image, cross-checked by in-process signature match), **hypothesis** (inferred, not yet observed doing what we claim).
 
+## Shoulder aim and the local sight (1 January 2027)
+
+Static trace in the local unpacked build. Live alignment, near cover and split camera transitions still need playtesting.
+
+- The call at `00B8C3F5` updates local aim through `00B86CD0`. Input +4B4 holds yaw in degrees. At `00B87C87` excess travel goes to +454. +450 includes sway and +4B8 is normalised pitch. `00B60753` copies the pose to the player before the usual network update at `00C64C70`. The shoulder camera's pitch update at `008454E0` uses +1D0 with opposite sign, from player +2DC8 or +2908. The controller's player is the argument at `00849F4C`.
+- Mouse travel is the pair at [player +2D64] +914 read by `00B793B0`. `00B680FB` picks the axis reversal bits from the active save options +9C. `00B66DE0` uses the ordinary cursor ray when +291F is 1. `00B6794C` reads screen pixels at +2910/+2914. +2A24 holds heading in radians. +290C stores pitch. +291C gates the live update. The mod borrows cursor mode only during this calculation.
+- `00B76B00` constructs the ray, runs `00B69280` and for pad also `00B68E10`. The shot at `00B95F70` uses the resulting origin and hit at +26F0 and +2700. The laser at +26DC receives visibility, start, end and player number at +204/+210/+220/+2F4 via `0085D570`. `00A7E7E0` draws it per viewport (context +34). `009F2280` updates the cockpit reticle using +370/+375 and the single sprite at +1C94. The longbow can have a valid hit without a beam.
+- Each PC draws only its own opted-in sight. The camera controller owner, the player's own camera and sCamera's viewport player must agree. Equipment, hit processing, projectiles and multiplayer messages remain native. Cosmetic choices stay local. The existing per-PC enhanced movement flag records free aim. On continue, P2 counts only when the saved run has two seats.
+
 ## How this was obtained
 
 1. The shipped executable is packed: unnamed sections whose raw sizes are far below their virtual sizes, a `.bind` SteamStub section as entry point, and one import per DLL. Static analysis of the file on disk is impossible.

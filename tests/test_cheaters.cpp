@@ -13,6 +13,7 @@
 
 #include "../adapters/re5/src/fair_play.h"
 #include "../adapters/re5/src/gameplay_options.h"
+#include "../adapters/re5/src/aim_options.h"
 #include "../adapters/re5/src/send_logs.h"
 #include "rm/leaderboard.h"
 #include "rm/profile.h"
@@ -363,18 +364,38 @@ TEST_CASE("Changed rule files: the run plays and pays, and never posts", "[cheat
     CHECK(ReceiptRefusal(MakeReceipt(*s, ReceiptContext{"0.3.9b", false}, 1, false, false)) == "rules");
 }
 
-TEST_CASE("Built-in walking keeps ranked runs on WITH EM through OFF and a save, then resets for a new run",
+TEST_CASE("P2 free aim on continue follows the saved seats, independent of title menu selection", "[gameplay-options][cheaters]") {
+    const bool two = GENERATE(false, true);
+    test::Harness h;
+    REQUIRE(h.rc.StartRun("alpha", 7).ok());
+    if (two) REQUIRE(h.rc.AddSeat("beta", "").ok());
+    REQUIRE(h.rc.SaveResumePoint(kBefore).ok());
+    test::Harness g(test::LoadFixture(), h.rc.profile());
+    REQUIRE(g.rc.ResumeRun(true).ok());
+    CHECK(g.rc.state().enhanced_movement == two);
+    RunState stored;
+    REQUIRE(ParseRunResume(g.rc.profile().active_run->resume, stored).ok());
+    CHECK(stored.enhanced_movement == two);
+}
+
+TEST_CASE("Built-in walking or free aim keeps ranked runs on WITH EM through OFF and a save, then resets for a new run",
           "[cheaters][gameplay-options]") {
-    using rmre5::gameplay::MovementFor;
+    const bool freeAim = GENERATE(false, true);
+    const auto marked = [freeAim](bool on) {
+        rmre5::aim::Profiles local;
+        local[0].free = freeAim && on;
+        return rmre5::gameplay::MovementFor(!freeAim && on, true, false, false).withEm ||
+               rmre5::aim::WithEm(local, true, false);
+    };
     for (bool startOn : {false, true}) {
         test::Harness h;
         h.rc.SetReceiptContext(ReceiptContext{"0.3.9b", false});
-        h.rc.SetEnhancedMovement(MovementFor(startOn, true, false, false).withEm);
+        h.rc.SetEnhancedMovement(marked(startOn));
         REQUIRE(h.rc.StartRun("alpha", 7).ok());
         CHECK_FALSE(h.rc.state().unranked);
         CHECK(h.rc.state().enhanced_movement == startOn);
-        if (!startOn) h.rc.SetEnhancedMovement(MovementFor(true, true, false, false).withEm);
-        h.rc.SetEnhancedMovement(MovementFor(false, true, false, false).withEm);
+        if (!startOn) h.rc.SetEnhancedMovement(marked(true));
+        h.rc.SetEnhancedMovement(marked(false));
         CHECK_FALSE(h.rc.EnhancedMovement());
         RunState back;
         REQUIRE(ParseRunResume(SerializeRunResume(h.rc.state()), back).ok());

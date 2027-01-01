@@ -159,6 +159,7 @@ struct ViewRow {
     std::string help;            // nativemenu::Item's, for a screen whose items each show theirs (ONLINE CO-OP's doors)
 };
 struct View {
+    std::shared_ptr<const aim::Options> aimPreview;
     std::string header;
     std::string motion;  // nativemenu::Screen's: the screen's name for the entrance motion (empty: the header)
     std::string help;  // wrapped by the renderer for the selected text size

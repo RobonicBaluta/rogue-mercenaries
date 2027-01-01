@@ -116,6 +116,17 @@ constexpr std::uintptr_t kFnAreaCameraCheck = 0x00841840;
 constexpr std::uintptr_t kFnCameraView = 0x00835C20;
 // uCameraCtrl vtable +0x38, returns the projection into the caller's matrix.
 constexpr std::uintptr_t kFnCameraProjection = 0x00835C50;
+// Better crosshair. The two sight passes, local input, the camera's pitch and the gun's ray.
+constexpr std::uintptr_t kFnLaserDraw = 0x00A7E7E0;
+constexpr std::uintptr_t kFnReticleUpdate = 0x009F2280;
+constexpr std::uintptr_t kFnAimControls = 0x00B86CD0;
+constexpr std::uintptr_t kFnAimAngles = 0x008454E0;
+constexpr std::uintptr_t kFnAimRay = 0x00B66DE0;
+constexpr std::uintptr_t kLaserFields = 0x0085D570;
+constexpr std::uintptr_t kAimCursorRead = 0x00B6794C;
+constexpr std::uintptr_t kAimPoseCopy = 0x00B60753;
+constexpr std::uintptr_t kAimMouseReverse = 0x00B680FB;
+constexpr std::uintptr_t kAimSplit = 0x00B87C87;
 // Normal weapon actions, update slot +0x1C. As in the game's walk update 00C7A220, move during the action
 // before the game resolves the step. The action holds its uPlayer at +0x18. All four updates are thiscall, no args.
 constexpr std::uintptr_t kFnReadyBegin = 0x00C7BD50;
@@ -1552,6 +1563,36 @@ constexpr std::size_t kSCameraSwapSaved = 0x3014;
 constexpr std::size_t kSCameraSwapShown = 0x3034;
 constexpr std::size_t kSCameraKeptDepth = 0x2FAC;   // int32: how deep the viewports' cameras are kept (0x0076B850), -1 none
 constexpr std::size_t kSCameraViewPlayer = 0x2F68;  // int32[4]: the player (number) each viewport shows, -1 none
+// 00B76B00 sets up the local beam. 00B69280 / 00B68E10 resolve +2700 before 00B95F70 fires.
+constexpr std::size_t kAimLaser = 0x26DC;
+constexpr std::size_t kAimOrigin = 0x26F0;
+constexpr std::size_t kAimHit = 0x2700;
+constexpr std::size_t kLaserActive = 0x204;
+constexpr std::size_t kLaserStart = 0x210;
+constexpr std::size_t kLaserEnd = 0x220;
+constexpr std::size_t kLaserSeat = 0x2F4;
+constexpr std::size_t kLaserDrawView = 0x34;
+constexpr std::size_t kCockpitSightVisible = 0x370;
+constexpr std::size_t kCockpitSightType = 0x375;
+constexpr std::size_t kCockpitSightSprite = 0x1C94;
+constexpr std::size_t kSightSpriteVisible = 8;
+// 00B86CD0 splits input yaw (degrees), 008454E0 reads normalised pitch.
+constexpr std::size_t kAimYaw = 0x450;
+constexpr std::size_t kAimTurn = 0x454;
+constexpr std::size_t kAimRawYaw = 0x4B4;
+constexpr std::size_t kAimRawPitch = 0x4B8;
+constexpr std::size_t kGunPitchUp = 0xA4;
+constexpr std::size_t kGunPitchDown = 0xA8;
+constexpr std::size_t kCameraAiming = 0x1B1;
+constexpr std::size_t kCameraAimPitch = 0x1D0;
+// 00B793B0 reads the mouse pair. 00B66DE0 selects the camera ray or cursor ray.
+constexpr std::size_t kAimMouseDelta = 0x914;
+constexpr std::size_t kAimMousePitch = 0x2908;
+constexpr std::size_t kAimMouseStoredPitch = 0x290C;
+constexpr std::size_t kAimMousePoint = 0x2910;
+constexpr std::size_t kAimMouseLive = 0x291C;
+constexpr std::size_t kAimMouseMode = 0x291F;
+constexpr std::size_t kAimMouseHeading = 0x2A24;
 constexpr std::size_t kPlayerCamera = 0x1040;        // uPlayer: its own camera (uCameraCtrl; the virtual +0xD4 reads it)
 constexpr std::size_t kCameraFar = 0x18;
 constexpr std::size_t kCameraNear = 0x1C;
@@ -1803,6 +1844,7 @@ constexpr int kMessageLanguages = 11;
 constexpr std::size_t kSaveSlotIndex = 0x20;
 constexpr std::size_t kSaveLanguageStride = 0x8C74;
 constexpr std::size_t kSaveLanguage = 0x70;
+constexpr std::size_t kSaveAimReverse = 0x9C;
 // The same option block's music and effects volumes, 0..100 (Options' sliders): 0x007A2F90 reads +0x74 for the BGM category
 // and +0x78 for the others.
 constexpr std::size_t kSaveMusicVolume = 0x74;
@@ -2315,6 +2357,16 @@ inline constexpr Signature kSignatures[] = {
     {"camera_view", addr::kFnCameraView, "55 8B EC 83 E4 F0 83 EC 0C 56 8B 75 08 8D 41 40 8D 51 50 50 83 C1 30 52 51 8B CE E8", 8},
     {"gameplay_mode", 0x007D4F8B, "8B 48 58 85 C9 75 2E A1 58 21 1B 01"},
     {"gameplay_versus", 0x007D4FC0, "83 F9 01 75 21 8B 88 D4 05 00 00 8B 14 8D 9C 92 0E 01"},
+    {"aim_beam", addr::kFnLaserDraw, "55 8B EC 83 E4 F0 81 EC 34 01 00 00 53 56 8B F1 8B 06"},
+    {"aim_reticle", addr::kFnReticleUpdate, "55 8B EC 83 E4 F0 81 EC B4 00 00 00 53 56 57 8B F9"},
+    {"aim_controls", addr::kFnAimControls, "55 8B EC 83 E4 F0 83 EC 64 53 56 57 8B 7D 08 8B F1 32 C9"},
+    {"aim_angles", addr::kFnAimAngles, "55 8B EC 83 E4 F0 83 EC 24 53 56 57 8B F9 80 BF A0 02 00 00"},
+    {"aim_ray", addr::kFnAimRay, "55 8B EC 83 E4 F0 81 EC 74 02 00 00 53 56 8B F1 57"},
+    {"aim_laser_fields", addr::kLaserFields, "8A 44 24 04 88 81 04 02 00 00 8B 44 24 08 D9 00"},
+    {"aim_cursor", addr::kAimCursorRead, "F3 0F 2C 8E 10 29 00 00 85 C9 8B D8 A1 D4 45 23 01"},
+    {"aim_pose", addr::kAimPoseCopy, "D9 80 50 04 00 00 D9 99 54 19 00 00 8B 81 64 2D 00 00"},
+    {"aim_mouse_reverse", addr::kAimMouseReverse, "69 C9 74 8C 00 00 8B 84 01 9C 00 00 00"},
+    {"aim_split", addr::kAimSplit, "F3 0F 10 8E B4 04 00 00 F3 0F 5C C2 0F 2F C1"},
     {"camera_projection", addr::kFnCameraProjection, "55 8B EC 83 E4 F0 D9 41 20 F3 0F 10 41 24 F3 0F 59 05 50 CA 0B 01", 8},
     {"qol_action_ids", 0x0113B058, "8C 9E 20 01 00 00 00 00 B0 9E 20 01 00 00 00 00 D4 9E 20 01 00 00 00 00 F8 9E 20 01 00 00 00 00 1C 9F 20 01"},
     {"camera_normal", 0x00841F87, "8B 96 F0 0D 00 00 89 96 B0 01 00 00"},

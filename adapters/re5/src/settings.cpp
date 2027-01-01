@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <mutex>
 
 #include "nlohmann/json.hpp"
 #include "own_hud.h"
@@ -57,6 +58,7 @@ Settings LoadSettings(const Paths& paths, std::string* error) {
                 const auto json = nlohmann::json::parse(in);
                 settings.sniperNormalAim = json.value("sniper_normal_aim", settings.sniperNormalAim);
                 gameplay::Load(json, settings.gameplay);
+                aim::Load(json, settings.aiming);
                 settings.musicRotation = json.value("music_rotation", settings.musicRotation);
                 settings.music = json.value("music", settings.music);
                 if (const auto on = json.find("music_on"); on != json.end() && on->is_array()) {
@@ -187,7 +189,12 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
     std::error_code ec;
     std::filesystem::create_directories(paths.dataDir, ec);
     if (ec) return false;
-    std::ofstream out(paths.dataDir / L"menu_settings.json", std::ios::trunc);
+    // A failed reset or undo must leave the last good settings file readable.
+    static std::mutex writing;
+    std::lock_guard lock(writing);
+    const auto file = paths.dataDir / L"menu_settings.json";
+    const auto temp = paths.dataDir / L"menu_settings.json.tmp";
+    std::ofstream out(temp, std::ios::trunc);
     if (!out) return false;
     nlohmann::json json = {
         {"sniper_normal_aim", settings.sniperNormalAim},
@@ -220,6 +227,7 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
     for (const rm::soundmix::Field& f : rm::soundmix::kFields) json[std::string(f.key)] = rm::soundmix::Clamp(settings.sound.*(f.level));
     // The keys changed in the KEYS tab alone: the others stay adapter.json's.
     gameplay::Save(json, settings.gameplay);
+    aim::Save(json, settings.aiming);
     const rm::keybinds::Keys keys = KeysOf(settings);
     for (int i = 0; i < rm::keybinds::kBindCount; ++i) {
         const auto bind = static_cast<rm::keybinds::Bind>(i);
@@ -228,7 +236,10 @@ bool SaveMenuSettings(const Paths& paths, const Settings& settings) {
         if ((settings.padsFromMenu & (1u << i)) && !rm::keybinds::PadFixed(bind)) json["pads"][id] = keys.pad[static_cast<std::size_t>(i)];
     }
     out << json.dump(2) << "\n";
-    return static_cast<bool>(out);
+    out.close();
+    if (out && MoveFileExW(temp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+    std::filesystem::remove(temp, ec);
+    return false;
 }
 
 int VirtualKeyOf(int code) {

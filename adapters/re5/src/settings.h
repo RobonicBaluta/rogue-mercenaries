@@ -11,6 +11,7 @@
 
 #include "gun_cells.h"
 #include "gameplay_options.h"
+#include "aim_options.h"
 #include "rm/key_binds.h"
 #include "rm/sound_mix.h"
 #include "hourglass_signs.h"
@@ -120,6 +121,7 @@ struct Settings {
     // aiming: this key (DirectInput scancode, default Z) or the right stick's click.
     bool sniperNormalAim = true;
     gameplay::Options gameplay;
+    aim::Profiles aiming;
     // Split-screen menu text: 0 standard, 1 large, 2 extra large.
     int splitMenuTextSize = 1;
     // MOD SETTINGS > HUD and HUD SIZE (own_hud.h, the Custom UI workshop, 2026-12-20): the mod's own health ring, ammo and enemy

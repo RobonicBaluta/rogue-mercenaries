@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "health_bar.h"
+#include "aim_options.h"
 
 // A name as the Season Shop dresses it (name_look.h): the boards, the lobby, Browse Hosts and the run's end carry one.
 namespace rmre5::namelook {
@@ -108,7 +109,8 @@ enum class ScreenId {
     CrateOpen,
     // The WARDROBE, out of the SHOP (the Wardrobe out of the shop workshop, 2026-12-29, wardrobe_menus.h): its own main menu row
     // under PERKS, a locker (ShopShelf::locker) of NAME CARD, GUNS, TAUNTS, VOICES & MUSIC and OUTFITS.
-    Wardrobe
+    Wardrobe,
+    Aiming
 };
 
 // A style stage's boxes (rm/style.h; the user, 2026-12-01: "the better the rank less worst boxes are in the roulette and on
@@ -993,6 +995,7 @@ struct SteamLinkCard {
 enum class Panel { Menu, Results, Reward, Shop, Inventory, Route, Waiting, Count };
 
 struct Screen {
+    std::shared_ptr<const aim::Options> aimPreview;
     std::string header;  // small line above the list
     std::vector<Item> items;
     std::string empty_help;  // help line when there are no items

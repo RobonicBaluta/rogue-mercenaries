@@ -6,6 +6,7 @@
 #include "gun_stock_read.h"
 #include "icons.h"
 #include "imgui.h"
+#include "aim_draw.h"
 #include "intermission_layout.h"
 #include "intermission_view.h"
 #include "lobby_layout.h"
@@ -7730,6 +7731,33 @@ void DrawIntermissionPanel(const View& v, int seat) {
         title.right = bar.left - 8.0f - labelW - 16.0f;
     }
     title.left += kPanelSlant * 0.6f;  // clear of the slanted corner
+    if (v.aimPreview) {
+        const auto& o = *v.aimPreview;
+        const float mid = (title.top + title.bottom) * .5f;
+        const float reach = o.shape == aim::Shape::Dot ? static_cast<float>(o.dot) :
+                            static_cast<float>(o.size + (o.shape == aim::Shape::Cross ? o.gap : 0));
+        const float scale = c.scale * std::min(1.0f, .43f * title.Height() / (reach + o.thickness + 2.0f));
+        const ImVec2 spot = c.At(title.right - 42.0f, mid);
+        aim::Beam(c.draw, c.At(title.right - 180.0f, mid + 7.0f), spot, scale, o);
+        aim::Mark(c.draw, spot, scale, o);
+        title.right -= 198.0f;
+        // A swatch above the line marks the sight colour, one below marks the laser.
+        if (title.Width() > 425.0f) {
+            for (int i = 0; i <= aim::kCustom; ++i) {
+                const auto p = c.At(title.right - (aim::kCustom - i) * 20.0f - 10.0f, mid);
+                const auto colour = i == aim::kCustom ? IM_COL32(72, 72, 72, 255) : aim::Ink(aim::kSwatches[i]);
+                c.draw->AddCircleFilled(p, c.scale * 6.5f, colour, 16);
+                if (i == aim::kCustom) {
+                    const auto w = c.scale * 3.5f;
+                    c.draw->AddLine({p.x - w, p.y}, {p.x + w, p.y}, IM_COL32_WHITE, c.scale);
+                    c.draw->AddLine({p.x, p.y - w}, {p.x, p.y + w}, IM_COL32_WHITE, c.scale);
+                }
+                if (o.colour.index == i) c.draw->AddCircleFilled({p.x, p.y - 11.0f * c.scale}, 2.5f * c.scale, aim::Ink(o.colour.Value()));
+                if (o.laser.index == i) c.draw->AddCircleFilled({p.x, p.y + 11.0f * c.scale}, 2.5f * c.scale, aim::Ink(o.laser.Value()));
+            }
+            title.right -= 194.0f;
+        }
+    }
     // The shop song (the user's Shop Songs answers, 2026-12-07: "a line in the SHOP's header", small, beside the Naira, for
     // as long as the song plays): a note, the song's title, its composer and album; the album first to go when it is tight.
     if (const musicplayer::ShopLine song = musicplayer::CurrentShopLine(); !song.title.empty() && !v.loading && v.lobby.cards.empty()) {

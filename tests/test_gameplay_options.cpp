@@ -2,6 +2,8 @@
 #include "nlohmann/json.hpp"
 
 #include "../adapters/re5/src/gameplay_options.h"
+#include "../adapters/re5/src/aim_menu.h"
+#include "../adapters/re5/src/settings_reset.h"
 #include "../adapters/re5/src/settings_tabs.h"
 #include "../adapters/re5/src/value_rows.h"
 
@@ -213,4 +215,112 @@ TEST_CASE("The foot targets alternate without changing the weapon pose", "[gamep
     CHECK(feet.phase == 0);
     feet.Advance({100, 0}, 0.016f);
     CHECK(feet.weight == 0);
+}
+
+namespace sight = rmre5::aim;
+
+TEST_CASE("Free aim leaves the view still across most of the picture and turns only on overflow", "[gameplay-options]") {
+    CHECK(sight::MouseMotion({2, 1}, 1, false) == sight::Cursor{2, -1});
+    CHECK(sight::MouseMotion({2, 1}, 2, false) == sight::Cursor{-2, 1});
+    CHECK(sight::MouseMotion({2, 1}, 3, false) == sight::Cursor{-2, -1});
+    CHECK(sight::MouseMotion({2, 1}, 3, true) == sight::Cursor{2, 1});
+    CHECK_FALSE(sight::RecentDraw(99, 0));
+    CHECK(sight::RecentDraw(1000, 990));
+    CHECK_FALSE(sight::RecentDraw(1000, 500));
+    sight::Sweep s;
+    CHECK(s.Move({.62f, -.68f}, true, .016f) == sight::Cursor{});
+    const auto spill = s.Move({.18f, -.22f}, true, .016f);
+    CHECK(std::abs(spill.x - .10f) < .001f);
+    CHECK(std::abs(spill.y + .20f) < .001f);
+    CHECK(s.Move({}, true, .016f) == sight::Cursor{});
+    CHECK(s.Move({-.2f, .4f}, true, .016f) == sight::Cursor{});
+    s = {};
+    CHECK(s.Move({1, 1}, false, .016f) == sight::Cursor{});
+    CHECK(s.cursor.x < .05f);
+    const auto here = s.cursor;
+    CHECK(s.Move({NAN, 1}, true, .016f) == sight::Cursor{});
+    CHECK(s.cursor == here);
+    CHECK(sight::Extent(60, 16.f / 9) > 35);
+    CHECK(sight::Extent(60, 1) < 23);
+    CHECK(sight::Follow(.25f, .5f, .375f) == .25f);
+    CHECK(sight::Follow(.25f, -.5f, .375f) == -.125f);
+}
+
+TEST_CASE("Aiming defaults survive old settings and the two editors keep separate colours and controls", "[gameplay-options]") {
+    using sight::Row;
+    sight::Profiles p;
+    nlohmann::json j = {{"sniper_normal_aim", true}};
+    sight::Load(j, p);
+    CHECK(p == sight::Profiles{});
+    CHECK_FALSE(p[0].Custom());
+    CHECK(p[0].shape == sight::Shape::Cross);
+    int seat = 0;
+    CHECK_FALSE(sight::Step(p, seat, Row::Pointer, 1));
+    for (auto r : {Row::Display, Row::Gap, Row::Weight, Row::Size}) REQUIRE(sight::Step(p, seat, r, 1));
+    CHECK(p[0].Cross());
+    CHECK_FALSE(sight::WithEm(p, true, true));
+    REQUIRE(sight::Step(p, seat, Row::Seat, 1));
+    CHECK(seat == 1);
+    for (auto r : {Row::Camera, Row::Pointer, Row::Form, Row::Dot}) REQUIRE(sight::Step(p, seat, r, 1));
+    CHECK_FALSE(sight::WithEm(p, true, false));
+    CHECK_FALSE(sight::WithEm(p, false, true));
+    CHECK(sight::WithEm(p, true, true));
+    p[1].colour.index = p[1].laser.index = sight::kCustom;
+    for (auto r : {Row::Red, Row::Blue, Row::BeamRed}) REQUIRE(sight::Step(p, seat, r, 1));
+    CHECK(p[1].colour.Value()[2] == 0);
+    CHECK(p[1].laser.Value()[0] == 0);
+    const auto page = sight::Menu(p, 1, true, true);
+    REQUIRE(page.aimPreview);
+    CHECK(*page.aimPreview == p[1]);
+    const auto rows = sight::Rows(p[1]);
+    CHECK(std::find(rows.begin(), rows.end(), Row::Gap) == rows.end());
+    CHECK(std::find(rows.begin(), rows.end(), Row::BeamGreen) != rows.end());
+    sight::Save(j, p);
+    sight::Profiles back;
+    sight::Load(nlohmann::json::parse(j.dump()), back);
+    CHECK(back == p);
+    CHECK(j["sniper_normal_aim"] == true);
+    j["aiming"][0] = {{"free", 1}, {"shape", -1}, {"colour", 12}, {"rgb", {0, 256, 2}}, {"size", 999}};
+    sight::Profiles safe;
+    sight::Load(j, safe);
+    CHECK(safe[0] == sight::Options{});
+    CHECK(safe[1] == p[1]);
+}
+
+TEST_CASE("Reset replaces only menu preferences, can fail safely and Undo restores the prior snapshot once", "[gameplay-options]") {
+    rmre5::MenuReset reset;
+    rmre5::Settings settings;
+    settings.aiming[1].free = true;
+    settings.gameplay.walk = true;
+    settings.overlayKey = 7;
+    settings.discordLobbies = "no";
+    settings.lastPartner = "previous";
+    settings.musicOffered = {"reunion"};
+    settings.everythingUnlocked = true;
+    const auto fail = [](const auto&) { return false; };
+    const auto save = [](const auto&) { return true; };
+    CHECK_FALSE(reset.Apply(settings, fail));
+    CHECK_FALSE(reset.CanUndo());
+    CHECK(settings.gameplay.walk);
+    REQUIRE(reset.Apply(settings, save));
+    CHECK(settings.aiming == sight::Profiles{});
+    CHECK_FALSE(settings.gameplay.walk);
+    CHECK(settings.everythingUnlocked);
+    CHECK(settings.musicOffered == std::vector<std::string>{"reunion"});
+    CHECK(settings.discordLobbies == "no");
+    settings.lastPartner = "new";
+    settings.aiming[0].gap = 18;
+    CHECK_FALSE(reset.Apply(settings, fail));
+    CHECK(reset.CanUndo());
+    REQUIRE(reset.Apply(settings, save));
+    CHECK_FALSE(reset.CanUndo());
+    CHECK(settings.aiming[1].free);
+    CHECK(settings.gameplay.walk);
+    CHECK(settings.aiming[0] == sight::Options{});
+    CHECK(settings.overlayKey == 7);
+    CHECK(settings.lastPartner == "new");
+    REQUIRE(reset.Apply(settings, save));
+    reset.Close();
+    CHECK_FALSE(reset.CanUndo());
+    CHECK_FALSE(settings.aiming[1].free);
 }

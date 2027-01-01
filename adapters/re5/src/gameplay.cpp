@@ -8,6 +8,8 @@
 #include <mutex>
 
 #include "area_cameras.h"
+#include "aim_draw.h"
+#include "rm/screen_fx.h"
 #include "engine.h"
 #include "late_hooks.h"
 #include "log.h"
@@ -67,18 +69,20 @@ bool Normal(Ptr camera, Ptr player) {
 }
 
 // DriveScope edits the equipped gun's actual scope type in a run. Look at that value, including on the guest.
-bool Shoulder(Ptr player) {
+Ptr ShoulderGun(Ptr player) {
     const auto first = player + off::kPlayerInventory + off::kInventoryFirstSlot;
     for (int i = 0; i < off::kInventorySlots; ++i) {
         const auto slot = first + i * off::kInventorySlotSize;
         if (ReadOr<std::uint8_t>(slot + off::kSlotValid, 0) != 1 || ReadOr<int>(slot + off::kSlotEquipped, 0) != 1) continue;
         const auto item = ReadOr<unsigned>(slot + off::kSlotItemId, 0);
         const auto id = item & 0xff;
-        if ((item & 0xff00) != 0x100 || id >= addr::kWeaponRecordCount) return false;
-        return ReadOr<int>(addr::kWeaponRecords + id * addr::kWeaponRecordSize + off::kWeaponScopeType, -1) == 0;
+        if ((item & 0xff00) != 0x100 || id >= addr::kWeaponRecordCount) return 0;
+        const auto record = addr::kWeaponRecords + id * addr::kWeaponRecordSize;
+        return ReadOr<int>(record + off::kWeaponScopeType, -1) == 0 ? record : 0;
     }
-    return false;
+    return 0;
 }
+bool Shoulder(Ptr player) { return ShoulderGun(player) != 0; }
 
 float EffectiveView(Ptr camera, float base, Action& action) {
     const int field = g_field.load(), aim = g_aim.load();
@@ -270,10 +274,12 @@ bool WalkHook(Ptr address, void* to, void** original, const char* name) {
     if (status != MH_OK) RM_LOGW("gameplay: %s unavailable (%s)", name, MH_StatusToString(status));
     return status == MH_OK;
 }
+#include "aim_runtime.inc"
 }  // namespace
 
 void Install() {
     const auto& caps = engine::Caps();
+    InstallAim(caps);
     g_viewFailed = !caps.gameplayView ||
         latehooks::Queue(re5::addr::kFnCameraProjection, reinterpret_cast<void*>(&Project),
                          reinterpret_cast<void**>(&g_projection), "field of view", &g_viewFailed) != MH_OK;
@@ -293,9 +299,79 @@ void PublishReady(bool applied) {
         const auto log = latehooks::ModuleLog(pluginmods::kEmDll.data(), pluginmods::kEmLog.data());
         SetEmHooksOff(pluginmods::EmHookState(log) == pluginmods::EmHooks::Off);
     }
+    sightReady = applied && !sightFailed;
+    aimReady = applied && !aimFailed && sightReady.load();
+    RM_LOGI("aiming: available sight=%d free=%d", SightReady(), AimReady());
     g_viewReady = applied && !g_viewFailed;
     g_walkReady = applied && !g_walkFailed;
     RM_LOGI("gameplay: available view=%d tint=%d walk=%d", ViewReady(), TintReady(), WalkReady());
+}
+
+bool SightReady() { return sightReady.load(); }
+bool AimReady() { return aimReady.load(); }
+
+void SyncAim(const aim::Profiles& options) {
+    auto next = options;
+    for (auto& o : next) {
+        if (!AimReady()) o.free = false;
+        if (!SightReady()) o.sight = aim::Sight::Original;
+    }
+    {
+        std::lock_guard lock(aimLock);
+        if (profiles == next) return;
+        tracking = {};
+        for (auto& at : lastSight) at = 0;
+        profiles = next;
+    }
+    freeControl = next[0].free || next[1].free;
+    showSight = freeControl.load() || next[0].Custom() || next[1].Custom();
+    for (int i = 0; i < 2; ++i)
+        RM_LOGI("aiming: P%d free=%d pointer=%d sight=%d shape=%d", i + 1, next[i].free, next[i].pointer,
+                static_cast<int>(next[i].sight), static_cast<int>(next[i].shape));
+}
+
+void DrawAim() {
+    if (!showSight.load() || !Playing(Mode())) return;
+    for (const auto& cam : engine::ReadCameraViews()) {
+        if (cam.viewport < 0 || cam.viewport > 1) continue;
+        const auto player = ReadOr<Ptr>(cam.camera + off::kCamCtrlOwner, 0);
+        AimFrame f;
+        if (!Aiming(player, f) || f.camera != cam.camera || f.view != cam.viewport) continue;
+        auto& o = f.options;
+        if (!o.Custom()) {
+            if (!f.mouse || !o.free) continue;  // the pad already has RE5's moving laser
+            o = {};
+            o.sight = aim::Sight::Crosshair;
+            o.colour.index = 0;
+        }
+        const auto laser = ReadOr<Ptr>(player + off::kAimLaser, 0);
+        const bool active = laser && ReadOr<int>(laser + off::kLaserSeat, -1) == f.slot &&
+                            ReadOr<std::uint8_t>(laser + off::kLaserActive, 0);
+        // The longbow has no laser. RE5 still resolves its shot before testing mbLaserSight.
+        if (!active && !f.mouse && ReadOr<std::uint8_t>(f.gun + addr::kWeaponRecordLaserSight, 1)) continue;
+        Point from, to;
+        if (!SafeRead(active ? laser + off::kLaserStart : player + off::kAimOrigin, from) ||
+            !SafeRead(active && !f.mouse ? laser + off::kLaserEnd : player + off::kAimHit, to)) continue;
+        const float left = static_cast<float>(f.box[0]), top = static_cast<float>(f.box[1]);
+        const float width = f.box[2] - left, height = f.box[3] - top;
+        const auto matrix = rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
+            rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
+        const auto hit = rm::screenfx::Project(matrix, to.data(), width, height);
+        if (!hit || !std::isfinite(hit->x) || !std::isfinite(hit->y)) continue;
+        const ImVec2 spot{left + hit->x, top + hit->y};
+        const float scale = std::max(.72f, height / 720.0f);
+        auto* list = ImGui::GetBackgroundDrawList();
+        list->PushClipRect({left, top}, {left + width, top + height}, true);
+        if (o.Beam()) {
+            const auto start = rm::screenfx::Project(matrix, from.data(), width, height);
+            const auto origin = start && std::isfinite(start->x) && std::isfinite(start->y)
+                              ? ImVec2{left + start->x, top + start->y} : spot;
+            aim::Beam(list, origin, spot, scale, o);
+        }
+        if (o.Cross()) aim::Mark(list, spot, scale, o);
+        lastSight[f.slot] = GetTickCount();
+        list->PopClipRect();
+    }
 }
 
 bool ViewReady() { return g_viewReady.load(); }

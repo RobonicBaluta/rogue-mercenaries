@@ -13,6 +13,7 @@
 
 #include "../adapters/re5/src/board_menus.h"
 #include "../adapters/re5/src/gameplay_options.h"
+#include "../adapters/re5/src/aim_options.h"
 #include "../adapters/re5/src/online_arena_codec.h"
 #include "../adapters/re5/src/online_run_screens.h"
 #include "../adapters/re5/src/online_saved_board.h"
@@ -353,9 +354,12 @@ TEST_CASE("Online run on the boards: a run that earned the finale has its 13 are
 
 // Enhanced Movement in runs (2026-12-23, the workshop's "split" boards): an online run with it in the game for one of its arenas
 // says so in this PC's record even when it is banked in a later game without it (its saved run keeps the mark).
-TEST_CASE("Online run on the boards: walking or Enhanced Movement in one arena marks the record through a save",
+TEST_CASE("Online run on the boards: free aim, walking or Enhanced Movement in one arena marks the record through a save",
           "[online][online_boards][leaderboard][emlimits][gameplay-options]") {
-    const bool builtIn = GENERATE(false, true);
+    const int source = GENERATE(0, 1, 2);
+    const bool builtIn = source != 0;
+    rmre5::aim::Profiles local;
+    local[0].free = source == 2;
     const auto content = Shipped();
     const ReceiptContext ctx{"0.3.9k-test", false};
     test::TempDir dir("online-em-mark");
@@ -363,7 +367,8 @@ TEST_CASE("Online run on the boards: walking or Enhanced Movement in one arena m
     constexpr std::uint64_t epoch = 9010;
     {
         test::Harness h(content, {}, Capabilities::All(), &store);
-        h.rc.SetEnhancedMovement(rmre5::gameplay::MovementFor(builtIn, true, !builtIn, !builtIn).withEm);
+        h.rc.SetEnhancedMovement(rmre5::gameplay::MovementFor(source == 1, true, !builtIn, !builtIn).withEm ||
+                                 rmre5::aim::WithEm(local, true, false));
         h.rc.NoteOnlineMovement(epoch);
         if (builtIn) h.rc.SetEnhancedMovement(false);  // the input hook became unavailable before the first award
         REQUIRE(h.rc.RecordOnlineEarnings(epoch, "chris", 1, Cleared(*content, 2, Rating::A, 10, 90.0, 1, 4000)).ok());
