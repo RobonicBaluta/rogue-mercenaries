@@ -7738,7 +7738,7 @@ void DrawIntermissionPanel(const View& v, int seat) {
                             static_cast<float>(o.size + (o.shape == aim::Shape::Cross ? o.gap : 0));
         const float scale = c.scale * std::min(1.0f, .43f * title.Height() / (reach + o.thickness + 2.0f));
         const ImVec2 spot = c.At(title.right - 42.0f, mid);
-        aim::Beam(c.draw, c.At(title.right - 180.0f, mid + 7.0f), spot, scale, o);
+        aim::PreviewBeam(c.draw, c.At(title.right - 180.0f, mid + 7.0f), spot, scale, o);
         aim::Mark(c.draw, spot, scale, o);
         title.right -= 198.0f;
         // A swatch above the line marks the sight colour, one below marks the laser.

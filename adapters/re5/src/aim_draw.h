@@ -31,7 +31,8 @@ inline void Mark(ImDrawList* list, ImVec2 p, float scale, const Options& o) {
     }
 }
 
-inline void Beam(ImDrawList* list, ImVec2 from, ImVec2 to, float scale, const Options& o) {
+// Menu sample only. In the world, RE5 renders the laser and its impact.
+inline void PreviewBeam(ImDrawList* list, ImVec2 from, ImVec2 to, float scale, const Options& o) {
     const auto rgb = o.laser.Value();
     const float w = std::max(.75f, scale);
     list->AddLine(from, to, Ink(rgb, 60), 4.0f * w);

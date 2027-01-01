@@ -400,7 +400,14 @@ bool VerifySignatures(unsigned timeoutMs) {
     const bool normalCamera = gameplayMode && g_caps.weaponScope && SignatureOk("camera_normal") && SignatureOk("qol_action_ids");
     g_caps.gameplayView = normalCamera && SignatureOk("camera_projection");
     g_caps.gameplaySight = normalCamera && SignatureOk("aim_beam") && SignatureOk("aim_reticle") &&
-                           SignatureOk("aim_laser_fields") && SignatureOk("qol_pad_mode");
+                           SignatureOk("aim_laser_fields") && SignatureOk("qol_pad_mode") &&
+                           SignatureOk("aim_laser_update") && SignatureOk("aim_laser_fade") && SignatureOk("aim_laser_base_rgb") &&
+                           SignatureOk("aim_laser_owner_rgb") && SignatureOk("aim_laser_other_rgb") && SignatureOk("aim_laser_live_rgb") &&
+                           SignatureOk("aim_laser_inner_rgb") && SignatureOk("aim_laser_outer_rgb") && SignatureOk("aim_laser_dot_draw") &&
+                           SignatureOk("aim_laser_weapon_ready") && SignatureOk("aim_laser_disabled") && SignatureOk("aim_laser_input_mode") &&
+                           SignatureOk("aim_laser_mouse_hit") && SignatureOk("aim_dot_count") && SignatureOk("aim_dot_parts") &&
+                           SignatureOk("aim_dot_stride") && SignatureOk("aim_dot_channels") && SignatureOk("aim_dot_type") &&
+                           SignatureOk("aim_dot_next");
     g_caps.gameplayAim = g_caps.gameplaySight && SignatureOk("aim_controls") && SignatureOk("aim_angles") &&
                          SignatureOk("aim_mouse_reverse") &&
                          SignatureOk("aim_ray") && SignatureOk("aim_cursor") && SignatureOk("aim_split") &&

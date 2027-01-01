@@ -89,7 +89,7 @@ inline nativemenu::Screen Menu(const Profiles& p, int seat, bool control, bool s
                     "ON follows mouse travel directly. OFF limits fast sweeps.\nThe controller keeps its usual stick.", !o.free || !control); break;
             case Row::Display:
                 add("SIGHT", sight ? displays[static_cast<int>(o.sight)] : "UNAVAILABLE",
-                    sight ? "Choose Original, Crosshair, Laser or Both. Scopes keep their own markings." :
+                    sight ? "Choose a crosshair or RE5's laser on supported guns. Scopes and thrown items keep RE5's sights." :
                     "Changing the sight is unavailable on this install.", !sight); break;
             case Row::Form: add("SHAPE", forms[static_cast<int>(o.shape)], "The preview shows both colours. Change SIGHT to use them in play."); break;
             case Row::Size: add("SIZE", std::to_string(o.size), "Length of the arms or radius of the ring. Independent of HUD SIZE."); break;

@@ -117,6 +117,26 @@ constexpr std::uintptr_t kFnCameraView = 0x00835C20;
 // uCameraCtrl vtable +0x38, returns the projection into the caller's matrix.
 constexpr std::uintptr_t kFnCameraProjection = 0x00835C50;
 // Better crosshair. The two sight passes, local input, the camera's pitch and the gun's ray.
+// Native laser colour sources, player visibility and the standard impact sprite.
+constexpr std::uintptr_t kFnLaserUpdate = 0x00A7D590;
+constexpr std::uintptr_t kLaserFade = 0x00A7DFA1;
+constexpr std::uintptr_t kLaserBaseRgb = 0x00A7D652;
+constexpr std::uintptr_t kLaserOwnerRgb = 0x00A7E8D1;
+constexpr std::uintptr_t kLaserOtherRgb = 0x00A7E989;
+constexpr std::uintptr_t kLaserLiveRgb = 0x00A7E918;
+constexpr std::uintptr_t kLaserInnerRgb = 0x00A7EE85;
+constexpr std::uintptr_t kLaserOuterRgb = 0x00A7F196;
+constexpr std::uintptr_t kLaserDotDraw = 0x00A7F48E;
+constexpr std::uintptr_t kLaserWeaponReady = 0x00B76D93;
+constexpr std::uintptr_t kLaserDisabled = 0x00B76E38;
+constexpr std::uintptr_t kLaserInputMode = 0x00B771A6;
+constexpr std::uintptr_t kLaserMouseHit = 0x00B69942;
+constexpr std::uintptr_t kDotCount = 0x004DE37A;
+constexpr std::uintptr_t kDotParts = 0x004DE38D;
+constexpr std::uintptr_t kDotStride = 0x004DE57D;
+constexpr std::uintptr_t kDotChannels = 0x0051CE7A;
+constexpr std::uintptr_t kDotType = 0x004DE3A8;
+constexpr std::uintptr_t kDotNext = 0x0051CD0E;
 constexpr std::uintptr_t kFnLaserDraw = 0x00A7E7E0;
 constexpr std::uintptr_t kFnReticleUpdate = 0x009F2280;
 constexpr std::uintptr_t kFnAimControls = 0x00B86CD0;
@@ -1567,7 +1587,21 @@ constexpr std::size_t kSCameraViewPlayer = 0x2F68;  // int32[4]: the player (num
 constexpr std::size_t kAimLaser = 0x26DC;
 constexpr std::size_t kAimOrigin = 0x26F0;
 constexpr std::size_t kAimHit = 0x2700;
+constexpr std::size_t kPlayerSightReady = 0x2760;
+constexpr std::size_t kPlayerSightBlocked = 0x2763;
 constexpr std::size_t kLaserActive = 0x204;
+constexpr std::size_t kLaserHasDot = 0x205;
+constexpr std::size_t kLaserShowLocal = 0x2FA;
+constexpr std::size_t kLaserSpecial = 0x2FC;
+// Each group is RGB floats followed by a separate alpha that belongs to RE5.
+inline constexpr std::size_t kLaserColours[] = {0x250, 0x260, 0x270, 0x280, 0x2A0, 0x2C0};
+// 004DE240 submits the laser unit itself. Type zero is a list of sprites (0051CC10).
+constexpr std::size_t kLaserPartCount = 0x1B0;
+constexpr std::size_t kLaserParts = 0x1BC;
+constexpr std::size_t kLaserPartStride = 0x220;
+constexpr std::size_t kLaserPartKind = 0x1D;
+constexpr std::size_t kLaserSpriteNext = 0x04;
+constexpr std::size_t kLaserSpriteColours = 0x48;
 constexpr std::size_t kLaserStart = 0x210;
 constexpr std::size_t kLaserEnd = 0x220;
 constexpr std::size_t kLaserSeat = 0x2F4;
@@ -2357,6 +2391,25 @@ inline constexpr Signature kSignatures[] = {
     {"camera_view", addr::kFnCameraView, "55 8B EC 83 E4 F0 83 EC 0C 56 8B 75 08 8D 41 40 8D 51 50 50 83 C1 30 52 51 8B CE E8", 8},
     {"gameplay_mode", 0x007D4F8B, "8B 48 58 85 C9 75 2E A1 58 21 1B 01"},
     {"gameplay_versus", 0x007D4FC0, "83 F9 01 75 21 8B 88 D4 05 00 00 8B 14 8D 9C 92 0E 01"},
+    {"aim_laser_update", addr::kFnLaserUpdate, "55 8B EC 83 E4 F0 A1 A4 40 23 01 83 EC 64"},
+    {"aim_laser_fade", addr::kLaserFade, "80 BE F8 02 00 00 00 74 09 80 BE FC 02 00 00 01 75 09 80 BE FA 02 00 00"},
+    {"aim_laser_base_rgb", addr::kLaserBaseRgb, "D9 86 50 02 00 00 D9 58 30 83 C0 30"},
+    {"aim_laser_owner_rgb", addr::kLaserOwnerRgb, "F3 0F 10 8E 70 02 00 00 F3 0F 10 96 74 02 00 00 F3 0F 10 9E 78 02 00 00"},
+    {"aim_laser_other_rgb", addr::kLaserOtherRgb, "F3 0F 10 96 80 02 00 00 F3 0F 10 9E 84 02 00 00 F3 0F 10 A6 88 02 00 00"},
+    {"aim_laser_live_rgb", addr::kLaserLiveRgb, "F3 0F 11 8E 60 02 00 00 F3 0F 11 96 64 02 00 00 F3 0F 11 9E 68 02 00 00"},
+    {"aim_laser_inner_rgb", addr::kLaserInnerRgb, "D9 86 A0 02 00 00 D9 05 64 CA 0B 01"},
+    {"aim_laser_outer_rgb", addr::kLaserOuterRgb, "D9 86 C0 02 00 00"},
+    {"aim_laser_dot_draw", addr::kLaserDotDraw, "80 BE FC 02 00 00 01 74 36 80 7E 06 01 75 30 80 BE 05 02 00 00 00"},
+    {"aim_laser_weapon_ready", addr::kLaserWeaponReady, "80 BE 60 27 00 00 00 0F 84 71 04 00 00"},
+    {"aim_laser_disabled", addr::kLaserDisabled, "80 BE 63 27 00 00 00 0F 85 CC 03 00 00"},
+    {"aim_laser_input_mode", addr::kLaserInputMode, "88 9F FA 02 00 00 33 DB 33 FF"},
+    {"aim_laser_mouse_hit", addr::kLaserMouseHit, "F3 0F 11 96 00 27 00 00 F3 0F 11 8E 04 27 00 00 F3 0F 11 86 08 27 00 00"},
+    {"aim_dot_count", addr::kDotCount, "0F B7 86 B0 01 00 00 85 C0"},
+    {"aim_dot_parts", addr::kDotParts, "8B 9E BC 01 00 00 03 5C 24 1C 8B CE 53"},
+    {"aim_dot_stride", addr::kDotStride, "0F B7 8E B0 01 00 00 81 44 24 1C 20 02 00 00"},
+    {"aim_dot_channels", addr::kDotChannels, "8D 54 87 48 83 F0 01 51 8D 74 87 48"},
+    {"aim_dot_type", addr::kDotType, "0F B6 43 1D 83 F8 1E"},
+    {"aim_dot_next", addr::kDotNext, "8B 47 04 85 C0 0F 84 38"},
     {"aim_beam", addr::kFnLaserDraw, "55 8B EC 83 E4 F0 81 EC 34 01 00 00 53 56 8B F1 8B 06"},
     {"aim_reticle", addr::kFnReticleUpdate, "55 8B EC 83 E4 F0 81 EC B4 00 00 00 53 56 57 8B F9"},
     {"aim_controls", addr::kFnAimControls, "55 8B EC 83 E4 F0 83 EC 64 53 56 57 8B 7D 08 8B F1 32 C9"},

@@ -4,7 +4,7 @@ using AimControls = void(__fastcall*)(Ptr, void*, Ptr, float, float, float, floa
 using SightPass = void(__fastcall*)(Ptr, void*, Ptr);
 AimControls originalControls = nullptr;
 SightPass originalAngles = nullptr, originalBeam = nullptr;
-Update originalRay = nullptr, originalReticle = nullptr;
+Update originalRay = nullptr, originalReticle = nullptr, originalLaserUpdate = nullptr;
 bool sightFailed = true, aimFailed = true;
 std::atomic<bool> sightReady{false}, aimReady{false}, showSight{false}, freeControl{false};
 std::array<std::atomic<DWORD>, 4> lastSight{};
@@ -13,6 +13,7 @@ aim::Profiles profiles;
 
 struct AimFrame {
     Ptr player = 0, camera = 0, owner = 0, gun = 0;
+    aim::Weapon weapon = aim::Weapon::None;
     int slot = -1, view = -1, seat = 0;
     bool mouse = false;
     float fov = 0, aspect = 0;
@@ -21,14 +22,14 @@ struct AimFrame {
 };
 
 struct AimState {
-    Ptr player = 0, camera = 0, owner = 0;
+    Ptr player = 0, camera = 0, owner = 0, gun = 0;
     bool mouse = false;
     DWORD tick = 0;
     float pitch = 0;
     aim::Sweep sweep;
 
     bool Current(const AimFrame& f) const {
-        return player == f.player && camera == f.camera && owner == f.owner && mouse == f.mouse;
+        return player == f.player && camera == f.camera && owner == f.owner && gun == f.gun && mouse == f.mouse;
     }
 };
 std::array<AimState, 4> tracking;
@@ -62,14 +63,14 @@ bool AimView(AimFrame& f) {
 
 bool Aiming(Ptr player, AimFrame& f) {
     if (!Local(player) || !Playing(Mode()) ||
-        Classify(ReadOr<int>(player + off::kCharActionRequest, -1)) != Action::Aim ||
+        !aim::ShoulderAction(ReadOr<int>(player + off::kCharActionRequest, -1)) ||
         !FreeStance(ReadOr<unsigned>(player + off::kPlayerStateFlags, ~0u)) ||
         ReadOr<Ptr>(player + off::kUnitAttachParent, 1)) return false;
     f.player = player;
     f.slot = ReadOr<std::uint8_t>(player + off::kPlayerNumber, 0xff);
     f.camera = ReadOr<Ptr>(player + off::kPlayerCamera, 0);
     f.owner = ReadOr<Ptr>(player + off::kPlayerDodgeOwner, 0);
-    f.gun = ShoulderGun(player);
+    f.gun = ShoulderGun(player, &f.weapon);
     if (f.slot >= 4 || !f.owner || !f.gun || !Normal(f.camera, player) ||
         ReadOr<int>(f.camera + off::kCamCtrlZoneCamera, -1) != -1 || !AimView(f)) return false;
     const auto pads = ReadOr<Ptr>(addr::kPadInstance, 0);
@@ -91,7 +92,7 @@ AimState BeginAim(const AimFrame& f) {
     std::lock_guard lock(aimLock);
     auto state = tracking[f.slot];
     if (!state.Current(f)) {
-        state = {f.player, f.camera, f.owner, f.mouse};
+        state = {f.player, f.camera, f.owner, f.gun, f.mouse};
         const float initial = -ReadOr<float>(f.camera + off::kCameraAimPitch, 0);
         if (std::isfinite(initial)) state.pitch = std::clamp(initial, -1.0f, 1.0f);
     }
@@ -170,7 +171,9 @@ void __fastcall HoldView(Ptr camera, void* edx, Ptr player) {
     if (!freeControl.load() || !Local(player) || !Playing(Mode()) || !Normal(camera, player)) return;
     const unsigned slot = ReadOr<std::uint8_t>(player + off::kPlayerNumber, 0xff);
     if (slot >= tracking.size()) return;
-    const bool aimed = Classify(ReadOr<int>(player + off::kCharActionRequest, -1)) == Action::Aim;
+    aim::Weapon weapon = aim::Weapon::None;
+    const auto gun = ShoulderGun(player, &weapon);
+    const bool aimed = gun && aim::ShoulderAction(ReadOr<int>(player + off::kCharActionRequest, -1));
     const auto owner = ReadOr<Ptr>(player + off::kPlayerDodgeOwner, 0);
     AimState state;
     {
@@ -178,7 +181,7 @@ void __fastcall HoldView(Ptr camera, void* edx, Ptr player) {
         state = tracking[slot];
         if (!aimed) tracking[slot] = {};
     }
-    if (!owner || state.player != player || state.camera != camera || state.owner != owner ||
+    if (!owner || state.player != player || state.camera != camera || state.owner != owner || state.gun != gun ||
         GetTickCount() - state.tick >= 250) return;
     if (!aimed) {
         if (!state.mouse) {
@@ -192,26 +195,83 @@ void __fastcall HoldView(Ptr camera, void* edx, Ptr player) {
         SafeStore(camera + off::kCameraAimPitch, -state.pitch);
 }
 
-// The laser is also drawn in the other half of a split and on a partner's PC. Suppress
-// only the owner's copy when drawing our replacement in the same viewport.
-void __fastcall LaserPass(Ptr laser, void* edx, Ptr context) {
-    if (showSight.load() && laser && context) {
-        const auto players = ReadOr<Ptr>(addr::kSPlayerInstance, 0);
-        const auto slot = ReadOr<unsigned>(laser + off::kLaserSeat, 4);
-        const auto player = players && slot < 4 ? ReadOr<Ptr>(players + off::kSPlayerList + 4 * slot, 0) : 0;
-        AimFrame f;
-        if (player && ReadOr<Ptr>(player + off::kAimLaser, 0) == laser && Aiming(player, f) &&
-            f.options.Custom() && aim::RecentDraw(GetTickCount(), lastSight[f.slot].load()) &&
-            ReadOr<int>(context + off::kLaserDrawView, -1) == f.view) return;
+// The standard laser is a world unit. Its update positions the materials and scales the
+// impact effect. Its draw handles occlusion, visibility, length, fade and the other view.
+struct LaserMemory {
+    template<class T> bool Read(Ptr p, T& value) const { return SafeRead(p, value); }
+    template<class T> bool Write(Ptr p, const T& value) const { return SafeStore(p, value); }
+};
+
+bool MouseHit(const AimFrame& f, Point& hit);
+
+aim::Presentation SightFor(const AimFrame& f, Ptr laser, Point* mouseEnd = nullptr) {
+    const bool ready = ReadOr<std::uint8_t>(f.player + off::kPlayerSightReady, 0) != 0 &&
+                       !ReadOr<std::uint8_t>(f.player + off::kPlayerSightBlocked, 1);
+    const bool active = laser && ReadOr<int>(laser + off::kLaserSeat, -1) == f.slot &&
+                        ReadOr<std::uint8_t>(laser + off::kLaserActive, 0) == 1;
+    const auto sight = aim::Present(f.options, f.weapon, f.mouse, ready, active);
+    if (f.mouse && aim::NativeBeam(sight)) {
+        Point hit, start;
+        if (!MouseHit(f, hit) || !SafeRead(laser + off::kLaserStart, start) || !aim::ValidSegment(start, hit))
+            return aim::Presentation::Original;
+        if (mouseEnd) *mouseEnd = hit;
     }
+    return sight;
+}
+
+bool LaserOwner(Ptr laser, AimFrame& f) {
+    if (!showSight.load() || !laser || !ReadOr<std::uint8_t>(laser + off::kLaserActive, 0)) return false;
+    const auto players = ReadOr<Ptr>(addr::kSPlayerInstance, 0);
+    const auto slot = ReadOr<unsigned>(laser + off::kLaserSeat, 4);
+    const auto player = players && slot < 4 ? ReadOr<Ptr>(players + off::kSPlayerList + 4 * slot, 0) : 0;
+    return player && ReadOr<Ptr>(player + off::kAimLaser, 0) == laser && Aiming(player, f) &&
+           f.options.Custom() && f.weapon == aim::Weapon::Gun;
+}
+
+bool MouseHit(const AimFrame& f, Point& hit) {
+    return SafeRead(f.player + off::kAimHit, hit) &&
+           std::isfinite(hit[0]) && std::isfinite(hit[1]) && std::isfinite(hit[2]);
+}
+
+void __fastcall LaserUpdate(Ptr laser) {
+    AimFrame f;
+    Point hit;
+    if (!LaserOwner(laser, f) || !aim::NativeBeam(SightFor(f, laser, &hit)))
+        return originalLaserUpdate(laser);
+    LaserMemory access;
+    aim::NativeLaser edit(access, laser, f.options.laser.Value(), f.mouse ? &hit : nullptr, aim::LaserStage::Update);
+    originalLaserUpdate(laser);
+}
+
+void __fastcall LaserPass(Ptr laser, void* edx, Ptr context) {
+    AimFrame f;
+    if (!context || !LaserOwner(laser, f)) return originalBeam(laser, edx, context);
+    const int view = ReadOr<int>(context + off::kLaserDrawView, -1);
+    if (view < 0 || view > 1) return originalBeam(laser, edx, context);
+    const bool own = view == f.view;
+    Point hit;
+    const auto sight = SightFor(f, laser, &hit);
+    if (own && sight == aim::Presentation::Mark && aim::RecentDraw(GetTickCount(), lastSight[f.slot].load())) return;
+    if (!aim::NativeBeam(sight) || (!own && !f.mouse)) return originalBeam(laser, edx, context);
+    const unsigned bit = 2048u << f.slot;
+    if (own && !(g_logged.fetch_or(bit) & bit))
+        RM_LOGI("aiming: P%d native laser, view %d, %s", f.seat + 1, f.view, f.mouse ? "mouse" : "pad");
+    LaserMemory access;
+    aim::NativeLaser edit(access, laser, f.options.laser.Value(), f.mouse ? &hit : nullptr,
+                          own ? aim::LaserStage::Owner : aim::LaserStage::OtherView);
     originalBeam(laser, edx, context);
 }
 
 void __fastcall ReticlePass(Ptr cockpit) {
     AimFrame f;
-    if (!showSight.load() || !cockpit || !Aiming(ReadOr<Ptr>(cockpit + addr::kCockpitPlayer, 0), f) ||
-        !aim::RecentDraw(GetTickCount(), lastSight[f.slot].load()) ||
-        !(f.options.Custom() || (f.options.free && f.mouse))) return originalReticle(cockpit);
+    if (!showSight.load() || !cockpit || !Aiming(ReadOr<Ptr>(cockpit + addr::kCockpitPlayer, 0), f))
+        return originalReticle(cockpit);
+    const auto sight = SightFor(f, ReadOr<Ptr>(f.player + off::kAimLaser, 0));
+    // A native laser is independent of the mod's overlay. Only a drawn crosshair
+    // can replace the original sight when the player chose CROSSHAIR alone.
+    if (!aim::NativeBeam(sight) &&
+        !(aim::DrawMark(sight) && aim::RecentDraw(GetTickCount(), lastSight[f.slot].load())))
+        return originalReticle(cockpit);
     // Keep the cockpit's own animation and layout updates. It copies visibility to the
     // four moving pieces. For the single sprite it only writes when visible.
     const auto flag = cockpit + off::kCockpitSightVisible;
@@ -227,6 +287,8 @@ void __fastcall ReticlePass(Ptr cockpit) {
 
 void InstallAim(const engine::Verified& caps) {
     sightFailed = !caps.gameplaySight ||
+        latehooks::Queue(re5::addr::kFnLaserUpdate, reinterpret_cast<void*>(&LaserUpdate), reinterpret_cast<void**>(&originalLaserUpdate),
+                         "aim laser update", &sightFailed) != MH_OK ||
         latehooks::Queue(re5::addr::kFnLaserDraw, reinterpret_cast<void*>(&LaserPass), reinterpret_cast<void**>(&originalBeam),
                          "aim laser", &sightFailed) != MH_OK ||
         latehooks::Queue(re5::addr::kFnReticleUpdate, reinterpret_cast<void*>(&ReticlePass), reinterpret_cast<void**>(&originalReticle),

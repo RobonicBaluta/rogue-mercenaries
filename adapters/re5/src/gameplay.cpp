@@ -9,6 +9,7 @@
 
 #include "area_cameras.h"
 #include "aim_draw.h"
+#include "aim_laser.h"
 #include "rm/screen_fx.h"
 #include "engine.h"
 #include "late_hooks.h"
@@ -69,7 +70,7 @@ bool Normal(Ptr camera, Ptr player) {
 }
 
 // DriveScope edits the equipped gun's actual scope type in a run. Look at that value, including on the guest.
-Ptr ShoulderGun(Ptr player) {
+Ptr ShoulderGun(Ptr player, aim::Weapon* sight = nullptr) {
     const auto first = player + off::kPlayerInventory + off::kInventoryFirstSlot;
     for (int i = 0; i < off::kInventorySlots; ++i) {
         const auto slot = first + i * off::kInventorySlotSize;
@@ -78,7 +79,12 @@ Ptr ShoulderGun(Ptr player) {
         const auto id = item & 0xff;
         if ((item & 0xff00) != 0x100 || id >= addr::kWeaponRecordCount) return 0;
         const auto record = addr::kWeaponRecords + id * addr::kWeaponRecordSize;
-        return ReadOr<int>(record + off::kWeaponScopeType, -1) == 0 ? record : 0;
+        const int scope = ReadOr<int>(record + off::kWeaponScopeType, -1);
+        if (sight) {
+            *sight = aim::SightWeapon(item, scope, ReadOr<int>(record + addr::kWeaponRecordLaserSight, -1));
+            if (*sight == aim::Weapon::None) return 0;
+        }
+        return scope == 0 ? record : 0;
     }
     return 0;
 }
@@ -337,21 +343,17 @@ void DrawAim() {
         const auto player = ReadOr<Ptr>(cam.camera + off::kCamCtrlOwner, 0);
         AimFrame f;
         if (!Aiming(player, f) || f.camera != cam.camera || f.view != cam.viewport) continue;
+        const auto laser = ReadOr<Ptr>(player + off::kAimLaser, 0);
+        if (!aim::DrawMark(SightFor(f, laser))) continue;
         auto& o = f.options;
-        if (!o.Custom()) {
-            if (!f.mouse || !o.free) continue;  // the pad already has RE5's moving laser
+        if (!o.Cross()) {
             o = {};
-            o.sight = aim::Sight::Crosshair;
             o.colour.index = 0;
         }
-        const auto laser = ReadOr<Ptr>(player + off::kAimLaser, 0);
-        const bool active = laser && ReadOr<int>(laser + off::kLaserSeat, -1) == f.slot &&
-                            ReadOr<std::uint8_t>(laser + off::kLaserActive, 0);
-        // The longbow has no laser. RE5 still resolves its shot before testing mbLaserSight.
-        if (!active && !f.mouse && ReadOr<std::uint8_t>(f.gun + addr::kWeaponRecordLaserSight, 1)) continue;
-        Point from, to;
-        if (!SafeRead(active ? laser + off::kLaserStart : player + off::kAimOrigin, from) ||
-            !SafeRead(active && !f.mouse ? laser + off::kLaserEnd : player + off::kAimHit, to)) continue;
+        Point to;
+        if (f.mouse || f.weapon == aim::Weapon::Bow) {
+            if (!MouseHit(f, to)) continue;
+        } else if (!SafeRead(laser + off::kLaserEnd, to)) continue;
         const float left = static_cast<float>(f.box[0]), top = static_cast<float>(f.box[1]);
         const float width = f.box[2] - left, height = f.box[3] - top;
         const auto matrix = rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
@@ -362,13 +364,7 @@ void DrawAim() {
         const float scale = std::max(.72f, height / 720.0f);
         auto* list = ImGui::GetBackgroundDrawList();
         list->PushClipRect({left, top}, {left + width, top + height}, true);
-        if (o.Beam()) {
-            const auto start = rm::screenfx::Project(matrix, from.data(), width, height);
-            const auto origin = start && std::isfinite(start->x) && std::isfinite(start->y)
-                              ? ImVec2{left + start->x, top + start->y} : spot;
-            aim::Beam(list, origin, spot, scale, o);
-        }
-        if (o.Cross()) aim::Mark(list, spot, scale, o);
+        aim::Mark(list, spot, scale, o);
         lastSight[f.slot] = GetTickCount();
         list->PopClipRect();
     }

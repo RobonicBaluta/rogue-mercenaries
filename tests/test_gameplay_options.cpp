@@ -1,4 +1,6 @@
 #include <catch_amalgamated.hpp>
+#include <cstring>
+#include "../adapters/re5/src/aim_laser.h"
 #include "nlohmann/json.hpp"
 
 #include "../adapters/re5/src/gameplay_options.h"
@@ -218,6 +220,135 @@ TEST_CASE("The foot targets alternate without changing the weapon pose", "[gamep
 }
 
 namespace sight = rmre5::aim;
+
+TEST_CASE("Only a supported shoulder weapon can take over the sight and steering", "[gameplay-options][native-laser]") {
+    using namespace sight;
+    // Grenade, incendiary, flash, proximity bomb, knives, stun rod, flamethrower, egg and empty hands.
+    for (unsigned item : {0x106u, 0x107u, 0x108u, 0x10Au, 0x101u, 0x10Eu, 0x122u, 0x121u, 0x100u, 0x401u}) {
+        CAPTURE(item);
+        REQUIRE(SightWeapon(item, 0, 0) == Weapon::None);
+        for (auto display : {Sight::Original, Sight::Laser, Sight::Both, Sight::Crosshair}) {
+            sight::Options o;
+            o.free = true;
+            o.sight = display;
+            for (bool mouse : {false, true})
+                CHECK(Present(o, SightWeapon(item, 0, 0), mouse, true, true) == Presentation::Original);
+        }
+    }
+    CHECK(SightWeapon(0x102, 0, 1) == Weapon::Gun);
+    CHECK(SightWeapon(0x10C, 0, 1) == Weapon::Gun);  // grenade launcher
+    CHECK(SightWeapon(0x105, 1, 1) == Weapon::None);
+    CHECK(SightWeapon(0x105, 0, 1) == Weapon::Gun);
+    CHECK(SightWeapon(0x10F, 0, 0) == Weapon::Bow);
+    CHECK(SightWeapon(0x10F, 0, 1) == Weapon::Gun);
+    CHECK(SightWeapon(0x102, 0, -1) == Weapon::None);
+    for (int action : {0x1b, 0x1c, 0x1e}) CHECK(ShoulderAction(action));
+    for (int action : {0, 0x1d, 0x1f, 0x20, 0x21}) CHECK_FALSE(ShoulderAction(action));
+    sight::Options o;
+    for (bool mouse : {false, true}) {
+        o.sight = Sight::Laser;
+        CHECK(Present(o, Weapon::Gun, mouse, true, true) == Presentation::Laser);
+        CHECK(Present(o, Weapon::Gun, mouse, false, true) == Presentation::Original);
+        CHECK(Present(o, Weapon::Gun, mouse, true, false) == Presentation::Original);
+        CHECK(Present(o, Weapon::Bow, mouse, true, false) == Presentation::Original);
+        o.free = true;
+        CHECK(Present(o, Weapon::Bow, mouse, true, false) == (mouse ? Presentation::Mark : Presentation::Original));
+        o.free = false;
+        o.sight = Sight::Both;
+        CHECK(Present(o, Weapon::Gun, mouse, true, true) == Presentation::Both);
+        CHECK(Present(o, Weapon::Bow, mouse, true, false) == Presentation::Mark);
+        o.sight = Sight::Crosshair;
+        CHECK(Present(o, Weapon::Gun, mouse, true, true) == Presentation::Mark);
+    }
+}
+
+namespace {
+struct LaserFixture {
+    std::array<unsigned char, 4096> bytes{};
+    template<class T> bool Read(std::uintptr_t at, T& out) const {
+        if (at > bytes.size() - sizeof(T)) return false;
+        std::memcpy(&out, bytes.data() + at, sizeof(T));
+        return true;
+    }
+    template<class T> bool Write(std::uintptr_t at, const T& in) {
+        if (at > bytes.size() - sizeof(T)) return false;
+        std::memcpy(bytes.data() + at, &in, sizeof(T));
+        return true;
+    }
+    template<class T> T Get(std::uintptr_t at) const {
+        T out{};
+        REQUIRE(Read(at, out));
+        return out;
+    }
+};
+}
+
+TEST_CASE("The native laser keeps RE5 visibility, fade, sprite opacity and the next viewport's colours", "[gameplay-options][native-laser]") {
+    using namespace re5::off;
+    using namespace sight;
+    LaserFixture m;
+    constexpr std::uintptr_t laser = 0x100, parts = 0x500, sprite = 0xa00, next = 0xb00;
+    const auto set = [&](std::uintptr_t offset, const auto& value) { REQUIRE(m.Write(laser + offset, value)); };
+    set(kLaserHasDot, std::uint8_t{1});
+    set(kLaserPartCount, std::uint16_t{1});
+    set(kLaserParts, parts);
+    m.Write(parts, sprite);
+    m.Write(sprite + kLaserSpriteNext, next);
+    m.Write(next + kLaserSpriteNext, sprite);  // cycle
+    using Pair = std::array<std::uint32_t, 2>;
+    const Pair red{0x80ff0000, 0xa0400000};
+    for (auto p : {sprite, next}) m.Write(p + kLaserSpriteColours, red);
+    for (auto offset : kLaserColours) {
+        set(offset, Light{.5f, .125f, 0});
+        set(offset + 12, .75f);
+    }
+    const Light end{1,2,3}, hit{4,5,6};
+    CHECK(ValidSegment(end, hit));
+    CHECK_FALSE(ValidSegment(hit, hit));
+    CHECK_FALSE(ValidSegment(hit, {NAN,0,0}));
+    CHECK_FALSE(ValidSegment({INFINITY,0,0}, hit));
+    set(kLaserEnd, end);
+    const auto before = m.bytes;
+    {
+        NativeLaser edit(m, laser, {0,0,255}, &hit, LaserStage::Owner);
+        CHECK(m.Get<Light>(laser + kLaserEnd) == hit);
+        CHECK(m.Get<std::uint8_t>(laser + kLaserShowLocal) == 1);
+        for (auto offset : kLaserColours) {
+            CHECK(m.Get<Light>(laser + offset) == Light{0,0,.5f});
+            CHECK(m.Get<float>(laser + offset + 12) == .75f);
+        }
+        for (auto p : {sprite, next}) CHECK(m.Get<Pair>(p + kLaserSpriteColours) == Pair{0x800000ff, 0xa0000040});
+    }
+    CHECK(m.bytes == before);
+    {
+        NativeLaser other(m, laser, {0,255,0}, &hit, LaserStage::OtherView);
+        CHECK(m.Get<Light>(laser + kLaserEnd) == hit);
+        CHECK(m.Get<std::uint8_t>(laser + kLaserShowLocal) == 0);
+        CHECK(m.Get<Pair>(sprite + kLaserSpriteColours) == red);
+        CHECK(m.Get<Light>(laser + kLaserColours[0]) == Light{.5f,.125f,0});
+    }
+    CHECK(m.bytes == before);
+    {
+        NativeLaser update(m, laser, {0,255,0}, nullptr, LaserStage::Update);
+        CHECK(m.Get<Light>(laser + kLaserEnd) == end);
+        CHECK(m.Get<std::uint8_t>(laser + kLaserShowLocal) == 0);
+        CHECK(m.Get<Pair>(sprite + kLaserSpriteColours) == red);
+        CHECK(m.Get<Light>(laser + kLaserColours[0]) == Light{0,.5f,0});
+    }
+    CHECK(m.bytes == before);
+    for (bool special : {true, false}) {
+        set(kLaserSpecial, std::uint8_t(special));
+        m.Write(parts + kLaserPartKind, std::uint8_t(!special));
+        NativeLaser edit(m, laser, {0,255,0}, nullptr, LaserStage::Owner);
+        CHECK(m.Get<Pair>(sprite + kLaserSpriteColours) == red);
+    }
+    m.Write(parts + kLaserPartKind, std::uint8_t{0});
+    {
+        NativeLaser edit(m, laser, {0,255,0}, nullptr, LaserStage::Owner);
+        m.Write(sprite + kLaserSpriteColours, Pair{0,0});
+    }
+    CHECK(m.Get<Pair>(sprite + kLaserSpriteColours) == Pair{0,0});
+}
 
 TEST_CASE("Free aim leaves the view still across most of the picture and turns only on overflow", "[gameplay-options]") {
     CHECK(sight::MouseMotion({2, 1}, 1, false) == sight::Cursor{2, -1});
