@@ -1,0 +1,339 @@
+{
+  "title": "Better crosshair",
+  "intro": "Can you swing from the man in the street to the red barrel without turning the whole camera? Choose how free aim feels, design a sight you can see in a fight and decide how to reset MOD SETTINGS. RE5’s usual aim stays available and starts selected.",
+  "hero": {
+    "image": "range.webp",
+    "title": "One street, two shots",
+    "alt": "Two views of the same street. The cyan cross moves from the man in the middle to a barrel on the right while the buildings stay still.",
+    "caption": "Free aim mockup. Watch the water tower as the sight moves right. The drawings show the intended feel. Shot alignment and laser colours still need checking in RE5."
+  },
+  "questions": [
+    {
+      "id": "free-aim",
+      "title": "When should the camera start turning?",
+      "hint": "Hold aim and move from the man to the barrel. Inside the dashed lines only the gun turns. The lines are guides for these drawings. In every mode the sight should follow where the gun fires.",
+      "pick": "wide",
+      "why": "You can pick off both targets without losing sight of the alley, then keep pushing right to check the corner.",
+      "options": [
+        {
+          "id": "tight",
+          "title": "Near the centre",
+          "detail": "Make small corrections with the gun. Reach further and the camera follows early, so turning around is quick but the street shifts on the second shot.",
+          "image": "aim-tight.webp",
+          "alt": "A narrow aiming zone. The camera pans right, bringing the barrel close to the middle and moving the man to the left."
+        },
+        {
+          "id": "wide",
+          "title": "Near the edges",
+          "detail": "Sweep across most of the picture before the camera follows. The street stays still for both shots, but a quick turn takes a longer sweep.",
+          "image": "aim-wide.webp",
+          "alt": "A wide aiming zone reaches the barrel. The man and tower stay in place, with room to turn at the far edges."
+        },
+        {
+          "id": "fixed",
+          "title": "Only after I let go",
+          "detail": "Keep the view locked while aiming. Even a push at the edge holds the frame. Lower the gun to turn towards anything off screen.",
+          "image": "aim-fixed.webp",
+          "alt": "The aiming zone runs to the edges of the frame. A lock marks the fixed view as the cross moves right."
+        }
+      ]
+    },
+    {
+      "id": "mouse",
+      "title": "What do you mean by a mouse crosshair?",
+      "hint": "A PC-style sight changes what you see. A mouse pointer changes how you aim. Free aim above sets the camera rule for a moving sight on mouse or stick.",
+      "pick": "both",
+      "why": "You could keep familiar stick aiming with a small dot, then use the mouse to point straight at the barrel.",
+      "options": [
+        {
+          "id": "sight",
+          "title": "The PC-style sight",
+          "detail": "Let either input use a custom crosshair with regular or free aim. The gun still turns at your aiming speed, so a mouse sweep steers it like before.",
+          "image": "mouse-sight.webp",
+          "alt": "A cross replaces the original sight over the man, with the same cross shown for mouse and controller."
+        },
+        {
+          "id": "pointer",
+          "title": "Point with the mouse",
+          "detail": "In free aim, move a cursor across the picture and aim at its position. The custom sight belongs to this mouse mode. Regular aim and the pad keep their usual sights.",
+          "image": "mouse-pointer.webp",
+          "alt": "A mouse movement to the right takes a cross from the middle of the street to the barrel."
+        },
+        {
+          "id": "both",
+          "title": "Two separate switches",
+          "detail": "Offer the custom sight on either input and a separate mouse pointer option in free aim. More combinations to try, with one extra control to learn.",
+          "image": "mouse-both.webp",
+          "alt": "The same custom cross appears at the centre with a pad and over the barrel with mouse pointing."
+        }
+      ]
+    },
+    {
+      "id": "release",
+      "title": "Where should you be looking when you lower the gun?",
+      "hint": "You just shot the barrel on the right. The next time you raise the gun, the sight starts in the middle of your view.",
+      "pick": "stay",
+      "why": "If the man is still coming at you, you’ll find him right where you left him.",
+      "options": [
+        {
+          "id": "stay",
+          "title": "Keep the street in view",
+          "detail": "Keep facing the same way. You can scan the whole group, but you’ll have to move the sight right again to hit the barrel twice.",
+          "image": "release-stay.webp",
+          "alt": "Gun raised at the barrel, then lowered. The man stays centred and the barrel stays on the right."
+        },
+        {
+          "id": "follow",
+          "title": "Face the last shot",
+          "detail": "Ease the camera round to the last aiming point. You’re lined up for a follow-up shot, but letting go can turn you away from the crowd.",
+          "image": "release-follow.webp",
+          "alt": "After the gun drops, the view turns right to centre the barrel and the man moves to the far left."
+        }
+      ]
+    },
+    {
+      "id": "shape",
+      "title": "Which shape should you see first?",
+      "hint": "All four would be selectable. Pick the starting shape when someone turns on the custom sight. Compare each one over the same target and against the dark doorway.",
+      "pick": "cross",
+      "why": "The four arms catch your eye when you turn quickly, and the gap leaves a distant head visible.",
+      "options": [
+        {
+          "id": "dot",
+          "title": "Dot",
+          "detail": "One precise point leaves the street clear. A tiny dot can disappear in a bright flash.",
+          "image": "shape-dot.webp",
+          "alt": "A solid cyan dot with a black edge over the target and against a doorway."
+        },
+        {
+          "id": "cross",
+          "title": "Open cross",
+          "detail": "Four short lines frame the shot. The middle stays clear, so you judge the exact centre by eye.",
+          "image": "shape-cross.webp",
+          "alt": "Four cyan bars leave a clear gap around the aiming point in both views."
+        },
+        {
+          "id": "ring",
+          "title": "Ring and dot",
+          "detail": "The ring is easy to find in a crowd. It covers more of a distant target and stays the same size even with a shotgun.",
+          "image": "shape-ring.webp",
+          "alt": "A thin cyan circle surrounds a small centre dot over the target and the dark doorway."
+        },
+        {
+          "id": "chevron",
+          "title": "Chevron",
+          "detail": "Put the tip just under a head and keep the space above it clear. It takes practice to aim with the tip.",
+          "image": "shape-chevron.webp",
+          "alt": "Two cyan sloping bars meet at an upward point just under the target and again in the doorway."
+        }
+      ]
+    },
+    {
+      "id": "dimensions",
+      "title": "How finely should you be able to size it?",
+      "hint": "Imagine the gap frames a head perfectly, but the lines look thin on a TV. These controls affect the sight independently of HUD SIZE.",
+      "pick": "parts",
+      "why": "Thicker arms can help across the room without making the gap too wide for a distant shot.",
+      "options": [
+        {
+          "id": "presets",
+          "title": "Small, medium or large",
+          "detail": "Three quick stops. Everything grows together, so the right size might fall between two stops.",
+          "image": "size-presets.webp",
+          "alt": "Three open crosses scale up together. Medium is highlighted."
+        },
+        {
+          "id": "scale",
+          "title": "One size slider",
+          "detail": "Step the whole shape from 50% to 200%. You get a closer fit, but thicker lines still mean a bigger gap.",
+          "image": "size-scale.webp",
+          "alt": "A single size control reads 125 percent with a proportionally scaled open cross."
+        },
+        {
+          "id": "parts",
+          "title": "Size, thickness and gap",
+          "detail": "Tune each part the shape uses, including dot size where it has one. A preview helps, but there are more rows to adjust.",
+          "image": "size-parts.webp",
+          "alt": "Separate controls for size, line thickness and centre gap make a bold cross with a narrow opening."
+        }
+      ]
+    },
+    {
+      "id": "colour",
+      "title": "How should you choose a colour?",
+      "hint": "Each sight has a dark edge to keep it visible on sunlit walls. Both options start with the same eight colours. Name a favourite in the note.",
+      "pick": "custom",
+      "why": "The swatches take one tap, and you can still mix a shade that stands out with your own COLOUR TINT setting.",
+      "options": [
+        {
+          "id": "swatches",
+          "title": "Eight swatches",
+          "detail": "Cycle through white, red, orange, yellow, lime, cyan, blue and pink. Quick with a pad, but there’s no way to fine-tune a shade.",
+          "image": "colour-swatches.webp",
+          "alt": "Two rows of four outlined sights show white, red, orange, yellow, lime, cyan, blue and pink. Cyan is selected."
+        },
+        {
+          "id": "custom",
+          "title": "Swatches plus Custom",
+          "detail": "Pick a swatch or open Custom to mix red, green and blue with a live sample. Matching an exact shade takes more taps.",
+          "image": "colour-custom.webp",
+          "alt": "A mint sight in the street and three colour sliders for mixing a custom shade."
+        }
+      ]
+    },
+    {
+      "id": "laser",
+      "title": "Should the laser match your crosshair?",
+      "hint": "Choose the colour controls for guns with a laser. You could show the laser alone, the crosshair alone or both. The examples pair a cyan cross with the beam and its bright spot.",
+      "pick": "separate",
+      "why": "You can keep the familiar red beam and still find a bright cyan cross on a rusty wall.",
+      "options": [
+        {
+          "id": "match",
+          "title": "One shared colour",
+          "detail": "A single change recolours the sight, beam and spot together. It looks consistent, but they can blend into each other.",
+          "image": "laser-match.webp",
+          "alt": "Cyan beam, spot and open cross share the same colour."
+        },
+        {
+          "id": "separate",
+          "title": "Give the laser its own colour",
+          "detail": "Pick a crosshair colour and a laser colour. The spot matches the beam, so you only have two colours to balance.",
+          "image": "laser-separate.webp",
+          "alt": "A red laser ends in a red spot inside a cyan cross."
+        },
+        {
+          "id": "spot",
+          "title": "Separate the spot too",
+          "detail": "Set the cross, beam and spot individually. A bright tip can stand out on a dim beam, but three colours can compete for attention.",
+          "image": "laser-spot.webp",
+          "alt": "A red laser ends in a lime spot inside a cyan cross."
+        }
+      ]
+    },
+    {
+      "id": "visibility",
+      "title": "Should anything stay on screen between shots?",
+      "hint": "Compare the lower picture with the gun down. A resting dot would only help you line up the next shot. Scopes keep their own markings, and menus and cutscenes stay clear.",
+      "pick": "aiming",
+      "why": "Seeing the cross appear tells you the gun is up, and the street stays clear while you’re running.",
+      "options": [
+        {
+          "id": "aiming",
+          "title": "Only while aiming",
+          "detail": "Hide the sight as you lower the weapon. There’s less clutter, but you have to judge the middle of the screen yourself.",
+          "image": "show-aim.webp",
+          "alt": "An open cross is visible with the pistol up. The walking view underneath is clear."
+        },
+        {
+          "id": "rest",
+          "title": "Leave a faint dot",
+          "detail": "Show a small centre guide while moving with the gun lowered. It helps line up the next target, but it stays in view while exploring.",
+          "image": "show-rest.webp",
+          "alt": "The open cross becomes a small translucent dot in the middle when the gun drops."
+        }
+      ]
+    },
+    {
+      "id": "profiles",
+      "title": "Who gets a separate setup on this PC?",
+      "hint": "You like a tiny mouse sight. Your split-screen partner wants a large ring. Online, each player would keep their own local preferences.",
+      "pick": "players",
+      "why": "Two people using identical controllers could still pick different colours, sizes and camera behaviour.",
+      "options": [
+        {
+          "id": "shared",
+          "title": "One setup for the PC",
+          "detail": "Set it once for all local players and inputs. It’s easy to maintain, but you and your partner have to agree."
+        },
+        {
+          "id": "device",
+          "title": "Mouse and controller",
+          "detail": "Keep one setup for the mouse and one for controllers. Swapping inputs brings your preferred sight back, but two pads still share."
+        },
+        {
+          "id": "players",
+          "title": "Player 1 and Player 2",
+          "detail": "Adjust each half of split screen independently. Solo uses Player 1. Changing from mouse to pad keeps that player’s settings."
+        }
+      ]
+    },
+    {
+      "id": "modes",
+      "title": "Where should the new aiming controls work?",
+      "hint": "The sight and colour options would work in regular RE5 and Rogue. This choice covers free aim and mouse pointing, including co-op. Regular RE5 includes story, extra episodes, Mercenaries and Reunion. Leave Versus unchanged.",
+      "pick": "unranked",
+      "why": "You can try the same controls in a chapter and a Rogue run while keeping ranked scores comparable until we know how much aiming changes.",
+      "options": [
+        {
+          "id": "regular",
+          "title": "Regular RE5 only",
+          "detail": "Keep every Rogue run on familiar controls. You’ll switch aiming styles when you leave a chapter for a run."
+        },
+        {
+          "id": "unranked",
+          "title": "Add unranked Rogue",
+          "detail": "Use free aim in regular RE5 and unranked runs. Ranked would restore the usual controls for the run, even if you practised with free aim."
+        },
+        {
+          "id": "ranked",
+          "title": "Include ranked runs",
+          "detail": "Keep the same controls everywhere outside Versus. Like MOVE WHILE AIMING, using the new controls would put a ranked run in the WITH EM category."
+        }
+      ]
+    },
+    {
+      "id": "menu",
+      "title": "Where would you look for the aiming options?",
+      "hint": "Both layouts have a sight preview and RESET AIM for just these changes. AIM VIEW, MOVE WHILE AIMING and SNIPER AIM keep their own settings.",
+      "pick": "game",
+      "why": "One entry beside SNIPER AIM keeps the camera options together without adding another tab to cross on your way to KEYS.",
+      "options": [
+        {
+          "id": "game",
+          "title": "Open AIMING from GAME",
+          "detail": "Open one row beside SNIPER AIM for the full set of controls. It keeps GAME short and costs one extra press to see your sight.",
+          "image": "menu-game.webp",
+          "alt": "The GAME tab in MOD SETTINGS has an AIMING row just below SNIPER AIM with an arrow to open a separate page."
+        },
+        {
+          "id": "tab",
+          "title": "Give AIM its own tab",
+          "detail": "Go straight to the sight preview and adjustments. There’s one more tab between GAME and KEYS every time you use MOD SETTINGS.",
+          "image": "menu-aim.webp",
+          "alt": "A new AIM tab between GAME and KEYS shows a sight sample, settings for the camera, shape, colour and laser, and RESET AIM."
+        }
+      ]
+    },
+    {
+      "id": "reset",
+      "title": "How should RESET ALL MOD SETTINGS work?",
+      "hint": "This restores the mod’s defaults on this PC, including HUD, GAME, aiming, KEYS and SOUND for both players. Keep saves, unlocks, online identity, sharing permissions, other mods and RE5’s own settings intact. RESET KEYS and RESET SOUND stay available separately.",
+      "pick": "undo",
+      "why": "If you forget about a custom key or your partner’s setup, you can get both back without rebuilding them from memory.",
+      "options": [
+        {
+          "id": "confirm",
+          "title": "Ask once",
+          "detail": "Show what will change, with Cancel selected first. Confirm to restore everything in one go. You’d need to redo any custom settings by hand.",
+          "image": "reset-confirm.webp",
+          "alt": "Reset all mod settings confirmation with Cancel highlighted and Reset all underneath."
+        },
+        {
+          "id": "undo",
+          "title": "Confirm and offer Undo",
+          "detail": "Ask first, then offer Undo until you close MOD SETTINGS. Undo brings back the old setup and discards any tweaks made since the reset.",
+          "image": "reset-undo.webp",
+          "alt": "After a reset, Undo reset is highlighted above Keep defaults. A reminder says the previous settings are available until you leave the menu."
+        },
+        {
+          "id": "review",
+          "title": "Review by tab",
+          "detail": "Start with every tab selected. Untick any you want to keep, then confirm. You can spare your keys, but there’s another screen and no undo.",
+          "image": "reset-review.webp",
+          "alt": "HUD, GAME, AIMING, KEYS and SOUND are all ticked in a review list before confirmation."
+        }
+      ]
+    }
+  ]
+}

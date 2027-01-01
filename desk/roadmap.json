@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2026-12-31T21:50:22+01:00",
+ "updated": "2027-01-01T20:17:40+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -39127,9 +39127,54 @@
     "repo:TESTING.md"
    ],
    "version": "0.4.0k"
+  },
+  {
+   "id": "better-crosshair",
+   "title": "better crosshair",
+   "ask": "add an option for the mod to have different types of croshair and aiming. For example free aim instead of the whole camera moving kinda like re4, mouse crosshair instead of normal one, options for the crossahair like colours and shape, dimension, color of laser... an option to reset all the mod settings to default too.",
+   "source": "You, 2027-01-01",
+   "area": "gameplay",
+   "priority": "next",
+   "rank": 158,
+   "stage": "workshop",
+   "created": "2027-01-01T20:09:59+01:00",
+   "updated": "2027-01-01T20:17:40+01:00",
+   "history": [
+    {
+     "at": "2027-01-01T20:09:59+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Asked"
+    },
+    {
+     "at": "2027-01-01T20:09:59+01:00",
+     "by": "you",
+     "stage": "asked",
+     "text": "Sent to Codex: make a workshop"
+    },
+    {
+     "at": "2027-01-01T20:17:40+01:00",
+     "by": "codex",
+     "stage": "workshop",
+     "text": "Twelve choices with mockups for free aim, mouse pointing, crosshair shape, size and colours, laser and visibility, local players, game modes, menu placement and resetting all mod settings."
+    }
+   ],
+   "progress": "Twelve choices with mockups for free aim, mouse pointing, crosshair shape, size and colours, laser and visibility, local players, game modes, menu placement and resetting all mod settings.",
+   "workshop": {
+    "url": "/workshops/better-crosshair",
+    "title": "Better crosshair"
+   },
+   "waiting": ""
   }
  ],
  "workshops": [
+  {
+   "url": "/workshops/better-crosshair",
+   "title": "Better crosshair",
+   "date": "2027-01-01",
+   "state": "open",
+   "about": "Twelve choices with mockups for free aim, mouse pointing, crosshair shape, size and colours, laser and visibility, local players, game modes, menu placement and resetting all mod settings."
+  },
   {
    "url": "/workshops/some-qol",
    "title": "Some QoL for RE5",
