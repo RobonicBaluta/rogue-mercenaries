@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2027-01-01T20:17:40+01:00",
+ "updated": "2027-01-01T21:00:17+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -39136,9 +39136,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 158,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2027-01-01T20:09:59+01:00",
-   "updated": "2027-01-01T20:17:40+01:00",
+   "updated": "2027-01-01T21:00:17+01:00",
    "history": [
     {
      "at": "2027-01-01T20:09:59+01:00",
@@ -39157,14 +39157,128 @@
      "by": "codex",
      "stage": "workshop",
      "text": "Twelve choices with mockups for free aim, mouse pointing, crosshair shape, size and colours, laser and visibility, local players, game modes, menu placement and resetting all mod settings."
+    },
+    {
+     "at": "2027-01-01T20:22:43+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Codex to build"
+    },
+    {
+     "at": "2027-01-01T20:23:13+01:00",
+     "by": "codex",
+     "stage": "decided",
+     "text": "Opt-in wide free aim, separate mouse pointing and custom sights per player, independent laser colour, ranked WITH EM and a confirmed reset with Undo."
+    },
+    {
+     "at": "2027-01-01T20:23:26+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Tracing shoulder aim, the laser and sight, split-screen cameras and the settings reset in E:/ClaudeTmp/wt-better-crosshair."
+    },
+    {
+     "at": "2027-01-01T20:34:14+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Wiring the AIMING menu, live preview and Reset with Undo, then connecting the sight to each local camera."
+    },
+    {
+     "at": "2027-01-01T20:39:08+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Connected the free-aim controls and local sight to RE5. Checking input limits, profile persistence, Reset and Undo, and ranked categories before the test build."
+    },
+    {
+     "at": "2027-01-01T20:47:08+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Second read caught a P2-only ranked-save edge case, fallback when the native laser or overlay is absent, camera swaps, mouse inversion, pausing and a music reset issue. Changes are in review testing."
+    },
+    {
+     "at": "2027-01-01T20:52:42+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Gate running on 07ebaed8. Negative control caught camera movement before the edge. A synthetic Win32 check passed for stick and mouse steering, release, pause, viewport swaps, solo guest, Versus and fallback. Both test PCs are on the same prior DLL."
+    },
+    {
+     "at": "2027-01-01T20:57:05+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "All 40 x64 groups and 543 focused assertions passed. The Win32 DLL compiled and passed the stack check. Finishing Win32 tests and checking the install against both PCs."
+    },
+    {
+     "at": "2027-01-01T21:00:17+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "Installed 07ebaed8 on both PCs. GAME > AIMING adds free aim near the edges, mouse pointing, custom sights and separate laser colours per player. RESET ALL MOD SETTINGS has confirmation and Undo. Only free aim affects WITH EM. The second read caught P2 save and camera ownership, missing sight fallback, inversion, pause and music reset issues. Fixed those and passed 40/40 test groups on x64 and Win32. Live checks below.",
+     "commit": "07ebaed8"
     }
    ],
-   "progress": "Twelve choices with mockups for free aim, mouse pointing, crosshair shape, size and colours, laser and visibility, local players, game modes, menu placement and resetting all mod settings.",
+   "progress": "Installed 07ebaed8 on both PCs. GAME > AIMING adds free aim near the edges, mouse pointing, custom sights and separate laser colours per player. RESET ALL MOD SETTINGS has confirmation and Undo. Only free aim affects WITH EM. The second read caught P2 save and camera ownership, missing sight fallback, inversion, pause and music reset issues. Fixed those and passed 40/40 test groups on x64 and Win32. Live checks below.",
    "workshop": {
     "url": "/workshops/better-crosshair",
     "title": "Better crosshair"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Near the edges. Sweep across most of the picture before the camera follows.",
+    "Two separate switches. Offer the custom sight on either input and a separate mouse pointer option in free aim.",
+    "Keep the street in view when lowering the gun. Keep facing the same way and start the next aim in the middle.",
+    "Open cross first. Offer a dot, open cross, ring and dot, and chevron.",
+    "Size, thickness and gap. Tune each part the shape uses, including dot size where it has one, with a preview.",
+    "Swatches plus Custom. Pick a swatch or mix red, green and blue with a live sample.",
+    "Give the laser its own colour. Pick a crosshair colour and a laser colour. The spot matches the beam.",
+    "Only while aiming. Hide the sight as you lower the weapon. Keep scopes, menus and cutscenes clear.",
+    "Player 1 and Player 2. Adjust each half of split screen independently. Solo uses Player 1. Changing from mouse to pad keeps that player's settings.",
+    "Include ranked runs. Keep the same controls everywhere outside Versus. Like MOVE WHILE AIMING, using the new controls would put a ranked run in the WITH EM category.",
+    "Open AIMING from GAME. Open one row beside SNIPER AIM for the full set of controls, preview and RESET AIM.",
+    "RESET ALL MOD SETTINGS. Ask first, then offer Undo until you close MOD SETTINGS. Undo brings back the old setup and discards any tweaks made since the reset."
+   ],
+   "checks": [
+    {
+     "text": "Open MOD SETTINGS > GAME > AIMING beside SNIPER AIM. Verify both controls start on ORIGINAL and the preview shows an open cross.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Turn on FREE AIM and sweep the stick between two targets. The middle of the picture should stay still, then turn near each edge. Lower the gun and raise it again. The sight should disappear, then return to centre without turning toward the old target.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Try mouse aim with MOUSE POINTER off and on. A fast sweep should travel farther with it on. Pause while aiming off-centre and check that the sight stays there when you resume.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Choose BOTH and change shapes, size, thickness, gap, dot size and CUSTOM colours. Check the preview and fire near a wall and at a distant target. The sight should follow the impact and the spot should match the beam.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Give P1 and P2 different sights. Switch devices and restart. In split screen each half should keep its own sight, including when a partner goes down. Solo should use P1.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Enable free aim only for P2 and continue solo and split ranked saves. Only the split run should gain WITH EM. Check that Versus and scopes keep RE5's usual controls and sight.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Online, have one PC use free aim and the other only a custom sight. Both should see the shots land, each keeps its own colours, and only the free aim PC gains WITH EM if no other movement mods are on.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Cancel RESET ALL MOD SETTINGS, then confirm. Change sound and aim and choose UNDO RESET. You should get the entire previous setup back. Reset again and close MOD SETTINGS. Undo should be gone.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "07ebaed8"
+   ]
   }
  ],
  "workshops": [
@@ -39172,7 +39286,7 @@
    "url": "/workshops/better-crosshair",
    "title": "Better crosshair",
    "date": "2027-01-01",
-   "state": "open",
+   "state": "answered",
    "about": "Twelve choices with mockups for free aim, mouse pointing, crosshair shape, size and colours, laser and visibility, local players, game modes, menu placement and resetting all mod settings."
   },
   {
