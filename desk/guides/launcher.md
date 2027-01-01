@@ -54,6 +54,12 @@ From your answers on the "Costume mods inside the mod" workshop (2026-12-25; des
 - **A newer file.** Once a session the launcher asks Nexus's public GraphQL (no key; only the mod ids are sent) for each page's files. A MAIN or UPDATE file that `downloads.json` does not list in `known` puts a rust dot on the tile and "A NEWER FILE IS ON ITS PAGE" on its card. `python scripts/downloads_check.py` asks the same from here. Check the new file by hand, then move the line to it.
 - **SIGN IN WITH NEXUS** (one press, the launcher downloading by itself for Premium members) waits for Nexus to approve the launcher as an app. Their API policy wants a test build that works with a personal API key first: `RogueLauncher.exe --nexus-test` is that build. Its COSTUMES / ENEMIES / MOVEMENT tabs swap HOW IT WORKS for **PASTE KEY** (a personal key from the clipboard, kept with DPAPI in `nexus.bin`). With a Premium key, GET downloads the file straight from Nexus, with a bar and STOP, then unpacks and checks it as a caught one. With a free key, GET opens the page, because Nexus gives download links to Premium accounts only. Same from a terminal: `nexus-key KEY`, `fetch ID`, `nexus-forget`.
 
+### EM FPS Fix (launcher 1.4)
+
+**MODS > MOVEMENT** has separate downloads for [Enhanced Movement](https://www.nexusmods.com/residentevil5goldedition/mods/1142) and [Crystal-Shadow's EM FPS Fix](https://www.nexusmods.com/residentevil5goldedition/mods/1391?tab=files&file_id=3392). The fix reduces CPU work and was made for Enhanced Movement 4.0. Choose **GET**, or **UNPACK** if the ZIP is already in Downloads. The launcher checks the ZIP's SHA-256 and installs it under `mods\EM FPS Fix`. Removing that folder leaves Enhanced Movement in place.
+
+**NEEDS EM** means the fix is installed but Enhanced Movement is missing. **READY** means the files are present. After starting RE5, check `RE5EnhancedMovement_FpsFix.log` beside the unpacked DLL or in `%TEMP%`. **ON** confirms it is active and **OFF** gives the reason it stopped. A manual copy in the game's plugins folder takes priority.
+
 ### The message to Nexus (you send it)
 
 Send it to **support@nexusmods.com** from your Nexus account's email, with `build/nexus-app/rogue-launcher-logo-256.png` and the test build (`build\x64\Release\RogueLauncher.exe` 1.2, or the server's once it is published). When they answer with a slug, I add SIGN IN WITH NEXUS.

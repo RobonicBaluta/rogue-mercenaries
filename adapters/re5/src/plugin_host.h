@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+#include "movement_files.h"
+
 namespace rmre5::plugins {
 
 // One file the host looked at.
@@ -45,11 +47,11 @@ bool IsPluginLoader(const std::wstring& path);
 // Enhanced Movement's plugin (RE5EnhancedMovement.dll) where players put it, the one to use first: the game's plugins\,
 // a folder in plugins\ as it comes (its plugins\ or itself), RogueMercenaries\mods\Enhanced Movement (up to two folders
 // down: its download unpacked there), then a folder at the mods folder's top (one down: a download dropped there).
-std::vector<std::wstring> FindEnhancedMovement(const std::wstring& gameDir);
+using movementfiles::FindEnhancedMovement;
 
 // Enhanced Movement from where players put it when plugins\ itself has none: the first copy FindEnhancedMovement lists,
 // unless it runs already. Called from DllMain either way (this DLL as the game's dinput8.dll after LoadAll, or as another
-// loader's plugin): the plugin starts at the game's start, as its own loader would start it.
+// loader's plugin). Start the optional EM FPS Fix only after Enhanced Movement has loaded.
 void LoadEnhancedMovement(const std::wstring& gameDir);
 
 using CreateFn = HRESULT(WINAPI*)(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN);

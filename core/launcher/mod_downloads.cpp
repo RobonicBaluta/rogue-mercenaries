@@ -189,14 +189,16 @@ List Read(const std::string& characters, const std::string& economy, const std::
         Kind k = Kind::Skin;
         if (kind == "enemy") k = Kind::Enemy;
         else if (kind == "bingo") k = Kind::Bingo;
-        else if (kind == "movement") k = Kind::Movement;
+        // Older launchers assume every "movement" line is the base mod. They skip this new kind.
+        else if (kind == "movement" || kind == "movement_addon") k = Kind::Movement;
         else if (kind != "skin") continue;
         Download* dl = nullptr;
         if (const auto it = at.find(Key(k, folder)); it != at.end()) dl = &out.items[it->second];
         else if (k == Kind::Movement) {
-            // Enhanced Movement has no config of its own: its line names it.
+            if (kind == "movement_addon" && Str(line, "plugin").empty()) continue;
             dl = &add(k, folder, line, "RogueMercenaries/mods/" + folder);
-            dl->dll = "RE5EnhancedMovement.dll";
+            dl->needsEm = kind == "movement_addon";
+            dl->dll = dl->needsEm ? Str(line, "plugin") : "RE5EnhancedMovement.dll";
             Look look;
             look.name = Str(line, "name");
             dl->looks.push_back(std::move(look));
@@ -205,6 +207,7 @@ List Read(const std::string& characters, const std::string& economy, const std::
         }
         dl->file = Str(line, "file");
         dl->archive = Str(line, "archive");
+        dl->sha256 = Lower(Str(line, "sha256"));
         dl->size = U64(line, "size");
         dl->kb = U64(line, "kb");
         if (line.contains("nexus") && line["nexus"].is_object()) {

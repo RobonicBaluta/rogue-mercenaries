@@ -52,7 +52,9 @@ struct Download {
     std::uint64_t kb = 0;    // only its size in KB is known (shown, never matched on)
     int nexusMod = 0, nexusFile = 0;
     std::vector<int> known;  // the file ids its Nexus page had when it was checked
-    std::string dll;         // Project Bingo's and Enhanced Movement's plugin, somewhere in it
+    std::string dll;         // Project Bingo or a Movement plugin
+    std::string sha256;      // exact download to accept when supplied
+    bool needsEm = false;    // optional Movement add-on, installed separately from Enhanced Movement
     std::vector<Look> looks;
 
     std::string Id() const { return std::string(KindName(kind)) + ":" + folder; }
@@ -70,8 +72,7 @@ struct List {
 };
 
 /// The installed version's three configs, as text. A drop folder of the configs that downloads.json has no line for still
-/// shows (GET opens its page); a downloads.json line no config has is left out, except Enhanced Movement's, which has no
-/// config of its own. In the configs' order: the costumes by character, then the enemies, Project Bingo, Enhanced Movement.
+/// shows (GET opens its page). Movement downloads have no other config and follow the costumes, enemies and Project Bingo.
 List Read(const std::string& characters, const std::string& economy, const std::string& downloads);
 
 /// A browser's download that may be a mod's: .zip, .rar or .7z.

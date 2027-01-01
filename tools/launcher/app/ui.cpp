@@ -1016,7 +1016,7 @@ void DrawVersions(App& a, Graphics& gr) {
 // ---- MODS: costumes, enemy mods, Enhanced Movement (mods.cpp; desk costume-mods-inside) ----------------------------------
 
 constexpr float kModTop = kTop + 92;  // where a MODS tab's content starts
-constexpr float kTileW = 88, kTileH = 168;
+constexpr float kTileW = 88, kTileH = 168, kMovementW = 324;
 const char* const kModTabNames[] = {"WEAPON PACKS", "COSTUMES", "ENEMIES", "MOVEMENT"};
 
 bool OnModTab(const M::Download& d, int tab) {
@@ -1227,33 +1227,45 @@ void ModTile(App& a, Graphics& gr, float x, float y, int i, std::size_t k) {
     const M::Look* look = k < d.looks.size() ? &d.looks[k] : nullptr;
     const int arg = i * 100 + static_cast<int>(k);
     const bool ready = LookReady(a, i, k), sel = a.modSel == i, working = a.working == i, waiting = a.waitFor == i && !working;
+    const bool movement = d.kind == M::Kind::Movement, needsEm = StateOf(a, i).missingEm;
+    const float width = movement ? kMovementW : kTileW;
     const bool failed = a.modFail.count(i) > 0;
-    const RectF r = R(a, x, y, kTileW, kTileH);
+    const RectF r = R(a, x, y, width, kTileH);
     const bool hov = Hovered(a, kModTile, arg);
     Panel(a, gr, r, hov || sel ? kRow : kCard, sel ? kGold : working || waiting ? Alpha(kGold, 190) : ready ? Alpha(kOlive, 150) : failed ? Alpha(kRust, 170) : kRule, 10,
           sel ? 1.8f : 1.2f);
     AddHot(a, r, kModTile, arg);
-    const RectF pic = R(a, x + 5, y + 5, kTileW - 10, kTileW - 10);
+    const RectF pic = R(a, x + 5, y + 5, width - 10, kTileW - 10);
     Fill(gr, pic, kCell);
     if (Bitmap* b = look ? Portrait(a, look->portrait) : nullptr) gr.DrawImage(b, pic);
-    else Icon(a, gr, d.kind == M::Kind::Skin ? kIShades : d.kind == M::Kind::Movement ? kIBolt : kISkull, R(a, x + 22, y + 22, 44, 44), kFaint, true);
-    if (ready) {
-        FillCut(a, gr, R(a, x + kTileW - 28, y + 8, 20, 20), kOliveDark, 4);
-        Icon(a, gr, kIShield, R(a, x + kTileW - 24, y + 12, 12, 12), kOlive);
+    else Icon(a, gr, d.kind == M::Kind::Skin ? kIShades : movement ? (d.needsEm ? kIClock : kIBolt) : kISkull,
+              R(a, x + 22, y + 22, 44, 44), movement ? kGold : kFaint, true);
+    if (ready && !needsEm) {
+        FillCut(a, gr, R(a, x + width - 28, y + 8, 20, 20), kOliveDark, 4);
+        Icon(a, gr, kIShield, R(a, x + width - 24, y + 12, 12, 12), kOlive);
     }
     if (d.Nexus() && a.newer.count(d.nexusMod)) {
         SolidBrush dot(kRust);
         gr.FillEllipse(&dot, R(a, x + 11, y + 11, 9, 9));
     }
-    Text(a, gr, look && !look->name.empty() ? look->name : d.title, F(a, kSemi, 13.5f), kPaper, R(a, x + 5, y + kTileW - 1, kTileW - 10, 18));
-    const RectF mr = R(a, x + 5, y + kTileW + 16, kTileW - 10, 16);
+    if (movement) {
+        Text(a, gr, Upper(d.title), F(a, kDisplay, 21), kPaper, R(a, x + 80, y + 14, width - 110, 31));
+        Text(a, gr, d.needsEm ? "Optional · Requires Enhanced Movement" : "Base mod", F(a, kMedium, 14), kMuted,
+             R(a, x + 80, y + 47, width - 88, 22));
+    } else {
+        Text(a, gr, look && !look->name.empty() ? look->name : d.title, F(a, kSemi, 13.5f), kPaper, R(a, x + 5, y + kTileW - 1, kTileW - 10, 18));
+    }
+    const RectF mr = movement ? R(a, x + 14, y + 93, 136, 24) : R(a, x + 5, y + kTileW + 16, kTileW - 10, 16);
     const bool mh = Hovered(a, kModMaker, arg);
-    Text(a, gr, "by " + d.author, F(a, kMedium, 12), mh ? kGold : kDust, mr);
+    Text(a, gr, "by " + d.author, F(a, kMedium, movement ? 15.0f : 12.0f), mh ? kGold : kDust, mr);
     AddHot(a, mr, kModMaker, arg);
     std::string line;
     Color lc = kFaint;
     if (working) {
         line = a.nexusFetching ? "DOWNLOADING…" : "UNPACKING…";
+        lc = kGold;
+    } else if (needsEm) {
+        line = "NEEDS EM";
         lc = kGold;
     } else if (ready) {
         line = "READY";
@@ -1267,8 +1279,9 @@ void ModTile(App& a, Graphics& gr, float x, float y, int i, std::size_t k) {
     } else {
         line = M::SizeText(d.looks.size() > 1 && look ? look->bytes : d.Bytes());
     }
-    Text(a, gr, line, F(a, kBold, 11.5f), lc, R(a, x + 5, y + kTileW + 32, kTileW - 10, 16));
-    const RectF b = R(a, x + 5, y + kTileH - 31, kTileW - 10, 25);
+    if (movement) Text(a, gr, line, F(a, kBold, 14), lc, R(a, x + 150, y + 93, width - 164, 24), kRight);
+    else Text(a, gr, line, F(a, kBold, 11.5f), lc, R(a, x + 5, y + kTileW + 32, kTileW - 10, 16));
+    const RectF b = movement ? R(a, x + 12, y + kTileH - 43, width - 24, 31) : R(a, x + 5, y + kTileH - 31, kTileW - 10, 25);
     if (working) {
         Panel(a, gr, b, kCell, Alpha(kGold, 150), 6, 1.0f);
         SpacedIn(a, gr, "WAIT", F(a, kBold, 12), kGold, b, kCenter, 1.2f);
@@ -1363,6 +1376,7 @@ std::vector<ModBlock> ModBlocks(const App& a, int tab) {
         if (tab == 1) b.sub = std::to_string(n) + (n == 1 ? " COSTUME" : " COSTUMES");
         else if (b.title == "Enemy mods") b.sub = std::to_string(n) + " ENEMIES";
         else if (b.title == "Project Bingo") b.sub = "RE4'S ENEMIES";
+        else if (tab == 3 && n > 1) b.sub = "FROM NEXUS MODS";
         else b.sub = "BY " + Upper(a.mods.items[static_cast<std::size_t>(b.items.front())].author);
     }
     return out;
@@ -1371,6 +1385,7 @@ std::vector<ModBlock> ModBlocks(const App& a, int tab) {
 // A tab's tiles, by character (or kind), the costumes of one download in a dashed line; scrolled with the wheel.
 void DrawModGrid(App& a, Graphics& gr, int tab, float top) {
     const float bottom = kH - kFoot, left = 42, right = 702;
+    const float tileW = tab == 3 ? kMovementW : kTileW;
     const RectF clip = R(a, 0, top, kW - kSide, bottom - top);
     gr.SetClip(clip);
     const std::size_t firstHot = a.hots.size();
@@ -1384,7 +1399,7 @@ void DrawModGrid(App& a, Graphics& gr, int tab, float top) {
         float bw = 0, lw = 0;
         for (const int i : b.items) {
             const std::size_t n = std::max<std::size_t>(1, a.mods.items[static_cast<std::size_t>(i)].looks.size());
-            const float uw = n * kTileW + (n - 1) * 8 + (n > 1 ? 12 : 0);
+            const float uw = n * tileW + (n - 1) * 8 + (n > 1 ? 12 : 0);
             if (!lines.back().empty() && lw + 8 + uw > right - left) {
                 lines.emplace_back();
                 grouped.push_back(false);
@@ -1427,7 +1442,7 @@ void DrawModGrid(App& a, Graphics& gr, int tab, float top) {
                     ux += gw + 8;
                 } else {
                     ModTile(a, gr, ux, ty, i, 0);
-                    ux += kTileW + 8;
+                    ux += tileW + 8;
                 }
             }
             ly += (grouped[l] ? 24 : 0) + kTileH + 12;
@@ -1498,6 +1513,9 @@ void DrawModSide(App& a, Graphics& gr, int tab) {
         if (a.working == i) {
             now = "Being unpacked.";
             nc = kGold;
+        } else if (s.missingEm) {
+            now = "Installed. Get Enhanced Movement to use the fix.";
+            nc = kGold;
         } else if (s.state == 2) {
             now = (s.inFolder ? std::string("Ready, in its folder") : "Ready, from " + s.where) +
                   (s.other ? " (another version of its files: the game plays it too)." : ".");
@@ -1511,6 +1529,7 @@ void DrawModSide(App& a, Graphics& gr, int tab) {
             now = "Not here yet.";
         }
         fact("NOW", now, nc);
+        if (d.needsEm) fact("NEEDS", "Enhanced Movement (made for 4.0)", kDust);
         cy += 4;
         const auto warn = [&](const std::string& text, const Color& edge) {
             Font* f = F(a, kMedium, 14);
@@ -1547,9 +1566,11 @@ void DrawModSide(App& a, Graphics& gr, int tab) {
         cy += 22;
         TwoTone(a, gr, "MOVE ", "BETTER", 30, tx - 2, cy);
         cy += 54;
-        para("Nutelcio's Enhanced Movement: running while aiming, quick turns, a dodge. Its download goes into the mods folder's "
-             "Enhanced Movement folder, and the game starts it from there.", F(a, kMedium, 15), kMuted, 14);
-        para("Installed the way its own page says (the game's plugins folder)? That works too, and shows READY.", F(a, kMedium, 15), kMuted, 18);
+        para("Enhanced Movement adds running while aiming, quick turns and a dodge. The launcher also checks the game's plugins folder.",
+             F(a, kMedium, 15), kMuted, 14);
+        if (ModCount(a, tab).second > 1)
+            para("The optional EM FPS Fix reduces CPU work and may improve frame rates. It needs Enhanced Movement and was made for version 4.0.",
+                 F(a, kMedium, 15), kMuted, 18);
     } else {
         Kicker(a, gr, tab == 1 ? "YOUR COSTUMES" : "YOUR ENEMY MODS", tx, cy);
         cy += 18;
@@ -1566,7 +1587,7 @@ void DrawModSide(App& a, Graphics& gr, int tab) {
     for (const int m : missing) bytes += a.mods.items[static_cast<std::size_t>(m)].Bytes();
     const bool free = a.working < 0 && a.queue.empty() && a.queueItem < 0 && Engine::IsGameDir(a.game);
     if (tab == 3) {
-        // One download: its GET is on its tile.
+        // Keep the add-on optional. Each Movement download has its own GET.
     } else if (!missing.empty()) {
         Button(a, gr, R(a, tx, cy, tw, 44), "GET ALL MISSING  ·  " + M::SizeText(bytes), kModGetAll, tab, kGold, kInk, free, 14.5f);
         cy += 58;
@@ -2161,7 +2182,7 @@ void GetMod(App& a, int i) {
             }
             if (StateOf(a, i).state == 2) {
                 a.waitFor = -1;
-                Say(a, d.title + " is here already: READY.");
+                Say(a, StateOf(a, i).missingEm ? d.title + " needs Enhanced Movement." : d.title + " is here already: READY.");
                 if (a.queueItem == i) {
                     a.queueItem = -1;
                     NextInQueue(a);
@@ -2298,7 +2319,9 @@ void ModClick(App& a, int id, int arg) {
             break;
         case kModFolder:
             if (d && Engine::IsGameDir(a.game)) {
-                std::wstring dir = a.game + L"\\" + W(d->rel);
+                const auto& state = StateOf(a, i);
+                const bool external = d->kind == M::Kind::Movement && state.state == 2 && !state.inFolder;
+                std::wstring dir = a.game + L"\\" + W(external ? state.where : d->rel);
                 std::replace(dir.begin(), dir.end(), L'/', L'\\');
                 if (GetFileAttributesW(dir.c_str()) == INVALID_FILE_ATTRIBUTES) dir = a.game + L"\\RogueMercenaries\\mods";
                 Open(dir);

@@ -4,6 +4,14 @@
 
 The portable core (`rm_core`) has an automated Catch2 suite (`rm_tests`, 63 test cases) and a headless simulator (`rm_sim`); both build and pass on x64 and Win32 (see Commands). These results say nothing about in-game behaviour on their own. In-game behaviour is verified separately with adapter logs, JSONL telemetry and in-process frame captures from the installed game (`research/capabilities.md` lists the evidence per capability; runs are stored under `build/runs/`).
 
+## EM FPS Fix (1 January 2027)
+
+| Try | Expected result and evidence |
+| --- | --- |
+| Open Rogue Launcher 1.4 > MODS > MOVEMENT. Install Crystal-Shadow's EM FPS Fix from Nexus or use UNPACK on the supplied ZIP. | Two separate tiles. The fix shows NEEDS EM if installed alone. With Enhanced Movement 4.0 installed both show READY. |
+| Start RE5 with both installed and play for a minute. | RE5EnhancedMovement_FpsFix.log beside the fix DLL or in %TEMP% says ON and reports checks answered from memory. An OFF line explains a compatibility problem. |
+| Close RE5 and remove only the fix through its tile. | Enhanced Movement stays READY and keeps its settings. The fix can be installed again. |
+
 ## Better crosshair (1 January 2027)
 
 | Try | Expected result and evidence |

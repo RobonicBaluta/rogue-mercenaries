@@ -45,22 +45,6 @@ std::vector<std::wstring> Files(const std::wstring& dir, const wchar_t* pattern,
     return out;
 }
 
-// The subfolders of `dir` (a mod's own folder dropped in plugins\ as it comes), in name order.
-std::vector<std::wstring> Folders(const std::wstring& dir) {
-    std::vector<std::wstring> out;
-    WIN32_FIND_DATAW found;
-    HANDLE h = FindFirstFileW((dir + L"*").c_str(), &found);
-    if (h == INVALID_HANDLE_VALUE) return out;
-    do {
-        if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
-        const std::wstring name = found.cFileName;
-        if (name != L"." && name != L"..") out.push_back(name);
-    } while (FindNextFileW(h, &found));
-    FindClose(h);
-    std::sort(out.begin(), out.end(), [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
-    return out;
-}
-
 // No C++ objects here (__try): a plugin whose own start throws is a failed load, not the game's end.
 // LOAD_WITH_ALTERED_SEARCH_PATH: the DLLs a plugin needs are looked for next to it first (in plugins\
 // or its own folder), not only next to the game.
@@ -74,21 +58,6 @@ HMODULE LoadGuarded(const wchar_t* path, DWORD* error) {
         *error = GetExceptionCode();
     }
     return module;
-}
-
-std::wstring WithSlash(std::wstring dir) {
-    if (!dir.empty() && dir.back() != L'\\' && dir.back() != L'/') dir += L'\\';
-    return dir;
-}
-
-bool IsFile(const std::wstring& path) {
-    const DWORD attributes = GetFileAttributesW(path.c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
-}
-
-bool IsFolder(const std::wstring& path) {
-    const DWORD attributes = GetFileAttributesW(path.c_str());
-    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 }
 
 }  // namespace
@@ -123,57 +92,37 @@ bool IsPluginLoader(const std::wstring& path) {
     return false;
 }
 
-std::vector<std::wstring> FindEnhancedMovement(const std::wstring& gameDir) {
-    std::vector<std::wstring> out;
-    const std::wstring dll(pluginmods::kEmDll);
-    const auto look = [&](const std::wstring& folder) {  // <folder>\plugins\ (its download as it comes) or <folder> itself
-        for (const std::wstring& at : {folder + L"plugins\\" + dll, folder + dll}) {
-            if (IsFile(at) && std::find(out.begin(), out.end(), at) == out.end()) out.push_back(at);
-        }
-    };
-    const std::wstring dir = WithSlash(gameDir);
-    const std::wstring pluginDir = dir + L"plugins\\";
-    if (IsFile(pluginDir + dll)) out.push_back(pluginDir + dll);
-    for (const std::wstring& f : Folders(pluginDir)) look(pluginDir + f + L"\\");
-    const std::wstring mods = dir + L"RogueMercenaries\\mods\\";
-    const std::wstring drop = mods + std::wstring(pluginmods::kEmDropFolder) + L"\\";
-    if (IsFolder(drop)) {
-        look(drop);
-        for (const std::wstring& a : Folders(drop)) {
-            look(drop + a + L"\\");
-            for (const std::wstring& b : Folders(drop + a + L"\\")) look(drop + a + L"\\" + b + L"\\");
-        }
-    }
-    for (const std::wstring& top : Folders(mods)) {
-        // The folders made for skins, guns and the player's own guns hold none (and many of their own).
-        if (pluginmods::SameText(top, L"Skins") || pluginmods::SameText(top, L"Weapons") || pluginmods::SameText(top, L"Custom") ||
-            pluginmods::SameText(top, L"Motions") || pluginmods::SameText(top, pluginmods::kEmDropFolder))
-            continue;
-        look(mods + top + L"\\");
-        for (const std::wstring& a : Folders(mods + top + L"\\")) look(mods + top + L"\\" + a + L"\\");
-    }
-    return out;
-}
+namespace {
 
-void LoadEnhancedMovement(const std::wstring& gameDir) {
-    const std::wstring dll(pluginmods::kEmDll);
-    if (GetModuleHandleW(dll.c_str()) != nullptr) return;  // it runs (from plugins\, or a folder there)
+void LoadFirst(const std::vector<std::wstring>& copies, const char* why) {
+    if (copies.empty()) return;
     // Each copy in turn until one starts; one LoadAll tried is not tried again. plugins\ itself first: under another
     // loader that has not reached it yet, the same file is the same module when that loader loads it.
     DWORD oldMode = 0;
     SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, &oldMode);
-    for (const std::wstring& path : FindEnhancedMovement(gameDir)) {
+    for (const std::wstring& path : copies) {
+        if (IsPluginLoader(path)) continue;  // never start a second loader, even under a plugin name
         if (std::any_of(g_entries.begin(), g_entries.end(), [&](const Entry& e) { return _wcsicmp(e.path.c_str(), path.c_str()) == 0; }))
             continue;
         Entry e;
         e.path = path;
         e.loaded = LoadGuarded(e.path.c_str(), &e.error) != nullptr;
-        e.why = e.loaded ? "Enhanced Movement, from where it was put (its moves are read from beside it)" : "could not be loaded";
+        e.why = e.loaded ? why : "could not be loaded";
         const bool started = e.loaded;
         g_entries.push_back(std::move(e));
         if (started) break;
     }
     SetThreadErrorMode(oldMode, nullptr);
+}
+
+}  // namespace
+
+void LoadEnhancedMovement(const std::wstring& gameDir) {
+    if (!GetModuleHandleW(pluginmods::kEmDll.data()))
+        LoadFirst(FindEnhancedMovement(gameDir), "Enhanced Movement, from where it was put (its moves are read from beside it)");
+    if (!GetModuleHandleW(pluginmods::kEmDll.data()) || GetModuleHandleW(pluginmods::kEmFixDll.data())) return;
+
+    LoadFirst(movementfiles::FindEmFix(gameDir), "EM FPS Fix, after Enhanced Movement");
 }
 
 void LoadAll(HMODULE self, const std::wstring& gameDir) {
@@ -194,9 +143,9 @@ void LoadAll(HMODULE self, const std::wstring& gameDir) {
     // plugins folder of its own (a download made for the plugin loader, Enhanced Movement's), what is in there: its
     // dinput8.dll is then the loader, left out below.
     std::vector<std::wstring> folders;
-    for (const std::wstring& f : Folders(pluginDir)) {
+    for (const std::wstring& f : movementfiles::Folders(pluginDir)) {
         folders.push_back(pluginDir + f + L"\\");
-        if (IsFolder(pluginDir + f + L"\\plugins")) folders.push_back(pluginDir + f + L"\\plugins\\");
+        if (movementfiles::IsFolder(pluginDir + f + L"\\plugins")) folders.push_back(pluginDir + f + L"\\plugins\\");
     }
     for (const std::wstring& f : folders) {
         const bool own = f.size() > 9 && _wcsicmp(f.c_str() + f.size() - 9, L"\\plugins\\") == 0;
@@ -209,6 +158,8 @@ void LoadAll(HMODULE self, const std::wstring& gameDir) {
     SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, &oldMode);
     for (const Source& source : sources) {
         for (const std::wstring& name : Files(*source.dir, source.pattern, source.ext)) {
+            // The base plugin may still be waiting in the mods folder. LoadEnhancedMovement handles this one.
+            if (pluginmods::SameText(name, pluginmods::kEmFixDll)) continue;
             Entry e;
             e.path = *source.dir + name;
             if (_wcsicmp(e.path.c_str(), selfPath) == 0) {

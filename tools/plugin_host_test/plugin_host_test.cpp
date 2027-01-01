@@ -109,6 +109,10 @@ int wmain() {
                          Copy(loader, plugins + L"EnchancedMovement.dll") && Copy(plain, emDrop + L"RE5EnhancedMovement.dll") &&
                          Copy(plain, emTop + L"RE5EnhancedMovement.dll") && Copy(plain, emSkins + L"RE5EnhancedMovement.dll");
     Check(emReady, "Enhanced Movement's stand-ins made");
+    const std::wstring fps = L"RE5EnhancedMovement_FpsFix.dll";
+    const std::wstring fpsDrop = L"RogueMercenaries\\mods\\EM FPS Fix\\";
+    makeDirs(game + fpsDrop);
+    Check(Copy(plain, plugins + fps) && Copy(plain, game + fpsDrop + fps), "manual and loose copies of EM FPS Fix");
     bool ready = Copy(plain, plugins + L"a_plain.dll") && Copy(fix, plugins + L"b_fix.dll") && Copy(fix, plugins + L"c_fix2.dll") &&
                  Copy(fix, plugins + L"RogueMercenaries.dll") && Copy(plain, plugins + L"x.asi") && Copy(plain, game + L"y.asi") &&
                  Copy(plain, game + L"z.dll") &&          // a DLL next to the game: not a plugin
@@ -164,8 +168,12 @@ int wmain() {
     Check(copies.size() == 3 && copies[0] == emFolder + L"plugins\\RE5EnhancedMovement.dll" && copies[1] == emDrop + L"RE5EnhancedMovement.dll" &&
               copies[2] == emTop + L"RE5EnhancedMovement.dll",
           "its copies: the one in plugins first, then mods\\Enhanced Movement's, then the mods folder's top's; none in Skins");
+    Check(!GetModuleHandleW(fps.c_str()), "the fix waits for the Enhanced Movement pass");
     rmre5::plugins::LoadEnhancedMovement(game);
-    Check(entries.size() == kLooked, "running already: the mods folder's copies are not started too");
+    Check(entries.size() == kLooked + 1 && entries.back().path == plugins + fps && entries.back().loaded,
+          "Enhanced Movement running already: only the manual copy of the fix starts");
+    rmre5::plugins::LoadEnhancedMovement(game);
+    Check(entries.size() == kLooked + 1, "neither plugin starts twice");
     const auto* a = Find(L"a_plain.dll");
     const auto* b = Find(L"b_fix.dll");
     const auto* c = Find(L"c_fix2.dll");
@@ -224,20 +232,37 @@ int wmain() {
     // Another game with Enhanced Movement only in mods\Enhanced Movement (the one rule for players): it starts from there,
     // once (the first copy stopped, as if this were a new game).
     if (const HMODULE em = GetModuleHandleW(L"RE5EnhancedMovement.dll")) FreeLibrary(em);
+    if (const HMODULE loaded = GetModuleHandleW(fps.c_str())) FreeLibrary(loaded);
     const std::wstring game2 = std::wstring(temp) + L"rm_plugin_host_test2_" + std::to_wstring(GetCurrentProcessId()) + L"\\";
     const std::wstring drop2 = game2 + L"RogueMercenaries\\mods\\Enhanced Movement\\ENHANCED MOVEMENT 3.5\\ENHANCED MOVEMENT\\plugins\\";
     makeDirs(drop2);
     makeDirs(game2 + L"plugins\\");
+    const std::wstring unpacked = game2 + fpsDrop + L"RE5EnhancedMovement FpsFix 1391\\";
+    makeDirs(unpacked);
+    Check(Copy(plain, unpacked + fps), "the launcher unpacked the fix without Enhanced Movement");
+    rmre5::plugins::LoadEnhancedMovement(game2);
+    Check(!GetModuleHandleW(fps.c_str()), "the fix alone starts nothing");
+    makeDirs(game2 + fpsDrop + L".rm-unpack-123\\");
+    Check(Copy(plain, game2 + fpsDrop + L".rm-unpack-123\\" + fps), "an unfinished download sits beside the fix");
+    Check(Copy(loader, game2 + L"plugins\\" + fps), "a plugin loader renamed as the fix must be skipped");
     Check(GetModuleHandleW(L"RE5EnhancedMovement.dll") == nullptr && Copy(plain, drop2 + L"RE5EnhancedMovement.dll"),
           "a second stand-in game, Enhanced Movement only in its mods folder");
     const std::size_t before = entries.size();
     rmre5::plugins::LoadEnhancedMovement(game2);
     const HMODULE fromMods = GetModuleHandleW((drop2 + L"RE5EnhancedMovement.dll").c_str());
-    Check(entries.size() == before + 1 && entries.back().path == drop2 + L"RE5EnhancedMovement.dll" && entries.back().loaded &&
+    Check(entries.size() == before + 2 && entries[before].path == drop2 + L"RE5EnhancedMovement.dll" && entries[before].loaded &&
               fromMods != nullptr && GetModuleHandleW(L"RE5EnhancedMovement.dll") == fromMods,
           "only in mods\\Enhanced Movement: it starts from there");
+    Check(entries.back().path == unpacked + fps && entries.back().loaded && GetModuleHandleW(fps.c_str()),
+          "then the separately unpacked EM FPS Fix, ignoring unfinished downloads");
     rmre5::plugins::LoadEnhancedMovement(game2);
-    Check(entries.size() == before + 1, "and only once");
+    Check(entries.size() == before + 2, "and only once");
+    if (const HMODULE loaded = GetModuleHandleW(fps.c_str())) FreeLibrary(loaded);
+    makeDirs(game2 + L"plugins\\plugins\\");
+    const std::wstring nested = game2 + L"plugins\\plugins\\" + fps;
+    Check(Copy(plain, nested), "manual fix under a second plugins folder");
+    rmre5::plugins::LoadEnhancedMovement(game2);
+    Check(entries.back().path == nested && entries.back().loaded, "the nested manual fix precedes the managed copy");
 
     // Project Bingo (bingo_plugin.h): its download as it comes in mods\\Enemies\\Project Bingo, started from there with its own
     // folder answered for the game's, its message box kept as a line, and nothing written into the game's own folders.

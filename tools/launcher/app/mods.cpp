@@ -21,6 +21,7 @@
 #include "mod_extract.h"
 #include "mod_file_scan.h"
 #include "mod_unpack.h"
+#include "movement_files.h"
 #include "net.h"
 #include "rm/common.h"
 #include "rm/zip.h"
@@ -340,11 +341,20 @@ std::vector<ModState> Engine::ScanMods(const M::List& l) const {
                     }
                 }
             }
+        } else if (d.kind == M::Kind::Movement) {
+            const auto copies = d.needsEm ? rmre5::movementfiles::FindEmFix(settings.game)
+                                          : rmre5::movementfiles::FindEnhancedMovement(settings.game);
+            if (!copies.empty()) {
+                const fs::path active = copies.front();
+                s.state = 2;
+                s.inFolder = mf::IsBelowFolder(active, Below(settings.game, d.rel));
+                s.where = s.inFolder ? d.folder : RelText(settings.game, active.parent_path());
+            }
         } else if (M::Check(d, own).ok) {
             s.state = 2;
             s.inFolder = true;
             s.where = drop.substr(0, drop.size() - 1);
-        } else if ((d.kind == M::Kind::Bingo || d.kind == M::Kind::Movement) && M::Check(d, plugins).ok) {
+        } else if (d.kind == M::Kind::Bingo && M::Check(d, plugins).ok) {
             s.state = 2;  // installed the way its own page says: the game's plugins folder
             s.where = "plugins";
         }
@@ -381,6 +391,10 @@ std::vector<ModState> Engine::ScanMods(const M::List& l) const {
             s.where = s.archives.front().second;
         }
     }
+    const int em = l.Find("movement:Enhanced Movement");
+    if (em < 0 || out[em].state != 2)
+        for (std::size_t i = 0; i < l.items.size(); ++i)
+            out[i].missingEm = l.items[i].needsEm && out[i].state == 2;
     return out;
 }
 
@@ -392,6 +406,11 @@ Result Engine::TakeMod(const M::Download& d, const std::wstring& archive, const 
     const std::string leaf = rm::PathText(src.filename());
     std::error_code ec;
     if (!fs::is_regular_file(src, ec)) return {false, leaf + " is not there any more."};
+    if (!d.sha256.empty() && Sha256File(src.wstring()) != d.sha256) {
+        if (notThis) *notThis = true;
+        if (broken) *broken = true;
+        return {false, leaf + " does not match " + d.file + ". Get the listed file from its Nexus page."};
+    }
     const fs::path drop = Below(settings.game, d.rel);
     fs::create_directories(drop, ec);
     if (ec) return {false, "The folder " + d.folder + " could not be made: " + ec.message() + "."};
@@ -459,7 +478,9 @@ Result Engine::TakeMod(const M::Download& d, const std::wstring& archive, const 
             return {true, d.title + " is ready: " + (d.looks.size() > 1 ? "its costumes are" : "its costume is") + " in your runs' character menu."};
         case M::Kind::Enemy: return {true, d.title + " is ready: it plays in the arenas MOD SETTINGS lists for it."};
         case M::Kind::Bingo: return {true, d.title + " is ready: its enemies join offline runs."};
-        case M::Kind::Movement: return {true, d.title + " is ready: the game starts it from the mods folder."};
+        case M::Kind::Movement:
+            if (d.needsEm) return {true, d.title + " installed. It starts with Enhanced Movement the next time you open RE5."};
+            return {true, d.title + " is ready: the game starts it from the mods folder."};
     }
     return {true, d.title + " is ready."};
 }

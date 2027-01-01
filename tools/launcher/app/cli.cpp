@@ -114,7 +114,8 @@ int RunCli(const std::vector<std::wstring>& args) {
             for (std::size_t i = 0; i < l.items.size(); ++i) {
                 const auto& d = l.items[i];
                 const auto& s = states[i];
-                const char* word = s.state == 2 ? (s.inFolder ? "ready" : "ready elsewhere") : s.state == 1 ? "downloaded" : "missing";
+                const char* word = s.missingEm ? "needs Enhanced Movement" : s.state == 2 ? (s.inFolder ? "ready" : "ready elsewhere") :
+                                   s.state == 1 ? "downloaded" : "missing";
                 Out(d.Id() + "  " + word + (s.where.empty() ? "" : " (" + s.where + ")") + "  " + rm::moddl::SizeText(d.Bytes()) + "  " + d.get);
             }
             for (const auto& f : e.DownloadFolders()) Out("watching " + Utf8(f));

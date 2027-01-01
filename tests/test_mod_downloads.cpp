@@ -214,7 +214,7 @@ TEST_CASE("mod downloads: the shipped configs give every costume, enemy and plug
     CHECK(looks == 32);
     CHECK(enemies == 10);
     CHECK(bingo == 1);
-    CHECK(movement == 1);
+    CHECK(movement == 2);
     // No line of downloads.json is left without its config (a renamed drop folder would be).
     std::size_t lines = 0;
     for (std::size_t at = downloads.find("\"kind\""); at != std::string::npos; at = downloads.find("\"kind\"", at + 1)) ++lines;
@@ -223,4 +223,30 @@ TEST_CASE("mod downloads: the shipped configs give every costume, enemy and plug
     std::set<std::uint64_t> sizes;
     for (const auto& d : l.items)
         if (d.size) CHECK(sizes.insert(d.size).second);
+}
+
+TEST_CASE("mod downloads: the EM FPS Fix is its own Movement download, never Enhanced Movement itself", "[launcher]") {
+    const auto list = M::Read(ReadConfig("characters.json"), ReadConfig("economy.json"), ReadConfig("downloads.json"));
+    const int base = list.Find("movement:Enhanced Movement"), fix = list.Find("movement:EM FPS Fix");
+    REQUIRE(base >= 0);
+    REQUIRE(fix > base);
+    const auto& em = list.items[base];
+    const auto& fps = list.items[fix];
+    CHECK(fps.kind == M::Kind::Movement);
+    CHECK(fps.needsEm);
+    CHECK_FALSE(em.needsEm);
+    CHECK(fps.sha256 == "02057b4c0db57f2191666970aa2880f70b8adc0ff935efd8719bf46ef9904b16");
+    CHECK(fps.rel == "RogueMercenaries/mods/EM FPS Fix");
+    CHECK(fps.author == "Crystal-Shadow");
+    CHECK(fps.get == "https://www.nexusmods.com/residentevil5goldedition/mods/1391?tab=files&file_id=3392");
+    CHECK(M::ByArchive(list, "renamed.zip", 26856) == fix);
+    CHECK(M::ByArchive(list, "EM 4.0.zip", 3140298) == base);
+    const std::vector<M::FileSeen> plugin{{"RE5EnhancedMovement_FpsFix.dll", 48128}, {"README.md", 3945}};
+    const std::vector<M::FileSeen> movement{{"plugins/RE5EnhancedMovement.dll", 1}};
+    CHECK(M::Check(fps, plugin).ok);
+    CHECK_FALSE(M::Check(em, plugin).ok);
+    CHECK(M::Check(em, movement).ok);
+    CHECK_FALSE(M::Check(fps, movement).ok);
+    CHECK(M::NexusNewer(list, R"({"data":{"m1391":[{"fileId":3392,"category":"MAIN"}]}})").empty());
+    CHECK(M::NexusNewer(list, R"({"data":{"m1391":[{"fileId":3393,"category":"UPDATE"}]}})") == std::set<int>{1391});
 }

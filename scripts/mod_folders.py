@@ -155,6 +155,14 @@ def main():
                'says RUNNING: you do not need it here as well.')]
     write(os.path.join(out, 'Enhanced Movement', NOTE), em)
 
+    write(os.path.join(out, 'EM FPS Fix', NOTE), [
+        'EM FPS Fix by Crystal-Shadow (optional, requires Enhanced Movement)',
+        'https://www.nexusmods.com/residentevil5goldedition/mods/1391?tab=files&file_id=3392', '',
+        para('Put the ZIP here and start the game twice, or use MODS > MOVEMENT in Rogue Launcher. '
+             'The fix starts after Enhanced Movement. It was made for Enhanced Movement 4.0.'), '',
+        para('Check RE5EnhancedMovement_FpsFix.log beside the unpacked DLL or in %TEMP%. '
+             'ON means the fix is working. OFF gives the reason it stopped.')])
+
     how = ['ADDING MODS TO ROGUE MERCENARIES', '',
            para('Rogue Mercenaries can use these mods from other creators: costumes (skins), gun models and Enhanced '
                 'Movement. Each has a folder here, made for its download:'), '',
@@ -163,6 +171,7 @@ def main():
            '  Enemies\\<name>\\      an enemy (it plays in some arenas of a run)',
            *(['  Maps\\<name>\\         a fan-made map (an arena of its own in your runs)'] if maps else []),
            '  Enhanced Movement\\   Enhanced Movement by Nutelcio (the note in it says how)',
+           '  EM FPS Fix\\          optional FPS fix for Enhanced Movement by Crystal-Shadow',
            '  Custom\\              your own guns (see the README in it)',
            '  Motions\\             your own animation edits (see the README in it)', '',
            para('1. Open the mod\'s folder and read the note in it: it says which page and which file to get.'),

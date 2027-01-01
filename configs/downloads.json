@@ -38,6 +38,7 @@
     {"kind": "enemy", "folder": "Requiem Licker", "nexus": {"mod": 906, "file": 2182, "known": [2177, 2182]}, "file": "REQUIEM LICKER 2", "archive": "REQUIEM LICKER-906-2-1775489980.7z", "size": 91938201},
     {"kind": "enemy", "folder": "Shrieker", "nexus": {"mod": 897, "file": 2167, "known": [2167]}, "file": "Shrieker 1", "archive": "Shrieker-897-1-1775078961.7z", "size": 33766514},
     {"kind": "bingo", "folder": "Project Bingo", "nexus": {"mod": 1326, "file": 3265, "known": [3238, 3244, 3265]}, "file": "RE4 Enemies V3 3", "size": 204736461},
-    {"kind": "movement", "folder": "Enhanced Movement", "name": "Enhanced Movement", "author": "Nutelcio", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1142", "nexus": {"mod": 1142, "file": 3111, "known": [2743, 2791, 2826, 2893, 3111]}, "file": "ENHANCED MOVEMENT 4.0", "size": 3140298}
+    {"kind": "movement", "folder": "Enhanced Movement", "name": "Enhanced Movement", "author": "Nutelcio", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1142", "nexus": {"mod": 1142, "file": 3111, "known": [2743, 2791, 2826, 2893, 3111]}, "file": "ENHANCED MOVEMENT 4.0", "size": 3140298},
+    {"kind": "movement_addon", "folder": "EM FPS Fix", "name": "EM FPS Fix", "author": "Crystal-Shadow", "url": "https://www.nexusmods.com/residentevil5goldedition/mods/1391", "nexus": {"mod": 1391, "file": 3392, "known": [3392]}, "file": "RE5EnhancedMovement FpsFix", "size": 26856, "sha256": "02057b4c0db57f2191666970aa2880f70b8adc0ff935efd8719bf46ef9904b16", "plugin": "RE5EnhancedMovement_FpsFix.dll"}
   ]
 }

@@ -17,6 +17,7 @@ import tempfile
 import time
 import zipfile
 import zlib
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -68,6 +69,40 @@ const s = makeServer({ data: process.argv[2], publicUrl: 'http://127.0.0.1', cli
 const port = await s.start(0);
 console.log('PORT ' + port);
 """
+
+
+def movement(cli, game, tmp):
+    """Only stand-ins here. Use the shipped list with the digest of our test ZIP."""
+    root = Path(game)
+    cfg = root / 'RogueMercenaries/configs'
+    mods = root / 'RogueMercenaries/mods'
+    cfg.mkdir(parents=True, exist_ok=True)
+    for name in ('characters.json', 'economy.json'):
+        shutil.copyfile(Path(ROOT, 'configs', name), cfg / name)
+    downloads = json.loads(Path(ROOT, 'configs/downloads.json').read_text(encoding='utf-8'))
+    fix = 'RE5EnhancedMovement_FpsFix.dll'
+    archive = Path(tmp, 'fix.zip')
+    with zipfile.ZipFile(archive, 'w') as z:
+        z.writestr(fix, b'stand-in')
+    item = next(d for d in downloads['downloads'] if d['folder'] == 'EM FPS Fix')
+    item['sha256'] = hashlib.sha256(archive.read_bytes()).hexdigest()
+    (cfg / 'downloads.json').write_text(json.dumps(downloads), encoding='utf-8')
+    wrong = Path(tmp, 'wrong.zip')
+    with zipfile.ZipFile(wrong, 'w') as z:
+        z.writestr(fix, b'other file')
+    check(cli('take', 'EM FPS Fix', str(wrong))[0] == 4 and wrong.exists(), 'wrong fix with the right DLL name stays outside mods')
+    check(cli('take', 'EM FPS Fix', str(archive))[0] == 0 and not archive.exists(), 'unpack the FPS fix independently')
+    check('EM FPS Fix  needs Enhanced Movement' in cli('mods')[1], 'fix alone needs EM')
+    base = mods / 'Enhanced Movement/EM 4.0/plugins/RE5EnhancedMovement.dll'
+    base.parent.mkdir(parents=True)
+    base.write_bytes(b'base')
+    check('EM FPS Fix  ready (EM FPS Fix)' in cli('mods')[1], 'fix ready with the base in mods')
+    manual = root / 'plugins/plugins' / fix
+    manual.parent.mkdir(parents=True, exist_ok=True)
+    manual.write_bytes(b'manual')
+    check('EM FPS Fix  ready elsewhere (plugins\\plugins)' in cli('mods')[1], 'manual copy takes priority over the launcher copy')
+    check(cli('drop', 'EM FPS Fix')[0] == 0 and manual.read_bytes() == b'manual' and base.read_bytes() == b'base'
+          and not list((mods / 'EM FPS Fix').rglob(fix)), 'remove only the managed fix')
 
 
 def main():
@@ -245,6 +280,7 @@ def main():
             time.sleep(2.5)
             code, out = cli('status')
             check("another mod's dinput8.dll" in out, f'the server calling another mod\'s dinput8.dll ours is not believed: {out.splitlines()[2] if len(out.splitlines()) > 2 else out}')
+            movement(cli, game, tmp)
         finally:
             node.kill()
     print(f'\n{len(FAILS)} failed' if FAILS else '\nall passed')

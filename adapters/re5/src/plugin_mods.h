@@ -26,6 +26,8 @@ namespace rmre5::pluginmods {
 inline constexpr std::wstring_view kEmDll = L"RE5EnhancedMovement.dll";
 inline constexpr std::wstring_view kEmIni = L"RE5EnhancedMovement.ini";
 inline constexpr std::wstring_view kEmDropFolder = L"Enhanced Movement";  // RogueMercenaries\mods\Enhanced Movement
+inline constexpr std::wstring_view kEmFixDll = L"RE5EnhancedMovement_FpsFix.dll";
+inline constexpr std::wstring_view kEmFixDropFolder = L"EM FPS Fix";
 // The ProductName of the scene's plugin loader (Enhanced Movement's dinput8.dll, LuBuCake / Sr. Wesky 2021).
 inline constexpr std::wstring_view kLoaderProduct = L"Resident Evil 5 Plugin Loader";
 // The game's opens of its motion files (relative or full: "...\nativePC_MT\pawn\pl\pl00\motion\pl00wp00.lmt") read from

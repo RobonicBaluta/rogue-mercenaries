@@ -142,6 +142,7 @@ struct ModState {
     int state = 0;              // 0 not here, 1 its download is here but not unpacked (in Downloads or its folder), 2 ready
     std::vector<bool> looks;    // each costume of it ready (a pack can be part there)
     bool inFolder = false;      // ready from its own drop folder (REMOVE clears it); else from elsewhere (where)
+    bool missingEm = false;     // installed add-on waiting for the base Movement plugin
     bool other = false;         // ready, a file of it another version's (a size no costume lists: the game plays it too)
     std::string where;          // ready: its drop folder from the mods folder, else the folder its files are in from the
                                 // game's folder (Fluffy: nativePC_MT\Image\Archive); 1: where its download is

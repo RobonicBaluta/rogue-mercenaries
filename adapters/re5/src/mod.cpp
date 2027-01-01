@@ -2507,7 +2507,8 @@ std::filesystem::path MapDropFolder(const rm::EconomyConfig::FanMaps::Known& map
 }
 std::vector<std::filesystem::path> DropFolders() {
     std::vector<std::filesystem::path> out = {ModsFolder(), ModsFolder() / L"Skins", ModsFolder() / L"Weapons", ModsFolder() / L"Custom",
-                                              ModsFolder() / L"Enemies", ModsFolder() / L"Maps", EmDropFolder(), BingoDropFolder()};
+                                              ModsFolder() / L"Enemies", ModsFolder() / L"Maps", EmDropFolder(), BingoDropFolder(),
+                                              ModsFolder() / std::wstring(pluginmods::kEmFixDropFolder)};
     const auto add = [&out](std::filesystem::path p) {
         if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(std::move(p));
     };
