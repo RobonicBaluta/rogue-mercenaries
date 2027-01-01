@@ -49,6 +49,10 @@ Later: infinite ammo as a reward; the second Jill, the gunner (uEm83); boss musi
 
 ## After 0.3.0a (a closed beta)
 
+- [~] **EM FPS Fix** (2027-01-01, desk em-fix, `f1c1b2c7` and `bcde43d7`). Rogue Launcher 1.4 offers Crystal-Shadow's optional Nexus 1391 file 3392 in MODS > MOVEMENT. The launcher checks the ZIP, tracks it separately from Enhanced Movement and shows NEEDS EM if installed alone. The host starts the fix once after EM. The second read caught manual install order, incomplete folders, a renamed loader and an overly broad Bingo search.
+  - The old code failed the new download and plugin startup checks. Both merge gates passed 40/40 groups on x64 and Win32 and the stack check. All 52 plugin-host checks and 38 local launcher checks passed. The real ZIP worked through UNPACK and the CLI, including independent removal in a test folder.
+  - Installed on the playing PC and desk PC (DLL `6AD8745F67945232` at all three paths, launcher `7B8F73694C581E70`, ten rule files verified). Previous files in `C:/Users/Robo/rm-backups/pc-test-47546091-20270101-223215` and `G:/Projects/re5mod/build/backups/pc-test-47546091-20270101-223248` respectively. The ZIP in E:/Descargas is untouched. No base EM on either PC. Live ON and performance checks await Enhanced Movement 4.0 and a playtest.
+
 - [~] **Better crosshair** (2027-01-01, desk better-crosshair, `07ebaed8`). GAME > AIMING adds two local profiles, opt-in free aim, mouse pointer mode and live sight and laser previews. RESET ALL MOD SETTINGS asks first and offers Undo until exit. A P2-only movement choice follows the seats in a continued save. Both architectures passed 40/40 groups. Restoring immediate turning failed the edge test as expected. Win32 simulated input and camera checks passed. Live shots, split screen and co-op remain to check in TESTING.md.
   - Installed on the PC (DLL `4754609119F3B548`) at all three loader paths on both test machines. Playing PC backup `C:/Users/Robo/rm-backups/pc-test-F378FF47-20270101-205914`. Desk PC backup `build/backups/pc-test-F378FF47-20270101-205953`. Verified the ten ranking rules and kept settings and saves intact.
 
