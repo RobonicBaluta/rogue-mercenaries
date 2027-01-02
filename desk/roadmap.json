@@ -1,6 +1,6 @@
 {
  "about": "Rogue Desk's Roadmap board (tools/bugdesk). The page and `bugdesk.py ask/work` change it; `bugdesk.py roadmap [ID]` reads it.",
- "updated": "2027-01-02T00:57:27+01:00",
+ "updated": "2027-01-02T01:36:52+01:00",
  "items": [
   {
    "id": "fixes-036c-split",
@@ -39448,9 +39448,9 @@
    "area": "gameplay",
    "priority": "next",
    "rank": 160,
-   "stage": "workshop",
+   "stage": "testing",
    "created": "2027-01-02T00:45:49+01:00",
-   "updated": "2027-01-02T00:57:27+01:00",
+   "updated": "2027-01-02T01:36:52+01:00",
    "history": [
     {
      "at": "2027-01-02T00:45:49+01:00",
@@ -39469,14 +39469,110 @@
      "by": "codex",
      "stage": "workshop",
      "text": "Pick the first playtest, how Nemesis launches a rocket, where it lands, blast damage and warnings. Choose an arena surprise, how it fits with break-ins, what a paid restock should guarantee, which screen to improve and what content comes next."
+    },
+    {
+     "at": "2027-01-02T01:02:18+01:00",
+     "by": "you",
+     "stage": "workshop",
+     "text": "Answered the workshop: sent to Codex to build"
+    },
+    {
+     "at": "2027-01-02T01:03:06+01:00",
+     "by": "codex",
+     "stage": "decided",
+     "text": "First playtest is arena 4 with a visible, dodgeable rocket. Queue Lit Fuse and route scouting. The later Boss Arena idea is a mystery stop for a rematch."
+    },
+    {
+     "at": "2027-01-02T01:03:07+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Arena 4 first in E:/ClaudeTmp/wt-next-steps. Checking the Gatling gunner's shoulder pose and weapon joints, then the straight flight, cover and online impact."
+    },
+    {
+     "at": "2027-01-02T01:07:15+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Compared the shoulder launcher grip with 551 samples of the Gatling gunner's motions. Even the closest left a hand about 22 cm off. Using the approved separate tube. The host will decide the first player or wall hit and each PC will show the shot and apply its own blast once."
+    },
+    {
+     "at": "2027-01-02T01:22:56+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Both meshes exported and reimported. The baseline passed all 40 checks. A second review caught two close-range and co-op edge cases. Checking surface hits, clear dodges, cover and missed updates before installing."
+    },
+    {
+     "at": "2027-01-02T01:27:25+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "Forcing a blast at the locked spot failed three new flight tests, including the co-op miss. Restored through-flight for both builds. The host resolves the first surface or player. Each PC plays the shot and applies its own damage once, using the existing 80-byte arena message. No rule files changed."
+    },
+    {
+     "at": "2027-01-02T01:31:08+01:00",
+     "by": "codex",
+     "stage": "building",
+     "text": "40/40 groups passed on x64. Both x64 and Win32 passed 2,760 assertions in the 28 focused Nemesis tests, including 2, 3 and 4 players. All 100,000 moving-body checks matched a separate calculation. A repeat Blender export gave an identical archive. Finishing the Win32 suite and stack check before installation."
+    },
+    {
+     "at": "2027-01-02T01:36:52+01:00",
+     "by": "codex",
+     "stage": "testing",
+     "text": "Arena 4 has a separate launcher, a two-second laser warning, a launch sound and a rocket that flies past a clean dodge. The blast stays at 30% within 3.5 m with cover. The second review caught backward shots at close range, guest effects after missed updates and surface checks. Fixed all three. Both builds passed 40/40 groups and the stack check passed. Installed DLL 3F7183A039C45373 and the model on both Windows PCs. Regular arenas and menus wait. RESTOCK odds are unchanged.",
+     "commit": "3b8f12e7"
     }
    ],
-   "progress": "Pick the first playtest, how Nemesis launches a rocket, where it lands, blast damage and warnings. Choose an arena surprise, how it fits with break-ins, what a paid restock should guarantee, which screen to improve and what content comes next.",
+   "progress": "Arena 4 has a separate launcher, a two-second laser warning, a launch sound and a rocket that flies past a clean dodge. The blast stays at 30% within 3.5 m with cover. The second review caught backward shots at close range, guest effects after missed updates and surface checks. Fixed all three. Both builds passed 40/40 groups and the stack check passed. Installed DLL 3F7183A039C45373 and the model on both Windows PCs. Regular arenas and menus wait. RESTOCK odds are unchanged.",
    "workshop": {
     "url": "/workshops/next-steps",
     "title": "Next steps for Rogue"
    },
-   "waiting": ""
+   "waiting": "",
+   "decisions": [
+    "Start at arena 4. Test the launcher, dodge and warning together. Regular arenas and menus wait.",
+    "Try a shoulder launcher swap first. If the pose fails, mount a separate tube beside the Gatling and keep both hands down.",
+    "Fly past a clean dodge. Keep going straight after lock until a player or scenery takes the hit, including a teammate behind the target.",
+    "Keep the full blast. Take 30% anywhere within 3.5 m, with cover blocking damage.",
+    "Trust the laser and listen for the shot. No extra target label or brackets.",
+    "Later, Public Assembly gets Lit Fuse. A Majini runs across the square with dynamite. Drop him near the pack for a chain reaction.",
+    "Give Lit Fuse a clear moment. Wait until the break-in heavyweight falls and skip the surprise below ten kills remaining.",
+    "Leave paid RESTOCK odds alone. Keep the whole eligible pool in play.",
+    "Later, Next Route shows a known threat and a short counter on the highlighted route. Mystery stops stay hidden.",
+    "Next content workshop, revisit Boss Arena as a '?' stop where you can fight a past boss."
+   ],
+   "checks": [
+    {
+     "text": "On the playing PC, choose Nemesis in arena 4 of a SHORT run. After his first knee, look from the side. The Gatling stays in his hands and a separate launcher sits beside it.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Keep moving as he aims. The red laser tracks you, then blinks and stops following for the last 0.6 seconds of a two-second warning. Listen for one launch and watch a round leave the tube. No target label appears.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Sidestep after lock in an open lane. The rocket passes the empty spot and keeps going to the first player or surface. Dodge near a wall and the wall blast can still catch you.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Without explosion protection, compare a close blast with one just inside 3.5 m. Both cost 30% of max HP. Solid cover or stepping outside the ring prevents damage.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "Host co-op on the playing PC. Have your partner stand farther down the firing line and dodge after lock. The partner should take the hit. The host log shows one 'nemesis: impact' with the partner's player number.",
+     "result": "",
+     "note": ""
+    },
+    {
+     "text": "On the guest PC watch the same shot. Expect one launch, one impact at the host's spot and at most one HP loss. Look for 'nemesis: online guest: impact N received' with the host's impact number.",
+     "result": "",
+     "note": ""
+    }
+   ],
+   "commits": [
+    "3b8f12e7"
+   ]
   }
  ],
  "workshops": [
@@ -39484,7 +39580,7 @@
    "url": "/workshops/next-steps",
    "title": "Next steps for Rogue",
    "date": "2027-01-02",
-   "state": "open",
+   "state": "answered",
    "about": "Pick the first playtest, how Nemesis launches a rocket, where it lands, blast damage and warnings. Choose an arena surprise, how it fits with break-ins, what a paid restock should guarantee, which screen to improve and what content comes next."
   },
   {
