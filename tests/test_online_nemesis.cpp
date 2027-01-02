@@ -140,7 +140,7 @@ TEST_CASE("online nemesis: what the message refuses", "[online_nemesis]") {
     m.huntSeat = 2;
     CHECK_FALSE(Goes(m));
     m = Fight();
-    m.aim.state = static_cast<State>(3);
+    m.aim.state = static_cast<State>(4);
     CHECK_FALSE(Goes(m));
     m = Fight();
     m.aim.to[0] = std::numeric_limits<float>::quiet_NaN();
@@ -304,5 +304,62 @@ TEST_CASE("every guest sees the actual Nemesis target for each event", "[online_
             sent.huntSeat = players;
             CHECK_FALSE(nem::Encode(host, sent, packet));
         }
+    }
+}
+
+TEST_CASE("online Nemesis flies past a dodge on the guest and the host confirms one later blast", "[online_nemesis][flight]") {
+    namespace r = rmre5::rocket;
+    for (int players : {2,3,4}) {
+        auto m = Fight();
+        m.down = false;
+        m.players = static_cast<std::uint8_t>(players);
+        const auto seat = static_cast<std::uint8_t>(players-1);
+        m.aim = {State::Locked,seat,{0,100,0},{0,100,500}};
+        nem::Inbox guest;
+        const auto deliver = [&](const nem::Message& host) {
+            nem::Packet wire{};
+            nem::Message got;
+            REQUIRE(nem::Encode(kHost,host,wire));
+            REQUIRE(nem::Decode(kGuest,wire,got));
+            return guest.Accept(got);
+        };
+        REQUIRE(deliver(m));
+        auto seen = guest.latest.blast;
+        auto shot = r::Launch(m.aim.from,m.aim.to,{});
+        ++m.sequence;
+        m.aim = nem::InFlight(shot,seat);
+        const auto launched = m;
+        REQUIRE(deliver(m));
+        CHECK(guest.latest.aim.state == State::Flying);
+        CHECK(guest.latest.aim.seat == seat);
+        CHECK(guest.latest.aim.to == shot.start);
+        CHECK_FALSE(nem::NewBlast(seen,guest.latest));
+        REQUIRE_FALSE(r::Advance(shot,shot.Next(0.4f),{},{}));
+        m.sequence += 3;  // intermediate positions lost
+        m.aim = nem::InFlight(shot,seat);
+        REQUIRE(deliver(m));
+        CHECK(guest.latest.aim.to[2] == 1000);
+        CHECK(nem::MuzzleOf(guest.latest.aim) == shot.start);
+        CHECK_FALSE(deliver(launched));
+        CHECK(guest.latest.aim.to == shot.nose);
+        auto impact = r::Advance(shot,shot.Next(0.2f),{},r::Point{0,100,1250});
+        REQUIRE(impact);
+        ++m.sequence;
+        m.aim = {};
+        m.blast = nem::NextBlast(seen);
+        m.blastAt = impact->at;
+        m.blastSeat = seat;
+        REQUIRE(deliver(m));
+        REQUIRE(nem::NewBlast(seen,guest.latest));
+        seen = guest.latest.blast;
+        CHECK(guest.latest.blastAt == impact->at);
+        CHECK(guest.latest.blastSeat == seat);
+        REQUIRE(deliver(m));
+        CHECK_FALSE(nem::NewBlast(seen,guest.latest));
+        CHECK_FALSE(deliver(launched));
+        CHECK(guest.latest.aim.state == State::None);
+        auto bad = launched;
+        bad.aim.from = bad.aim.to;
+        CHECK_FALSE(Goes(bad));
     }
 }

@@ -106,6 +106,7 @@ struct Command {
     std::string sample;      // or a SOUND row's sample: a file under the mod's folder ("sounds/cues/sample_effects")
     double sampleGain = 0.0;
     double hookGain = 0.0;
+    double rocketGain = 0.0;
 };
 
 struct Line {
@@ -139,7 +140,7 @@ rm::voices::Caller g_caller;
 std::map<std::string, std::optional<Clip>> g_clips;           // "pack/moment/stem": loaded, or nullopt when unusable
 std::map<std::string, std::vector<std::string>> g_takes;      // "pack/moment": its take stems, in order
 std::set<std::string> g_missing;                              // logged once
-Channel g_channels[4];  // the Merchant, the announcer, the cues, the local Hook
+Channel g_channels[5];  // Merchant, announcer, cues, Hook, rocket launch
 // MOD SETTINGS' SOUND tab (SetMix): MASTER's share on every line, the cues' gain, the game in front; and whether the Merchant
 // or the announcer is speaking (the worker's, for the music's dip).
 std::atomic<double> g_master{1.0}, g_cueGain{0.0};
@@ -271,7 +272,7 @@ void Start(Channel& ch, const Line& line, bool announcer) {
         f.nAvgBytesPerSec = f.nSamplesPerSec * f.nBlockAlign;
         if (waveOutOpen(&ch.out, WAVE_MAPPER, &f, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
             ch.out = nullptr;
-            RM_LOGW("voices: no sound output for the %s", &ch == &g_channels[3] ? "Hook" :
+            RM_LOGW("voices: no sound output for the %s", &ch == &g_channels[4] ? "rocket launch" : &ch == &g_channels[3] ? "Hook" :
                     &ch == &g_channels[2] ? "cues" : announcer ? "announcer" : "Merchant");
             return;
         }
@@ -302,6 +303,31 @@ void Start(Channel& ch, const Line& line, bool announcer) {
 // One command: who says it, whether it speaks, which take. Worker thread, with the setup as it was queued.
 void Handle(const Command& cmd, const Setup& setup, std::mt19937& rng) {
     if (!g_front.load()) return;  // queued as the game went behind other windows: not said
+    if (cmd.rocketGain > 0) {
+        // Short ignition crack followed by a descending, noisy jet. Kept off
+        // the cue and voice streams, and generated once on this worker.
+        static const Clip launch = [] {
+            Clip c;
+            c.rate = 44100;
+            c.channels = 1;
+            c.pcm.resize(19404);
+            std::mt19937 noise(0x524d4e31);
+            double low = 0, mid = 0;
+            for (std::size_t i = 0; i < c.pcm.size(); ++i) {
+                const double t = static_cast<double>(i) / c.rate;
+                const double white = 2.0 * noise() / noise.max() - 1.0;
+                low += 0.075 * (white-low);
+                mid += 0.4 * (white-mid);
+                const double crack = (white + std::sin(6.2831853 * (175-750*t)*t)) * std::exp(-45*t);
+                const double jet = (2.6*low + 0.55*mid + 0.09*std::sin(6.2831853*(970-820*t)*t)) * std::exp(-6*t);
+                const double env = std::min({1.0,t*1300,(0.44-t)*25});
+                c.pcm[i] = static_cast<std::int16_t>(env*27000*std::tanh(0.65*crack+jet));
+            }
+            return c;
+        }();
+        if (Seconds()-cmd.at < 0.2) Start(g_channels[4], Line{&launch,cmd.rocketGain,{}},false);
+        return;
+    }
     if (cmd.hookGain > 0) {
         // A 140 ms, 115 to 55 Hz drop with a short knock at the front. Make the PCM once, off the game thread.
         static const Clip thump = [] {
@@ -565,6 +591,18 @@ void HookThump(double gain) {
         if (!g_started || !g_front.load() || gain <= 0.0) return;
         Command c;
         c.hookGain = gain;
+        c.at = Seconds();
+        g_queue.push_back(std::move(c));
+    }
+    g_wake.notify_one();
+}
+
+void RocketLaunch(double gain) {
+    {
+        std::lock_guard lock(g_mutex);
+        if (!g_started || !g_front.load() || gain <= 0.0) return;
+        Command c;
+        c.rocketGain = gain;
         c.at = Seconds();
         g_queue.push_back(std::move(c));
     }

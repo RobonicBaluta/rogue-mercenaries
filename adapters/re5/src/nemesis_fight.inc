@@ -2,7 +2,7 @@
 // https://claude.ai/artifact/XozXw3sDXawYUGbiRVD2rR; rm::EconomyConfig::Nemesis, the pure rules nemesis_fight.h). His fight runs
 // where his run is: a solo run's arena (the arena's boss, g->boss) and an online host's (its boss, OnlineBossUnit). Three acts:
 // his gatling, armored (his hits take armor_share); a knee and a supply case at his feet; rockets between his bursts, his red line
-// settling on one of you first (the blast lands where it points, cover takes it); a knee and a case; the hunt, enraged (lose him
+// settling on one of you first (a miss flies through to the next player or wall); a knee and a case; the hunt, enraged (lose him
 // and he comes back behind you). A player's rocket takes him straight to his next knee. Online, the host tells the guest's PC
 // his act, knee, line, blasts and returns (online_nemesis.h, "RMN1"): that PC draws the line, sets off each blast for its own
 // player and drops its own player's case. Every step logs a line beginning "nemesis:". Included in mod.cpp below the Nightmare
@@ -26,6 +26,41 @@ struct NemesisGift {
     int count = 0;
 };
 
+// An independent local prop, like the online backup fighter. The prop owns a
+// reference to its model. Never touch an old arena's pointer after a reload.
+struct RocketProp {
+    std::uintptr_t unit = 0, model = 0;
+    double retry = 0;
+
+    void Drop(int generation) {
+        if (unit && generation == g->matchGeneration && g->match.inMatch && engine::WorldPropMatches(unit,model)) {
+            engine::SetUnitDrawn(unit,false);
+            engine::DeleteUnit(unit);
+        }
+        *this = {};
+    }
+
+    void Place(const char* path, const rocket::Point& at, const rocket::Point& axis, double now) {
+        if (!engine::WorldPropMatches(unit,model)) {
+            unit = model = 0;
+            if (now < retry || !engine::Caps().models) return;
+            retry = now + 1.0;
+            model = engine::LoadedModel(path);
+            if (model) {
+                unit = engine::CreateWorldProp(model);
+                engine::ReleaseResource(model);
+            }
+            if (!unit) {
+                if (LevelLog(path)) RM_LOGW("nemesis: missing prop %s, check configs/models/rmRockets.arc", path);
+                return;
+            }
+        }
+        const auto rotation = rocket::Rotation(axis);
+        SafeWrite(unit + re5::off::kUnitPosition, at.data(), sizeof(at));
+        SafeWrite(unit + re5::off::kUnitRotation, rotation.data(), sizeof(rotation));
+    }
+};
+
 struct NemesisFight {
     int generation = -1;
     std::uint64_t epoch = 0;     // online: the arena's (the guest's message, the host's sends)
@@ -44,6 +79,19 @@ struct NemesisFight {
     bool nightmare = false;      // his Nightmare (the host's run; the guest's from the message)
     // His rockets (the host's).
     nemfight::Rocket rocket;
+    rocket::Flight flight;
+    RocketProp tube, round;
+    double clock = 0, lastTick = -1, firedAt = -1;
+    void ClearShot() {
+        tube.Drop(generation);
+        round.Drop(generation);
+        flight = {};
+        rocket = {};
+        aimPlayer = 0;
+        aim = {};
+        clock = 0;
+        lastTick = firedAt = -1;
+    }
     std::uintptr_t aimPlayer = 0;
     std::array<float, 3> from{}, to{};
     std::uint16_t blasts = 0;
@@ -388,14 +436,34 @@ void NemesisIntro(NemesisFight& f, double now, bool nightmare) {
             f.tuning.huntFrom + 1, f.tuning.armoredUntil + 1, f.tuning.armorShare, f.tuning.enrageFrom + 1, f.tuning.enrageSpeed);
 }
 
+// Floors and ceilings count too. A failed query must never permit a shot
+// or damage through cover.
+struct NemesisPath {
+    bool valid = false;
+    std::optional<rocket::Point> surface;
+};
+
+NemesisPath NemesisTrace(const rocket::Point& a, const rocket::Point& b) {
+    if (rocket::Length(rocket::Minus(a,b)) < 0.01f) return {true,{}};
+    const auto hit = engine::CastSegment(a.data(),b.data(),engine::StageMesh::Seen);
+    if (!hit) return {};
+    if (!hit->flags) return {true,{}};
+    const rocket::Point point{hit->hit[0], hit->hit[1], hit->hit[2]};
+    if (!std::isfinite(rocket::Length(point))) return {};
+    return {true,point};
+}
+
 // A rocket lands at `at` (the blast's middle): the blast's look, a ring of its reach, and this PC's own players hurt within it
 // with nothing in between (each PC hurts its own player online).
 void NemesisBlast(const nemfight::Tuning& t, const std::array<float, 3>& at, int seat, double now) {
-    std::array<float, 3> feet = {at[0], at[1] - nemfight::kChestHeight, at[2]};
-    float floorY = 0.0f;
-    if (FloorAt(at[0], at[1] - nemfight::kChestHeight, at[2], floorY)) feet[1] = floorY;
-    RealBlast(feet.data(), seat, "Nemesis' rocket", now);
-    AddFloorRing(feet.data(), now, static_cast<float>(t.radius), IM_COL32(255, 60, 40, 220));
+    auto feet = at;
+    const auto below = rocket::Along(at,{0,-1,0},190.0f);
+    const auto ground = engine::CastSegment(at.data(),below.data());
+    if (ground && ground->flags) {
+        feet[1] = ground->hit[1];
+        AddFloorRing(feet.data(), now, static_cast<float>(t.radius), IM_COL32(255, 60, 40, 220));
+    }
+    RealBlast(at.data(), seat, "Nemesis' rocket", now);
     const bool online = OnlineArenaOwnsMatch();
     int hurt = 0, covered = 0;
     ForEachSeatTurn([&] {
@@ -406,9 +474,8 @@ void NemesisBlast(const nemfight::Tuning& t, const std::array<float, 3>& at, int
         const double share = nemfight::BlastShare(t, feet, p);
         if (share <= 0.0) return;
         // Cover between the blast and them takes it.
-        const float from[3] = {at[0], feet[1] + nemfight::kChestHeight, at[2]};
-        const float to[3] = {p[0], p[1] + nemfight::kChestHeight, p[2]};
-        if (const auto hit = engine::CastSegment(from, to); hit && hit->Blocked()) {
+        const auto path = NemesisTrace(at,nemfight::ChestOf(p));
+        if (!path.valid || path.surface) {
             ++covered;
             return;
         }
@@ -420,58 +487,140 @@ void NemesisBlast(const nemfight::Tuning& t, const std::array<float, 3>& at, int
             feet[2], seat + 1, hurt, covered);
 }
 
-// His rockets, one tick (the host's): pick a player, follow them with the line, lock it, fire.
-void NemesisRockets(NemesisFight& f, const NemesisNowView& v, bool armed, double now) {
-    const nemfight::RocketStep step = nemfight::Advance(f.rocket, f.tuning, f.act, f.lastAct, armed, now);
-    const std::array<float, 3> boss = NemesisAt(v.unit);
-    switch (step) {
-        case nemfight::RocketStep::None:
-            break;
-        case nemfight::RocketStep::Drop:
-            RM_LOGI("nemesis: his aim at player %d dropped (%s)", f.rocket.seat + 1, f.down ? "on a knee" : "no rockets now");
-            f.aimPlayer = 0;
-            return;
-        case nemfight::RocketStep::Aim: {
-            const auto players = NemesisPlayers(v.online);
-            if (players.empty()) {
-                f.rocket.aim = nemfight::Aim::None;
-                f.rocket.nextAt = now + 1.0;
-                return;
+rocket::Bodies NemesisBodies(bool online) {
+    rocket::Bodies bodies{};
+    for (const auto& [seat, unit] : NemesisPlayers(online)) {
+        if (seat >= 0 && seat < 4) bodies[static_cast<std::size_t>(seat)] = NemesisAt(unit);
+    }
+    return bodies;
+}
+
+// The saddles sit just above the two grips. The gunner's shoulder pose
+// misses the launcher grips, so the normal Gatling action stays in charge.
+bool NemesisTube(NemesisFight& f, bool aiming, double now) {
+    if (!f.unit || !nemfight::Rockets(f.tuning,f.act)) {
+        f.tube.Drop(f.generation);
+        return false;
+    }
+    const auto boss = NemesisAt(f.unit);
+    float x = 0, z = 1;
+    PlayerFacing(f.unit,x,z);
+    rocket::Point right{}, left{};
+    auto centre = rocket::Along(nemfight::GunPoint(boss,{boss[0]+x*100,boss[1],boss[2]+z*100}),
+                                {x,0,z},-rocket::kLip);
+    if (engine::JointPosition(f.unit,9,right.data()) && engine::JointPosition(f.unit,14,left.data()) &&
+        rocket::Length(rocket::Minus(right,boss)) < 300 && rocket::Length(rocket::Minus(left,boss)) < 300) {
+        centre = rocket::Along(right,rocket::Minus(left,right),0.5f);
+        centre[1] += 15;
+    }
+    auto axis = rocket::Point{x,0,z};
+    if (aiming) {
+        if (f.host) {
+            axis = rocket::Direction(centre,f.to);
+            // Do not let a protruding muzzle shoot through a wall at arm's length.
+            const auto muzzle = rocket::Muzzle(centre,f.to);
+            auto root = boss;
+            root[1] = centre[1];
+            const auto path = NemesisTrace(root,muzzle);
+            if (!path.valid) return false;
+            if (const auto& hit = path.surface) {
+                f.from = rocket::Along(*hit,rocket::Direction(*hit,root),5.0f);
+                axis = rocket::Direction(f.from,f.to);
+            } else {
+                f.from = muzzle;
             }
-            const auto& [slot, unit] = players[std::uniform_int_distribution<std::size_t>(0, players.size() - 1)(NemesisRng())];
+        } else {
+            f.from = f.aim.from;
+            f.to = f.aim.to;
+            axis = rocket::Direction(f.from,f.to);
+        }
+        centre = rocket::Along(f.from,axis,-rocket::kLip);
+    } else if (now - f.firedAt < 0.24) {
+        axis = f.flight.axis;
+        const float kick = 7.0f * static_cast<float>(std::sin((now-f.firedAt)*13.09));
+        centre = rocket::Along(f.from,axis,-rocket::kLip-kick);
+    }
+    f.tube.Place(rocket::kTube,centre,axis,now);
+    return true;
+}
+
+void NemesisLaunch(NemesisFight& f, double now, int seat) {
+    f.firedAt = now;
+    AddHitFlash(f.from.data(),now,32.0f);
+    const auto& mix = g->settings.sound;
+    const int effects = engine::OptionsEffectsVolume();
+    voiceout::RocketLaunch((effects < 0 ? 1.0 : effects/100.0) * rm::soundmix::GameScale(mix.effects,mix.master));
+    RM_LOGI("nemesis: %slaunch at P%d from %.0f %.0f %.0f, %.0f cm/s, tube %s", f.guest ? "online guest: " : "",
+            seat+1, f.from[0],f.from[1],f.from[2],rocket::kSpeed,f.tube.unit ? "mounted" : "missing");
+}
+
+void NemesisRound(NemesisFight& f, double now) {
+    if (f.flight.active) {
+        const auto centre = rocket::Along(f.flight.nose,f.flight.axis,-rocket::kLength*0.5f);
+        f.round.Place(rocket::kRound,centre,f.flight.axis,now);
+    } else {
+        f.round.Drop(f.generation);
+    }
+}
+
+// Only the host sweeps the visible stage mesh and player bodies. A launch
+// survives a knee, but a knee during the warning still cancels the shot.
+void NemesisRockets(NemesisFight& f, const NemesisNowView& v, bool armed, double now) {
+    const double dt = f.lastTick < 0 ? 0.0 : std::clamp(now-f.lastTick,0.0,0.25);
+    f.lastTick = now;
+    f.clock += dt;
+    auto& shot = f.flight;
+    if (shot.active) {
+        const auto next = shot.Next(static_cast<float>(dt));
+        const auto path = NemesisTrace(shot.nose,next);
+        if (!path.valid) {
+            shot.active = false;
+            RM_LOGW("nemesis: collision unavailable, dropped the rocket");
+        } else if (const auto hit = rocket::Advance(shot,next,NemesisBodies(v.online),path.surface)) {
+            f.blasts = nemwire::NextBlast(f.blasts);
+            f.blastAt = hit->at;
+            f.blastSeat = static_cast<std::uint8_t>(f.rocket.seat);
+            RM_LOGI("nemesis: impact %u after %.1f m, %s", static_cast<unsigned>(f.blasts),
+                    rocket::Length(rocket::Minus(hit->at,shot.start))/100.0f,
+                    hit->seat < 0 ? "scenery" : Fmt("P%d",hit->seat+1).c_str());
+            NemesisBlast(f.tuning,f.blastAt,f.blastSeat,now);
+        } else if (!shot.active) {
+            RM_LOGI("nemesis: rocket cleared the arena without impact");
+        }
+    }
+
+    const auto step = nemfight::Advance(f.rocket,f.tuning,f.act,f.lastAct,armed,f.clock);
+    if (step == nemfight::RocketStep::Drop) {
+        RM_LOGI("nemesis: his aim at player %d dropped",f.rocket.seat+1);
+        f.aimPlayer = 0;
+    } else if (step == nemfight::RocketStep::Aim) {
+        const auto players = NemesisPlayers(v.online);
+        if (players.empty() || shot.active) {
+            f.rocket.aim = nemfight::Aim::None;
+            f.rocket.nextAt = f.clock+1.0;
+        } else {
+            const auto& [slot,unit] = players[std::uniform_int_distribution<std::size_t>(0,players.size()-1)(NemesisRng())];
             f.rocket.seat = slot;
             f.aimPlayer = unit;
-            RM_LOGI("nemesis: his line settles on player %d (%.1f s, the last %.1f s locked)", slot + 1, f.tuning.aimSeconds, f.tuning.lockSeconds);
-            break;
-        }
-        case nemfight::RocketStep::Lock:
-            break;
-        case nemfight::RocketStep::Fire: {
-            const float a[3] = {f.from[0], f.from[1], f.from[2]};
-            const float b[3] = {f.to[0], f.to[1], f.to[2]};
-            const auto hit = engine::CastSegment(a, b, engine::StageMesh::Seen);
-            const bool blocked = hit && hit->Blocked();
-            const std::array<float, 3> hitAt = blocked ? std::array<float, 3>{hit->hit[0], hit->hit[1], hit->hit[2]} : std::array<float, 3>{};
-            const std::array<float, 3> land = nemfight::Landing(f.from, f.to, blocked ? &hitAt : nullptr);
-            if (blocked) RM_LOGI("nemesis: his rocket hits cover %.1f m short", std::hypot(f.to[0] - land[0], f.to[2] - land[2]) / 100.0);
-            f.blasts = nemwire::NextBlast(f.blasts);
-            f.blastAt = {land[0], land[1] - nemfight::kChestHeight, land[2]};
-            f.blastSeat = static_cast<std::uint8_t>(std::clamp(f.rocket.seat, 0, 3));
-            NemesisBlast(f.tuning, land, f.rocket.seat, now);
-            f.aimPlayer = 0;
-            return;
+            RM_LOGI("nemesis: his line settles on player %d (%.1f s, the last %.1f s locked)",slot+1,f.tuning.aimSeconds,f.tuning.lockSeconds);
         }
     }
-    if (f.rocket.aim == nemfight::Aim::None) return;
-    // The line: from his gun to the player's chest while it follows them; held where it was once locked.
     if (f.rocket.aim == nemfight::Aim::Aiming && f.aimPlayer) {
         const auto hp = engine::ReadHp(f.aimPlayer);
-        if (hp && hp->hp > 0) {
-            const std::array<float, 3> target = NemesisAt(f.aimPlayer);
-            f.to = nemfight::ChestOf(target);
-            f.from = nemfight::GunPoint(boss, target);
-        }
+        if (hp && hp->hp > 0) f.to = nemfight::ChestOf(NemesisAt(f.aimPlayer));
     }
+    const bool fire = step == nemfight::RocketStep::Fire;
+    const bool ready = NemesisTube(f,fire || f.rocket.aim != nemfight::Aim::None,now);
+    if (!ready && (fire || f.rocket.aim != nemfight::Aim::None)) {
+        f.aimPlayer = 0;
+        f.rocket.aim = nemfight::Aim::None;
+        RM_LOGW("nemesis: muzzle path unavailable, cancelled the shot");
+    } else if (fire) {
+        shot = rocket::Launch(f.from,f.to,NemesisBodies(v.online));
+        f.aimPlayer = 0;
+        NemesisLaunch(f,now,f.rocket.seat);
+    }
+    NemesisRound(f,now);
 }
 
 // The hunt, one tick (the host's, four times a second): lost long enough, or too far, he comes back behind the nearest player,
@@ -547,34 +696,42 @@ void DriveNemesis(double now) {
         f = {};
         f.generation = g->matchGeneration;
     }
-    if (OnlineArenaOwnsMatch() && !g->onlineWave.isHost) return;  // the guest's PC: DriveOnlineNemesis
+    if (OnlineArenaOwnsMatch() && !g->onlineWave.isHost) {
+        if (f.guest && (!g->match.inMatch || g->onlineWave.displayPhase != 1)) {
+            f.ClearShot();
+            f.guest = false;
+        }
+        return;  // the guest's PC: DriveOnlineNemesis
+    }
     const auto v = NemesisHere();
     if (!v || !v->boss) {
         if (f.host && f.unit) {
             RM_LOGI("nemesis: his fight is over here (act %d, %d knees, %u rockets, %u returns)", f.act + 1, f.knees, f.blasts, f.hunts);
             f.endedAt = now;
         }
-        f.host = false;
+        if (f.host || f.guest) f.ClearShot();
+        f.host = f.guest = false;
         f.unit = 0;
-        f.rocket = {};
-        f.aimPlayer = 0;
         return;
     }
-    if (f.unit != v->unit) {
+    if (!f.host || f.unit != v->unit) {
         f.host = true;
+        f.guest = false;
         f.unit = v->unit;
         f.introduced = false;
         f.down = false;
         f.knees = 0;
-        f.rocket = {};
+        f.ClearShot();
         f.hunt = {};
-        f.aimPlayer = 0;
         f.tuning = nemfight::TuningOf(*v->boss);
         f.lastAct = nemfight::LastAct(*v->boss);
         f.act = -1;
         f.endedAt = -1.0;
     }
-    if (GamePaused()) return;
+    if (GamePaused()) {
+        f.lastTick = -1;
+        return;
+    }
     const int phases = static_cast<int>(v->boss->phases.size());
     const int act = nemfight::ActFromLeft(phases, v->left, v->down);
     f.nightmare = v->online ? (OnlineHostSpecialsSession() != nullptr && OnlineHostSpecialsSession()->Nightmare() != nullptr)
@@ -682,6 +839,14 @@ void DriveOnlineNemesis(OnlineExperimentalStartup& startup, bool active, double 
     }
     if (f.epoch != startup.epoch) {
         const std::uint32_t revision = f.grantRevision;
+        if (f.epoch) {
+            f.ClearShot();
+            f.blasts = 0;
+            f.hunts = 0;
+            f.host = false;
+            f.introduced = false;
+            f.down = false;
+        }
         f.epoch = startup.epoch;
         f.heard = false;
         f.guest = false;
@@ -702,11 +867,13 @@ void DriveOnlineNemesis(OnlineExperimentalStartup& startup, bool active, double 
         nemwire::Message m;
         m.epoch = startup.epoch;
         m.players = static_cast<std::uint8_t>(startup.groupPlayers);
-        if (f.host && f.unit && f.act >= 0) {
+        if (active && f.host && f.unit && f.act >= 0) {
             m.act = static_cast<std::uint8_t>(std::clamp(f.act, 0, static_cast<int>(nemwire::kLastAct)));
             m.down = f.down;
             m.nightmare = f.nightmare;
-            if (f.rocket.aim != nemfight::Aim::None) {
+            if (f.flight.active) {
+                m.aim = nemwire::InFlight(f.flight,static_cast<std::uint8_t>(f.rocket.seat));
+            } else if (f.rocket.aim != nemfight::Aim::None) {
                 m.aim.state = f.rocket.aim == nemfight::Aim::Locked ? nemwire::State::Locked : nemwire::State::Aiming;
                 m.aim.seat = static_cast<std::uint8_t>(std::clamp(f.rocket.seat, 0, 3));
                 m.aim.from = f.from;
@@ -724,7 +891,8 @@ void DriveOnlineNemesis(OnlineExperimentalStartup& startup, bool active, double 
         }
         const bool changed = !f.sequence || m.act != f.sent.act || m.down != f.sent.down || m.aim.state != f.sent.aim.state ||
                              m.blast != f.sent.blast || m.hunts != f.sent.hunts || m.nightmare != f.sent.nightmare;
-        if (!changed && now - f.sentAt < 0.33) return;
+        const double cadence = f.flight.active ? 0.06 : m.aim.state != nemwire::State::None ? 0.10 : 0.33;
+        if (!changed && now - f.sentAt < cadence) return;
         m.sequence = ++f.sequence;
         bool sent = true;
         for (int seat = 1; seat < startup.groupPlayers; ++seat) {
@@ -742,11 +910,11 @@ void DriveOnlineNemesis(OnlineExperimentalStartup& startup, bool active, double 
     }
     // The guest's PC.
     const auto m = netprobe::LatestNemesis(startup.epoch);
-    if (!m || m->act == nemwire::kNoFight) {
-        if (f.guest && m) {
+    if (!active || !m || m->act == nemwire::kNoFight) {
+        if (f.guest && (!active || m || now-f.aimHeardAt > 1.0)) {
             RM_LOGI("nemesis: online guest: the host says his fight is over");
             f.guest = false;
-            f.aim = {};
+            f.ClearShot();
         }
         return;
     }
@@ -796,16 +964,43 @@ void DriveOnlineNemesis(OnlineExperimentalStartup& startup, bool active, double 
         if (f.tuning.supplyCase) DropNemesisCase(f.unit, f.knees, now);
     }
     f.down = m->down;
-    if (m->aim.state != nemwire::State::None) {
-        if (f.aim.state == nemwire::State::None) RM_LOGI("nemesis: online guest: his line on P%d", m->aim.seat + 1);
+    const bool fresh = m->sequence > f.sequence;
+    const bool wasFlying = f.aim.state == nemwire::State::Flying;
+    const auto previous = f.aim;
+    if (fresh) {
+        f.sequence = m->sequence;
+        if (m->aim.state == nemwire::State::Aiming && f.aim.state == nemwire::State::None)
+            RM_LOGI("nemesis: online guest: his line on P%d",m->aim.seat+1);
         f.aimHeardAt = now;
+        f.aim = m->aim;
     }
-    f.aim = m->aim;
-    if (nemwire::NewBlast(f.blastSeen, *m)) {
+    const double age = now - f.aimHeardAt;
+    const bool flying = f.aim.state == nemwire::State::Flying;
+    const bool laser = !flying && f.aim.state != nemwire::State::None && age < 1.0;
+    f.flight.active = flying && age < 0.5;
+    if (f.flight.active) {
+        // The launch tail and the current nose define the line. Extrapolate
+        // only for display. Only the host's numbered impact can cause damage.
+        f.flight.axis = rocket::Direction(f.aim.from,f.aim.to);
+        f.flight.nose = rocket::Along(f.aim.to,f.flight.axis,rocket::kSpeed*static_cast<float>(std::clamp(age,0.0,0.09)));
+        if (!wasFlying) {
+            f.from = nemwire::MuzzleOf(f.aim);
+            NemesisLaunch(f,now,f.aim.seat);
+        }
+    }
+    if (nemwire::NewBlast(f.blastSeen,*m)) {
+        // A point-blank shot can arrive entirely between two snapshots.
+        if (!wasFlying && !flying && f.unit) {
+            f.from = previous.state != nemwire::State::None ? previous.from : nemfight::GunPoint(NemesisAt(f.unit),m->blastAt);
+            f.flight.axis = rocket::Direction(f.from,previous.state != nemwire::State::None ? previous.to : m->blastAt);
+            NemesisLaunch(f,now,m->blastSeat);
+        }
         f.blastSeen = m->blast;
-        const std::array<float, 3> mid = {m->blastAt[0], m->blastAt[1] + nemfight::kChestHeight, m->blastAt[2]};
-        NemesisBlast(f.tuning, mid, m->blastSeat, now);
+        RM_LOGI("nemesis: online guest: impact %u received",static_cast<unsigned>(m->blast));
+        NemesisBlast(f.tuning,m->blastAt,m->blastSeat,now);
     }
+    NemesisTube(f,laser,now);
+    NemesisRound(f,now);
     if (nemwire::NewHunt(f.huntSeen, *m)) {
         f.huntSeen = m->hunts;
         g->toasts.Push(m->huntSeat == startup.ownRunSeat ? "NEMESIS IS BEHIND YOU" :
@@ -825,11 +1020,11 @@ void DrawNemesisLaser() {
         from = f.from;
         to = f.to;
         locked = f.rocket.aim == nemfight::Aim::Locked;
-    } else if (f.guest && f.aim.state != nemwire::State::None && Now() - f.aimHeardAt < 1.0) {
+    } else if (f.guest && f.aim.state != nemwire::State::None && f.aim.state != nemwire::State::Flying && Now() - f.aimHeardAt < 1.0) {
         from = f.aim.from;
         to = f.aim.to;
         locked = f.aim.state == nemwire::State::Locked;
-    } else {
+    } else if (!f.flight.active) {
         return;
     }
     const auto views = engine::ReadCameraViews();
@@ -852,6 +1047,41 @@ void DrawNemesisLaser() {
             rm::screenfx::Multiply(rm::screenfx::LookAtRH(cam.eye, cam.target, cam.up),
                                    rm::screenfx::PerspectiveFovRH(cam.fov, cam.aspect, cam.nearPlane, cam.farPlane));
         list->PushClipRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), true);
+        if (f.flight.active) {
+            // Exhaust belongs to the world shot. No target brackets or HUD label.
+            const auto tail = f.flight.Tail();
+            const auto project = [&](const rocket::Point& at) {
+                auto point = rm::screenfx::Project(viewProj,at.data(),w,h);
+                if (point) {
+                    point->x += x0;
+                    point->y += y0;
+                }
+                return point;
+            };
+            const auto tip = project(f.flight.nose);
+            const auto flame = project(tail);
+            if (flame) {
+                const ImVec2 centre(flame->x,flame->y);
+                const auto edge = project(rocket::Along(tail,{0,1,0},10.0f));
+                const float size = edge ? std::clamp(std::hypot(edge->x-flame->x,edge->y-flame->y),2.0f,22.0f) : 3.0f;
+                if (!f.round.unit && tip) {
+                    list->AddLine(centre,{tip->x,tip->y},IM_COL32(45,42,29,255),size);
+                    list->AddCircleFilled({tip->x,tip->y},size*0.52f,IM_COL32(220,146,62,255));
+                }
+                for (int i = 12; i >= 1; --i) {
+                    auto smoke = rocket::Along(tail,f.flight.axis,-15.0f*i);
+                    smoke[1] += i*i*0.09f;
+                    if (const auto point = project(smoke)) {
+                        list->AddCircleFilled({point->x,point->y},size*(0.6f+0.15f*i),IM_COL32(210,205,186,92-i*7),12);
+                    }
+                }
+                list->AddCircleFilled(centre,size*1.9f,IM_COL32(255,87,20,78),16);
+                list->AddCircleFilled(centre,size,IM_COL32(255,160,50,215),16);
+                list->AddCircleFilled(centre,size*0.54f,IM_COL32(255,246,199,255),12);
+            }
+            list->PopClipRect();
+            continue;
+        }
         // The line in short pieces, so a part behind the camera leaves the rest drawn.
         std::vector<ImVec2> run;
         const auto flush = [&] {

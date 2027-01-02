@@ -4,6 +4,18 @@
 
 The portable core (`rm_core`) has an automated Catch2 suite (`rm_tests`, 63 test cases) and a headless simulator (`rm_sim`); both build and pass on x64 and Win32 (see Commands). These results say nothing about in-game behaviour on their own. In-game behaviour is verified separately with adapter logs, JSONL telemetry and in-process frame captures from the installed game (`research/capabilities.md` lists the evidence per capability; runs are stored under `build/runs/`).
 
+## Arena 4 rockets (2 January 2027, desk next-steps)
+
+Use a SHORT run with Nemesis available at arena 4. His regular fight starts firing rockets in act 2 after the first knee. Nightmare can fire from act 1. Both PCs need the test build for co-op. Check `%LOCALAPPDATA%\RogueMercenaries\logs\adapter.log` on each PC.
+
+| Try | Expected result and evidence |
+| --- | --- |
+| Watch the weapon from the side as ROCKETS starts. Follow the red beam while moving. | The Gatling stays in both hands. A separate tube follows it. The two-second warning stops tracking and blinks for the last 0.6 s. Listen for one launch and watch the round leave the tube. No target label. Look for `nemesis: launch at P` and `tube mounted`. |
+| Sidestep after lock in an open lane with a distant wall. Then try the same move near a wall. | The rocket passes the empty spot. The first player or surface stops it. A nearby wall strike can still hurt. Check `nemesis: impact` for the distance and `scenery` or the player number. |
+| Compare open ground near the blast centre and just inside 3.5 m, then move behind solid cover or outside the ring. | Both exposed hits cost 30% of max HP before explosion modifiers. Cover or distance prevents damage. `his rocket landed` lists the local players hurt and covered. |
+| Host a co-op fight. Put a partner farther down the firing line and dodge. | The host logs one `nemesis: impact` naming the partner after the shot passes the original target. |
+| On the guest PC watch the same shot and check health. | The guest hears one launch and sees one impact at the host's spot. Look for `nemesis: online guest: launch` and one `nemesis: online guest: impact N received` matching the host's number. Each PC applies its own damage once. |
+
 ## EM FPS Fix (1 January 2027)
 
 | Try | Expected result and evidence |

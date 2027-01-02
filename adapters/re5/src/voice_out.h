@@ -50,6 +50,8 @@ void PlayCue(rm::soundmix::Cue cue);
 void PlaySample(const std::string& file, double gain);
 /// Short local hit accent on its own stream, so the last-enemy cue and voices keep playing.
 void HookThump(double gain);
+/// Local ignition on the effects mix, independent of voices and hit cues.
+void RocketLaunch(double gain);
 
 /// The announcer's words on the HUD: as its voice starts they land (the Stamp of Style's letters), hold to the line's
 /// end and a moment more, then fade.

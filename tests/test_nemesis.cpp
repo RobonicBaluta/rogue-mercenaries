@@ -14,6 +14,7 @@
 #include <catch_amalgamated.hpp>
 
 #include "../adapters/re5/src/nemesis_fight.h"
+#include "../adapters/re5/src/nemesis_rocket.h"
 #include "../adapters/re5/src/online_arena_pool.h"
 #include "../adapters/re5/src/online_bosses.h"
 #include "../adapters/re5/src/online_run_session.h"
@@ -519,11 +520,6 @@ TEST_CASE("Nemesis' fight: his act from the run's phases left, his line from his
     CHECK(nem::GunPoint({0, 0, 0}, {1000, 0, 0}) == std::array<float, 3>{nem::kGunForward, nem::kGunHeight, 0});
     CHECK(nem::GunPoint({5, 0, 5}, {5, 0, 5}) == std::array<float, 3>{5, nem::kGunHeight, 5});
     CHECK(nem::ChestOf({1, 2, 3}) == std::array<float, 3>{1, 2 + nem::kChestHeight, 3});
-    // Where it lands: where it points, or just before what stood in the way.
-    const std::array<float, 3> from{0, 100, 0}, to{1000, 100, 0}, wall{500, 100, 0}, close{10, 100, 0};
-    CHECK(nem::Landing(from, to, nullptr) == to);
-    CHECK(nem::Landing(from, to, &wall) == std::array<float, 3>{500 - nem::kBeforeCover, 100, 0});
-    CHECK(nem::Landing(from, to, &close) == from);
     // His case: beside his feet, toward the nearest player (none: ahead on +z).
     const std::array<float, 3> player{0, 0, 500};
     CHECK(nem::CaseSpot({0, 0, 0}, &player) == std::array<float, 3>{0, 0, nem::kCaseOut});
@@ -603,4 +599,85 @@ TEST_CASE("Nemesis online: the host's session opens at him (START AT 4) with his
     auto bare = session(false, true);
     if (bare->SetStartAt(4, Cfg().key, false).ok())
         CHECK_FALSE(bare->Start({"chris", "chris_bsaa"}, {"sheva", "sheva_bsaa"}, 108, Cfg().key, 1.0, "short").ok());
+}
+
+TEST_CASE("Nemesis fires beyond a clean dodge until the next player or wall", "[nemesis][flight]") {
+    namespace r = rmre5::rocket;
+    const r::Point gun{0,100,0}, lock{0,100,1500};
+    r::Bodies players{};
+    players[0] = r::Point{0,0,1500};
+    players[3] = r::Point{0,0,2450};
+    auto shot = r::Launch(gun,lock,players);
+    CHECK(shot.Next(0) == gun);
+    CHECK(shot.Next(0.6f) == lock);
+    players[0] = r::Point{90,0,1500};
+    CHECK_FALSE(r::Advance(shot,shot.Next(0.3f),players,{}));
+    CHECK_FALSE(r::Advance(shot,shot.Next(0.35f),players,{}));
+    REQUIRE(shot.active);
+    CHECK(shot.nose[2] > lock[2]);
+    auto hit = r::Advance(shot,shot.Next(0.4f),players,r::Point{0,100,2600});
+    REQUIRE(hit);
+    CHECK(hit->seat == 3);
+    CHECK(std::fabs(hit->at[2] - (2450-r::kRadius)) < 0.1f);
+    CHECK_FALSE(shot.active);
+    CHECK_FALSE(r::Advance(shot,shot.Next(0.2f),players,{}));
+}
+
+TEST_CASE("Nemesis first contact, frame gaps, cover and missed shots", "[nemesis][flight]") {
+    namespace r = rmre5::rocket;
+    const r::Point gun{0,100,0}, lock{0,100,1500};
+    r::Bodies bodies{};
+    bodies[0] = r::Point{0,0,1500};
+    bodies[1] = r::Point{0,0,650};
+    auto shot = r::Launch(gun,lock,bodies);
+    SECTION("standing player closest to the barrel wins even across one long tick") {
+        const auto hit = r::Advance(shot, shot.Next(1),bodies,{});
+        REQUIRE(hit);
+        CHECK(hit->seat == 1);
+    }
+    SECTION("scenery and the target are on the same step, surface first") {
+        CHECK_FALSE(r::Advance(shot,{0,100,595},bodies,{}));
+        auto hit = r::Advance(shot,{0,100,750},bodies,r::Point{0,100,598});
+        REQUIRE(hit);
+        CHECK(hit->seat == -1);
+        CHECK(hit->at[2] < 598);
+        CHECK(hit->at[2] > 590);
+    }
+    SECTION("a player can run through the shot between samples") {
+        bodies[1] = r::Point{-100,0,125};
+        shot = r::Launch(gun,lock,bodies);
+        bodies[1] = r::Point{100,0,125};
+        auto hit = r::Advance(shot,shot.Next(0.1f),bodies,{});
+        REQUIRE(hit);
+        CHECK(hit->seat == 1);
+    }
+    SECTION("no collision on the floor above and no imaginary target at range") {
+        bodies[0] = r::Point{0,260,1500};
+        bodies[1].reset();
+        shot = r::Launch(gun,lock,bodies);
+        for (int i=0; i<500 && shot.active; ++i) {
+            REQUIRE_FALSE(r::Advance(shot,shot.Next(1.0f/60),bodies,{}));
+        }
+        CHECK_FALSE(shot.active);
+        CHECK(shot.nose[2] >= r::kLimit - 0.1f);
+    }
+    SECTION("a point-blank body or an overhead strike still counts") {
+        const r::Point close{0,100,40};
+        const auto muzzle = r::Muzzle(gun,close);
+        CHECK(muzzle[2] < close[2]);
+        CHECK(r::Launch(muzzle,close,{}).axis[2] > 0.99f);
+        CHECK(r::Entry({0,90,0},{0,90,1},{},{}) == 0);
+        CHECK(r::Entry({0,210,0},{0,160,0},{},{}) < 1);
+        CHECK(r::Entry({33,90,0},{33,90,300},{0,0,160},{0,0,160}) > 1);
+    }
+}
+
+TEST_CASE("the launch tube and rocket point down the same axis in every quadrant", "[nemesis][flight]") {
+    namespace r = rmre5::rocket;
+    for (r::Point v : {r::Point{0,0,1},{1,0,0},{0,0,-1},{0,1,0},{-1,2,-3}}) {
+        const auto dir = r::Direction({},v);
+        const auto [x,y,z,w] = r::Rotation(dir);
+        const r::Point nose{2*(x*z+w*y),2*(y*z-w*x),1-2*(x*x+y*y)};
+        CHECK(r::Length(r::Minus(nose,dir)) < 0.0001f);
+    }
 }

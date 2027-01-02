@@ -2,8 +2,8 @@
 
 // Nemesis as a boss (desk nemesis-as-a-boss; the user's answers on the workshop, 2026-12-25,
 // https://claude.ai/artifact/XozXw3sDXawYUGbiRVD2rR): "Three acts, as RE3". Act 1 his gatling, armored; a knee and a supply case;
-// act 2 rockets between his bursts, his laser on one of you first ("A red line from him settles on one of you for 2 s, then the
-// blast lands where it points. Duck behind cover and it hits the cover"); a knee and a case again; act 3 the hunt, enraged and
+// act 2 rockets between his bursts, his laser on one of you for 2 s first. The rocket flies straight past a dodge until
+// another player or scenery takes the hit (desk next-steps). A knee and a case again. Act 3 the hunt, enraged and
 // faster: "if you lose him he comes back right behind you". His Nightmare: rockets and the hunt from the first second. A rocket of
 // a player's takes him to his next knee.
 //
@@ -114,7 +114,7 @@ struct Rocket {
 enum class RocketStep { None, Aim, Lock, Fire, Drop };
 
 /// One tick of his rockets: `armed` while his act fires them and he is up and fighting (not down, not held); `now` the arena's
-/// clock. Aim: pick a player and start the line; Lock: the line stops following; Fire: the blast lands where it points; Drop: an
+/// clock. Aim: pick a player and start the line; Lock: the line stops following; Fire: the rocket leaves the tube; Drop: an
 /// aim given up (he went down, the act ended). The first rocket of an act comes half a wait after it starts.
 inline RocketStep Advance(Rocket& r, const Tuning& t, int act, int lastAct, bool armed, double now) {
     const double every = RocketEvery(t, act, lastAct);
@@ -147,7 +147,6 @@ inline RocketStep Advance(Rocket& r, const Tuning& t, int act, int lastAct, bool
 inline constexpr float kGunHeight = 130.0f;   // his gatling's muzzle above his feet ...
 inline constexpr float kGunForward = 70.0f;   // ... and ahead of him, toward whom he aims
 inline constexpr float kChestHeight = 100.0f; // a player's chest above their feet: where the line points
-inline constexpr float kBeforeCover = 30.0f;  // a blast stopped by cover lands this far before it, on his side
 inline constexpr float kCaseOut = 90.0f;      // his supply case: this far from his feet, toward the nearest player
 
 /// His gun, toward the one he aims at (`boss`, `target`: their feet).
@@ -159,17 +158,6 @@ inline std::array<float, 3> GunPoint(const std::array<float, 3>& boss, const std
 }
 /// The point his line settles on: a player's chest.
 inline std::array<float, 3> ChestOf(const std::array<float, 3>& feet) { return {feet[0], feet[1] + kChestHeight, feet[2]}; }
-
-/// Where his rocket lands: where the line points (`to`), or, when something stands in its way (`hit`: where the line meets it),
-/// a little before that on his side ("Duck behind cover and it hits the cover").
-inline std::array<float, 3> Landing(const std::array<float, 3>& from, const std::array<float, 3>& to, const std::array<float, 3>* hit) {
-    if (hit == nullptr) return to;
-    const float dx = (*hit)[0] - from[0], dy = (*hit)[1] - from[1], dz = (*hit)[2] - from[2];
-    const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
-    if (d <= kBeforeCover) return from;
-    const float k = (d - kBeforeCover) / d;
-    return {from[0] + dx * k, from[1] + dy * k, from[2] + dz * k};
-}
 
 /// His supply case's spot: beside his feet, toward the nearest player (`player`: their feet; none: in front of him on +z).
 inline std::array<float, 3> CaseSpot(const std::array<float, 3>& boss, const std::array<float, 3>* player) {

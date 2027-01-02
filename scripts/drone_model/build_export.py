@@ -89,7 +89,11 @@ print("BUILD textures", json.dumps(swapped))
 if sorted(swapped) != ["BM", "MM", "NM"]:
     raise RuntimeError(f"material 0 should have BM, NM and MM; found {sorted(swapped)}")
 
-geo = G.build()
+if len(args) > 3:
+    import rockets
+    geo = rockets.build(args[3])
+else:
+    geo = G.build()
 
 
 def make_object(name, mesh_geo, material, props):

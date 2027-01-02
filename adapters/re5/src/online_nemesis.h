@@ -3,7 +3,7 @@
 // Nemesis' fight in online co-op (desk nemesis-as-a-boss, answered 2026-12-25: "Online in the same build: the host's mod decides,
 // both PCs fight the same acts"). The host's run fights him: his acts, when he is on a knee, which player his rocket's laser
 // settles on and where it lands, and when the hunt brings him back behind a player. The guest's PC sees his unit as the host's
-// copy, but only the host knows those, so the host tells it about three times a second: this message (protocol 28, "RMN1",
+// copy. The host updates it three times a second, more often during aim and flight, with this message (protocol 28, "RMN1",
 // bound to the session and the arena as the supply crates' are, online_supply.h). With it the guest's PC draws the laser line
 // on its own screen and, when a new rocket lands, sets off the blast there for its own player (each PC hurts its own player,
 // as a copy's blast does). A state, not a stream: a lost one is made good by the next, and a rocket counts by its number.
@@ -15,6 +15,7 @@
 #include <cstring>
 
 #include "online_inventory_codec.h"
+#include "nemesis_rocket.h"
 
 namespace rmre5::online_nemesis {
 
@@ -27,8 +28,10 @@ using online_inventory::Binding;
 inline constexpr std::uint8_t kNoFight = 255;
 inline constexpr std::uint8_t kLastAct = 2;  // his acts 0..2: the gatling, the rockets, the hunt (his phases passed)
 
-/// His rocket's aim: none, the laser line following its player, locked where the rocket will land.
-enum class State : std::uint8_t { None, Aiming, Locked };
+/// The two points describe the laser during aim and lock. In flight the
+/// same six floats hold the launch tail and moving nose. A guest missing
+/// the first update can still recover both the muzzle and direction.
+enum class State : std::uint8_t { None, Aiming, Locked, Flying };
 
 struct Aim {
     State state = State::None;
@@ -37,6 +40,14 @@ struct Aim {
     std::array<float, 3> to{};       // where the line points
     bool operator==(const Aim&) const = default;
 };
+
+inline Aim InFlight(const rocket::Flight& f, std::uint8_t seat) {
+    return {State::Flying,seat,rocket::Along(f.start,f.axis,-rocket::kLength),f.nose};
+}
+
+inline rocket::Point MuzzleOf(const Aim& shot) {
+    return rocket::Along(shot.from,rocket::Direction(shot.from,shot.to),rocket::kLength);
+}
 
 struct Message {
     std::uint64_t epoch = 0;     // the arena's
@@ -82,7 +93,11 @@ inline float Float(std::uint32_t b) {
 }  // namespace detail
 
 inline bool Valid(const Aim& a, int players = 2) {
-    if (a.state > State::Locked || a.seat >= players || !detail::Finite(a.from) || !detail::Finite(a.to)) return false;
+    if (a.state > State::Flying || a.seat >= players || !detail::Finite(a.from) || !detail::Finite(a.to)) return false;
+    if (a.state == State::Flying) {
+        const float span = rocket::Length(rocket::Minus(a.to,a.from));
+        return span >= rocket::kLength-1.0f && span <= rocket::kLength+rocket::kLimit+1.0f;
+    }
     return a.state != State::None || (a.seat == 0 && detail::Zero(a.from) && detail::Zero(a.to));
 }
 

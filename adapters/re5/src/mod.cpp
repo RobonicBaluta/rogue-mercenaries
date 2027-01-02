@@ -276,6 +276,7 @@
 #include "bomblets.h"
 #include "real_blasts.h"
 #include "nemesis_fight.h"
+#include "nemesis_rocket.h"
 #include "shock_stuns.h"
 #include "element_looks.h"
 #include "ui_glyphs.h"
@@ -4430,6 +4431,17 @@ bool DroneArchiveShipped() {
     return there;
 }
 
+bool RocketArchiveShipped() {
+    static const bool there = [] {
+        std::error_code ec;
+        const auto file = g->paths.modDir / rocket::kFile;
+        const bool found = std::filesystem::is_regular_file(file,ec);
+        RM_LOGI("nemesis: %s %s",rm::PathText(file).c_str(),found ? "found" : "missing");
+        return found;
+    }();
+    return there;
+}
+
 void UpdateModRedirects() {
     if (g_devRedirects) return;
     const std::filesystem::path effects = effectspack::Ready(rm::fx::kEffectsArchive);  // the mod's own effects (effects_pack.h)
@@ -4687,6 +4699,10 @@ void UpdateModRedirects() {
         redirects.push_back({fileredirect::NormaliseTail(std::wstring(pluginmods::kMotionTail)),
                              (std::filesystem::path(g_emMotionRoot) / L"nativePC_MT" / L"pawn" / L"pl").wstring()});
         key += "|em";
+    }
+    if (RocketArchiveShipped()) {
+        redirects.push_back({fileredirect::NormaliseTail(L"Image\\Archive\\rmRockets.arc"), (g->paths.modDir / rocket::kFile).wstring()});
+        key += "|rockets";
     }
     // The drone's body (desk drone-flight-modes-and-a-drone-you-can-s): the mod's own archive, read with the online arenas' loads.
     if (DroneArchiveShipped()) {
@@ -24935,6 +24951,9 @@ void UpdatePreloads() {
         extras.enemyArchives.push_back(world::kHourglassArchive);
         if (onlineLoads) RM_LOGI("resources: online campaign area %d has no hourglasses of its own: their model goes with the next loads", hourglassStage);
     }
+    // Load both props on each PC for the boss arena, even with the guest's stock Gatling gunner.
+    if (runLoads && g->content->economy().nemesis.Is(hourglassStage) && RocketArchiveShipped())
+        extras.enemyArchives.push_back(rocket::kArchive);
     // The downed player's drone the partner sees (desk drone-flight-modes-and-a-drone-you-can-s): its small archive with every
     // online arena, on both PCs.
     if (onlineLoads && DroneArchiveShipped()) extras.enemyArchives.push_back(rmre5::dronefly::kArchive);
